@@ -1,0 +1,52 @@
+// expect-exit: 0
+//
+// TEXT BEFORE A TEMPLATE'S FIRST SPLICE IS ITS FIRST ITEM, SO THE SPLICE AFTER IT IS COPIED AT
+// ONCE (DEF-392's splice face, 177d2g item 1; rulings l.35628 item 2; the cell is seat D392J's
+// `sp_txt`).
+//
+// `emit_template` is a left fold, so in `\`a &{ s } b &{ raw wipe(@s) } c\`` the text `a ` is
+// the item held, and `s` is joined to it, a copy, as soon as it has been read: `wipe` frees a
+// body nothing still borrows. The program is RIGHT, AND RIGHT ONLY BY THAT ORDER: evaluate
+// every item before the first join, and the join reads a freed body. The aliasing analysis
+// accepts it for the same reason, and refuses only the window the fold leaves open: the first
+// item's header, when that item is a `string` place, while the second item runs
+// (`tests/analysis/rejection/template_splice_freeze.npk`).
+//
+// alias.npk's template arm and `emit_template` (ir_expr.npk) each name the other. THIS
+// PROGRAM IS THE FOLD'S HALF OF THAT GUARD, with its sibling `template_splice_two.npk`: a
+// changed fold shows here as exit 98, a machine fault on the freed body, and where the freed
+// block still holds its bytes only under a use-after-free detector, so the program belongs
+// in that detector's population as well (rulings l.35628 item 2).
+mod:template_splice_txt;
+
+// 8,192 bytes, so that a read of the freed body faults far more often than it finds stale bytes.
+func:big_str = string() never fails {
+    string:s = "abcdefgh";
+    int32:i = 0i32;
+    while (i < 10i32) decreases 10i32 - i {
+        s = string_concat(s, s);
+        i = i + 1i32;
+    }
+    pass move(s);
+};
+
+func:wipe = string(string->:p) never fails {
+    (<-p) = "";
+    pass "x";
+};
+
+pub func:main = int32(cstring[]:_~argv) {
+    string:s = raw big_str();
+    string:out = `a &{ s } b &{ raw wipe(@s) } c`;
+    if (out.len != 8200i64) { exit 10i32; }   // 2 of `a `, 8,192 of `s`, 3 of ` b `, 1 of `wipe`'s result, 2 of ` c`
+    if (s.len != 0i64) { exit 11i32; }        // and `wipe` did run
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (MachineFault) { exit 98i32; },
+        (OutOfBounds, HeapOom, HeapBadRequest, WildLeak, DriverLeak, Unreachable, StackExhausted, IntOverflow, LimitViolated, DecreasesViolated) { exit 99i32; },
+        (*) { exit 99i32; }
+    }
+};

@@ -1844,6 +1844,19 @@ func:emit_int = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never fails {
 // `\`plain\`` -- is the literal's own header, as `"plain"` is (D-049): nothing
 // owns a constant, so nothing is aliased and nothing is freed; a template with
 // nothing to splice is its text, at no cost.
+// THE ORDER OF THIS FOLD IS WHAT THE ALIASING ANALYSIS JUDGES A TEMPLATE BY
+// (DEF-392's splice face; rulings l.35628 item 2): the template arm of `acc_expr`
+// in src/frontend/analysis/alias.npk, whose comment names this function. The loop
+// below is a LEFT FOLD: each item after the first is joined, a copy, as soon as
+// it has been evaluated. So exactly ONE borrowed header is held across another
+// item's evaluation: the FIRST item's, when it is a `string` place, while the
+// SECOND runs. That arm freezes that one header for that one window, and
+// nothing else. CHANGE THE ORDER HERE (evaluate every item before the first
+// join, hold a later item's header, fold from the right) AND THAT ARM CHANGES
+// IN THE SAME COMMIT, or a freed read is accepted with no refusal moved. What
+// fails when only one end changes: `template_splice_two.npk` and
+// `template_splice_txt.npk` (tests/backend/programs), right only by this order,
+// and `template_splice_freeze.npk` (tests/analysis/rejection), the one window.
 func:emit_template = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never fails {
     int32:start = raw expr_list_start(n);
     int32:count = raw expr_list_count(n);

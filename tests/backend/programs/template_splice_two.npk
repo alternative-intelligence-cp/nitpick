@@ -1,0 +1,52 @@
+// expect-exit: 0
+//
+// A TEMPLATE JOINS EACH ITEM AS SOON AS IT HAS BEEN EVALUATED, SO ONLY ITS FIRST ITEM IS HELD
+// ACROSS ANOTHER ITEM'S EVALUATION (DEF-392's splice face, 177d2g item 1; rulings l.35628
+// item 2; the cell is seat D392J's `sp_two`).
+//
+// `emit_template` is a left fold, so in `\`&{ s }&{ t }&{ raw wipe(@s) }\`` the items `s` and
+// `t` are one new body already when `wipe` frees `s`'s. The program is RIGHT, AND RIGHT ONLY
+// BY THAT ORDER: evaluate every item before the first join, and the join reads a freed body.
+// The aliasing analysis accepts it for the same reason, and refuses only the window the fold
+// leaves open: the first item's header while the second item runs
+// (`tests/analysis/rejection/template_splice_freeze.npk`).
+//
+// alias.npk's template arm and `emit_template` (ir_expr.npk) each name the other. THIS
+// PROGRAM IS THE FOLD'S HALF OF THAT GUARD: a changed fold shows here as exit 98, a machine
+// fault on the freed body. Where the freed block still holds its bytes the run exits 0 all
+// the same, so the program belongs in a use-after-free detector's population as well
+// (rulings l.35628 item 2). `template_splice_txt.npk` is its sibling.
+mod:template_splice_two;
+
+// 8,192 bytes, so that a read of the freed body faults far more often than it finds stale bytes.
+func:big_str = string() never fails {
+    string:s = "abcdefgh";
+    int32:i = 0i32;
+    while (i < 10i32) decreases 10i32 - i {
+        s = string_concat(s, s);
+        i = i + 1i32;
+    }
+    pass move(s);
+};
+
+func:wipe = string(string->:p) never fails {
+    (<-p) = "";
+    pass "x";
+};
+
+pub func:main = int32(cstring[]:_~argv) {
+    string:s = raw big_str();
+    string:t = "tt";
+    string:out = `&{ s }&{ t }&{ raw wipe(@s) }`;
+    if (out.len != 8195i64) { exit 10i32; }   // 8,192 of `s`, 2 of `t`, 1 of `wipe`'s result
+    if (s.len != 0i64) { exit 11i32; }        // and `wipe` did run
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (MachineFault) { exit 98i32; },
+        (OutOfBounds, HeapOom, HeapBadRequest, WildLeak, DriverLeak, Unreachable, StackExhausted, IntOverflow, LimitViolated, DecreasesViolated) { exit 99i32; },
+        (*) { exit 99i32; }
+    }
+};

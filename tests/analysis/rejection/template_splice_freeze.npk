@@ -1,0 +1,51 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 40:37
+//
+// A TEMPLATE'S FIRST `string` ITEM IS HELD WHILE ITS SECOND ITEM RUNS (DEF-392's splice face,
+// 177d2g item 1; rulings l.35572 item 4 and l.35628 item 2; the cell is Gemini 4 Carbon's
+// `template_splice_freeze`, checked by side_16, and everything from `mod:` down is that cell
+// byte for byte).
+//
+// `emit_template` is a left fold: the first item's header is borrowed, the second item is evaluated, and
+// only then are the two joined. So `\`&{ s }&{ raw wipe(@s) }\`` freed `s`'s body under the header the join
+// then read. Main `427fa95e` accepts it, and what it emits exits 98 under the UAF detector on every run, and
+// at the plain roads 98 on 50 of 54 runs and 0 on the other 4. Main refused the explicit spelling
+// `string_concat(s, raw wipe(@s))` as BORROW-015 already. The template is judged as that call now: its first
+// item is a view, live while the second item is evaluated, and the `@s` inside the second item is refused.
+//
+// THE RULE IS EXACT TO THE FOLD, AND NO WIDER. With a third item between, or with text before
+// `s`, `s` has been copied into the accumulator before the write runs and the program is
+// right: `tests/backend/programs/template_splice_two.npk` and `template_splice_txt.npk`, which
+// are RUN. alias.npk's template arm and `emit_template` (ir_expr.npk) each name the other,
+// and this file with those two is what fails when only one of them changes.
+mod:template_splice_freeze;
+
+func:big_str = string() never fails {
+    string:s = "abcdefgh";
+    int32:i = 0i32;
+    while (i < 10i32) decreases 10i32 - i {
+        s = string_concat(s, s);
+        i = i + 1i32;
+    }
+    pass move(s);
+};
+
+func:wipe = string(string->:p) never fails {
+    (<-p) = "";
+    pass "x";
+};
+
+pub func:main = int32(cstring[]:_~argv) {
+    string:s = raw big_str();
+    string:out = `&{ s }&{ raw wipe(@s) }`;
+    if (out.len > 0i64) { exit 0i32; }
+    exit 1i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (MachineFault) { exit 98i32; },
+        (OutOfBounds, HeapOom, HeapBadRequest, WildLeak, DriverLeak, Unreachable, StackExhausted, IntOverflow, LimitViolated, DecreasesViolated) { exit 1i32; },
+        (*) { exit 1i32; }
+    }
+};

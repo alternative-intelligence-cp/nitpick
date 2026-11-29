@@ -1,0 +1,97 @@
+// expect-exit: 67
+// 2026-11-29 (landing 177d2g, item 1, row 2: a template's item is judged as its explicit `to_string` call is; rulings l.34993, l.35061, l.35758 item
+// 3). THE RIGHT TWIN OF `tests/analysis/rejection/template_call_d12_cpw_t.npk` (DEF-392's template face, the write side): the same program with
+// `g2`'s statements in the safe order, the write before the pointer or view into the old storage is taken. It exits 67 on every road 0-8 at -O0 and
+// -O2 and under the detector, on main (427fa95e) and on every build of the landing's stack. From
+// `nitpick/.internal/d392f-2026-11-28/cells/a392t_all/d12_cpw_t_ok.npk` (sha256 `bb768bbc4e00ee89...`): everything below the `mod:` line is that
+// cell, byte for byte (less its last, empty line).
+mod:template_call_d12_cpw_t_ok;
+// A392T gen12 (2026-11-28): WRITE side (t): the WRITE side: (<-((raw cpz_S(V)).h)).own = mk() while g2 views hq.own[0].
+// RIGHT twin: expect accepted, 67 everywhere
+error:E5;
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+struct:HO = { List<int64>:own; int64:z; };
+struct:N = { N->?:nx; HO->:oq; };
+func:repo = int64(HO->:r) never fails { (<-r).own = raw mk(); pass 7i64; };
+func:setq = int64(N->:p, HO->:h) never fails { (<-p).oq = h; pass 0i64; };
+struct:BX = { HO->:b; int64:z; };
+struct:CU = { N->:c; int64:z; };
+struct:CW = { CU:i; int64:z; };
+func:idh = HO->(HO->:h) never fails { pass h; };
+func:fp = int64->(HO->:h) never fails { pass @((<-h).own[0i64]); };
+func:adv = int64(N->->:pc) never fails { <-pc = ((<-(<-pc)).nx) ?? (<-pc); pass 0i64; };
+func:adv2 = int64(CU->:u) never fails { (<-u).c = ((<-((<-u).c)).nx) ?? ((<-u).c); pass 0i64; };
+func:nxt = N->(N->:p) never fails { pass ((<-p).nx) ?? p; };
+func:walkp = HO->(N->:p) never fails { N->:c = p; loop(0i64, 13i64, 1i64) { c = ((<-c).nx) ?? c; } pass (<-c).oq; };
+func:walku = HO->(CU->:u) never fails { N->:c = (<-u).c; loop(0i64, 13i64, 1i64) { c = ((<-c).nx) ?? c; } pass (<-c).oq; };
+func:walkw = HO->(CW->:w) never fails { N->:c = (<-w).i.c; loop(0i64, 13i64, 1i64) { c = ((<-c).nx) ?? c; } pass (<-c).oq; };
+func:walk = HO->(N->:p) never fails { N->:c = p; loop(0i64, 13i64, 1i64) { c = ((<-c).nx) ?? c; } pass (<-c).oq; };
+struct:PQ = { N->:dst; HO->:h; int64:k; };
+impl:PQ:ToString = { func:to_string = string(PQ:self) never fails { (<-(self.dst)).oq = self.h; pass "t"; }; };
+struct:IQ = { N->:dst; HO->:h; int64:k; };
+impl:IQ:Iterator = { assoc:Item = int64; func:next = int64?(IQ->:self) never fails { (<-(self.dst)).oq = self.h; if (self.k >= 1i64) { pass NIL; } self.k = self.k + 1i64; pass self.k; }; };
+struct:PV = { N->:dst; HO->:h; int64:k; };
+func:setv = int64(PV:v) never fails { (<-(v.dst)).oq = v.h; pass 0i64; };
+func:hlp = int64(N->:d, HO->:h) never fails { PQ:pq = PQ{ dst: d, h: h, k: 0i64 }; string:t = `&{ pq }`; pass 0i64; };
+func:hlv = int64(N->:d, HO->:h) never fails { pass raw setv(PV{ dst: d, h: h, k: 0i64 }); };
+trait:TW = { func:w = int64(Self:self) never fails { pass 1i64; }; };
+struct:PW = { N->:dst; HO->:h; int64:k; };
+impl:PW:TW = { func:w = int64(PW:self) never fails { (<-(self.dst)).oq = self.h; pass 1i64; }; };
+func:gw<T: TW> = int64(T:t) never fails { pass raw t.w(); };
+struct:PD = { N->:dst; HO->:h; int64:k; };
+trait:TD = { func:gd = N->(Self:self) never fails; func:gh = HO->(Self:self) never fails; func:wd = int64(Self:self) never fails { pass raw setq(raw self.gd(), raw self.gh()); }; };
+impl:PD:TD = { func:gd = N->(PD:self) never fails { pass self.dst; }; func:gh = HO->(PD:self) never fails { pass self.h; }; };
+struct:PVT = { PV:v; int64:k; };
+impl:PVT:ToString = { func:to_string = string(PVT:self) never fails { discard(raw setv(self.v)); pass "t"; }; };
+func:idn = N->(N->:p) never fails { pass p; };
+struct:TCPL = { N->:dst; HO->:h; int64:k; };
+func:cpz_TCPL = TCPL(TCPL:v) never fails { pass v; };
+func:hlp_cpl = int64(N->:d, HO->:h) never fails { TCPL:q = TCPL{ dst: d, h: h, k: 0i64 }; string:t = `&{ q }`; pass 0i64; };
+impl:TCPL = { func:gh9 = HO->(TCPL:self) never fails { pass self.h; }; func:cpm = TCPL(TCPL:self) never fails { pass self; }; };
+func:inn_TCPL = PV(TCPL:v) never fails { pass PV{ dst: v.dst, h: v.h, k: 0i64 }; };
+impl:TCPL:ToString = { func:to_string = string(TCPL:self) never fails { TCPL:c = raw cpz_TCPL(self); (<-(c.dst)).oq = self.h; pass "t"; }; };
+func:sv_cpl = int64(TCPL:v) never fails { TCPL:c = raw cpz_TCPL(v); (<-(c.dst)).oq = v.h; pass 0i64; };
+struct:TCPM = { N->:dst; HO->:h; int64:k; };
+func:cpz_TCPM = TCPM(TCPM:v) never fails { pass v; };
+func:hlp_cpm = int64(N->:d, HO->:h) never fails { TCPM:q = TCPM{ dst: d, h: h, k: 0i64 }; string:t = `&{ q }`; pass 0i64; };
+impl:TCPM = { func:gh9 = HO->(TCPM:self) never fails { pass self.h; }; func:cpm = TCPM(TCPM:self) never fails { pass self; }; };
+func:inn_TCPM = PV(TCPM:v) never fails { pass PV{ dst: v.dst, h: v.h, k: 0i64 }; };
+impl:TCPM:ToString = { func:to_string = string(TCPM:self) never fails { (<-((raw self.cpm()).dst)).oq = self.h; pass "t"; }; };
+func:sv_cpm = int64(TCPM:v) never fails { (<-((raw v.cpm()).dst)).oq = v.h; pass 0i64; };
+struct:TCPI = { N->:dst; HO->:h; int64:k; };
+func:cpz_TCPI = TCPI(TCPI:v) never fails { pass v; };
+func:hlp_cpi = int64(N->:d, HO->:h) never fails { TCPI:q = TCPI{ dst: d, h: h, k: 0i64 }; string:t = `&{ q }`; pass 0i64; };
+impl:TCPI = { func:gh9 = HO->(TCPI:self) never fails { pass self.h; }; func:cpm = TCPI(TCPI:self) never fails { pass self; }; };
+func:inn_TCPI = PV(TCPI:v) never fails { pass PV{ dst: v.dst, h: v.h, k: 0i64 }; };
+impl:TCPI:ToString = { func:to_string = string(TCPI:self) never fails { (<-((raw inn_TCPI(self)).dst)).oq = self.h; pass "t"; }; };
+func:sv_cpi = int64(TCPI:v) never fails { (<-((raw inn_TCPI(v)).dst)).oq = v.h; pass 0i64; };
+struct:TCPW = { N->:dst; HO->:h; int64:k; };
+func:cpz_TCPW = TCPW(TCPW:v) never fails { pass v; };
+func:hlp_cpw = int64(N->:d, HO->:h) never fails { TCPW:q = TCPW{ dst: d, h: h, k: 0i64 }; string:t = `&{ q }`; pass 0i64; };
+impl:TCPW = { func:gh9 = HO->(TCPW:self) never fails { pass self.h; }; func:cpm = TCPW(TCPW:self) never fails { pass self; }; };
+func:inn_TCPW = PV(TCPW:v) never fails { pass PV{ dst: v.dst, h: v.h, k: 0i64 }; };
+impl:TCPW:ToString = { func:to_string = string(TCPW:self) never fails { (<-((raw cpz_TCPW(self)).h)).own = raw mk(); pass "t"; }; };
+func:sv_cpw = int64(TCPW:v) never fails { (<-((raw cpz_TCPW(v)).h)).own = raw mk(); pass 0i64; };
+func:g2 = int64(HO->:h1, HO->:hq, int64:n) never fails { N:n0 = N{ nx: NIL, oq: h1 }; N:n1 = N{ nx: @n0, oq: h1 }; N:n2 = N{ nx: @n1, oq: h1 }; N:n3 = N{ nx: @n2, oq: h1 }; N:n4 = N{ nx: @n3, oq: h1 }; N:n5 = N{ nx: @n4, oq: h1 }; N:n6 = N{ nx: @n5, oq: h1 }; N:n7 = N{ nx: @n6, oq: h1 }; N:n8 = N{ nx: @n7, oq: h1 }; N:n9 = N{ nx: @n8, oq: h1 }; N:n10 = N{ nx: @n9, oq: h1 }; N:n11 = N{ nx: @n10, oq: h1 }; N:n12 = N{ nx: @n11, oq: h1 }; N:n13 = N{ nx: @n12, oq: h1 }; TCPW:q = TCPW{ dst: @n0, h: hq, k: 0i64 }; string:t = `&{ q }`; int64->:e = @((<-hq).own[0i64]); pass (<-e) + 6i64; };
+func:g = int64(int64:n) never fails { HO:a = HO{ own: raw mk(), z: 1i64 }; HO:b = HO{ own: raw mk(), z: 1i64 }; pass raw g2(@a, @b, n); };
+func:f = int64(int64:n) never fails { pass raw g(n); };
+func:main = int32(cstring[]:argv) { exit (((raw f(argv.len)) + 60i64) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

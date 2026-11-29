@@ -3707,8 +3707,38 @@ func:acc_expr = NIL(Alias->:x, ExprId:id, int32:akind, int32:depth) never fails 
     }
 
     if (n.kind == ExprKind.ExprTemplateLiteral) {
+        int64:td = raw diaglist_count(x.diags);
         for (int32:tp in 0i32...(raw expr_list_count(n))) {
-            drop push_value_addr_parties(x, ExprId{ index: raw ast_id_at(x.ast, raw expr_list_start(n), tp) });
+            ExprId:titem = ExprId{ index: raw ast_id_at(x.ast, raw expr_list_start(n), tp) };
+            drop push_value_addr_parties(x, titem);
+            // DEF-392's template face, the write side: THE IMPLICIT `to_string` IS A CALL, the item its by-value receiver, judged as `acc_call` judges
+            // an explicit one (`pw.to_string()`): whole against the live targets, views and element addresses, the summary unread (DEF-415, S1, DEF-708)
+            if (raw type_holds_elem_pointer(x, raw exprtypes_get(x.etypes, titem), 0i32, 8i32, 0i32)) { drop target_handed(x, titem, (raw ast_expr(x.ast, titem)).span, 0i32 - 1i32, true, 8i32); }
+            drop rejudge_holder(x, titem, raw diaglist_count(x.diags));
+        }
+        // DEF-392's splice face (rulings l.35572 item 4): THE TEMPLATE IS THE NEST OF `string_concat` CALLS IT LOWERS TO (`emit_template`: a left fold, a
+        // `string` item its own borrowed header, any other `to_string`'d at once, each item joined as soon as it has been evaluated). So ONE header is held
+        // across another item's evaluation: the FIRST item's, when it is a `string`, while the SECOND runs. It is the snapshot a by-value owner argument
+        // is for its call (DEF-410 (f)): raised after the first item's own walk, live for the second item's walk and for its judgment as a holder (its
+        // `to_string` runs then; S1, the summary unread), and taken out before the third. `\`&{ s }&{ raw wipe(@s) }\`` read the freed bytes (98 on main);
+        // `string_concat(s, raw wipe(@s))` is BORROW-015.
+        // THIS ARM IS EXACT TO THAT FOLD, AND NO WIDER (rulings l.35628 item 2): `emit_template` in src/backend/ir/ir_expr.npk, whose comment names this arm.
+        // A change to the fold's order is a change here, in the same commit, or a freed read is accepted with no refusal moved. What fails when only one
+        // end changes: `template_splice_two.npk` and `template_splice_txt.npk` (tests/backend/programs), right only by the fold, and
+        // `template_splice_freeze.npk` (tests/analysis/rejection), the one window.
+        if (((raw expr_list_count(n)) > 1i32) && ((raw type_kind(x.types, raw exprtypes_get(x.etypes, ExprId{ index: raw ast_id_at(x.ast, raw expr_list_start(n), 0i32) }))) == (raw TY_STRING()))) {
+            ExprId:t0 = ExprId{ index: raw ast_id_at(x.ast, raw expr_list_start(n), 0i32) };
+            ExprId:t1 = ExprId{ index: raw ast_id_at(x.ast, raw expr_list_start(n), 1i32) };
+            drop acc_expr(x, t0, raw ACC_READ(), dd);
+            int64:tm = x.live.count;
+            drop push_snapshot_parties(x, t0, t0, false, raw ALIAS_DEPTH());
+            int64:tn = x.live.count;
+            drop acc_expr(x, t1, raw ACC_READ(), dd);
+            drop rejudge_holder(x, t1, td);
+            for (int64:tk in tn...x.live.count) { Party:pk = x.live[tk]; x.live[tk - (tn - tm)] = pk; }
+            drop list_truncate(@x.live, x.live.count - (tn - tm));
+            drop acc_window(x, (raw expr_list_start(n)) + 2i32, (raw expr_list_count(n)) - 2i32, dd);
+            pass NIL;
         }
     }
     // A CLAIM ANYWHERE ELSE THAN AN ADMITTING SITE (D-286): refused by name.
