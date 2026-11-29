@@ -221,6 +221,9 @@ pub struct:Escape = {
     List<int32>:fv_next;
     wild int32->:flow_pass;
     bool:call_pval;   // V: the destination being walked is a pointer VALUE handed to a storing callee
+    int32:imp_id;     // DEF-390's by-value road with DEF-392's template face: the template whose item is being read as its implicit `to_string` call's receiver (0: none)
+    int32:imp_fn;     // DEF-392's template face: `ToString`'s own `to_string`, whose summary is the union of its impls'; -1 until first asked, 0 where there is none
+    int32:imp_cal;    // DEF-392's template face: that item's callee: its type's own impl's `to_string`, or the trait's (`escape_template_callee`)
     List<int32>:rb_mt;   // RB-1m: the hop memo by path id -- the base type it was found under (0: none yet)
     List<int32>:rb_mh;   // ... the hop's pointer type (0: no hop)
     List<int32>:rb_mp;   // ... the prefix through the hop
@@ -393,7 +396,7 @@ pub func:escape_init = Escape(Ast->:ast, SymbolTable->:tab, TypeTable->:types,
                        fv_path: raw list_init::<int32>(64i64),
                        fv_next: raw list_init::<int32>(64i64),
                        flow_pass: fpmem =>! wild int32->,
-                       call_pval: false,
+                       call_pval: false, imp_id: 0i32, imp_fn: 0i32 - 1i32, imp_cal: 0i32,
                        rb_mt: raw list_init::<int32>(64i64), rb_mh: raw list_init::<int32>(64i64), rb_mp: raw list_init::<int32>(64i64), rb_mr: raw list_init::<int32>(64i64),
                        th_h: raw list_init::<int64>(64i64), th_w: raw list_init::<int32>(64i64), th_f: raw list_init::<int32>(64i64), th_a: raw list_init::<int32>(64i64), th_n: raw list_init::<int64>(64i64),
                        mu_head: mumem =>! wild int32->,
@@ -1415,6 +1418,7 @@ func:call_callee_fn = int32(Escape->:x, ExprId:call) never fails {
     // The call graph's edge (1.5.8c step 4) names every resolved callee --
     // direct, method, qualified, awaited, spawned; the method-call record is
     // the older second source.
+    if ((x.imp_id != 0i32) && (call.index == x.imp_id)) { pass x.imp_cal; }   // DEF-392's template face: a template's implicit `to_string` (`escape_expr`'s template arm)
     int32:c = raw exprtypes_call_to(x.etypes, call);
     if (c <= 0i32) { c = raw exprtypes_callee(x.etypes, call); }
     if (c <= 0i32) { pass 0i32; }
@@ -1816,6 +1820,139 @@ func:refuse_rootless_store = NIL(Escape->:x, ExprId:a, bool:auto_ref) never fail
 // matrix names for j, recorded on the destination's binding; and, when the
 // destination is rooted at a pointer parameter of the CURRENT function,
 // folded into this function's own matrix (the transitive step).
+// DEF-390's by-value road with DEF-392's template face (management_95's ruling of 2026-11-28, rulings l.34748): A BY-VALUE HOLDER HANDED TO A CALLEE THAT
+// STORES THROUGH A POINTER IT READS OUT OF IT. `to_string(PQ:self) { (<-(self.dst)).oq = self.h; }` and `setv(PV:v)` store the caller's `hq` into the caller's
+// `n0`, and neither matrix said so: the callee's side dropped a destination rooted at a parameter that is no pointer (`fold_flow_into_param`,
+// `record_mut_of_place_u`), the caller's side skipped an argument that is no pointer (`record_dest_refs`, `record_mut_of_call`), and a template's implicit
+// `to_string` was no call to either (`x_tpl`, `x_exp`, `x_setv`, `x_setvn`: 236 on every road, 97 under the detector). THE CALLEE'S BIT is the by-value
+// parameter's own slot of the two matrices, non-empty: the body stores or writes through a pointer it read out of that parameter (a dereference or an unwrap
+// on the destination's path, a pointer read out of it handed to a storing callee, a copy of it stored through, the holder handed on by value). THE CALLER
+// LANDS IT COARSELY: what the matrix says flows is recorded WHOLE at every place the holder's value reaches, level by level, wherever the place's type can
+// hold it (`escape_type_holds`; a callee that retypes, `xc`, lands everywhere); which pointer of the holder the callee stored through isn't asked. It fails
+// CLOSED: a frame's view stored into storage older than this frame is BORROW-009, and a reach past the fuel is BORROW-007.
+// A BY-VALUE HOLDER'S TYPE: no pointer and no slice itself (those have their own roads: `dest_place`, V, the unnamed slice), no owner of bytes alone, and
+// able to hold a pointer.
+pub func:escape_holder_type = bool(Escape->:x, int32:t) never fails {
+    if (t == 0i32) { pass false; }
+    int32:k = raw type_kind(x.types, raw type_unwrapped(x.types, t));
+    if ((k == (raw TY_POINTER())) || (k == (raw TY_SLICE())) || (k == (raw TY_STRING())) || (k == (raw TY_CSTRING())) || (k == (raw TY_BUFFER()))) { pass false; }
+    pass (raw type_holds_pointer(x.types, t, 8i32));
+};
+pub func:escape_is_holder_value = bool(Escape->:x, ExprId:a) never fails {
+    if (raw expr_is_none(a)) { pass false; }
+    pass (raw escape_holder_type(x, raw exprtypes_get(x.etypes, a)));
+};
+// DEF-392's template face: `ToString`'s OWN `to_string`, the callee of a template's implicit call: the prelude's trait method, whose summary is the union of every impl's
+// (`override_of`, `merge_summary`), so a generic or `dyn` item is read as closed as a concrete one. 0 where the prelude has none: an unknown callee.
+pub func:escape_to_string_fn = int32(Escape->:x) never fails {
+    if (x.imp_fn >= 0i32) { pass x.imp_fn; }
+    x.imp_fn = 0i32;
+    int32:tt = raw prelude_trait_named(x.tab, x.tr.interns, x.types, x.ast, "ToString");
+    if (tt != 0i32) { x.imp_fn = raw trait_method_named(x.ast, raw type_decl_of(x.types, tt), raw intern_add(x.tr.interns, "to_string")); }
+    pass x.imp_fn;
+};
+// DEF-392's template face: THE CALLEE OF ONE ITEM'S IMPLICIT CALL: the `to_string` of the impl whose target is the item's own type (`override_of` says it is `ToString`'s), as
+// the emitter picks it (`impl_decl_for`); the trait's own method, the union, where no impl names that type (a generic's `T`, a `dyn`, a family impl).
+pub func:escape_template_callee = int32(Escape->:x, ExprId:itm) never fails {
+    int32:tf = raw escape_to_string_fn(x);
+    if (tf <= 0i32) { pass 0i32; }
+    int32:nm = raw decl_name(raw ast_decl(x.ast, DeclId{ index: tf }));
+    for (int32:i in 0i32...(raw impl_count(x.impls))) {
+        ImplEntry:ie = raw impl_at(x.impls, i);
+        if (ie.target != (raw exprtypes_get(x.etypes, itm))) { continue; }
+        int32:m = raw impl_method_named(x.ast, x.tr.interns, ie.decl, nm);
+        if ((m > 0i32) && (m < x.decl_count) && (x.override_of[m => int64] == tf)) { pass m; }
+    }
+    pass tf;
+};
+// DEF-390's by-value road: THE TYPE A REF STANDS FOR in the coarse landing's one question, "can this target hold this ref": as a TARGET, the type a store through the pointer
+// lands in (an address's place, a passed pointer's pointee); as a carried REF, what a holder of it holds (a pointer to the place: negative, as
+// `escape_type_holds` reads it; a passed pointer's own type). 0 where it isn't asked: a view, a by-value parameter's value, an untyped place.
+func:holder_ref_type = int32(Escape->:x, ViewRef:r, bool:target) never fails {
+    if ((r.place <= 0i32) || ((r.kind != (raw REF_ADDR())) && (r.kind != (raw REF_PASS())))) { pass 0i32; }
+    int32:t = raw exprtypes_get(x.etypes, ExprId{ index: r.place });
+    if ((r.kind == (raw REF_PASS())) && (r.read > 0i32)) { t = r.read; }
+    if (t == 0i32) { pass 0i32; }
+    if (r.kind == (raw REF_ADDR())) { pass is (target) : t : (0i32 - t); }
+    if ((raw type_kind(x.types, t)) != (raw TY_POINTER())) { pass 0i32; }
+    pass is (target) : (raw type_elem(x.types, t)) : t;
+};
+// DEF-390's by-value road: THE LANDING. `got` is what the callee's matrix says flows into what this holder reaches (empty on the mutation road, which records the write alone);
+// `seen` holds the roots walked.
+func:record_refs_into_holder_value = NIL(Escape->:x, ExprId:a, ExprId:at, List<ViewRef>->:got, List<ExprId>->:srcs, bool:deep, int32:fuel, List<int32>->:seen) decreases fuel never fails {
+    if (fuel <= 0i32) {
+        drop escape_err(x, raw BORROW_TOO_DEEP(), "this value reaches through more holders than the escape analysis will follow, so what the callee it is handed to stores through the pointers it carries cannot be recorded -- hand the callee a pointer to the place it writes", (raw ast_expr(x.ast, at)).span);
+        pass NIL;
+    }
+    bool:was = x.reporting;
+    x.reporting = false;   // read quietly: the argument's own walk reports what there is to report
+    List<ViewRef>:hr = raw list_init::<ViewRef>(4i64);
+    drop collect_view_refs(x, a, raw ESCAPE_DEPTH(), @hr);
+    x.reporting = was;
+    for (int64:i in 0i64...hr.count) {
+        ViewRef:pr = hr[i];
+        if (pr.root == 0i32) { continue; }
+        int32:tt = raw holder_ref_type(x, pr, true);
+        List<ViewRef>:land = raw list_init::<ViewRef>(4i64);
+        for (int64:g in 0i64...got.count) {
+            int32:want = raw holder_ref_type(x, (<-got)[g], false);
+            if ((tt == 0i32) || (want == 0i32) || ((<-got)[g].xc != 0i32) || (raw escape_type_holds(x, tt, want, 8i32))) { drop list_push(@land, (<-got)[g]); }
+        }
+        if ((land.count > 0i64) || (got.count == 0i64)) {
+            if (raw got_carries_frame_view(x, @land)) {
+                // A FRAME'S VIEW LANDED: into storage that is no local of this frame (a parameter's pointee, a parameter's own slot, a pattern's), refused;
+                // into a local, the holder-scope question a named destination is asked (`refuse_view_escape_into`), and the local holds a borrow from here on
+                Symbol:ts = raw symtab_get(x.tab, pr.root);
+                if ((pr.kind == (raw REF_PASS())) || (ts.origin_kind != (raw SYM_STMT()))) {
+                    drop escape_err(x, raw BORROW_UNTRACKED(), "a view of this frame's storage is stored by this call through a pointer the value it is handed carries, into storage that is no local of this frame (the callee's own body stores through what it reads out of its by-value parameter, D-325) -- hand the callee a pointer to a place of this frame, or don't put the frame's address in the value", (raw ast_expr(x.ast, at)).span);
+                    pass NIL;
+                }
+                if (raw refuse_call_holder_scope(x, ts.scope, false, srcs, raw expr_none(), (raw ast_expr(x.ast, at)).span)) { pass NIL; }
+                drop escape_mark(x, ts.origin);
+            }
+            if (!(raw pick_store_refused(x, pr.root, land.count, at))) { drop record_refs_at_target(x, pr, @land, at); }
+        }
+        bool:dup = (!deep) || (pr.place <= 0i32);   // one level where every store of the callee's is one dereference below its parameter
+        for (int64:si in 0i64...seen.count) { if ((<-seen)[si] == pr.root) { dup = true; } }
+        if (dup) { continue; }
+        drop list_push(seen, pr.root);
+        ExprId:rid = raw root_ident_id(x, ExprId{ index: pr.place });
+        if (raw expr_is_none(rid)) { rid = ExprId{ index: pr.place }; }
+        drop record_refs_into_holder_value(x, rid, at, got, srcs, deep, fuel - 1i32, seen);
+    }
+    pass NIL;
+};
+// DEF-390's by-value road: IS THE CALLEE'S STORE THROUGH ITS BY-VALUE PARAMETER j DEEPER THAN ONE DEREFERENCE, as far as its summary says? Its mutation slot holds the mark `1`
+// alone where every write of its body goes through one dereference of a pointer read straight out of the parameter (`record_mut_of_place_u`); any other
+// entry (a copy stored through, a pointer or the holder handed on, an unwrap, a second dereference), no entry, or an unknown callee is deep: the landing
+// then follows what each place it reaches holds, level by level, to the fuel.
+pub func:escape_holder_deep = bool(Escape->:x, int32:callee, int32:j) never fails {
+    int32:e = raw escape_mut_first(x, callee, j);
+    if (e < 0i32) { pass true; }
+    int32:one = raw path_intern(x, string_concat("1", ""));
+    while (e >= 0i32) decreases e + 1i32 {
+        if (x.mu_path[e => int64] != one) { pass true; }
+        e = x.mu_next[e => int64];
+    }
+    pass false;
+};
+// DEF-390's by-value road: A WRITE THROUGH A POINTER VALUE READ OUT OF A BY-VALUE HOLDER PARAMETER, handed to a writing callee (`repo(self.h)`, or `c.h` over a copy `c` of
+// `self`): the parameter's slot, whole. MAIN'S EXEMPTION HOLDS HERE as in `record_mut_of_call`'s per-target loop, by that loop's own predicates: where `hdr` (the
+// argument, of type `ajt`, is a header's own pointer handed to a call that names a builtin or an extern), the call writes nothing through it
+// (`string_from_bytes(l[i].ptr, l[i].len)` over a by-value `List<string>` `l`) except at the two exact ends, a target whose path ends at the pointer's type or its pointee's
+// (`list_reserve` handing `ralloc` its `l.items`), which is written.
+func:mut_through_byval = NIL(Escape->:x, List<ViewRef>->:tg, int32:ajt, bool:hdr) never fails {
+    for (int64:i in 0i64...tg.count) {
+        ViewRef:r = (<-tg)[i];
+        int32:k = raw param_index_of(x, r.root);
+        if ((k < 0i32) || (r.kind != (raw REF_PASS())) || (r.place <= 0i32)) { continue; }
+        int32:pet = is (hdr) : (raw escape_path_end_type(x, raw exprtypes_get(x.etypes, ExprId{ index: r.place }), r.path)) : 0i32;
+        if (hdr && ((pet == 0i32) || ((pet != ajt) && (pet != (raw type_elem(x.types, ajt)))))) { continue; }   // off the exact ends: main's exemption, written nothing
+        if (raw escape_is_holder_value(x, raw root_ident_id(x, ExprId{ index: r.place }))) { drop mu_add(x, k, 0i32); }
+    }
+    pass NIL;
+};
+
 func:record_dest_refs = NIL(Escape->:x, ExprId:call, ExprId:recv, bool:auto_ref, int32:start,
                             int32:count, int32:depth) never fails {
     if (raw call_is_builtin_method(x, call)) { pass NIL; }
@@ -1850,13 +1987,14 @@ func:record_dest_refs = NIL(Escape->:x, ExprId:call, ExprId:recv, bool:auto_ref,
         // views, read off its refs (`record_refs_into_unnamed_slice`).
         bool:unnamed = false;
         bool:pval = false;   // V
+        bool:hval = false;   // DEF-390's by-value road: a by-value holder
         if (raw expr_is_none(dp)) {
             if (aj_auto) { continue; }
             if (raw escape_is_unnamed_slice(x, aj)) { unnamed = true; }
             else {
                 if (raw call_is_enum_ctor(x, call)) { continue; }   // a variant's constructor keeps its payload in its own value: nothing is stored THROUGH it (`EK.A(raw fp(@h))`)
-                if (!(raw escape_is_pointer_value(x, aj))) { continue; }
-                pval = true;
+                if (raw escape_is_pointer_value(x, aj)) { pval = true; }
+                else { if ((!(raw escape_is_holder_value(x, aj))) || ((j < base) && (callee <= 0i32) && (x.imp_id == 0i32))) { continue; } hval = true; }   // a function-valued field's holder isn't handed to the function (`fz.z0()`)
             }
         }
         List<ViewRef>:got = raw list_init::<ViewRef>(4i64);
@@ -1873,7 +2011,8 @@ func:record_dest_refs = NIL(Escape->:x, ExprId:call, ExprId:recv, bool:auto_ref,
             int64:before = got.count;
             // the view entries (k, path) of the callee's matrix for j
             if (callee <= 0i32) {
-                drop arg_refs_view(x, ak, ak_auto, 0i32, depth, @got); drop refuse_rootless_store(x, ak, ak_auto);
+                if (hval && (!ak_auto) && (raw escape_is_holder_value(x, ak))) { drop collect_view_refs(x, ak, depth, @got); }   // a by-value holder into a by-value holder: what the value holds
+                else { drop arg_refs_view(x, ak, ak_auto, 0i32, depth, @got); } drop refuse_rootless_store(x, ak, ak_auto);
             } else {
                 int32:e = x.fv_head[raw flow_slot(callee, j)];
                 while (e >= 0i32) decreases e + 1i32 {
@@ -1904,6 +2043,7 @@ func:record_dest_refs = NIL(Escape->:x, ExprId:call, ExprId:recv, bool:auto_ref,
         if (got.count == 0i64) { continue; }
         if ((callee > 0i32) && (x.retypes[callee => int64] != 0i32)) { for (int64:gi in 0i64...got.count) { got[gi].xc = raw escape_xc_join(got[gi].xc, x.retypes[callee => int64]); } }   // DEF-585
         if (unnamed) { drop record_refs_into_unnamed_slice(x, aj, @got); continue; }
+        if (hval) { List<int32>:hseen = raw list_init::<int32>(4i64); drop record_refs_into_holder_value(x, aj, aj, @got, @srcs, raw escape_holder_deep(x, callee, j), raw BORROW_FUEL(), @hseen); continue; }   // DEF-390's by-value road: the coarse landing
         // R4-11 (DEF-671's rest): a wrapped PARAMETER handed on whole (`g2(o, …)`, o `SQ->?`) holds in its chain what the callee stores below the pointer
         // it carries, as a pointer parameter's name does on the road below (`record_view_refs_at_place`)
         if (pval && ((raw ast_expr(x.ast, aj)).kind == ExprKind.ExprIdentifierExpr) && ((raw param_index_of(x, (raw ast_expr(x.ast, aj)).a)) >= 0i32)) { drop record_view_refs_at_place(x, aj, @got); }
@@ -2226,7 +2366,9 @@ func:fold_flow_into_param = NIL(Escape->:x, ExprId:dest, List<ViewRef>->:refs, b
     if (rk == (raw TY_SLICE())) {
         if ((!call) && ((raw path_rel(x, dest)) == 0i32)) { pass NIL; }
     } else {
-        if (rk != (raw TY_POINTER())) { pass NIL; }
+        // DEF-390's by-value road: A BY-VALUE HOLDER PARAMETER'S SLOT, where the store goes through a pointer read out of it: a dereference or an unwrap on the destination's
+        // path (`(<-(self.dst)).oq = v`, `h.ptr.p = q`), or the pointer handed to a storing callee (`setq(self.dst, v)`). A store into the copy isn't one.
+        if ((rk != (raw TY_POINTER())) && (!((un || (hp.count > 0i64) || (call && x.call_pval)) && (raw escape_holder_type(x, rt))))) { pass NIL; }
     }
     for (int64:i in 0i64...refs.count) {
         ViewRef:r = (<-refs)[i];
@@ -2274,8 +2416,10 @@ func:record_flow_of_store = NIL(Escape->:x, ExprId:tgt, ExprId:val) never fails 
     ExprNode:tn = raw ast_expr(x.ast, tgt);
     if (tn.kind == ExprKind.ExprDerefExpr) { t = raw expr_operand(tn); }
     // THE WRITE ITSELF is the mutation summary's business: this path below the
-    // parameter's pointee is written by the body.
-    drop record_mut_of_place(x, t, 0i32);
+    // parameter's pointee is written by the body. The target goes in UNPEELED (DEF-390's by-value road, the whole store, rulings l.36025 item 3):
+    // `record_mut_of_place_u` peels a dereference itself, and a by-value holder parameter's branch reads the store's own as the indirection it is,
+    // so `<-(h.p) = v` writes the slot's `f<p>` as `(<-(h.p)).nk = v` writes `f<p>/f<nk>` (a slice base is the same either way: the operand of a `<-` is a pointer)
+    drop record_mut_of_place(x, tgt, 0i32);
     List<ViewRef>:refs = raw list_init::<ViewRef>(4i64);
     drop collect_view_refs(x, val, raw ESCAPE_DEPTH(), @refs);
     // A PLAIN VALUE STORED THROUGH A POINTER LOCAL (DEF-342, landing 167): the walk
@@ -2734,7 +2878,7 @@ func:rrti_chain = NIL(Escape->:x, int32:origin, int32:ind, bool:old_matrix, List
         // refs as the matcher's targets do. Not for a slice's indirection, whose targets are its views (the matcher's slice arm)
         if ((refs.count > 0i64) && (ik != (raw TY_SLICE())) && (raw rrti_read_target(x, pr, ind))) { drop record_refs_at_target(x, pr, refs, dest); continue; }
         // not a target: the old loop's record into the matrix alone (additive)
-        if (old_matrix) {
+        if (old_matrix || ((pr.kind == (raw REF_PASS())) && (raw escape_holder_type(x, raw exprtypes_get(x.etypes, ExprId{ index: pr.place }))) && (raw escape_type_holds(x, raw exprtypes_get(x.etypes, ExprId{ index: pr.place }), ind, 8i32)))) {   // or a by-value holder parameter's value that holds this pointer, through a copy
             int32:j = raw param_index_of(x, pr.root);
             if (j >= 0i32) { drop record_matrix_at(x, j, pr, refs); }
         }
@@ -4072,7 +4216,14 @@ func:record_mut_of_place_u = NIL(Escape->:x, ExprId:place, int32:sub, bool:wun) 
     if (rk == (raw TY_SLICE())) {
         if (wp == 0i32) { pass NIL; }
     } else {
-        if (rk != (raw TY_POINTER())) { pass NIL; }
+        if (rk != (raw TY_POINTER())) {
+            // DEF-390's by-value road: a write through a pointer read out of a by-value holder parameter is its slot's: the mark `1` where it is one dereference below the
+            // parameter, the whole (0) otherwise (`escape_holder_deep`); the coarse landing asks no path
+            List<int32>:bh = raw list_init::<int32>(4i64);
+            discard(raw path_indirections(x, place, @bh));
+            if ((un || (bh.count > 0i64)) && (raw escape_holder_type(x, rt))) { drop mu_add(x, k, is ((!un) && (bh.count == 1i64)) : (raw path_intern(x, string_concat("1", ""))) : 0i32); }
+            pass NIL;
+        }
     }
     drop mu_add(x, k, wp);
     pass NIL;
@@ -4337,12 +4488,19 @@ func:record_mut_of_call = NIL(Escape->:x, ExprId:call, ExprId:recv, bool:auto_re
             // A SLICE NO PLACE NAMES (DEF-301, landing 159): a call's result, a
             // ternary -- the callee writes the storage its value views.
             if ((!aj_auto) && (raw escape_is_unnamed_slice(x, aj))) { drop record_mut_of_slice_targets(x, aj); }
+            if ((!aj_auto) && (raw escape_is_holder_value(x, aj)) && (!((j < base) && (callee <= 0i32) && (x.imp_id == 0i32)))) {   // DEF-390's by-value road: a by-value holder handed on to a writer, but not a function-valued field's holder: each parameter its value reaches is written, whole
+                List<ViewRef>:hnone = raw list_init::<ViewRef>(1i64);
+                List<int32>:hseen = raw list_init::<int32>(4i64);
+                List<ExprId>:hsrc = raw list_init::<ExprId>(1i64);
+                drop record_refs_into_holder_value(x, aj, aj, @hnone, @hsrc, raw escape_holder_deep(x, callee, j), raw BORROW_FUEL(), @hseen);
+            }
             // A POINTER WITH NO PLACE, of any kind (DEF-591, landing 177d2b4, rows 6 and 8, and 177d2b5, row 4; DEF-643): `growh(raw idh(q))` and `growh(is c : q : q)` recorded nothing, so the caller's `fp(hp)` read freed heap after `growi(hp)` (`zn11i`, `dq1`, `dq15`). Resolved by rule A (`escape_pointer_targets`), a
             // target is written WHOLE where its path ends at the pointer's type or its pointee's (a slice target, here and below, at its elements: `escape_slice_run_sub`). At neither end (a getter's `pass @w.l;`, row 4): a header's own `.ptr` handed to a call that names a builtin or an extern (`intern_get`'s
             // `string_from_bytes`) writes nothing, and so does a pointer neither crossed nor retyped whose pointee type the target can't hold; else a declared struct is written BY FIELD (each field that holds the pointee type), and any other holder, or a crossed or retyped pointer's, WHOLE (its claimed type is no evidence).
             if ((!aj_auto) && ((raw type_kind(x.types, raw exprtypes_get(x.etypes, aj))) == (raw TY_POINTER()))) {
                 List<ViewRef>:ptg = raw list_init::<ViewRef>(4i64);
                 drop escape_pointer_targets(x, aj, @ptg);
+                drop mut_through_byval(x, @ptg, raw exprtypes_get(x.etypes, aj), (first == (0i32 - 2i32)) && (raw escape_call_named_unknown(x, call)) && (raw arg_is_header_ptr(x, aj, true)));   // DEF-390's by-value road: a write through a pointer read out of a by-value holder parameter, with main's exemption below
                 for (int64:pi in 0i64...ptg.count) {
                     if ((raw vr_twin_before(@ptg, pi)) >= 0i64) { continue; }   // DEF-714: a union copy writes what its twin, walked before it, writes
                     drop record_mut_through_indirection(x, ExprId{ index: ptg[pi].place }, true);   // 177d2d R3-4 (DEF-685, a call result or a ternary handing the slot): the slot walked through as `W(@pp, v)`'s is
@@ -7758,6 +7916,16 @@ func:escape_expr = bool(Escape->:x, ExprId:id, int32:depth) never fails {
     if (n.kind == ExprKind.ExprTemplateLiteral) {
         bool:tb = raw escape_children(x, n, d);
         if (tb) { drop escape_mark_lends(x, id); }
+        // DEF-392's template face: THE IMPLICIT `to_string` IS A CALL TO BOTH MATRICES, each item its by-value receiver (`&{ pq }` as `pq.to_string()`)
+        for (int32:ti in 0i32...(raw expr_list_count(n))) {
+            ExprId:itm = ExprId{ index: raw ast_id_at(x.ast, raw expr_list_start(n), ti) };
+            if (!(raw escape_is_holder_value(x, itm))) { continue; }
+            x.imp_cal = raw escape_template_callee(x, itm);
+            x.imp_id = id.index;
+            drop record_dest_refs(x, id, itm, false, 0i32, 0i32, d);
+            drop record_mut_of_call(x, id, itm, false, 0i32, 0i32);
+            x.imp_id = 0i32;
+        }
         pass tb;
     }
 

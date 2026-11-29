@@ -1,0 +1,45 @@
+// expect-exit: 67
+// 2026-11-29 (landing 177d2g, item 1, row 1: a store through a pointer field of a by-value holder, or a whole store through that pointer, enters the
+// callee's summary and lands at the caller; rulings l.36025 item 1, l.36158 item 1, l.36211 item 11). THE SFB PRICE'S V/CALL SHAPE,
+// `npkg/build.npk`'s, A READ THROUGH A BY-VALUE HOLDER WHILE A VIEW IS LIVE: `rd` reads `c.al` through `sv(List<string>:l)`, which hands `l[i].ptr`
+// to `string_from_bytes`, while `g2`'s view of `c.nk` is live for the call; the committed row 1 (`da47b2c15499294a`) and the old tip D5
+// (`4566b6f23b4c8373`) refused it at BORROW-015 (23:51 in this file, 13:51 in the cell), the SFB price of rulings l.36025 item 1: a header's pointer
+// read out of a by-value holder and handed to a builtin that writes nothing was taken as a write of the whole holder. This row keeps main's exemption
+// for that builtin, so the price is lifted. It exits 67 on every road 0-8 at -O0 and -O2 and under the detector, on main (427fa95e) and on every
+// build of the landing's stack. From `nitpick/.internal/d392n-2026-11-29/land/cells/g2/sfb_vc_ok.npk` (sha256 `51826c30fafb15be...`), NPK2G's
+// (`Ailp-team_316`) cell: everything below the `mod:` line is that cell, byte for byte.
+mod:holder_read_sfb_vc_ok;
+error:E5;
+// NPK2G, 2026-11-29. Group SFB, shape V/call: RIGHT. rd reads c.al through sv (a by-value List<string> at string_from_bytes, no write). Main accepts, 67; row 1 refuses BORROW-015 at rd(c, …), the view of c.nk live for the call.
+struct:TS = { string:stage; int64:k; };
+struct:CX = { List<string>:al; List<string>:bl; List<TS>:ts; string:nk; int64:z; };
+struct:SC = { CX->:p; int64:z; };
+func:sv = string(List<string>:l, int64:i) never fails { pass (string_from_bytes(l[i].ptr, l[i].len)); };
+func:nm = string(CX->:c) never fails { pass (string_from_bytes((<-c).nk.ptr, (<-c).nk.len)); };
+func:swf = int64(SC:h) never fails { (<-(h.p)).nk = string_concat("xyz", ""); pass 0i64; };
+func:swd = int64(CX->:p) never fails { (<-p).nk = string_concat("xyz", ""); pass 0i64; };
+func:mk = CX() never fails { CX:c = CX{ al: raw list_init::<string>(2i64), bl: raw list_init::<string>(2i64), ts: raw list_init::<TS>(2i64), nk: string_concat("abc", ""), z: 0i64 }; drop list_push(@c.al, string_concat("de", "")); drop list_push(@c.bl, string_concat("abc", "")); drop list_push(@c.ts, TS{ stage: string_concat("abc", ""), k: 0i64 }); pass c; };
+func:rd = int64(CX->:c, string:s) never fails { discard(raw sv((<-c).al, 0i64)); pass ((s.ptr[0i64]) =>! int64) - 90i64; };
+func:g2 = int64(CX->:c) never fails { pass raw rd(c, string_from_bytes((<-c).nk.ptr, (<-c).nk.len)); };
+func:g = int64(int64:n) never fails { CX:c = raw mk(); pass raw g2(@c); };
+func:f = int64(int64:n) never fails { pass raw g(n); };
+func:main = int32(cstring[]:argv) { exit (((raw f(argv.len)) + 60i64) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

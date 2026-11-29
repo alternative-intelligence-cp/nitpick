@@ -1,0 +1,43 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 20:51
+// 2026-11-29 (landing 177d2g, item 1, row 1: a store through a pointer field of a by-value holder, or a whole store through that pointer, enters the
+// callee's summary and lands at the caller; rulings l.36211 item 3, l.36265 item 2). THE WHOLE STORE THROUGH A HOLDER A CALL MADE, DEF-390's
+// whole-store face: `rd` hands `sw(SP:h) { <-(h.p) = ...; }` the holder `raw mkh(@((<-c).nk))`, where `mkh(string->:q)` passes `SP{ p: q, z: 0i64 }`:
+// the store frees the bytes of `c.nk` while `g2`'s view of them, handed to `rd`, is live, and `rd` reads them after it. CLOSED FACE: on main
+// (427fa95e) it is accepted, and it exits 140 on every road 0-8 at -O0 and -O2, and 97 under the detector; refused from row 1 on. It has no right
+// twin here: its `_ok` cell, the same program with the holder at `c.k2`, is refused with it, DEF-815's price on its whole-store face (rulings
+// l.36246). From `nitpick/.internal/d392n-2026-11-29/land/cells/c/b_mkh.npk` (sha256 `912966083ec2a69d...`), A392W's (`Ailp-team_318`) cell:
+// everything below the `mod:` line is that cell, byte for byte.
+mod:holder_store_b_mkh;
+error:E5;
+// A392W, 2026-11-29. Family B (R1b's unpeeled whole-store target), spelling `mkh`.
+// WRONG: the callee's whole store replaces c.nk and frees its bytes while rd's caller's view s is live; expect 140 (det 97) where accepted.
+struct:CX = { string:nk; string:k2; int64:z; };
+struct:SP = { string->:p; int64:z; };
+struct:SP2 = { string->:p; string->:q; int64:z; };
+func:mkh = SP(string->:q) never fails { pass SP{ p: q, z: 0i64 }; };
+func:sw = int64(SP:h) never fails { <-(h.p) = string_concat("xyz", ""); pass 0i64; };
+func:g2 = int64(CX->:c) never fails { pass raw rd(c, string_from_bytes((<-c).nk.ptr, (<-c).nk.len)); };
+func:rd = int64(CX->:c, string:s) never fails { discard(raw sw(raw mkh(@((<-c).nk)))); pass ((s.ptr[0i64]) =>! int64) - 90i64; };
+func:g = int64(int64:n) never fails { CX:c = CX{ nk: string_concat("abc", ""), k2: string_concat("pq", ""), z: 0i64 }; pass raw g2(@c); };
+func:f = int64(int64:n) never fails { pass raw g(n); };
+func:main = int32(cstring[]:argv) { exit (((raw f(argv.len)) + 60i64) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};
