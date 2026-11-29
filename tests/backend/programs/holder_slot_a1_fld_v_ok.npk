@@ -1,0 +1,59 @@
+// expect-exit: 67
+// 2026-11-29 (landing 177d2g, item 1, row 3: a by-value holder's slot takes the rootless store, the helper-built holder, the write's own path and the
+// callee's copy; rulings l.35248, l.35273). THE RIGHT TWIN OF `tests/analysis/rejection/holder_slot_a1_fld_v.npk` (DEF-390's by-value road): the same
+// program with `g2`'s statements in the safe order, the write before the pointer or view into the old storage is taken. It exits 67 on every road 0-8
+// at -O0 and -O2 and under the detector, on main (427fa95e) and on every build of the landing's stack. From
+// `nitpick/.internal/d392f-2026-11-28/cells/i3/a1_fld_v_ok.npk` (sha256 `e93719271e40a043...`): everything below the `mod:` line is that cell, byte
+// for byte (less its last, empty line).
+mod:holder_slot_a1_fld_v_ok;
+// D392I i_mk3 (2026-11-28): my attack on D. group a1_fld, role v (v by-value, t template, p direct twin), frame S.
+// RIGHT twin: expect accepted, 67 everywhere
+error:E5;
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+struct:HO = { List<int64>:own; int64:z; };
+struct:N = { N->?:nx; HO->:oq; };
+func:repo = int64(HO->:r) never fails { (<-r).own = raw mk(); pass 7i64; };
+func:setq = int64(N->:p, HO->:h) never fails { (<-p).oq = h; pass 0i64; };
+struct:BX = { HO->:b; int64:z; };
+struct:CU = { N->:c; int64:z; };
+struct:CW = { CU:i; int64:z; };
+func:idh = HO->(HO->:h) never fails { pass h; };
+func:fp = int64->(HO->:h) never fails { pass @((<-h).own[0i64]); };
+func:adv = int64(N->->:pc) never fails { <-pc = ((<-(<-pc)).nx) ?? (<-pc); pass 0i64; };
+func:adv2 = int64(CU->:u) never fails { (<-u).c = ((<-((<-u).c)).nx) ?? ((<-u).c); pass 0i64; };
+func:nxt = N->(N->:p) never fails { pass ((<-p).nx) ?? p; };
+func:walkp = HO->(N->:p) never fails { N->:c = p; loop(0i64, 13i64, 1i64) { c = ((<-c).nx) ?? c; } pass (<-c).oq; };
+func:walku = HO->(CU->:u) never fails { N->:c = (<-u).c; loop(0i64, 13i64, 1i64) { c = ((<-c).nx) ?? c; } pass (<-c).oq; };
+func:walkw = HO->(CW->:w) never fails { N->:c = (<-w).i.c; loop(0i64, 13i64, 1i64) { c = ((<-c).nx) ?? c; } pass (<-c).oq; };
+func:walk = HO->(N->:p) never fails { N->:c = p; loop(0i64, 13i64, 1i64) { c = ((<-c).nx) ?? c; } pass (<-c).oq; };
+struct:PQ = { N->:dst; HO->:h; int64:k; };
+impl:PQ:ToString = { func:to_string = string(PQ:self) never fails { (<-(self.dst)).oq = self.h; pass "t"; }; };
+struct:IQ = { N->:dst; HO->:h; int64:k; };
+impl:IQ:Iterator = { assoc:Item = int64; func:next = int64?(IQ->:self) never fails { (<-(self.dst)).oq = self.h; if (self.k >= 1i64) { pass NIL; } self.k = self.k + 1i64; pass self.k; }; };
+struct:PV = { N->:dst; HO->:h; int64:k; };
+func:setv = int64(PV:v) never fails { (<-(v.dst)).oq = v.h; pass 0i64; };
+func:fld = HO->->(N->:p) never fails { pass @((<-p).oq); };
+func:sx = int64(PV:v) never fails { <-(raw fld(v.dst)) = v.h; pass 0i64; };
+func:g2 = int64(HO->:h1, HO->:hq, int64:n) never fails { N:n0 = N{ nx: NIL, oq: h1 }; N:n1 = N{ nx: @n0, oq: h1 }; N:n2 = N{ nx: @n1, oq: h1 }; N:n3 = N{ nx: @n2, oq: h1 }; N:n4 = N{ nx: @n3, oq: h1 }; N:n5 = N{ nx: @n4, oq: h1 }; N:n6 = N{ nx: @n5, oq: h1 }; N:n7 = N{ nx: @n6, oq: h1 }; N:n8 = N{ nx: @n7, oq: h1 }; N:n9 = N{ nx: @n8, oq: h1 }; N:n10 = N{ nx: @n9, oq: h1 }; N:n11 = N{ nx: @n10, oq: h1 }; N:n12 = N{ nx: @n11, oq: h1 }; N:n13 = N{ nx: @n12, oq: h1 }; discard(raw sx(PV{ dst: @n0, h: hq, k: 0i64 })); HO->:hp = raw walkp(@n13); discard(raw repo(hq)); int64->:e = @((<-hp).own[0i64]); pass (<-e) + 6i64; };
+func:g = int64(int64:n) never fails { HO:a = HO{ own: raw mk(), z: 1i64 }; HO:b = HO{ own: raw mk(), z: 1i64 }; pass raw g2(@a, @b, n); };
+func:f = int64(int64:n) never fails { pass raw g(n); };
+func:main = int32(cstring[]:argv) { exit (((raw f(argv.len)) + 60i64) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

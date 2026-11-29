@@ -1,0 +1,73 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 51:590
+// 2026-11-29 (landing 177d2g, item 1, row 3: a by-value holder's slot takes the rootless store, the helper-built holder, the write's own path and the
+// callee's copy; rulings l.34885, l.34975 item 3). A CALLEE THAT STORES THROUGH A CALL'S RESULT OVER ITS BY-VALUE HOLDER'S POINTER, DEF-390's
+// by-value road: `setxc(PX:v) { (<-(raw nxt(v.dst))).oq = v.h; }` over `PX{ dst: @n1, h: hq }`, and the caller reads `n0.oq` (family 1, by an
+// explicit call). CLOSED FACE: on main (427fa95e) and on row 1's build it is accepted, and it exits 236 on every road 0-8 at -O0 and -O2, and 97
+// under the detector; refused from row 3 on. From `nitpick/.internal/d392f-2026-11-28/cells/a392t_all/e_cres_v.npk` (sha256 `0a8e0f65977b5312...`):
+// everything below the `mod:` line is that cell, byte for byte.
+mod:holder_slot_e_cres_v;
+// A392T gen1 (2026-11-28): explicit by-value; store through nxt(v.dst), dst=@n1; caller reads n0.oq.
+// WRONG: expect A refuses; if accepted, 236/97 is a finding
+error:E5;
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+struct:HO = { List<int64>:own; int64:z; };
+struct:N = { N->?:nx; HO->:oq; };
+func:repo = int64(HO->:r) never fails { (<-r).own = raw mk(); pass 7i64; };
+func:setq = int64(N->:p, HO->:h) never fails { (<-p).oq = h; pass 0i64; };
+struct:BX = { HO->:b; int64:z; };
+struct:CU = { N->:c; int64:z; };
+struct:CW = { CU:i; int64:z; };
+func:idh = HO->(HO->:h) never fails { pass h; };
+func:fp = int64->(HO->:h) never fails { pass @((<-h).own[0i64]); };
+func:adv = int64(N->->:pc) never fails { <-pc = ((<-(<-pc)).nx) ?? (<-pc); pass 0i64; };
+func:adv2 = int64(CU->:u) never fails { (<-u).c = ((<-((<-u).c)).nx) ?? ((<-u).c); pass 0i64; };
+func:nxt = N->(N->:p) never fails { pass ((<-p).nx) ?? p; };
+func:walkp = HO->(N->:p) never fails { N->:c = p; loop(0i64, 13i64, 1i64) { c = ((<-c).nx) ?? c; } pass (<-c).oq; };
+func:walku = HO->(CU->:u) never fails { N->:c = (<-u).c; loop(0i64, 13i64, 1i64) { c = ((<-c).nx) ?? c; } pass (<-c).oq; };
+func:walkw = HO->(CW->:w) never fails { N->:c = (<-w).i.c; loop(0i64, 13i64, 1i64) { c = ((<-c).nx) ?? c; } pass (<-c).oq; };
+func:walk = HO->(N->:p) never fails { N->:c = p; loop(0i64, 13i64, 1i64) { c = ((<-c).nx) ?? c; } pass (<-c).oq; };
+struct:PQ = { N->:dst; HO->:h; int64:k; };
+impl:PQ:ToString = { func:to_string = string(PQ:self) never fails { (<-(self.dst)).oq = self.h; pass "t"; }; };
+struct:IQ = { N->:dst; HO->:h; int64:k; };
+impl:IQ:Iterator = { assoc:Item = int64; func:next = int64?(IQ->:self) never fails { (<-(self.dst)).oq = self.h; if (self.k >= 1i64) { pass NIL; } self.k = self.k + 1i64; pass self.k; }; };
+struct:PV = { N->:dst; HO->:h; int64:k; };
+func:setv = int64(PV:v) never fails { (<-(v.dst)).oq = v.h; pass 0i64; };
+func:hlp = int64(N->:d, HO->:h) never fails { PQ:pq = PQ{ dst: d, h: h, k: 0i64 }; string:t = `&{ pq }`; pass 0i64; };
+func:hlv = int64(N->:d, HO->:h) never fails { pass raw setv(PV{ dst: d, h: h, k: 0i64 }); };
+trait:TW = { func:w = int64(Self:self) never fails { pass 1i64; }; };
+struct:PW = { N->:dst; HO->:h; int64:k; };
+impl:PW:TW = { func:w = int64(PW:self) never fails { (<-(self.dst)).oq = self.h; pass 1i64; }; };
+func:gw<T: TW> = int64(T:t) never fails { pass raw t.w(); };
+struct:PD = { N->:dst; HO->:h; int64:k; };
+trait:TD = { func:gd = N->(Self:self) never fails; func:gh = HO->(Self:self) never fails; func:wd = int64(Self:self) never fails { pass raw setq(raw self.gd(), raw self.gh()); }; };
+impl:PD:TD = { func:gd = N->(PD:self) never fails { pass self.dst; }; func:gh = HO->(PD:self) never fails { pass self.h; }; };
+struct:PVT = { PV:v; int64:k; };
+impl:PVT:ToString = { func:to_string = string(PVT:self) never fails { discard(raw setv(self.v)); pass "t"; }; };
+struct:PX = { N->:dst; HO->:h; int64:k; };
+impl:PX:ToString = { func:to_string = string(PX:self) never fails { (<-(raw nxt(self.dst))).oq = self.h; pass "t"; }; };
+func:setxc = int64(PX:v) never fails { (<-(raw nxt(v.dst))).oq = v.h; pass 0i64; };
+func:setxp = int64(N->:p, HO->:h) never fails { (<-(raw nxt(p))).oq = h; pass 0i64; };
+func:g2 = int64(HO->:h1, HO->:hq, int64:n) never fails { N:n0 = N{ nx: NIL, oq: h1 }; N:n1 = N{ nx: @n0, oq: h1 }; N:n2 = N{ nx: @n1, oq: h1 }; N:n3 = N{ nx: @n2, oq: h1 }; N:n4 = N{ nx: @n3, oq: h1 }; N:n5 = N{ nx: @n4, oq: h1 }; N:n6 = N{ nx: @n5, oq: h1 }; N:n7 = N{ nx: @n6, oq: h1 }; N:n8 = N{ nx: @n7, oq: h1 }; N:n9 = N{ nx: @n8, oq: h1 }; N:n10 = N{ nx: @n9, oq: h1 }; N:n11 = N{ nx: @n10, oq: h1 }; N:n12 = N{ nx: @n11, oq: h1 }; N:n13 = N{ nx: @n12, oq: h1 }; discard(raw setxc(PX{ dst: @n1, h: hq, k: 0i64 })); HO->:hp = n0.oq; int64->:e = @((<-hp).own[0i64]); discard(raw repo(hq)); pass (<-e) + 6i64; };
+func:g = int64(int64:n) never fails { HO:a = HO{ own: raw mk(), z: 1i64 }; HO:b = HO{ own: raw mk(), z: 1i64 }; pass raw g2(@a, @b, n); };
+func:f = int64(int64:n) never fails { pass raw g(n); };
+func:main = int32(cstring[]:argv) { exit (((raw f(argv.len)) + 60i64) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};
