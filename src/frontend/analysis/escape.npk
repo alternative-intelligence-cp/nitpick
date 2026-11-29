@@ -2484,6 +2484,23 @@ func:record_flow_of_store = NIL(Escape->:x, ExprId:tgt, ExprId:val) never fails 
 // is still made.
 // `wt` (V, Addendum 28): the type a pointer handed to a storing callee is walked at where it is its type as WRITTEN over a cast, 0 where the walk is typed
 // by the destination itself; a walk at `wt` is the second of two, and walks the indirection itself only for a bare name, leaving a place's to the first.
+// DEF-813: THE POINTER A ROOTLESS PLACE IS REACHED THROUGH, where its root is no pointer itself: a member read off a call's struct result,
+// `(<-((raw f(v)).dst)).oq = h`, `(<-((raw f(v)).h)).own = …`. The innermost pointer the place dereferences, by `<-`, by D-098's member or by an index; none
+// where the place dereferences nothing. The rootless arm below asked `escape_is_pointer_value` of the root alone, a struct here, and recorded neither the
+// store nor the write (`f2_cpz_p`, `f2_cpw_p`: 236 on every road, 97 under the detector, with the pointers handed directly).
+func:escape_deref_root = ExprId(Escape->:x, ExprId:dest) never fails {
+    ExprId:cur = dest;
+    ExprId:best = raw expr_none();
+    for (int32:hop in 0i32...(raw BORROW_FUEL())) {
+        ExprNode:n = raw ast_expr(x.ast, cur);
+        if ((n.kind == ExprKind.ExprCastExpr) || (n.kind == ExprKind.ExprUncheckedCastExpr)) { cur = raw expr_operand(n); continue; }
+        if (n.kind == ExprKind.ExprDerefExpr) { cur = raw expr_operand(n); best = cur; continue; }
+        if ((n.kind != ExprKind.ExprMemberAccessExpr) && (n.kind != ExprKind.ExprIndexExpr)) { pass best; }
+        cur = is (n.kind == ExprKind.ExprIndexExpr) : (raw expr_lhs(n)) : (raw expr_operand(n));
+        if (raw base_is_pointer(x, cur)) { best = cur; }
+    }
+    pass best;
+};
 func:record_refs_through_indirection = NIL(Escape->:x, ExprId:dest, List<ViewRef>->:refs, bool:call, int32:wt) never fails {
     if (raw expr_is_none(dest)) { pass NIL; }
     // WITH NO REFS (DEF-342, landing 167) the walk records the WRITE alone: each
@@ -2495,6 +2512,7 @@ func:record_refs_through_indirection = NIL(Escape->:x, ExprId:dest, List<ViewRef
         // DEF-643's new face (177d2b7): A DESTINATION WITH NO ROOT NAME under its dereferences and casts -- `(<-(is (k > 0i64) : a : b)).lp = v`, a `pick`, a `??`
         // -- stores, or writes alone, into what that pointer value points at: each target its value names (rule A), as V lands a pointer value no place names
         PlaceRoot:sr = raw esc_place_root(x, dest);
+        if ((!sr.exhausted) && (!(raw escape_is_pointer_value(x, sr.id)))) { sr.id = raw escape_deref_root(x, dest); }   // DEF-813
         // (only where the root has no place chain either: `record_refs_into_pointer_value` hands a place chain back to this walk, which would come here again)
         if ((!sr.exhausted) && (raw escape_is_pointer_value(x, sr.id)) && (raw expr_is_none(raw arg_place_chain(x, sr.id)))) {
             // (and only where a target is the caller's storage, one of this function's own POINTER parameters, the face's: a value naming this frame's
