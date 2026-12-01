@@ -170,6 +170,15 @@ pub struct:SymbolTable = {
     // prelude (D-205: the builder's embedded prelude has no `List`, so `src/`
     // cannot yet use one there), where D-239 makes the name unique.
     int32:prelude_scope;   // the scope module 0 (the prelude) collected into; `List<T>` is found there (D-247)
+
+    // DEF-826 (i-b): THE LOOKUP INDEX, (scope, name) to the symbol, so `scope_lookup_local` answers by one probe where it walked the scope's chain
+    // (17,594 declarations in one module of `addr_via_pointer_deep_ok`, walked at every field type the analyses resolve). Open addressing over a
+    // power-of-two table of symbol ids, -1 empty, at most half full, as the intern table's (D-262 section 2); a slot's key is its symbol's own `scope`
+    // and `name`. Kept at the two sites that link a symbol (`symtab_declare`, `symtab_bind_import`), the only writes of a chain's head but a new
+    // scope's 0. Nothing writes a linked symbol's `scope`, `name` or `next`, and a scope never links two symbols of one name (each site looks up
+    // first), so the symbol the index names is the one the walk finds.
+    List<int32>:ix;
+    int32:ix_mask;
 };
 
 pub func:symtab_init = SymbolTable() never fails {
@@ -184,8 +193,10 @@ pub func:symtab_init = SymbolTable() never fails {
         error_decls: raw list_init::<int32>(16i64),
         error_quals: raw list_init::<int32>(16i64),
         error_codes: raw list_init::<int32>(16i64),
-        prelude_scope: 0i32
+        prelude_scope: 0i32,
+        ix: raw list_init::<int32>(256i64), ix_mask: 0i32
     };
+    drop symtab_index_reset(@t, 256i64);
 
     // Index 0 is reserved in BOTH arrays, matching the AST's convention: a zeroed
     // handle is a well-defined absence rather than a silent reference to whatever
@@ -448,16 +459,70 @@ pub func:symtab_get = Symbol(SymbolTable->:t, int32:id) never fails {
 pub func:symtab_count = int32(SymbolTable->:t) never fails { pass (raw symtab_id(t.syms.count)); };
 pub func:symtab_scope_count = int32(SymbolTable->:t) never fails { pass (raw symtab_id(t.scopes.count)); };
 
-// Look a name up in ONE scope, without walking outward.
-pub func:scope_lookup_local = int32(SymbolTable->:t, int32:scope, int32:name) never fails {
-    int32:cur = t.scopes[scope => int64].first;
-    while (cur != 0i32) decreases cur {
-        if (t.syms[cur => int64].name == name) {
-            pass cur;
+// DEF-826 (i-b): THE INDEX, EMPTIED TO A CAPACITY (a power of two, at least 16): every slot -1, as `intern_index_reset`.
+func:symtab_index_reset = NIL(SymbolTable->:t, int64:cap) never fails {
+    int64:c = 16i64;
+    while (c < cap) decreases cap - c { c = c * 2i64; }
+    drop list_clear(@t.ix);   // an int32 list: truncating drops nothing
+    drop list_reserve(@t.ix, c);
+    int64:i = 0i64;
+    while (i < c) decreases c - i { drop list_push(@t.ix, 0i32 - 1i32); i = i + 1i64; }
+    t.ix_mask = (c - 1i64) =>! int32;
+    pass NIL;
+};
+
+// The slot a (scope, name) lives in, or the empty slot it would take: linear probing under the mask, the occupant's own `scope` and `name` compared
+// on every occupied slot met, as `intern_index_slot`. The hash is the pair times 2^64 / phi, its upper half, which every bit of the pair reaches.
+// The table always holds an empty slot (it is grown before it is half full), so a search ends within `mask + 1` probes.
+func:symtab_index_slot = int64(SymbolTable->:t, int32:scope, int32:name) never fails {
+    int64:mask = t.ix_mask => int64;
+    uint64:g = (2654435769u64 << 32u64) | 2135587861u64;   // 0x9E3779B97F4A7C15, spelled by bit ops (TYPE-076)
+    uint64:k = ((((scope => int64) =>! uint64) << 32u64) ^ ((name => int64) =>! uint64)) *% g;
+    int64:slot = ((k >> 32u64) =>! int64) & mask;
+    int64:probes = 0i64;
+    bool:searching = true;
+    while (searching) decreases (mask + 1i64) - probes {
+        int32:e = t.ix[slot];
+        if (e < 0i32) { searching = false; }
+        else {
+            if ((t.syms[e => int64].scope == scope) && (t.syms[e => int64].name == name)) { searching = false; }
+            else { slot = (slot + 1i64) & mask; }
         }
-        cur = t.syms[cur => int64].next;
+        probes = probes + 1i64;
     }
-    pass 0i32;
+    pass slot;
+};
+
+// AT HALF LOAD THE TABLE DOUBLES and every symbol is entered again from `syms`, as the intern table's from `v`: each symbol but the reserved 0 is
+// linked, by one of the two sites, into the chain of the scope its own `scope` names.
+func:symtab_index_grow_if_needed = NIL(SymbolTable->:t) never fails {
+    int64:cap = t.ix.count;
+    if ((t.syms.count * 2i64) <= cap) { pass NIL; }
+    drop symtab_index_reset(t, cap * 2i64);
+    int64:n = t.syms.count;
+    for (int64:i in 1i64...n) {
+        int64:slot = raw symtab_index_slot(t, t.syms[i].scope, t.syms[i].name);
+        t.ix[slot] = i =>! int32;
+    }
+    pass NIL;
+};
+
+// A SYMBOL JUST LINKED enters the index (DEF-826 (i-b)): called by the two linking sites, after the push and the link.
+func:symtab_index_put = NIL(SymbolTable->:t, int32:id) never fails {
+    drop symtab_index_grow_if_needed(t);
+    int64:slot = raw symtab_index_slot(t, t.syms[id => int64].scope, t.syms[id => int64].name);
+    t.ix[slot] = id;
+    pass NIL;
+};
+
+// Look a name up in ONE scope, without walking outward.
+// DEF-826 (i-b): BY THE INDEX, one probe where the scope's chain was walked. The scope's own entry is read first, so a scope that doesn't exist
+// traps here as the walk's first read did, and an empty scope answers 0 as the walk did.
+pub func:scope_lookup_local = int32(SymbolTable->:t, int32:scope, int32:name) never fails {
+    if (t.scopes[scope => int64].first == 0i32) { pass 0i32; }
+    int32:e = t.ix[raw symtab_index_slot(t, scope, name)];
+    if (e < 0i32) { pass 0i32; }
+    pass e;
 };
 
 // Look outward through enclosing scopes, stopping AT the module boundary.
@@ -576,6 +641,7 @@ pub func:symtab_declare = int32(SymbolTable->:t, Ast->:ast, DiagList->:diags,
     Scope:sc = t.scopes[scope => int64];
     sc.first = id;
     t.scopes[scope => int64] = sc;
+    drop symtab_index_put(t, id);   // DEF-826 (i-b)
     pass id;
 };
 
@@ -623,6 +689,7 @@ pub func:symtab_bind_import = int32(SymbolTable->:t, int32:scope, int32:name,
     Scope:sc = t.scopes[scope => int64];
     sc.first = id;
     t.scopes[scope => int64] = sc;
+    drop symtab_index_put(t, id);   // DEF-826 (i-b)
     pass id;
 };
 

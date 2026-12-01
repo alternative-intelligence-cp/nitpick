@@ -196,6 +196,15 @@ pub struct:Alias = {
     List<int32>:m1_site;     // 177d2f's item 7 (F11, rulings l.33185 item 2, l.33248 item 1): THE STACK'S WALK'S GUARD SITES, a table of its own (F6's form,
     List<int32>:m1_party;    // row B's l.29827): only `al0` (main's walk over `esc0`) writes `f.ets`'s, which reach, the emitter and the encoder read
     List<int32>:m1_holder;
+    // DEF-826 (i-a): `type_heap_holds`' ANSWERS, ONCE PER (type, asked type, heap, fuel), on CD's pattern (escape.npk's `th_*`, DEF-716): by type id,
+    // its last entry (-1: none); per entry the asked type, `heap` (1: a `List` was crossed), the fuel, the answer (1: holds) and the type's entry before it.
+    List<int64>:hh_h;
+    List<int32>:hh_r;
+    List<int32>:hh_k;
+    List<int32>:hh_f;
+    List<int32>:hh_a;
+    List<int64>:hh_n;
+    DiagList->:hh_dl;   // the resolver's list the entries were made under: they answer only while `tr.diags` is that list (rulings l.37989 items 3 and 4)
 };
 
 pub func:alias_init = Alias(Ast->:ast, SymbolTable->:tab, TypeTable->:types,
@@ -232,7 +241,9 @@ pub func:alias_init = Alias(Ast->:ast, SymbolTable->:tab, TypeTable->:types,
                 spawn_call: raw expr_none(), skip_lent: false, skip_view: false, judge_only: 0i32,
                 pv_n: 0i64, pv_at: raw span_none(), pv_root: 0i32,
                 uwm: 1i32, uw_seen: false, dmark: 0i64 - 1i64, mo: false, momark: 0i64 - 1i64, m0: false,
-                m1_site: raw list_init::<int32>(4i64), m1_party: raw list_init::<int32>(4i64), m1_holder: raw list_init::<int32>(4i64) };
+                m1_site: raw list_init::<int32>(4i64), m1_party: raw list_init::<int32>(4i64), m1_holder: raw list_init::<int32>(4i64),
+                hh_h: raw list_init::<int64>(64i64), hh_r: raw list_init::<int32>(64i64), hh_k: raw list_init::<int32>(64i64),
+                hh_f: raw list_init::<int32>(64i64), hh_a: raw list_init::<int32>(64i64), hh_n: raw list_init::<int64>(64i64), hh_dl: tr.diags };
 };
 
 // The symbol a declaration (a parameter) made, or 0.
@@ -675,20 +686,61 @@ func:type_heap_holds = bool(Alias->:x, int32:t, int32:r, bool:heap, int32:fuel) 
     int32:k = raw type_kind(x.types, t);
     if (k == (raw TY_POINTER())) { pass false; }
     if (k == (raw TY_ENUM())) { pass (raw enum_has_payload(x.ast, x.types, t)); }
-    if (raw type_is_list(x.tr, t)) { pass (raw type_heap_holds(x, raw list_elem_type(x.tr, t), r, true, fuel - 1i32)); }
-    if (k == (raw TY_STRUCT())) {
-        int32:sdi = raw type_decl(x.types, t);
-        if ((sdi <= 0i32) || (sdi >= (raw ast_decl_count(x.ast)))) { pass true; }
-        DeclNode:d = raw ast_decl(x.ast, DeclId{ index: sdi });
-        for (int32:mi in 0i32...(raw item_member_count(x.ast, d))) {
-            DeclNode:m = raw ast_decl(x.ast, raw item_member(x.ast, d, mi));
-            if (m.kind != DeclKind.DeclFieldDecl) { continue; }
-            if (raw type_heap_holds(x, raw struct_member_type(x.tr, t, m, 0i32), r, heap, fuel - 1i32)) { pass true; }   // each field's type once, at the struct's home (an unresolved one is `type_open`'s YES)
-        }
-        pass false;
+    // DEF-826 (i-a): A `List`, A STRUCT OR AN ELEMENT KIND'S ANSWER ONCE PER (t, r, heap, fuel), held in the Alias on CD's pattern (escape.npk's
+    // `escape_type_holds`, DEF-716). `check_pointer_targets` asks it of about stores^2 targets (item 7's step T1, DEF-681's load reading), and each
+    // ask re-resolved every field's type. Exact for the reasons CD is (W55's step 6, rulings l.37989 item 2): what it reads is fixed while the
+    // analyses ask it (a type's kind, element and declaration, the AST, the symbol table; `escape_type_open` reads a type's kind, the same under
+    // `esc` and `esc0`), and a resolve's own writes repeat (`inst_record` keeps one of each, an interned type is found again, `diaglist_push` drops a
+    // repeat anywhere in its list). So a hit is a no-op only into the list the entry's own resolve reported into: an entry answers only while
+    // `tr.diags` is that list, and the memo is emptied when it isn't (l.37989 items 3 and 4; main never assigns `tr.diags`).
+    if (x.hh_dl != x.tr.diags) { drop alias_hh_empty(x); }
+    int64:ti = t => int64;
+    for (int64:g in x.hh_h.count...(ti + 1i64)) { drop list_push(@x.hh_h, 0i64 - 1i64); }
+    int32:hk = is (heap) : 1i32 : 0i32;
+    int64:c = x.hh_h[ti];
+    while (c >= 0i64) decreases c + 1i64 {   // an entry's link is to an older one
+        if ((x.hh_r[c] == r) && (x.hh_k[c] == hk) && (x.hh_f[c] == fuel)) { pass (x.hh_a[c] != 0i32); }
+        c = x.hh_n[c];
     }
-    if (raw type_kind_has_elem(k)) { pass (raw type_heap_holds(x, raw type_elem(x.types, t), r, heap, fuel - 1i32)); }
-    pass false;
+    bool:a = false;
+    if (raw type_is_list(x.tr, t)) { a = raw type_heap_holds(x, raw list_elem_type(x.tr, t), r, true, fuel - 1i32); }
+    else {
+        if (k == (raw TY_STRUCT())) {
+            int32:sdi = raw type_decl(x.types, t);
+            if ((sdi <= 0i32) || (sdi >= (raw ast_decl_count(x.ast)))) { a = true; }
+            else {
+                DeclNode:d = raw ast_decl(x.ast, DeclId{ index: sdi });
+                for (int32:mi in 0i32...(raw item_member_count(x.ast, d))) {
+                    DeclNode:m = raw ast_decl(x.ast, raw item_member(x.ast, d, mi));
+                    if (m.kind != DeclKind.DeclFieldDecl) { continue; }
+                    if (raw type_heap_holds(x, raw struct_member_type(x.tr, t, m, 0i32), r, heap, fuel - 1i32)) { a = true; break; }   // each field's type once, at the struct's home (an unresolved one is `type_open`'s YES)
+                }
+            }
+        }
+        else {
+            if (raw type_kind_has_elem(k)) { a = raw type_heap_holds(x, raw type_elem(x.types, t), r, heap, fuel - 1i32); }
+        }
+    }
+    drop list_push(@x.hh_r, r);
+    drop list_push(@x.hh_k, hk);
+    drop list_push(@x.hh_f, fuel);
+    drop list_push(@x.hh_a, is (a) : 1i32 : 0i32);
+    drop list_push(@x.hh_n, x.hh_h[ti]);
+    x.hh_h[ti] = x.hh_r.count - 1i64;
+    pass a;
+};
+
+// DEF-826 (i-a): THE MEMO EMPTIED, for a resolver whose list is no longer the one its entries were made under (row B's walk 2 swaps it, rulings
+// l.37989 item 3). In main `tr.diags` is never assigned, so this runs nowhere there.
+func:alias_hh_empty = NIL(Alias->:x) never fails {
+    drop list_clear(@x.hh_h);   // int lists: truncating drops nothing
+    drop list_clear(@x.hh_r);
+    drop list_clear(@x.hh_k);
+    drop list_clear(@x.hh_f);
+    drop list_clear(@x.hh_a);
+    drop list_clear(@x.hh_n);
+    x.hh_dl = x.tr.diags;
+    pass NIL;
 };
 
 // DOES A TYPE HOLD A POINTER THAT MAY REACH INTO A `List`'S ELEMENTS (DEF-307,
