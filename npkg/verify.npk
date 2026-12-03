@@ -712,6 +712,122 @@ func:counted_trap_codes = List<string>() never fails {
     pass codes;
 };
 
+// THE LABEL A LINE OF CODE OPENS: the harness's
+// `^([A-Za-z$._][\w$.-]*|"[^"\n]*"):`, its group (a quoted label keeps its
+// quotes), or "" when the line opens none (rulings l.41492).
+func:ir_label_of = string(string:line) never fails {
+    if (line.len == 0i64) { pass ""; }
+    uint8:c0 = line.ptr[0i64];
+    if (c0 == 34u8) {   // "
+        int64:q = raw text_find_byte(line, 34u8, 1i64);
+        if (q < 0i64) { pass ""; }
+        if ((q + 1i64) >= line.len) { pass ""; }
+        if (line.ptr[q + 1i64] != 58u8) { pass ""; }   // :
+        pass (raw text_slice(line, 0i64, q + 1i64));
+    }
+    bool:lead = ((c0 >= 65u8) && (c0 <= 90u8)) || ((c0 >= 97u8) && (c0 <= 122u8)) || (c0 == 36u8) || (c0 == 46u8) || (c0 == 95u8);
+    if (!lead) { pass ""; }
+    int64:e = 1i64;
+    while (e < line.len) decreases line.len - e {
+        uint8:c = line.ptr[e];
+        bool:w = ((c >= 65u8) && (c <= 90u8)) || ((c >= 97u8) && (c <= 122u8)) || ((c >= 48u8) && (c <= 57u8))
+                 || (c == 36u8) || (c == 46u8) || (c == 95u8) || (c == 45u8);
+        if (!w) { break; }
+        e = e + 1i64;
+    }
+    if (e >= line.len) { pass ""; }
+    if (line.ptr[e] != 58u8) { pass ""; }
+    pass (raw text_slice(line, 0i64, e));
+};
+
+// `lab` is `stem` and one or more digits, and nothing else: the harness's
+// `^ct\.ovf\d+$` over a label, and `^ct\.next\d+:` over a line.
+func:label_numbered = bool(string:lab, string:stem) never fails {
+    if (lab.len <= stem.len) { pass false; }
+    if (!(raw text_starts_with(lab, stem))) { pass false; }
+    for (int64:i in stem.len...lab.len) {
+        if (!(raw text_is_digit(lab.ptr[i]))) { pass false; }
+    }
+    pass true;
+};
+
+// ONE `ct.ovf` BLOCK, CLOSED: one trap of `code`, then `unreachable`, or the
+// harness's failure text, word for word.
+func:ct_block_close = NIL(List<string>->:fl, string:name, string:lab, int64:held, string:code, string:last) never fails {
+    if ((held == 1i64) && (raw text_eq(last, "unreachable"))) { pass NIL; }
+    string:m = string_concat(name, ": the counted step's block `");
+    m = string_concat(m, lab);
+    m = string_concat(m, "` holds ");
+    m = string_concat(m, int_to_string(held));
+    m = string_concat(m, " ");
+    m = string_concat(m, code);
+    m = string_concat(m, " traps and ends `");
+    m = string_concat(m, last);
+    m = string_concat(m, "` -- one trap, then `unreachable` (rulings l.40463)");
+    drop strlist_push(fl, move(m));
+    pass NIL;
+};
+
+// THE COUNTED STEP'S GUARD (rulings l.40463, l.41492; l.38258, D-068,
+// D-305): a counted loop's step is checked in a `ct.ovf` block of its own --
+// the chain reset, one `npk_trap(i32 -4110)` (IntOverflow's identity, which a
+// `failsafe` arm reads, D-210), then `unreachable` -- and that guard has no
+// manifest row, so it is never elided (D-068: every check exists in every
+// build, and `--verify` decides only its elision; D-305's stack check is
+// rowless too). The emitter's own label counts it exactly: each `ct.ovf`
+// block holds one trap of `code` and ends `unreachable`, and the `ct.ovf`
+// blocks equal the `ct.next` labels (one of each per counted head). A block
+// runs from its label to the next label, a line opening `}`, or the text's
+// end. The blocks are returned, for the traps by group; the failures go to
+// `fl`. The harness's rule, byte for byte, over the same code-only text.
+func:ct_step_blocks = int64(List<string>->:fl, string:ir, string:name, string:code) never fails {
+    List<string>:lines = raw text_lines(ir);
+    string:needle = string_concat("@npk_trap(i32 ", code);
+    needle = string_concat(needle, ")");
+    int64:blocks = 0i64;
+    int64:nexts = 0i64;
+    bool:inside = false;
+    string:lab = "";
+    int64:held = 0i64;
+    string:last = "";
+    for (int64:i in 0i64...lines.count) {
+        string:line = raw strlist_view(lines, i);
+        string:l = raw ir_label_of(line);
+        if ((l.len > 0i64) || (raw text_starts_with(line, "}"))) {
+            if (inside) {
+                blocks = blocks + 1i64;
+                drop ct_block_close(fl, name, lab, held, code, last);
+            }
+            inside = (l.len > 0i64) && (raw label_numbered(l, "ct.ovf"));
+            if (inside) {
+                lab = raw text_copy(l);
+                held = 0i64;
+                last = "";
+            }
+            if ((l.len > 0i64) && (raw label_numbered(l, "ct.next"))) { nexts = nexts + 1i64; }
+            continue;
+        }
+        if (!inside) { continue; }
+        string:t = raw text_trim(line);
+        if (t.len == 0i64) { continue; }
+        if (raw text_contains(t, needle)) { held = held + 1i64; }
+        last = raw text_copy(t);
+    }
+    if (inside) {   // the harness's closing `}` after the last line
+        blocks = blocks + 1i64;
+        drop ct_block_close(fl, name, lab, held, code, last);
+    }
+    if (blocks != nexts) {
+        string:m = string_concat(name, ": the verified IR holds ");
+        m = string_concat(m, int_to_string(blocks));
+        m = string_concat(m, " `ct.ovf` blocks for ");
+        m = string_concat(m, int_to_string(nexts));
+        m = string_concat(m, " `ct.next` labels -- one of each per counted head (rulings l.40463)");
+        drop strlist_push(fl, move(m));
+    }
+    pass blocks;
+};
+
 // An `llvm.assume` per elided GUARD (a discharged row's traps), a trap per
 // retained GROUP of each guarded kind (P-12, L-13): the manifest is an
 // inventory of guards.
@@ -881,6 +997,11 @@ pub func:elided_ir_checks = List<string>(List<VRow>:rows, string:ir_text, string
         m = string_concat(m, " elided guards (the discharged rows' traps)");
         drop list_push(@fl, move(m));
     }
+    // THE COUNTED STEP'S GUARD (rulings l.40463, l.41492): its blocks are
+    // checked here, and the traps below of its code are the retained overflow
+    // rows' traps plus one per block.
+    string:ct_trap = raw trap_of_kind("overflow");
+    int64:ct_blocks = raw ct_step_blocks(@fl, ir, name, ct_trap);
     List<string>:codes = raw counted_trap_codes();
     for (int64:ci in 0i64...codes.count) {
         string:code2 = raw strlist_view(codes, ci);
@@ -891,7 +1012,9 @@ pub func:elided_ir_checks = List<string>(List<VRow>:rows, string:ir_text, string
         string:needle = string_concat("@npk_trap(i32 ", code2);
         needle = string_concat(needle, ")");
         int64:traps = raw count_of(ir, needle);
-        if (traps != left) {
+        int64:step = 0i64;
+        if (raw text_eq(code2, ct_trap)) { step = ct_blocks; }
+        if (traps != (left + step)) {
             string:m1 = string_concat(name, ": the verified IR holds ");
             m1 = string_concat(m1, int_to_string(traps));
             m1 = string_concat(m1, " ");
@@ -901,6 +1024,11 @@ pub func:elided_ir_checks = List<string>(List<VRow>:rows, string:ir_text, string
             m1 = string_concat(m1, " retained (");
             m1 = string_concat(m1, raw kinds_of_trap(code2));
             m1 = string_concat(m1, " rows by group)");
+            if (step != 0i64) {
+                m1 = string_concat(m1, " and ");
+                m1 = string_concat(m1, int_to_string(step));
+                m1 = string_concat(m1, " `ct.ovf` blocks (the counted step's rowless guard)");
+            }
             drop list_push(@fl, move(m1));
         }
     }
