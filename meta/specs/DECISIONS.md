@@ -20854,8 +20854,9 @@ exactly Nikola's kind of code.
 > **Note (2026-12-01, 1.6.1e landing 177d2h2 — D-378; rulings l.38709 items 1 and 2):** (2)'s "within its first
 > measure's value of trips" is one short. The fault is in that sentence's wording only: no check, row or test counts on
 > it. The check runs at the loop's head each time the condition holds, and it refuses a measure below zero or not
-> smaller than at the previous trip, so a measure of zero passes. A first measure m therefore allows m + 1 entries of
-> the body, at m, m − 1, …, 0: the trip at measure 0 enters the body, and the next visit to the head traps. A loop that
+> smaller than at the previous trip, so a measure of zero passes. A first measure m therefore allows at most m + 1
+> entries of the body: falling by one a trip, at m, m − 1, …, 0. The trip at measure 0 enters the body, and if the
+> condition still holds at the next visit to the head, that visit traps. A loop that
 > would spin forever stops within one trip more than its first measure's value. A first measure below zero traps at the
 > first visit. Measured at -O0 and -O2 on landing 177d2h2's compiler, and the same on main before it:
 > `tests/backend/programs/dz_count.npk` (a first measure of 3: four entries, no trap), `dz_k4.npk` (the fourth entry is
@@ -21995,8 +21996,9 @@ record with their reasons.
 > **Note (2026-12-01, D-378):** refined by D-378, and this decision stands. There is no `capped N` clause. Two questions
 > are kept apart. What defends a cap's number: its source is stated (a structure's size or capacity, a format's limit, a
 > proven numeric bound, a retry count a requirement sets), so a correct run on valid input never needs more trips, or
-> the requirement says to stop there. The cap carries that reason on the line above the loop's head, as `unbounded` does
-> here. What the program does at the cap: where a correct program can reach it (bad input, contention, retries used up),
+> the requirement says to stop there. The cap carries that reason in a comment whose last line is directly above the
+> loop's head, as `unbounded` does here. What the program does at the cap: where a correct program can reach it (bad
+> input, contention, retries used up),
 > the cap is in the condition or a `break` and the code handles reaching it, with an error returned by `fail` or with a
 > named refusal; a trapping countdown is right only where nothing but a broken invariant of the program itself can reach
 > the cap. A number a correct run on valid input could need more of, with nothing stated, is still the number nobody can
@@ -24543,24 +24545,29 @@ verbatim by `top_6`; management's record, 2026-12-01 01:07:42 EST):
    walk, each entry queued once. `src/prelude/prelude.npk:344` counts `20i64 - dn` on the shortest-round-trip digits,
    bounded by numeric analysis (a flt64's shortest round-trip decimal has at most 17 significant digits, C's
    `DBL_DECIMAL_DIG`). Its stop at the cap is silent, though: the body clears the loop's flag at 20 digits, so the
-   digits end there and the measure never traps, where item 3 (b) says a cap that only a bug can reach should trap. That
-   is DEF-838, open (rulings l.38874 item 3). `npkg/elf.npk:233` counts `5i64 - n` on the bytes of a frame size's
+   digits end there, nothing handles reaching the cap, and the measure never traps. That is neither of item 3 (b)'s
+   forms; since only a bug can reach this cap, it should be the countdown that traps, as this item says above. That is
+   DEF-838, open (rulings l.38874 item 3). `npkg/elf.npk:233` counts `5i64 - n` on the bytes of a frame size's
    ULEB128, up to npkg's own limit of five bytes (35 bits) for a frame size: a value that ends on the fifth byte is
    read, and a fifth byte that still has its continuation bit is `fail EElf`, in the loop's body.
    `src/driver/pipeline.npk:733` counts down from `LOCK_ROUNDS`, the round budget of the lock-level analysis's fixed
    point: the loop leaves by `break` at the budget, and the code after the loop refuses the program with `LOCK_INTERNAL`
    (`locks_unsettled`). That one is cited as a round budget that fails closed, not as a defended cap. By this item's own
-   test its number is not defended: no reason is written beside it, and `ESCAPE_ROUNDS`, the same shape with the same
+   test its number is not defended: no source for its 64 is stated, at `LOCK_ROUNDS`'s definition
+   (`src/frontend/analysis/locks.npk:85`) or in the comment above the loop's head, which names only the budget and its
+   refusal; and `ESCAPE_ROUNDS`, the same shape with the same
    number, is passed on purpose by a correct program, the 72-link chain of `tests/analysis/rejection/unsettled.npk`,
    which the compiler refuses rather than report part of an answer. What makes a round budget acceptable is that it
    fails closed and says so, as D-321's Alive2 budget does. Whether the round budgets take a real measure or a reason
    line is the D-316 re-sort's question (rulings l.38138 item 6 (a)).
-3. **The form.** (a) The reason is a comment on the line or lines directly above the loop's head, naming where the
+3. **The form.** (a) The reason is a comment of one line or more whose last line is directly above the loop's
+   head, naming where the
    number comes from, as D-316's `unbounded` reasons are. No compiler checks it today; the cap-reason check queued at
    rulings l.38138 item 6 (c) checks that it is there. The number may be a size the program holds, a named constant, a
    `pure never fails` query (D-304 (1), through D-221 and `NITPICK-TYPE-060`) or a literal whose reason line names its
-   source. (b) Local recovery comes first: where a correct program can reach the cap (a data-dependent walk, a parse, a
-   retry), the cap is in the condition or a `break`, and the code handles reaching it, with an error returned by `fail`
+   source. (b) Local recovery comes first: where a correct program can reach the cap (bad input, contention, retries
+   used up), the cap is in the condition or a `break`, and the code handles reaching it, with an error returned by
+   `fail`
    (`npkg/elf.npk:233` is the model; its `fail` is in the loop's body) or with a named refusal after the loop
    (`src/driver/pipeline.npk:733`'s `LOCK_INTERNAL`). A cap in the condition or a `break` doesn't replace the clause:
    the `while` still states its `decreases` (D-304 (4)), as `npkg/elf.npk:233` does. A trapping cap, a countdown in the
@@ -24577,5 +24584,6 @@ ruling (rulings l.38138).
 **The wording.** Of this entry and of D-377: wording read by Sol, Codex, 2026-12-01, and ruled item by item by
 management_103 (rulings l.38709, and l.38874 on the first round of these words), with three corrections from
 management's own measurements and reading of the code: a first measure m allows m + 1 trips, not m; "defended" is the
-two questions of item 2; and `LOCK_ROUNDS` is a round budget that fails closed, not a defended cap. Nothing either entry
-decides moved.
+two questions of item 2; and `LOCK_ROUNDS` is a round budget that fails closed, not a defended cap. A second wording
+read of these words, by Muse Wonder (Meta), via Muse Code, 2026-12-01, was ruled at rulings l.38943. Nothing either
+entry decides moved.

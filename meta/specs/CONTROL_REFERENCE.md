@@ -208,23 +208,30 @@ loop takes another real measure, or `unbounded` with its reason on the line
 above (D-316).
 
 **A cap on a loop's trips (D-316, D-378).** A countdown measure that tracks no
-progress toward the loop's normal exit is a cap: a first measure m allows m + 1
-trips, and the next visit to the loop's head traps. Write one only when the
+progress toward the loop's normal exit is a cap: a first measure m allows at
+most m + 1 trips (m + 1 when it falls by one a trip), and a loop whose
+condition still holds after them traps at its next visit to the head. Write one
+only when the
 number is defended, that is, when its source is stated (a structure's size or
 capacity, a format's limit, a proven numeric bound, a retry count a requirement
 sets), so a correct run on valid input never needs more trips, or the
-requirement says to stop there. Put the reason in a comment on the line above
-the loop's head. A number a correct run on valid input could need more of, with
+requirement says to stop there. Put the reason in a comment of one line or more
+whose last line is directly above the loop's head. A number a correct run on
+valid input could need more of, with
 nothing stated, is a guess: write a real measure, or `unbounded` with its
-reason. There is no `capped N` clause. What the program does at the cap depends
+reason. A fixed point's round budget whose end refuses the program by name, as
+`LOCK_ROUNDS` does, is neither: D-378 (2) accepts it because it fails closed
+and says so, not as a defended cap, and whether it takes a real measure or a
+reason line is still open. There is no `capped N` clause. What the program does
+at the cap depends
 on who can reach it. Two forms:
 
 - **Local recovery first.** Where a correct program can reach the cap (bad
   input, contention, retries used up), the cap is in the condition or a
   `break`, the `while` still states its `decreases`, and the code handles
   reaching it: an error the function returns (`npkg/elf.npk`'s ULEB128 read is
-  the model), or a named refusal (`src/driver/pipeline.npk`'s `LOCK_ROUNDS`, a
-  round budget that fails closed, which is no defended cap):
+  the model), or a named refusal after the loop (`src/driver/pipeline.npk`'s
+  `LOCK_INTERNAL` at the end of its round budget):
 
 ```nitpick
 int32:tries = 0i32;
