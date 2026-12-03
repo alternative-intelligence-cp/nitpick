@@ -4661,12 +4661,16 @@ func:walk_loop = NIL(Encoder->:e, StmtId:sid, VerifyId:inv, StmtId:body, ExprId:
     // binding's fresh version at its `last` -- the final head visit's value
     // (D-329; DEF-830) -- or at `lo` when the range is empty (`ite (<= lo
     // last) last lo`).
+    // ONLY AFTER A LOOP NOTHING `break`s OUT OF (VERIFICATION_REFERENCE §4's
+    // own words; DEF-834): a `break` leaves with a body value, and at DEF-828's
+    // edge the exit facts have no int64 value -- a `break` reaches the code
+    // they made unsat.
     if (ctr.kind == 2i32) {
         Term:x = raw dollar_fresh(e);
         e.dollars[dollar] = raw term_copy(x);
-        drop push_dollar_exit(e, ctr, x);
+        if (no_break) { drop push_dollar_exit(e, ctr, x); }
     }
-    if ((ctr.kind == 1i32) && ctr.ranged) {
+    if ((ctr.kind == 1i32) && ctr.ranged && no_break) {
         int64:bi2 = raw bind_find(e, ctr.name);
         if (bi2 >= 0i64) {
             Term:iv2 = raw bind_term(e, bi2);
