@@ -4401,13 +4401,22 @@ func:push_dollar_range = NIL(Encoder->:e, Counter:c, Term:d) never fails {
 // THE COUNTER AFTER THE LOOP (L-11): past the limit -- by less than a numeral
 // step -- and past the start, under the direction; the residue class again.
 // A zero-iteration loop (`start == limit`) exits with the start, which
-// satisfies every one of these.
+// satisfies every one of these. AN ASCENDING LOOP WHOSE START IS NOT BELOW
+// ITS LIMIT RUNS NO TRIP AND EXITS WITH THE START (DEF-829): only `till` is
+// one -- it ascends from 0 whatever its limit (D-022's table; the emitter's
+// `ascb = "1"`) -- and `x < limit + s` is false of it, so the ascending
+// facts hold under `start < limit`, and `x = start` otherwise.
 func:push_dollar_exit = NIL(Encoder->:e, Counter:c, Term:x) never fails {
     if (!(x.ok && c.start.ok && c.bound.ok && c.asc.ok)) { pass NIL; }
     Term:nasc = raw term_not(c.asc);
+    Term:ran = raw term_app2("<", c.start, c.bound, true);
+    Term:asc0 = raw term_app2("and", c.asc, raw term_not(ran), true);
+    Term:h0 = raw term_app2("=>", asc0, raw term_app2("=", x, c.start, true), true);
+    drop hyp_push(e, h0.text, h0.syms);
+    Term:ascr = raw term_app2("and", c.asc, ran, true);
     Term:up = raw term_app2("and", raw term_app2(">=", x, c.bound, true), raw term_app2(">=", x, c.start, true), true);
     Term:down = raw term_app2("and", raw term_app2("<=", x, c.bound, true), raw term_app2("<=", x, c.start, true), true);
-    Term:h1 = raw term_app2("=>", c.asc, up, true);
+    Term:h1 = raw term_app2("=>", ascr, up, true);
     Term:h2 = raw term_app2("=>", nasc, down, true);
     drop hyp_push(e, h1.text, h1.syms);
     drop hyp_push(e, h2.text, h2.syms);
@@ -4417,7 +4426,7 @@ func:push_dollar_exit = NIL(Encoder->:e, Counter:c, Term:x) never fails {
         Term:ld = raw term_app2(">", x, raw term_app2("-", c.bound, s, false), true);
         Term:ru = raw term_app2("=", raw term_app2("mod", raw term_app2("-", x, c.start, false), s, false), raw term_lit("0", false), true);
         Term:rd = raw term_app2("=", raw term_app2("mod", raw term_app2("-", c.start, x, false), s, false), raw term_lit("0", false), true);
-        Term:h3 = raw term_app2("=>", c.asc, raw term_app2("and", lu, ru, true), true);
+        Term:h3 = raw term_app2("=>", ascr, raw term_app2("and", lu, ru, true), true);
         Term:h4 = raw term_app2("=>", nasc, raw term_app2("and", ld, rd, true), true);
         drop hyp_push(e, h3.text, h3.syms);
         drop hyp_push(e, h4.text, h4.syms);
@@ -6866,7 +6875,10 @@ func:walk_k_loop_stmt = NIL(Encoder->:e, StmtId:sid, StmtNode:s) never fails {
     ctr.start = raw term_capture(e, i64t, st);
     ctr.bound = raw term_capture(e, i64t, li);
     ctr.step = raw term_capture(e, i64t, sp);
-    if (ctr.start.ok && ctr.bound.ok) { ctr.asc = raw term_app2("<", ctr.start, ctr.bound, true); }
+    // `till` NEVER INFERS (DEF-829; D-022's table, DEF-130): it ascends from 0, so its direction is
+    // true, never `0 < limit` -- the emitter's `ascb` is the constant 1 for it.
+    if (s.kind == StmtKind.StmtTillStmt) { ctr.asc = raw term_lit("true", true); }
+    else { if (ctr.start.ok && ctr.bound.ok) { ctr.asc = raw term_app2("<", ctr.start, ctr.bound, true); } }
     StepLit:sl = raw counted_step_literal(e.ast, s);
     if (sl.is_lit) {
         if (argc >= 1i32) {
