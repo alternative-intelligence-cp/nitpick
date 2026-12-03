@@ -7160,8 +7160,19 @@ func:walk_k_continue_stmt = NIL(Encoder->:e, StmtId:sid, StmtNode:s) never fails
         int32:cnc = raw invariant_clauses(e, civ);
         if (cnc > 0i32) {
             // THE HEAD SEES THE INCREMENTED COUNTER (L-11, L-12): a
-            // `continue` re-enters at the increment.
+            // `continue` re-enters at the increment. THE ADVANCE IS THIS
+            // ROW'S ALONE (DEF-832): the code after an `if (c) { continue; }`
+            // runs with the counter unmoved, and `e.dollars` is no binding
+            // `snapshot`/`restore` carries -- so `$`'s entry and the binding's
+            // version are kept here and put back once the row is recorded.
             int32:ck = e.loop_ckind[fr];
+            int64:kd = e.loop_cdollar[fr];
+            Term:keep_d = raw term_none();
+            if ((kd >= 0i64) && (kd < e.dollars.count)) { keep_d = raw term_copy(e.dollars[kd]); }
+            int64:kb = 0i64 - 1i64;
+            if (ck == 1i32) { kb = raw bind_find(e, e.loop_cname[fr]); }
+            int32:keep_s = 0i32 - 1i32;
+            if (kb >= 0i64) { keep_s = e.binds[kb].sym; }
             if (ck != 0i32) {
                 drop counter_advance(e, ck, e.loop_cname[fr], raw term_copy(e.loop_cstep[fr]),
                                      raw term_copy(e.loop_casc[fr]), e.loop_cdollar[fr], raw term_copy(e.loop_cbound[fr]));
@@ -7180,6 +7191,8 @@ func:walk_k_continue_stmt = NIL(Encoder->:e, StmtId:sid, StmtNode:s) never fails
                 drop record_at(e, raw OK_INVARIANT(), "", cnone, raw SITE_STMT(), sid.index, s.span, false,
                                raw ROLE_GUARD(), e.loop_sids[fr], cnc);
             }
+            if (keep_d.ok) { e.dollars[kd] = move(keep_d); }
+            if (kb >= 0i64) { e.binds[kb].sym = keep_s; }
         }
     }
     pass NIL;
