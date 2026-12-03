@@ -1,0 +1,103 @@
+// expect-error: NITPICK-TYPE-117
+// expect-error-at: 48:5
+// expect-error: NITPICK-TYPE-117
+// expect-error-at: 55:5
+// expect-error: NITPICK-TYPE-117
+// expect-error-at: 62:5
+// expect-error: NITPICK-TYPE-117
+// expect-error-at: 68:5
+// expect-error: NITPICK-TYPE-117
+// expect-error-at: 75:5
+// expect-error: NITPICK-TYPE-117
+// expect-error-at: 81:5
+//
+// DEF-827 (1.6.1e, landing 177d2h2; D-377): A `for` OVER AN `Iterator` IS
+// REFUSED, NITPICK-TYPE-117 at the `for`, whatever reaches it. Until this
+// landing D-166's fourth form stated no clause, had no run-time check and no
+// `terminate` row, and could spin forever (`forever`, `body_writes`), while
+// the checker called every `for` bounded by construction. A `for` walks a
+// range, a slice or an array; an `Iterator` is walked by `while`, naming the
+// iterator's own `pure` count as its `decreases` (D-377's convention), or
+// `unbounded` with its reason where it has no count. A finite one is refused
+// too (`finite`; its `while` twin is tests/backend/programs/
+// for_iterator_while_twin.npk, exit 6), and so is one through a pointer. The
+// refusal comes first, so the rules this form alone reached say nothing: in a
+// `pure` body DEF-396's TYPE-061 for the implicit `next`, and over a field
+// inside manual storage DEF-484's TYPE-097 for its address.
+mod:for_iterator_refused;
+error:E9;
+struct:Repeat = { int32:value; };
+impl:Repeat:Iterator = {
+    assoc:Item = int32;
+    func:next = int32?(Repeat->:self) never fails { pass self.value; };
+};
+struct:Count = { int32:n; };
+impl:Count:Iterator = {
+    assoc:Item = int32;
+    func:next = int32?(Count->:self) never fails {
+        if (self.n >= 3i32) { pass NIL; }
+        self.n = self.n + 1i32;
+        pass self.n;
+    };
+};
+struct:HI = { Count:it; };
+// `Repeat`'s `next` never answers NIL: this ran forever
+func:forever = int64() never fails {
+    Repeat:r = Repeat{ value: 3i32 };
+    int64:seen = 0i64;
+    for (int32:i in r) { seen +%= 1i64; }   // site
+    pass seen;
+};
+// the body resets the iterator it walks: this ran forever too
+func:body_writes = int64() never fails {
+    Count:c = Count{ n: 0i32 };
+    int64:seen = 0i64;
+    for (int32:v in c) { c.n = 0i32; seen +%= 1i64; }   // site
+    pass seen;
+};
+// a finite one: 1 + 2 + 3
+func:finite = int32() never fails {
+    Count:c = Count{ n: 0i32 };
+    int32:s = 0i32;
+    for (int32:v in c) { s = s + v; }   // site
+    pass s;
+};
+// through a pointer: the emitter's other road to `emit_for_iterator`
+func:through_pointer = int32(Count->:p) never fails {
+    int32:s = 0i32;
+    for (int32:v in p) { s = s + v; }   // site
+    pass s;
+};
+// a `pure` body: TYPE-117 alone, not DEF-396's TYPE-061 for the implicit `next`
+func:in_pure = int32(Count:c) pure never fails {
+    Count:cc = c;
+    int32:s = 0i32;
+    for (int32:v in cc) { s = s + v; }   // site
+    pass s;
+};
+// a field inside manual storage: TYPE-117 alone, not DEF-484's TYPE-097 for `next(@w.it)`
+func:manual_field = int32(wild HI->:w) never fails {
+    int32:s = 0i32;
+    for (int32:v in w.it) { s = s + v; }   // site
+    pass s;
+};
+func:main = int32(cstring[]:_~argv) { exit 0i32; };
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (TbbErr)            { exit 6i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

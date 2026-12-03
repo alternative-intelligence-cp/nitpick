@@ -1425,8 +1425,9 @@ func:check_arms = NIL(ExprTyper->:e, ExprId:sel, bool:consuming, int32:start,
 // binding: `for (int8:i in 300i64..302i64)` passed and `llc` refused the IR,
 // and `for (int32:v in p)` over a struct reached the backend, which refused
 // it as a rung — calling it valid. A range, a slice and an array iterate
-// their element; an `Iterator` implementor joins them at 1.0.9d with its
-// lowering; anything else is refused here by name.
+// their element; an `Iterator` implementor joined them at 1.0.9d with its
+// lowering, and D-377 struck it at landing 177d2h2 (TYPE-117: an `Iterator` is
+// walked by `while`); anything else is refused here by name.
 // A LOOP'S BODY, with the loop open to what it holds. One function, so a kind of loop can't open a frame the emitter doesn't.
 func:check_loop_body = NIL(ExprTyper->:e, StmtNode:s, StmtId:body) never fails {
     drop list_push(@e.open_leaves, raw stmt_label(s));
@@ -1527,7 +1528,18 @@ func:check_for = NIL(ExprTyper->:e, StmtNode:s) never fails {
                         raw type_display(e.types, e.interns, it));
         discard(raw te_error(e, raw TYPE_NOT_ITERABLE(),
             string_concat(n1,
-                "` is not iterable: `for` takes a range, a slice, an array, or a type implementing `Iterator` (D-023, D-166); `loop`/`till` count"),
+                "` is not iterable: `for` takes a range, a slice or an array (D-023, D-377); an `Iterator` is walked by `while`, and `loop`/`till` count"),
+            s.span));
+        pass NIL;
+    }
+    // AN `Iterator` IS WALKED BY `while`, NEVER BY `for` (D-377, DEF-827, landing 177d2h2): a `for` over one stated no clause, had no
+    // run-time check and no `terminate` row, and could spin forever, while D-304 (4) called every `for` bounded by construction. It is
+    // refused here, once, at the `for`, whatever reaches it (a place, a pointer to one, a field through manual storage): nothing past
+    // this line sees an `Iterator` `for`, so the DEF-484 and DEF-396 arms below are dead, kept until management's word (the row's list).
+    if (is_iter) {
+        string:i1 = string_concat("`", raw type_display(e.types, e.interns, it));
+        discard(raw te_error(e, raw TYPE_FOR_ITERATOR(),
+            string_concat(i1, "` is an `Iterator`, and a `for` walks only a range, a slice or an array (D-377): a `for` over an `Iterator` states no clause and could run forever. Walk it with `while`, naming a `pure never fails` count of what remains as the measure, for example `while (true) decreases raw it.remaining() { ... raw it.next() ... }`, or `unbounded` with its reason on the line above where there is no count (D-304, D-316)"),
             s.span));
         pass NIL;
     }
@@ -1693,7 +1705,12 @@ pub func:check_proposition = NIL(ExprTyper->:e, ExprId:c, int32:ctx) never fails
 // A LOOP'S TERMINATION CLAUSE (D-304, 1.5.8c step 1): `decreases E` or
 // `unbounded`, exactly one, before `invariant`, on a `while` or a `when` --
 // every other shape is TYPE-072 by name: `for`, `loop` and `till` are bounded
-// by construction (D-234, D-022) and take neither; two clauses say two things
+// by construction and take neither. A `for` walks a range, a slice or an array
+// (D-329's last visit, DEF-461's TYPE-108: its counter isn't written), never an
+// `Iterator` (D-377, TYPE-117); `loop` and `till` count to their limit by D-166's
+// counted lowering, and a step past the `int64` edge traps IntOverflow (D-210,
+// DEF-828). D-234, cited here until landing 177d2h2, is an engineering rule about
+// `src/` and guarantees none of it. Two clauses say two things
 // about one loop; a clause after the invariant is out of the one order the
 // blueprint asks for. The measure is a PLAIN INTEGER (TYPE-073): a whole
 // number that shrinks on every trip and never goes below zero, and only
@@ -1716,7 +1733,7 @@ pub func:check_measure = NIL(ExprTyper->:e, VerifyId:m, bool:bounded_form, strin
     VerifyNode:v = raw ast_verify(e.ast, m);
     if (bounded_form) {
         discard(raw te_error(e, raw TYPE_LOOP_CLAUSE(),
-            string_concat(form, " is bounded by construction (D-234, D-022) and takes neither `decreases` nor `unbounded` (D-304)"),
+            string_concat(form, " is bounded by construction and takes neither `decreases` nor `unbounded` (D-304): a `for` walks a range, a slice or an array (D-329, D-377), and `loop`/`till` count to their limit, a step past the `int64` edge trapping (D-022, D-210)"),
             v.span));
         pass NIL;
     }

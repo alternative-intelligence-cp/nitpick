@@ -1695,15 +1695,11 @@ func:emit_for_arms = IrVal(ExprEmitter->:x, StmtNode:s, StmtId:sid) never fails 
     if (ikind == (raw TY_ARRAY())) {
         pass (raw emit_for_indexed(x, s, sid, iter, bind, btid, bll, true));
     }
-    if (ikind == (raw TY_POINTER())) {
-        pass (raw emit_for_iterator(x, s, sid, iter, itid, bind, btid, bll));
-    }
-    if (raw iterator_impl_of(x, itid) != 0i32) {
-        pass (raw emit_for_iterator(x, s, sid, iter, itid, bind, btid, bll));
-    }
-    // UNREACHABLE. The five arms above -- range, slice, array, pointer, and an
-    // `Iterator` implementor -- are exactly the set `check_for` (D-166) admits;
-    // everything else it refuses with `TYPE_NOT_ITERABLE` before the backend.
+    // UNREACHABLE. The three arms above -- range, slice and array -- are exactly
+    // the set `check_for` admits; everything else it refuses before the backend,
+    // with `TYPE_NOT_ITERABLE`, or with `TYPE_FOR_ITERATOR` for an `Iterator`, or
+    // a pointer to one (D-377, landing 177d2h2: `emit_for_iterator`, its lowering
+    // since D-166's 1.0.9d, is removed with the form).
     pass (raw iv_broken(s.span));
 };
 
@@ -1750,108 +1746,6 @@ func:iterator_impl_of = int32(ExprEmitter->:x, int32:itid) never fails {
         i = i + 1i32;
     }
     pass 0i32;
-};
-
-// `for (T:x in it)` OVER AN `Iterator` (D-166, 1.0.9d): call `next(@it)` until it
-// yields `NIL`. `next`'s receiver is `Self->`, so the iterable's ADDRESS is the
-// argument — its own when the loop is over a pointer, its place otherwise. The
-// call returns `Result<Item?>`; the loop reads the `Optional` out of the Result
-// (its value word), ends on the empty tag, and binds the value word otherwise.
-// `continue` re-calls `next` (head), `break` leaves (done).
-func:emit_for_iterator = IrVal(ExprEmitter->:x, StmtNode:s, StmtId:sid,
-                               ExprId:iter, int32:itid, DeclNode:bind,
-                               int32:btid, LlType:bll) never fails {
-    int32:idx = raw iterator_impl_of(x, itid);
-    if (idx == 0i32) { pass (raw iv_broken(s.span)); }
-    ImplEntry:e = raw impl_at(x.fe.ctx.impls =>! ImplTable->, idx - 1i32);   // the crossing (D-361)
-
-    int32:it1 = itid;
-    string:recv = "";
-    if ((raw type_kind(x.fe.ctx.types, itid)) == (raw TY_POINTER())) {
-        it1 = raw type_elem(x.fe.ctx.types, itid);
-        IrVal:pv = raw emit_expr(x, iter);
-        if (!(raw iv_is_ok(pv))) { pass pv; }
-        recv = move(pv.ref);
-    } else {
-        PlaceVal:apv = raw addr_of(x, iter);
-        if (apv.state != (raw LL_OK())) { pass (raw iv_from_place(move(apv))); }
-        recv = move(apv.addr);
-    }
-
-    // The impl's `next` method and its D-156 symbol.
-    DeclNode:idecl = raw ast_decl(x.ast, DeclId{ index: e.decl });
-    int32:next_name = raw intern_add(x.interns, "next");
-    int32:next_decl = 0i32;
-    int32:mi = 0i32;
-    int32:nmembers = raw impl_member_count(x.ast, idecl);
-    while (mi < nmembers) decreases nmembers - mi {
-        DeclId:mid = raw impl_member(x.ast, idecl, mi);
-        DeclNode:m = raw ast_decl(x.ast, mid);
-        if (m.kind == DeclKind.DeclFunctionDecl) {
-            if ((raw decl_name(m)) == next_name) { next_decl = mid.index; }
-        }
-        mi = mi + 1i32;
-    }
-    if (next_decl == 0i32) { pass (raw iv_broken(s.span)); }
-    string:sym = raw mangled_fn_sym(x.fe.ctx, next_decl,
-                     raw method_symbol_name(x.fe.ctx.types, x.interns, it1,
-                         e.trait_id, "next"));
-
-    // `next`'s return: `Result<Optional<Item>>`, and `Item` is the binding type
-    // (the checker held them equal, D-166).
-    int32:opt_tid = raw tt_optional(x.fe.ctx.types, btid,
-                        raw type_size(x.fe.ctx.types, btid),
-                        raw type_align(x.fe.ctx.types, btid));
-    int32:ret_tid = raw tt_result(x.fe.ctx.types, opt_tid,
-                        raw type_size(x.fe.ctx.types, opt_tid),
-                        raw type_align(x.fe.ctx.types, opt_tid));
-    LlType:ret_ll = raw ll_type(x.fe.ctx, ret_tid);
-    if (!(raw ll_is_ok(ret_ll))) { pass (raw iv_from_ll_at(x, ret_ll, ret_tid, s.span)); }
-    LlType:opt_ll = raw ll_type(x.fe.ctx, opt_tid);
-    if (!(raw ll_is_ok(opt_ll))) { pass (raw iv_from_ll_at(x, opt_ll, opt_tid, s.span)); }
-
-    // The receiver's address persists across iterations — a slot (D2).
-    string:recv_s = raw loop_slot(x, sid, 3i32, "ptr");
-    if (recv_s.len == 0i64) { pass (raw iv_broken(s.span)); }
-    drop loop_stash(x, recv_s, "ptr", recv);
-    string:slot = raw for_bind_slot(x, sid, bind, btid, bll);
-    string:head_l = raw irw_new_label(x.fe.w, "fi.head");
-    string:body_l = raw irw_new_label(x.fe.w, "fi.body");
-    string:done_l = raw irw_new_label(x.fe.w, "fi.done");
-    drop s_br(x, head_l);
-    drop s_start(x, head_l);
-    IrVal:ivc = raw emit_invariant_checks(x, raw stmt_for_invariant(x.ast, s), sid,
-                                          raw stmt_for_body(x.ast, s), raw stmt_label(s));
-    if (!(raw iv_is_ok(ivc))) { pass ivc; }
-    string:recvh = raw loop_reread(x, recv_s, "ptr");
-    string:r = raw irw_temp(x.fe.w);
-    drop irw_line(x.fe.w, raw cat5(r, " = call ", ret_ll.text, " ",
-                      raw cat5(sym, "(ptr ", recvh, ")", "")));
-    string:opt = raw irw_temp(x.fe.w);
-    drop irw_line(x.fe.w, raw cat5(opt, " = extractvalue ", ret_ll.text, " ",
-                      string_concat(r, ", 0")));
-    string:tag = raw irw_temp(x.fe.w);
-    drop irw_line(x.fe.w, raw cat5(tag, " = extractvalue ", opt_ll.text, " ",
-                      string_concat(opt, ", 0")));
-    string:empty = raw irw_temp(x.fe.w);
-    drop irw_line(x.fe.w, raw cat3(empty, " = icmp eq i8 ",
-                      string_concat(tag, ", 0")));
-    drop irw_line(x.fe.w, raw cat5("br i1 ", empty, ", label %", done_l,
-                      string_concat(", label %", body_l)));
-    x.fe.terminated = true;
-    drop s_start(x, body_l);
-    string:val = raw irw_temp(x.fe.w);
-    drop irw_line(x.fe.w, raw cat5(val, " = extractvalue ", opt_ll.text, " ",
-                      string_concat(opt, ", 1")));
-    drop irw_line(x.fe.w, raw cat5("store ", bll.text, " ", val,
-                      string_concat(", ptr ", slot)));
-    drop fnem_loop_push(x.fe, string_concat(head_l, ""), string_concat(done_l, ""), raw stmt_label(s), "");
-    IrVal:b = raw emit_stmt(x, raw stmt_for_body(x.ast, s));
-    drop fnem_loop_pop(x.fe);
-    if (!(raw iv_is_ok(b))) { pass b; }
-    drop s_br(x, head_l);
-    drop s_start(x, done_l);
-    pass (raw iv_nil());
 };
 
 // The slice/array half: index 0..len, element copied into the binding.

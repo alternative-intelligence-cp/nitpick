@@ -1,0 +1,45 @@
+// expect-exit: 91
+//
+// DEF-827 (1.6.1e, landing 177d2h2; D-377): AN ITERATOR THAT BREAKS ITS COUNT
+// TRAPS, IT DOES NOT HANG. `Repeat`'s `next` never answers NIL, and its
+// `remaining` claims 5 on every call, so the measure does not fall across the
+// first trip and D-304 (2)'s check traps `DecreasesViolated` (the failsafe's
+// 91). The same iterator under a `for` ran forever with no report.
+mod:while_iterator_count_broken;
+error:E9;
+struct:Repeat = { int32:value; };
+impl:Repeat:Iterator = {
+    assoc:Item = int32;
+    func:next = int32?(Repeat->:self) never fails { pass self.value; };
+};
+impl:Repeat = { func:remaining = int64(Repeat->:self) pure never fails { pass 5i64; }; };
+func:main = int32(cstring[]:_~argv) {
+    Repeat:r = Repeat{ value: 3i32 };
+    int64:seen = 0i64;
+    while (true) decreases raw r.remaining() {
+        int32?:o = raw r.next();
+        if (o == NIL) { break; }
+        seen +%= 1i64;
+        if (seen > 1000i64) { exit 77i32; }   // a hang net: never reached when the check traps
+    }
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (TbbErr)            { exit 6i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

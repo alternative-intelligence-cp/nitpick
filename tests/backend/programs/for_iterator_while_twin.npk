@@ -1,0 +1,54 @@
+// expect-exit: 6
+//
+// DEF-827 (1.6.1e, landing 177d2h2; D-377): `c14_finite`'s `while` TWIN. A
+// `for` over an `Iterator` is refused (TYPE-117, tests/types/rejection/
+// for_iterator_refused.npk); the walk is a `while` that names the iterator's
+// own `pure never fails` count as its `decreases` (D-377's convention), so
+// D-304 (2) checks it every trip. `next` here may fail, so it is unwrapped
+// with `?!`; its Optional is compared with NIL and read with `??`. 1 + 2 + 3.
+mod:for_iterator_while_twin;
+error:E9;
+struct:Count = { int32:n; };
+impl:Count:Iterator = {
+    assoc:Item = int32;
+    func:next = int32?(Count->:self) {
+        if (self.n >= 3i32) { pass NIL; }
+        self.n = self.n + 1i32;
+        pass self.n;
+    };
+};
+impl:Count = {
+    func:remaining = int64(Count->:self) pure never fails {
+        if (self.n >= 3i32) { pass 0i64; }
+        pass 3i64 - (self.n => int64);
+    };
+};
+func:main = int32(cstring[]:_~argv) {
+    Count:c = Count{ n: 0i32 };
+    int32:s = 0i32;
+    while (true) decreases raw c.remaining() {
+        int32?:o = c.next() ?! E9;
+        if (o == NIL) { break; }
+        s = s + (o ?? 0i32);
+    }
+    exit s;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (TbbErr)            { exit 6i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
