@@ -1,7 +1,8 @@
 // expect-exit: 0
 // WHAT A `for` OVER A NAMED ARRAY MAY STILL DO (DEF-421, landing 177b; the legal twins of `tests/analysis/rejection/for_array_owner.npk`): another array written, the write after the loop, a nested read-only
 // loop over the same array, a sibling field of the enclosing struct or a sibling element's field read, a read-only callee handed the array, an element of a slice parameter READ, an array of plain elements
-// or of plain structs written in the body (a true copy, no party), a pointer root reassigned (`p = q`: the pointee stays), and an `Iterator` implementor's place written in its own body (no array, no party).
+// or of plain structs written in the body (a true copy, no party), a pointer root reassigned (`p = q`: the pointee stays), and an `Iterator` implementor's place written in the body of the
+// `while` that walks it (no array, no party; a `for` over it until D-377 struck that form, landing 177d2h2).
 mod:for_array_owner_ok;
 error:E5;
 // fa_arr_twin_ok; on 177a: exit=67, here: exit=67.
@@ -38,7 +39,8 @@ func:c_p5_deep_sib_ok = int64() never fails { OB__p5_deep_sib_ok:o = OB__p5_deep
 // i1_iter_struct_ok; on 177a: exit=67, here: exit=67.
 struct:Ctr__i1_iter_struct_ok = { int64:n; string:s; };
 impl:Ctr__i1_iter_struct_ok:Iterator = { assoc:Item = int64; func:next = int64?(Ctr__i1_iter_struct_ok->:self) never fails { if (self.n >= 3i64) { pass NIL; } self.n = self.n + 1i64; pass self.n; }; };
-func:c_i1_iter_struct_ok = int64() never fails { Ctr__i1_iter_struct_ok:c = Ctr__i1_iter_struct_ok{ n: 0i64, s: string_concat("ab", "cde") }; int64:r = 0i64; for (int64:x in c) { c.s = string_concat("wx", "yz"); r = r + x; } pass r + 1i64; };
+impl:Ctr__i1_iter_struct_ok = { func:remaining = int64(Ctr__i1_iter_struct_ok->:self) pure never fails { if (self.n >= 3i64) { pass 0i64; } pass 3i64 - self.n; }; };
+func:c_i1_iter_struct_ok = int64() never fails { Ctr__i1_iter_struct_ok:c = Ctr__i1_iter_struct_ok{ n: 0i64, s: string_concat("ab", "cde") }; int64:r = 0i64; while (true) decreases raw c.remaining() { int64?:o = raw c.next(); if (o == NIL) { break; } int64:x = o ?? 0i64; c.s = string_concat("wx", "yz"); r = r + x; } pass r + 1i64; };
 // d2_ptr_reassign_ok; on 177a: exit=67, here: exit=67.
 func:g__d2_ptr_reassign_ok = int64(string[2]->:p, string[2]->:q) never fails { int64:r = 0i64; for (string:x in (<-p)) { p = q; string:junk = string_concat("qq", "qq"); r = (string_bytes(x)[0i64] => int64) - 90i64; break; } pass r; };
 func:c_d2_ptr_reassign_ok = int64() never fails { string[2]:a = [string_concat("ab", "cde"), string_concat("fg", "hij")]; string[2]:b = [string_concat("wx", "yz"), string_concat("wx", "yz")]; pass raw g__d2_ptr_reassign_ok(@a, @b); };

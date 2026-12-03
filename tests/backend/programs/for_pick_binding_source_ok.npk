@@ -215,8 +215,11 @@ impl:IV:Iterator = {
         pass self.v;
     };
 };
-func:g = int32[](IV:it) never fails { for (int32[]:q in it) { pass q; } #unreachable(); };
-func:f = int32() never fails { List<int32>:l = raw mkl(); IV:it = IV{ v: l[0i64...1i64], k: 0i64 }; int32[]:r = raw g(it); int32:got = r[0i64]; pass got; };
+impl:IV = { func:remaining = int64(IV->:self) pure never fails { if (self.k >= 1i64) { pass 0i64; } pass 1i64 - self.k; }; };
+// D-377 (landing 177d2h2): `g` walks the iterator by hand and takes it BY POINTER, since `next`'s result holds a borrow of its receiver, and
+// a by-value `it` is `g`'s own local (`pass q` would be BORROW-001); the item still holds the slice of `l`, as the `for` binding did (DEF-517).
+func:g = int32[](IV->:it) never fails { while (true) decreases raw it.remaining() { int32[]?:o = raw it.next(); if (o == NIL) { break; } int32[]:q = o ?? raw nov(); pass q; } #unreachable(); };
+func:f = int32() never fails { List<int32>:l = raw mkl(); IV:it = IV{ v: l[0i64...1i64], k: 0i64 }; int32[]:r = raw g(@it); int32:got = r[0i64]; pass got; };
 mod:v_i13_ternary_ok = {
 error:E5_v_i13_ternary_ok;
 func:mkl = List<int32>() never fails { List<int32>:n = raw list_init::<int32>(4i64); drop list_push(@n, 7i32); pass move(n); };

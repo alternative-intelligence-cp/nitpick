@@ -1,12 +1,16 @@
 // expect-exit: 42
 //
-// `for` OVER AN `Iterator` (D-166, 1.0.9d). A type implementing the prelude
-// `Iterator` trait — `assoc:Item; func:next = Item?(Self->:self);` — drives a
-// `for` loop: the loop calls `next(@it)` until it yields `NIL`, binding the
-// value each time. `next` takes its receiver BY POINTER (`Self->`), the one
+// WALKING AN `Iterator` (D-166, 1.0.9d; D-377, landing 177d2h2). A type
+// implementing the prelude `Iterator` trait — `assoc:Item; func:next =
+// Item?(Self->:self);` — is walked by a `while` that calls `next` until it
+// yields `NIL`. `next` takes its receiver BY POINTER (`Self->`), the one
 // trait method that does, because it advances the iterator's position — which is
-// why `check_signature` now substitutes `Self` through the pointer wrapper, and
-// `Item` through the `Optional` of the return.
+// why `check_signature` substitutes `Self` through the pointer wrapper, and
+// `Item` through the `Optional` of the return. A `for` over an `Iterator`
+// drove this loop until D-377 struck that form (NITPICK-TYPE-117): it stated
+// no clause and could spin forever. The walk names the iterator's own `pure`
+// count as its `decreases`, so D-304 (2) checks it every trip, and an
+// iterator that breaks its count traps (`DecreasesViolated`) rather than hangs.
 mod:for_iterator;
 
 struct:Counter = { int32:cur; int32:hi; };
@@ -20,11 +24,21 @@ impl:Counter:Iterator = {
         pass v;
     };
 };
+impl:Counter = {
+    func:remaining = int64(Counter->:self) pure never fails {
+        if (self.cur >= self.hi) { pass 0i64; }
+        pass (self.hi => int64) - (self.cur => int64);
+    };
+};
 
 func:main = int32(cstring[]:_~argv) {
     Counter:c = Counter{ cur: 0i32, hi: 9i32 };
     int32:sum = 0i32;
-    for (int32:x in c) { sum = sum + x; }   // 0+1+…+8 = 36
+    while (true) decreases raw c.remaining() {   // D-377: an `Iterator` is walked by `while`, its count the measure
+        int32?:o = raw c.next();
+        if (o == NIL) { break; }
+        sum = sum + (o ?? 0i32);                 // 0+1+…+8 = 36
+    }
     exit sum + 6i32;                         // 42
 };
 

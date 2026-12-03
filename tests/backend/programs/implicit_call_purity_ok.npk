@@ -7,7 +7,8 @@
 // non-`string` part. A `to_string` that IS declared `pure` passes in a `pure`
 // body (4). A non-`string` template in an ordinary body is untouched (5). A
 // `for` over a range (6) or an array (7) in a `pure` body makes no user call,
-// and a `for` over an `Iterator` outside a `pure` body is unrestricted (8).
+// and an `Iterator` walked outside a `pure` body is unrestricted (8; a `for`
+// over it until D-377 struck that form, landing 177d2h2).
 // Each is NITPICK-TYPE-060/061-free under this compiler and legal under 172's
 // (the check is new). The refusals of the neighbouring shapes are
 // tests/types/rejection/implicit_call_purity.npk.
@@ -30,6 +31,12 @@ impl:Counter:Iterator = {
         int32:v = self.cur;
         self.cur = self.cur + 1i32;
         pass v;
+    };
+};
+impl:Counter = {
+    func:remaining = int64(Counter->:self) pure never fails {
+        if (self.cur >= self.hi) { pass 0i64; }
+        pass (self.hi => int64) - (self.cur => int64);
     };
 };
 
@@ -56,10 +63,15 @@ func:for_array = int32(int32[4]:a) pure never fails {
     for (int32:x in a) { s = s + x; }
     pass s;
 };
-// 8. a `for` over an `Iterator` in a NON-pure body
+// 8. an `Iterator` walked in a NON-pure body (a `for` over it until D-377 struck that form, landing 177d2h2)
 func:for_iter_impure = int32(Counter:c) never fails {
     int32:s = 0i32;
-    for (int32:x in c) { s = s + x; }
+    Counter:cc = c;
+    while (true) decreases raw cc.remaining() {   // D-377: an `Iterator` is walked by `while`, its count the measure
+        int32?:o = raw cc.next();
+        if (o == NIL) { break; }
+        s = s + (o ?? 0i32);
+    }
     pass s;
 };
 

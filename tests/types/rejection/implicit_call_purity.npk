@@ -1,21 +1,21 @@
 // expect-error: NITPICK-TYPE-061
-// expect-error-at: 61:56
+// expect-error-at: 69:56
 // expect-error: NITPICK-TYPE-061
-// expect-error-at: 63:57
+// expect-error-at: 71:57
 // expect-error: NITPICK-TYPE-060
-// expect-error-at: 66:49
+// expect-error-at: 74:49
 // expect-error: NITPICK-TYPE-060
-// expect-error-at: 68:47
+// expect-error-at: 76:47
 // expect-error: NITPICK-TYPE-060
-// expect-error-at: 70:57
+// expect-error-at: 78:57
 // expect-error: NITPICK-TYPE-060
-// expect-error-at: 74:38
+// expect-error-at: 82:38
 // expect-error: NITPICK-TYPE-060
-// expect-error-at: 79:26
+// expect-error-at: 87:26
 // expect-error: NITPICK-TYPE-061
-// expect-error-at: 87:5
+// expect-error-at: 97:66
 // expect-error: NITPICK-TYPE-061
-// expect-error-at: 93:19
+// expect-error-at: 103:19
 mod:implicit_call_purity;
 error:E1;
 
@@ -24,7 +24,9 @@ error:E1;
 // source went unchecked for D-221's purity/contract rule:
 //   - a `&{ }` template renders each non-`string` part through `ToString`'s
 //     `to_string` (DEF-394);
-//   - a `for` over an `Iterator` calls `next(@it)` on each step (DEF-396).
+//   - a `for` over an `Iterator` calls `next(@it)` on each step (DEF-396;
+//     D-377 struck that form, landing 177d2h2: NITPICK-TYPE-117, and case 8
+//     is its hand-written walk, whose `next` is an explicit call).
 // Each is now held to the same rule as its explicit twin: in a contract,
 // `Rules` clause, loop invariant, `decreases` or `prove` a non-`string` type
 // cannot be rendered at all, because `to_string` returns a plain `string` and
@@ -54,6 +56,12 @@ impl:Counter:Iterator = {
         pass v;
     };
 };
+impl:Counter = {
+    func:remaining = int64(Counter->:self) pure never fails {
+        if (self.cur >= self.hi) { pass 0i64; }
+        pass (self.hi => int64) - (self.cur => int64);
+    };
+};
 
 // --- DEF-394: a `&{ }` TEMPLATE'S IMPLICIT `to_string` ---
 
@@ -81,10 +89,12 @@ func:c_rules = int64(limit<rr> int64:v) never fails { pass v; };
 
 // --- DEF-396: a `for` OVER AN `Iterator`'S IMPLICIT `next` IN A pure BODY ---
 
-// 8. a pure body: `Counter`'s `next` is not `pure` -- TYPE-061 at the `for`
+// 8. a pure body: `Counter`'s `next` is not `pure` -- TYPE-061 at the walk's `next` (TYPE-061 at the `for` until
+//    D-377 struck that form, landing 177d2h2; its count `remaining` is `pure`, so the measure is legal here)
 func:f_for = int32(Counter:c) pure never fails {
     int32:sum = 0i32;
-    for (int32:x in c) { sum = sum + x; }
+    Counter:cc = c;
+    while (true) decreases raw cc.remaining() { int32?:o = raw cc.next(); if (o == NIL) { break; } sum = sum + (o ?? 0i32); }
     pass sum;
 };
 // 9. its explicit twin, already refused -- TYPE-061

@@ -92,6 +92,7 @@ impl:IT:Iterator = {
         pass self.k;
     };
 };
+impl:IT = { func:remaining = int64(IT->:self) pure never fails { if (self.k >= 3i64) { pass 0i64; } pass 3i64 - self.k; }; };
 struct:PT = { PS->:dst; int64->:src; };
 impl:PT:ToString = {
     func:to_string = string(PT:self) never fails {
@@ -110,12 +111,13 @@ func:loop_indexed = PS(int64->:ext) never fails {
     if (s != 9i64) { pass PS{ p: ext, k: 0i64 }; }
     pass (<-sp);
 };
-// 27. a `for` over an `Iterator` by value in a HELPER: its `next(@it)` lends the helper's frame, and the caller,
-//     which hands the helper only its own parameter, reads its target
+// 27. a walk over an `Iterator` by value in a HELPER: its `next(@it)` lends the helper's frame, and the caller,
+//     which hands the helper only its own parameter, reads its target (a `for` over it until D-377 struck that form,
+//     landing 177d2h2; the `while` that walks it makes the call explicit)
 func:sum_it = int64(int64->:ext) never fails {
     IT:it = IT{ p: ext, k: 0i64 };
     int64:s = 0i64;
-    for (int64:v in it) { s = s + v; }
+    while (true) decreases raw it.remaining() { int64?:o = raw it.next(); if (o == NIL) { break; } s = s + (o ?? 0i64); }
     pass s;
 };
 func:loop_apart = PS(int64->:ext) never fails {
@@ -136,13 +138,13 @@ func:tmpl_no_borrow = PS(int64->:ext, PS->:pd) never fails {
     if (t.len != 2i64) { pass PS{ p: ext, k: 0i64 }; }
     pass (<-sp);
 };
-// 29. a `for` over an `Iterator` reached through a pointer PARAMETER -- `next` handed the caller's pointer itself --
-//     beside the read
+// 29. a walk over an `Iterator` reached through a pointer PARAMETER -- `next` handed the caller's pointer itself --
+//     beside the read (a `for` over it until D-377 struck that form, landing 177d2h2)
 func:loop_through_param = PS(int64->:ext, IT->:ip) never fails {
     PS:v = PS{ p: ext, k: 2i64 };
     PS->:sp = @v;
     int64:s = 0i64;
-    for (int64:i in ip) { s = s + i; }
+    while (true) decreases raw ip.remaining() { int64?:o = raw ip.next(); if (o == NIL) { break; } s = s + (o ?? 0i64); }
     if (s != 6i64) { pass PS{ p: ext, k: 0i64 }; }
     pass (<-sp);
 };

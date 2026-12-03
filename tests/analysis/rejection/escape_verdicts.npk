@@ -99,13 +99,13 @@
 // expect-error: NITPICK-BORROW-001
 // expect-error-at: 680:11
 // expect-error: NITPICK-BORROW-001
-// expect-error-at: 708:11
+// expect-error-at: 710:11
 // expect-error: NITPICK-BORROW-001
-// expect-error-at: 715:11
+// expect-error-at: 717:11
 // expect-error: NITPICK-BORROW-001
-// expect-error-at: 726:11
+// expect-error-at: 728:11
 // expect-error: NITPICK-BORROW-001
-// expect-error-at: 736:11
+// expect-error-at: 738:11
 // DEF-378 + DEF-383 (landing 172): THE ESCAPE WALK'S VERDICTS AND A `return`'s SUMMARY -- what stays refused now that
 // the walk answers a read by the value's TYPE and a dereference by its TARGET. Landing 171 registered two over-refusals
 // of `escape_expr`'s verdicts (DEF-378, management_7 2026-10-30 06:47): a member, an element or a `?.` read through a
@@ -691,6 +691,7 @@ impl:IT:Iterator = {
         pass self.k;
     };
 };
+impl:IT = { func:remaining = int64(IT->:self) pure never fails { if (self.k >= 3i64) { pass 0i64; } pass 3i64 - self.k; }; };
 struct:PT = { PS->:dst; int64->:src; };
 impl:PT:ToString = {
     func:to_string = string(PT:self) never fails {
@@ -698,20 +699,21 @@ impl:PT:ToString = {
         pass "t";
     };
 };
-// 44. (f1n) a `for` over an `Iterator` BY VALUE calls `next(@it)`, and this `next` stores `@(self.k)` into `self.p`: the
-//     iterator's copy handed back through `sp = @it` carries the dead frame's address
+// 44. (f1n) a walk over an `Iterator` BY VALUE calls `next(@it)`, and this `next` stores `@(self.k)` into `self.p`: the
+//     iterator's copy handed back through `sp = @it` carries the dead frame's address (a `for` over it, whose call had no
+//     call node, until D-377 struck that form, landing 177d2h2; the `while` that walks it makes the call explicit)
 func:lent_for_named = IT(int64->:ext) never fails {
     IT:it = IT{ p: ext, k: 0i64 };
     IT->:sp = @it;
     int64:s = 0i64;
-    for (int64:v in it) { s = s + v; }
+    while (true) decreases raw it.remaining() { int64?:o = raw it.next(); if (o == NIL) { break; } s = s + (o ?? 0i64); }
     pass (<-sp);
 };
 // 45. (f1i) the same, the read inline
 func:lent_for_inline = IT(int64->:ext) never fails {
     IT:it = IT{ p: ext, k: 0i64 };
     int64:s = 0i64;
-    for (int64:v in it) { s = s + v; }
+    while (true) decreases raw it.remaining() { int64?:o = raw it.next(); if (o == NIL) { break; } s = s + (o ?? 0i64); }
     pass (<-(@it));
 };
 // 46. (t1n) a template `&{ h }` calls `to_string(h)`, `h` BY VALUE, and this `to_string` stores `self.src` into

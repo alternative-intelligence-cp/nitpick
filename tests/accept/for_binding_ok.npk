@@ -1,8 +1,10 @@
 // WHAT STAYS LEGAL beside DEF-461's refusal (TYPE-108; landing 177d1): reading a range `for`'s binding in every way, a copy of it written, `move` of it (a scalar's slot isn't vacated), a name used again
-// after the loop, a bound written in the body (the bound is read once at the head), and the binding of a `for` over an `Iterator`, whose loop asks `next` and never the binding. Exit 0 at the end.
+// after the loop, a bound written in the body (the bound is read once at the head), and a value taken from an `Iterator` by hand, a plain local the body may write (a `for` over an `Iterator`
+// bound it until D-377 struck that form, landing 177d2h2; the `while` that walks it names the iterator's count as its measure). Exit 0 at the end.
 mod:for_binding_ok;
 struct:It = { int64:i; };
 impl:It:Iterator = { assoc:Item = int64; func:next = int64?(It->:self) never fails { if (self.i >= 3i64) { pass NIL; } self.i = self.i + 1i64; pass self.i; }; };
+impl:It = { func:remaining = int64(It->:self) pure never fails { if (self.i >= 3i64) { pass 0i64; } pass 3i64 - self.i; }; };
 func:reads = int64() never fails {
     int64[4]:a = [7i64, 7i64, 7i64, 7i64];
     int64:n = 0i64;
@@ -34,7 +36,14 @@ func:bound_written = int64() never fails {
 func:iterator_binding = int64() never fails {
     It:it = It{ i: 0i64 };
     int64:n = 0i64;
-    for (int64:x in it) { x = 5i64; n = n + x; }
+    // D-377: an `Iterator` is walked by `while`, its count the measure (D-304 (2) checks it every trip)
+    while (true) decreases raw it.remaining() {
+        int64?:o = raw it.next();
+        if (o == NIL) { break; }
+        int64:x = o ?? 0i64;
+        x = 5i64;
+        n = n + x;
+    }
     pass n;
 };
 func:main = int32(cstring[]:_~argv) {
