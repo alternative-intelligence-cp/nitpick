@@ -1684,8 +1684,9 @@ body a second time with `$` below zero (rulings l.37772 item 4), while the verif
 value as the exact `$ ± step`. The step is checked arithmetic now in both directions (`llvm.sadd.with.overflow.i64`
 ascending, `llvm.ssub.with.overflow.i64` descending), and a set overflow bit traps `IntOverflow` (−4110) at the loop's site
 before the value is stored, so every path that continues holds the exact `$ ± step` that the verifier's next-value fact
-names (rulings l.38258 item 2, l.38342 item 2). Faults in the verifier's other counted-loop facts are open as of this note:
-DEF-829, DEF-832 and DEF-834 (rulings l.38258, l.38404, l.38423). A loop whose next value is representable keeps its
+names (rulings l.38258 item 2, l.38342 item 2). The verifier's other counted-loop facts are brought to the emitter by the
+same landing's encoder rows: DEF-829 (`till`'s direction), DEF-832 (`$` after a `continue`) and DEF-834 (the exit facts
+after a `break`) (rulings l.38258, l.38404, l.38423, l.38523 item 3). A loop whose next value is representable keeps its
 trips: one that lands on the edge, or steps by 1 below it. This decision's table of edge cases has no row for it; CONTROL_REFERENCE §2.4's table carries
 it: a counted step that would pass the `int64` edge traps `IntOverflow` (D-210). The direction rule above still makes its
 own bug class unrepresentable; the edge was a second road to a loop that does not end. Since every counted loop can now

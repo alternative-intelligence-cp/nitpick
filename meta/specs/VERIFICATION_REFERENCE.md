@@ -505,7 +505,9 @@ When compiled with `--verify-contracts`, the Z3 solver verifies the inductive st
 > `continue` rows (the head sees it); after a loop nothing `break`s out of,
 > the exit value — past the limit by less than a numeral step, past the
 > start. A range `for`'s binding likewise, its bounds captured at entry
-> (D-234) and its post-loop version exactly at its bound. The bounds and the
+> (D-234) and its post-loop version at its `last`, which its final head visit
+> holds (D-329; DEF-830), or at its low bound when the range is empty. The
+> bounds and the
 > step are captured as the emitter's slots hold them, so a body that assigns
 > a name a bound mentions moves nothing. A COMPUTED step's positivity is the
 > `loop-step` row (S-46, D-270): the compare at the loop's entry is its guard,
@@ -519,15 +521,14 @@ When compiled with `--verify-contracts`, the Z3 solver verifies the inductive st
 > wrapped `$`. Until then the step wrapped, and the body could run with `$`
 > outside the range the encoder assumed, so a guard discharged on it could be
 > removed in the verified build while it failed at run time (by reading,
-> DEF-828's row). Faults in the loops' facts stay open as of this note, each
-> HIGH by reading, in verified builds (rulings l.38258, l.38404, l.38423):
+> DEF-828's row). Six faults in the loops' facts, each HIGH by reading in
+> verified builds and open when this note was first written, are closed by
+> the same landing's encoder rows (DEF-829 to DEF-834; rulings l.38258,
+> l.38404, l.38423, l.38523 item 3): `till`'s direction, a range `for`'s exit
+> at `last`, an inclusive bound captured at the binding's type, `$` after a
+> `continue`, a non-range `for`'s binding at a `continue`, and the exit facts
+> after a `break`. A fault in the loops' facts that stays open as of this note:
 >
-> - DEF-829: `till` always ascends, but the encoder reads its direction from `0 < limit`, so a negative limit's exit facts are false.
-> - DEF-830: a range `for`'s last head visit holds `last`, but the encoder's exit reads `hi`.
-> - DEF-831: an inclusive range's bound `hi + 1` is captured at the binding's type, so the facts over `0u8..n` exclude `n = 255`.
-> - DEF-832: a `continue` in a counted loop with an `invariant` leaves the encoder's `$` advanced for the rest of the body.
-> - DEF-833: a `continue` in a `for` over no written range advances the encoder's binding by 1, which isn't what the next head sees.
-> - DEF-834: a counted loop's exit facts are assumed after a `break` too, which can make the code after the loop unsat.
 > - DEF-555's verified-build face: an array or slice `for`'s invariant is assumed over an element no check saw (DEF-555 is HIGH by kind, rulings l.1111).
 
 ### 4b. Termination: `decreases` and `unbounded` (D-304; landed 1.5.8c step 1, 2026-09-24)
