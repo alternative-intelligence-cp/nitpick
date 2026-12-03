@@ -1,0 +1,32 @@
+// expect-exit: 91
+//
+// D-304 (2), measured (1.6.1e, landing 177d2h2; D-304's note of 2026-12-01,
+// D-378): A FIRST MEASURE BELOW ZERO TRAPS AT THE FIRST VISIT. `m` is -1, and
+// the body's first statement is `exit 77i32`. The program exits 91 from its
+// failsafe's `DecreasesViolated` arm, so the check at the loop's head ran
+// before the body was entered once. dz_neg.npk is the same measure over a
+// body that would run five times; alone, it cannot tell the first visit from
+// the second.
+mod:dz_neg1;
+func:main = int32(cstring[]:_~argv) {
+    int64:m = 0i64 - 1i64;
+    while (true) decreases m {
+        exit 77i32;
+    }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow)       { exit 3i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

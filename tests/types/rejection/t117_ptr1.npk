@@ -1,0 +1,39 @@
+// expect-error: NITPICK-TYPE-117
+// expect-error-at: 22:5
+//
+// D-377 (1.6.1e, landing 177d2h2; DEF-827): A `for` OVER A POINTER TO AN
+// `Iterator` IS NITPICK-TYPE-117 TOO. `check_for` takes one level of
+// auto-dereference (D-098), so `Ctr->` reaches `Ctr`'s `Iterator` impl and is
+// refused as the value is (t117_direct.npk). One level only: t117_ptr2.npk.
+mod:t117_ptr1;
+struct:Ctr = { int64:left; };
+impl:Ctr:Iterator = {
+    assoc:Item = int32;
+    func:next = int32?(Ctr->:self) never fails {
+        if (self.left == 0i64) { pass NIL; }
+        self.left = self.left - 1i64;
+        pass 1i32;
+    };
+};
+func:main = int32(cstring[]:_~argv) {
+    Ctr:c = Ctr{ left: 2i64 };
+    Ctr->:p = @c;
+    int32:s = 0i32;
+    for (int32:x in p) { s = s + x; }
+    exit s;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow)       { exit 3i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -336,11 +336,11 @@ pub func:flt_bits_shortest = string(uint64:bits, uint64:mant_bits,
             k = k - 1i32;
         } else { go = false; }
     }
-    // Digits, high to low. `d` is at most nine subtractions because
-    // R < S entering each round; the stop tests are the two gaps.
     wild int8->:db = alloc(24i64);
     int64:dn = 0i64;
     bool:more = true;
+    // Digits, high to low. `d` is at most nine subtractions because R < S entering each round; the stop tests are the two gaps.
+    // At most 20 digits: a flt64's shortest round-trip decimal has at most 17 (C's DBL_DECIMAL_DIG; clang's float.h: `#define __DBL_DECIMAL_DIG__ 17`), and `db` holds 24 bytes.
     while (more) decreases 20i64 - dn {
         R = (R << 3u2048) + (R << 1u2048);
         MP = (MP << 3u2048) + (MP << 1u2048);

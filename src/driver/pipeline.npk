@@ -724,12 +724,12 @@ func:front_run_passes = int32(Front->:f, string:root) never fails {
         s1 = s1 + 1i32;
     }
 
-    // ITS OWN NAMES. The escape analysis above already declared `round` and
-    // `settling` in this scope, and the real resolver refuses a redeclaration
-    // (RESOLVE-001) — the seed's single namespace hid the collision for as long
-    // as only the seed compiled this file.
     int32:lock_round = 0i32;
     bool:lock_settling = true;
+    // ITS OWN NAMES. The escape analysis above already declared `round` and `settling` in this scope, and the real
+    // resolver refuses a redeclaration (RESOLVE-001) — the seed's single namespace hid the collision for as long as
+    // only the seed compiled this file.
+    // A ROUND BUDGET (`LOCK_ROUNDS`) THAT FAILS CLOSED: at its end the loop breaks and `locks_unsettled` refuses the program.
     while (lock_settling) decreases (raw LOCK_ROUNDS()) - lock_round {
         if (lock_round >= (raw LOCK_ROUNDS())) { break; }
         drop locks_new_round(@lk);

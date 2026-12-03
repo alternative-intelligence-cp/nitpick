@@ -1,0 +1,44 @@
+// expect-exit: 13
+//
+// D-377's convention, measured (1.6.1e, landing 177d2h2; D-304 (2)): AN
+// ITERATOR WITH THREE ITEMS TAKES FOUR TRIPS. Walked by `while`, its `pure
+// never fails` count the measure: the body is entered at counts 3, 2 and 1,
+// each `next` answering an item, and once more at count 0, where `next`
+// answers NIL and the loop leaves by `break`. 10 + 3. dz_iter_empty.npk is
+// the walk with no items, which is that last trip alone.
+mod:dz_iter_three;
+struct:Ctr = { int64:left; };
+impl:Ctr:Iterator = {
+    assoc:Item = int32;
+    func:next = int32?(Ctr->:self) never fails {
+        if (self.left == 0i64) { pass NIL; }
+        self.left = self.left - 1i64;
+        pass 1i32;
+    };
+};
+impl:Ctr = { func:remaining = int64(Ctr->:self) pure never fails { pass self.left; }; };
+func:main = int32(cstring[]:_~argv) {
+    Ctr:c = Ctr{ left: 3i64 };
+    int32:s = 0i32;
+    while (true) decreases raw c.remaining() {
+        int32?:o = raw c.next();
+        if (o == NIL) { break; }
+        s = s + (o ?? 0i32);
+    }
+    exit 10i32 + s;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow)       { exit 3i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

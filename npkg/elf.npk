@@ -224,12 +224,12 @@ pub func:elf_stack_sizes = List<string>(string:obj_path) {
             break;
         }
         if (fname.len == 0i64) { fail EElf; }
-        // the size: ULEB128 after the eight-byte address
         int64:at = (ssoff + roff) + 8i64;
         if ((roff + 8i64) >= sssize) { fail EElf; }
         int64:size = 0i64;
         int64:mul = 1i64;
         int64:n = 0i64;
+        // the size: ULEB128 after the eight-byte address; npkg's own limit for it is 5 bytes (35 bits)
         while (true) decreases 5i64 - n {
             int64:b = relay byte_at(s, at + n);
             size = size + ((b & 127i64) * mul);

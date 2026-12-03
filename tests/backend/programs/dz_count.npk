@@ -1,0 +1,35 @@
+// expect-exit: 4
+//
+// D-304 (2), measured (1.6.1e, landing 177d2h2; D-304's note of 2026-12-01,
+// D-378): A FIRST MEASURE m ALLOWS m + 1 BODY ENTRIES. `m` starts at 3 and
+// falls by one a trip. The check at the loop's head refuses a measure below
+// zero or not smaller than at the trip before, and zero passes it: the body
+// is entered at 3, 2, 1 and 0, leaves by `break` at 0, and `n` has counted
+// four entries with no trap. Its twins never leave by themselves: dz_k4.npk
+// (the fourth entry is reached) and dz_k5.npk (the fifth head visit traps).
+mod:dz_count;
+func:main = int32(cstring[]:_~argv) {
+    int64:m = 3i64;
+    int32:n = 0i32;
+    while (true) decreases m {
+        n = n + 1i32;
+        if (m == 0i64) { break; }
+        m = m - 1i64;
+    }
+    exit n;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow)       { exit 3i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

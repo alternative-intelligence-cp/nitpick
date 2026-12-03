@@ -12600,9 +12600,11 @@ D-107's "no duck typing" property; an `Iterator` over a by-value receiver
 makes the spec's example wrong in a second way.
 
 *[2026-12-01, 1.6.1e landing 177d2h2 — a dated note (DEF-827).]* **The fourth form is struck by D-377.** `for` walks a
-range, a slice or an array; a `for` over a value whose type implements `Iterator`, directly or through a pointer, is
-`NITPICK-TYPE-117` at the `for`, and an `Iterator` is walked with `while`, calling `next` by hand, its `decreases` the
-iterator's `pure never fails` count where it has one and `unbounded` with its reason where it has none (D-304, D-316). The
+range, a slice or an array; a `for` over a value whose type implements `Iterator`, or over a pointer to one (D-098's one
+level of auto-dereference; a pointer to a pointer to one is not iterable, `NITPICK-TYPE-033`), is `NITPICK-TYPE-117` at
+the `for`, and an `Iterator` is walked with `while`, calling `next` by hand. Its `decreases` is a `pure never fails`
+count of the items the iterator has left, where the caller can call one; where it can't, the loop takes another real
+measure, or `unbounded` with its reason (D-304, D-316). The
 form stated no clause, had no run-time check and no `terminate` row, so a `for` over an iterator whose `next` never answered
 `NIL` spun forever (DEF-827). The trait, its `Self->` receiver and `NIL` as the end stand. The **Lowering** paragraph above
 describes the form as it was until landing 177d2h2, which removes `emit_for_iterator`. `NITPICK-TYPE-033` still refuses an
@@ -20849,12 +20851,25 @@ exactly Nikola's kind of code.
    enters `src/` after a snapshot that understands it); until that landing a
    loop with neither clause is accepted.
 
+> **Note (2026-12-01, 1.6.1e landing 177d2h2 — D-378; rulings l.38709 items 1 and 2):** (2)'s "within its first
+> measure's value of trips" is one short. The fault is in that sentence's wording only: no check, row or test counts on
+> it. The check runs at the loop's head each time the condition holds, and it refuses a measure below zero or not
+> smaller than at the previous trip, so a measure of zero passes. A first measure m therefore allows m + 1 entries of
+> the body, at m, m − 1, …, 0: the trip at measure 0 enters the body, and the next visit to the head traps. A loop that
+> would spin forever stops within one trip more than its first measure's value. A first measure below zero traps at the
+> first visit. Measured at -O0 and -O2 on landing 177d2h2's compiler, and the same on main before it:
+> `tests/backend/programs/dz_count.npk` (a first measure of 3: four entries, no trap), `dz_k4.npk` (the fourth entry is
+> reached, 54), `dz_k5.npk` (the fifth visit traps, 91), `dz_neg.npk` (a first measure of −1 traps, 91), `dz_neg1.npk`
+> (the same measure over a body whose first statement would exit 77: the trap is at the first visit, 91), and D-377's
+> walk of an iterator by its count, `dz_iter_empty.npk` (10) and `dz_iter_three.npk` (13).
+
 > **Note (2026-12-01, 1.6.1e landing 177d2h2 — DEF-827, DEF-828; D-377):** (4)'s "`for`, `loop` and `till` are bounded by
 > construction (D-234 captures a `for`'s bound; D-022's counted loops)" cited the wrong guarantee and was false in two
 > places. D-234 is an engineering rule about `src/`'s counter loops (which spelling re-reads its bound) and guarantees no
-> end. The guarantees are these. A `for` over a range, a slice or an array: D-166's counted lowering, D-329's last visit
-> (the increment tests `cur == last` before it adds, so no compare and no add wraps) and DEF-461's `NITPICK-TYPE-108` (the
-> binding is the loop's own counter and takes no write). `loop` and `till`: D-022's positive step (`NITPICK-TYPE-068` for a
+> end. The guarantees are these. A `for` over a range, a slice or an array: D-166's counted lowering, which all three
+> keep. A `for` over a range also has D-329's last visit (the increment tests `cur == last` before it adds, so the add
+> never wraps and no compare reads a wrapped counter) and DEF-461's `NITPICK-TYPE-108` (a range `for`'s binding is the
+> loop's own counter and takes no write). `loop` and `till`: D-022's positive step (`NITPICK-TYPE-068` for a
 > literal, the `loop-step` row's check for a computed one) and, since landing 177d2h2, a checked step: one whose next value
 > would pass the `int64` edge traps `IntOverflow` (D-210, DEF-828). The two false places: a `for` over an `Iterator`,
 > D-166's fourth form, had no bound at all (DEF-827) and is struck by D-377 (`NITPICK-TYPE-117`); and a counted step past
@@ -21977,12 +21992,16 @@ record with their reasons.
 > measure over their round constant, now `pure`, as the decision's last
 > sentence asks.
 
-> **Note (2026-12-01, D-378):** refined by D-378, and this decision stands. There is no `capped N` clause. A cap is
-> defended when passing it means a stated invariant of the program is already broken (a structure's size or capacity, a
-> format's maximum, a proven numeric bound, a retry count from a requirement). It carries its reason on the line above, as
-> `unbounded` does here, and where the program can act the cap is in the condition or a `break` and the error is returned
-> with `fail`; a trapping countdown is right only where passing it means a broken invariant. A number a correct run could
-> pass is still the number nobody can defend that this decision declines.
+> **Note (2026-12-01, D-378):** refined by D-378, and this decision stands. There is no `capped N` clause. Two questions
+> are kept apart. What defends a cap's number: its source is stated (a structure's size or capacity, a format's limit, a
+> proven numeric bound, a retry count a requirement sets), so a correct run on valid input never needs more trips, or
+> the requirement says to stop there. The cap carries that reason on the line above the loop's head, as `unbounded` does
+> here. What the program does at the cap: where a correct program can reach it (bad input, contention, retries used up),
+> the cap is in the condition or a `break` and the code handles reaching it, with an error returned by `fail` or with a
+> named refusal; a trapping countdown is right only where nothing but a broken invariant of the program itself can reach
+> the cap. A number a correct run on valid input could need more of, with nothing stated, is still the number nobody can
+> defend that this decision declines. A fixed point's round budget whose end refuses the program by name (`LOCK_ROUNDS`,
+> one of the three round budgets the note above accepts) is cited as a budget that fails closed, not as a defended cap.
 
 ## D-317 — An unescaped by-value aggregate carries a term of its own in the encoder, and a field read of it is an uninterpreted function of that term — **SETTLED (user decision, 2026-09-25: "lets go with your recommendations for those two questions. they look fine to me."; S-97, lead E-6)**
 
@@ -24417,14 +24436,16 @@ hidden today by DEF-717's `EMIT-002` -- is written on DEF-717's row.
 ## D-377 — `for` WALKS A RANGE, A SLICE OR AN ARRAY; AN `Iterator` IS WALKED WITH `while`, ITS COUNT THE MEASURE (`NITPICK-TYPE-117`) — **SETTLED (the author's decision, relayed by `top_6` on 2026-11-30 at about 22:55 and recorded as interim at rulings l.38045; made final by management_101's ruling of 2026-12-01 01:19:12 EST, rulings l.38138 item 4, when the author withdrew the iterator design it waited for; DEF-827)**
 
 **The rule.** D-166's fourth form is struck. `for` walks a range, a slice or an array; a `for` over a value whose type
-implements the prelude trait `Iterator`, directly or through a pointer, is `NITPICK-TYPE-117` at the `for`, with a message
-that names the `while` form (CONTROL_REFERENCE §2.3 quotes it). An `Iterator` is walked with `while`, calling `next` by hand,
-and the `while` states its clause as every `while` does (D-304, D-316). The three forms that stay end by construction: D-166's
-counted lowering, D-329's last visit (the increment tests `cur == last` before it adds, so no compare and no add wraps) and
-DEF-461's `NITPICK-TYPE-108` (the binding is the loop's own counter and takes no write).
+implements the prelude trait `Iterator`, or over a pointer to one, is `NITPICK-TYPE-117` at the `for`, with a message
+that names the `while` form (CONTROL_REFERENCE §2.3 quotes it). The pointer is D-098's one level of auto-dereference: a
+pointer to a pointer to an `Iterator` is not iterable, `NITPICK-TYPE-033`. An `Iterator` is walked with `while`, calling
+`next` by hand, and the `while` states its clause as every `while` does (D-304, D-316). The three forms that stay end by
+construction. All three keep D-166's counted lowering. A `for` over a range also has D-329's last visit (the increment
+tests `cur == last` before it adds, so the add never wraps and no compare reads a wrapped counter) and DEF-461's
+`NITPICK-TYPE-108` (a range `for`'s binding is the loop's own counter and takes no write).
 
-**The measure.** An iterator that knows how many items remain offers a `pure never fails` count, and the walking `while`
-names it as its `decreases`:
+**The measure.** Where the caller can call a `pure never fails` count of the items an iterator has left, the walking
+`while` names it as its `decreases`:
 
 ```nitpick
 while (true) decreases raw c.remaining() {
@@ -24434,12 +24455,18 @@ while (true) decreases raw c.remaining() {
 }
 ```
 
-D-304 (2) checks the count every trip, so an iterator that breaks its promise traps `DecreasesViolated` rather than hangs
-(`tests/backend/programs/while_iterator_count_broken.npk`, whose `remaining` answers 5 on every call: 91, its failsafe's
-`DecreasesViolated` arm). `unbounded`, with its reason on the line above (D-316), is only for an iterator with no count.
-D-166's `Iterator` trait is not changed: a count method on the trait would be its own decision, made if the libraries' census
-shows enough counted iterators. No silent-stop adaptor (`take(N)` style) counts as a loop's bound, since that is the fuel
-budget D-304 declined.
+`next` answers `NIL` when the walk is done (D-166), and the loop leaves by that `break`. D-304 (2) checks the count at
+the loop's head on every trip, and a count of zero passes: the trip at count 0 enters the body, and its `next` answers
+`NIL`. An iterator with no items takes exactly that one trip (`tests/backend/programs/dz_iter_empty.npk`, 10), and one
+with three items takes four (`dz_iter_three.npk`, 13). An iterator whose count doesn't fall from one trip to the next
+traps `DecreasesViolated` rather than spinning forever: in `tests/backend/programs/while_iterator_count_broken.npk`,
+`remaining` answers 5 on every call, and the test exits 91 from its `failsafe`'s `DecreasesViolated` arm. A wait inside
+`next` is bounded by that function's own loops, each with its clause. Where the caller has no such count, the loop takes
+another real measure, or `unbounded` with its reason on the line above (D-316). D-166's `Iterator` trait is not changed:
+a count method on the trait would be its own decision, made if the libraries' census shows enough counted iterators.
+What is excluded is the silent stop: an adaptor that ends the walk after N items (`take(N)` style) without the program
+learning that it stopped short is the fuel budget D-304 declined. A count the program can defend is a measure under
+D-378, wherever it comes from.
 
 **The author's words,** relayed verbatim by `top_6` on 2026-11-30:
 
@@ -24450,24 +24477,29 @@ and on 2026-12-01, withdrawing the idea this decision waited for (relayed verbat
 
 > "well, i don't think we need the other shape after you explained how for for collections with known bounds worked. that is what people would be reaching for anyway. i don't know what an additional construct buys us there if things already work as expected"
 
-**Why.** The author's two reasons: (a) one construct shouldn't work one way for some operands and another way for others,
-the author's ground for refusing a clause on the iterator `for` only; (b) `for` reads best as `for (number in range)`:
-explicitly numeric, where `decreases`, `unbounded` and hard limits make sense. Management's, at the ruling (rulings l.37772
-items 5 to 8): the clause on the iterator `for` as drafted was unsound in the verified build, since the loop's encoding
-havocs only what the body assigns and ignores the implicit `next`, so a measure that `next` undoes while the body redoes it
-would be proven and its check removed while the loop never ends; striking the form removes the hidden `next` call that
-DEF-392's `for` face, DEF-439's `emit_for_iterator` half, DEF-473's face, the DEF-396 purity rule and the DEF-484 rule sit
-on; and it is the reversible direction under the freeze. The prior-art read of 2026-12-01 agrees (rulings l.38138 item 4):
-Dafny's client loop over an iterator states the measure itself, and SPARK's termination check doesn't cover `for … of`,
-which is the hole this decision closes.
+**Why.** The author's two reasons: (a) one construct shouldn't work one way for some operands and another way for
+others, the author's ground for refusing a clause on the iterator `for` only; (b) `for` reads best as
+`for (number in range)`: explicitly numeric, where `decreases`, `unbounded` and hard limits make sense. (b) is the
+author's point about how the range form reads. It gives a `for` no clause: a `for` takes neither `decreases` nor
+`unbounded` (D-304 (4)), and the clauses are `while`'s and `when`'s. Management gave three reasons at the ruling
+(rulings l.37772 items 5 to 8). The clause on the iterator `for` as drafted was unsound in the verified build: the
+loop's encoding treats only what the body assigns as changed and overlooks the implicit `next` call, so if `next` undid
+the decrease and the body redid it, the verifier would prove the measure and remove its check while the loop never
+ended. Striking the form removes the hidden `next` call that DEF-392's `for` face, DEF-439's `emit_for_iterator` half,
+DEF-473's face, the DEF-396 purity rule and the DEF-484 rule sit on. And removal is the reversible direction under the
+freeze. The prior-art read of 2026-12-01 agrees (rulings l.38138 item 4): Dafny's client loop over an iterator states
+the measure itself, and SPARK's termination check doesn't cover `for … of`. Nitpick's iterator `for` was the same
+unchecked form, and this decision removes it.
 
-**What it closed.** DEF-827 (HIGH): the form stated no clause, had no run-time check and no `terminate` row, and could spin
-forever, while D-304 (4), CONTROL_REFERENCE §2 and VERIFICATION_REFERENCE §4b called every `for` bounded by construction and
-`NITPICK-TYPE-072` refused the acknowledgment with that sentence. Two cells, an iterator whose `next` never answers `NIL` and
-one whose body resets it, were accepted and still running at 5 s at -O0 and -O2 (rulings l.37772 item 3). It lands in D-304
-(6)'s order, in landing 177d2h2: main's 12 iterator-`for` heads in 10 test files are rewritten first, each as
-`while (true) decreases raw it.remaining()` over a `pure never fails` count of what its iterator has left (none needed
-`unbounded`), each test keeping its exit; then the refusal.
+**What it closed.** DEF-827 (HIGH): the iterator `for`, a `for` over an `Iterator` and the form this decision removes,
+stated no clause, had no run-time check and no `terminate` row (D-304 (3)), and could spin forever, while D-304 (4),
+CONTROL_REFERENCE §2 and VERIFICATION_REFERENCE §4b called every `for` bounded by construction. The acknowledgment was
+closed to it as well: the checker refused `unbounded` on it, `NITPICK-TYPE-072`, with that sentence. Two cells were
+accepted and still running at 5 s at -O0 and -O2 (rulings l.37772 item 3): `c14_forever`, whose `next` never answers
+`NIL`, and `c14_body_writes_iter`, whose body sets the iterator's count back to 0 on each trip. Landing 177d2h2 follows
+D-304 (6)'s order. First, main's 12 iterator-`for` heads in 10 test files are rewritten, each as
+`while (true) decreases raw it.remaining()` over a `pure never fails` count of what its iterator has left, each test
+keeping its exit; none needed `unbounded`. Then `NITPICK-TYPE-117` is armed.
 
 **Where.** `check_for` (type_stmt.npk) reports TYPE-117 once the element resolves through `Iterator`'s `Item`, before the
 rest of the `for` is checked; `NITPICK-TYPE-033`'s not-iterable text offers `Iterator` no more, and `NITPICK-TYPE-072`'s
@@ -24477,38 +24509,73 @@ arm, ir_stmt.npk's async crossing scan's iterator arms) is named at the register
 and DEF-484 and goes in a cleanup row after the landing, with its own cells (rulings l.38342 item 4). The tests:
 `tests/types/rejection/for_iterator_refused.npk` (six TYPE-117 sites: two that spun, a finite one, one through a pointer,
 one in a `pure` body and one over a field inside manual storage, each TYPE-117 alone),
-`tests/backend/programs/for_iterator_while_twin.npk` (the finite one's `while` twin, 6) and
-`while_iterator_count_broken.npk` (91).
+`tests/backend/programs/for_iterator_while_twin.npk` (the finite one's `while` twin, 6),
+`while_iterator_count_broken.npk` (91), the measure's trip at count 0 in `dz_iter_empty.npk` (10) and
+`dz_iter_three.npk` (13), and the refusal's reach in `tests/types/rejection/t117_direct.npk`, `t117_ptr1.npk` (TYPE-117
+over the value and over a pointer to it) and `t117_ptr2.npk` (`NITPICK-TYPE-033` over a pointer to that pointer).
 
 ## D-378 — NO `capped N` CLAUSE: A LOOP CAP IS A DEFENDED NUMBER, ITS REASON ON THE LINE ABOVE, AND LOCAL RECOVERY COMES FIRST — **SETTLED (management_101's ruling, 2026-12-01 01:19:12 EST, rulings l.38138 items 1 to 3, on the design-by-contract calls the author handed to management that day; after the prior-art read `loop-variant-prior-art-2026-12-01` and the census of the trip-budget shape, rulings l.38121; it refines D-316, which stands)**
 
-**The question.** A `decreases` countdown that shares nothing with the loop's condition is a trip cap that traps: D-304 (1)
-admits any plain integer as the measure, and (2) stops a loop that would spin forever within its first measure's value of
-trips. Asked whether a third clause, `capped N`, should spell that cap, the author handed the call to management (relayed
+**The question.** A `decreases` countdown that tracks no progress toward the loop's normal exit is a trip cap that
+traps: D-304 (1) fixes the measure's type, a plain-integer expression, and (2) traps a value below zero at the first
+visit and stops a loop that would spin forever within one trip more than its first measure's value (D-304's note on (2)
+of this date, with its tests). Asked whether a third clause, `capped N`, should spell that cap, the author handed the
+call to management (relayed
 verbatim by `top_6`; management's record, 2026-12-01 01:07:42 EST):
 
 > "as far as what i want i want what is is most likely to guarantee safety and correctness. i'd like it to be consistent with the other parts of our design. beyond that i don't really have much more useful input to offer as design by contract is not something i've actully done in practice at least with it being language builtins. all i know is from research and so entirely theoretical. I do not know best practices as well as i'd like. I will be leaning heavily on your and the compiler's knowledge and any research we need to do if neccessary for any decisions regarding it beyond that."
 
 **The decision.**
 
-1. **No `capped N` clause.** Safety: a countdown measure already turns a hang into a controlled end through `failsafe`, so
-   a keyword adds nothing. Consistency: a keyword whose number looks like a reason invites D-316's "number nobody can
-   defend", and two spellings for one meaning go against D-377's reason (a).
-2. **A cap is defended when passing it means a stated invariant of the program is already broken:** a structure's size or
-   capacity, a format's maximum, a proven numeric bound, or a retry count from a requirement. A number a correct run could
-   pass (an event loop's budget, "1000 should do") is a guess, which D-316 declines: write a real measure, or `unbounded`
-   with its reason. The compiler's own four caps are all defended: `src/frontend/macro/expand.npk:3622` counts down from the
-   queue's length on a parent-chain walk, each entry queued once; `src/prelude/prelude.npk:344` counts `20i64 - dn` on the
-   shortest-round-trip digits, bounded by numeric analysis; `npkg/elf.npk:233` counts `5i64 - n` up to ULEB128's maximum,
-   with `fail EElf` at 5; and `src/driver/pipeline.npk:733` counts `LOCK_ROUNDS`, with a `break` at the cap.
-3. **The form.** (a) The reason is on the line above, naming where the number comes from: the rule `unbounded` has under
-   D-316. The number may be a size the program holds, a named constant, a `pure` query or a literal whose reason line names
-   its source. (b) Local recovery comes first: where the program can act (a data-dependent walk, a parse, a retry), the cap
-   is in the condition or a `break`, and the error is returned with `fail`; `npkg/elf.npk:233` is the model. A trapping cap,
-   a countdown in the measure only, is right only where passing it means a broken invariant, which is the case where a
-   contract traps (D-221); `src/frontend/macro/expand.npk:3622` is the model. CONTROL_REFERENCE §2.1 shows both.
+1. **No `capped N` clause.** Safety: with a countdown measure a loop that would spin forever already stops, through
+   `failsafe`, so a keyword adds nothing. Consistency: a keyword whose number looks like a reason invites D-316's
+   "number nobody can defend", and `decreases` already spells a countdown, so a second spelling adds a keyword and no
+   safety.
+2. **What defends a number, and what the program does at the cap, are two questions.** A number is defended when its
+   source is stated: a structure's size or capacity, a format's limit, a proven numeric bound, or a retry count a
+   requirement sets. Then a correct run on valid input never needs more trips, or the requirement says to stop there. A
+   number a correct run on valid input could need more of, with nothing stated (an event loop's budget, "1000 should
+   do"), is a guess, which D-316 declines: write a real measure, or `unbounded` with its reason. At the cap, what the
+   program does depends on who can reach it. Where a correct program can (bad input, contention, retries used up), it
+   recovers locally. Where only a broken invariant of the program itself can (a bug, D-221's case), a countdown in the
+   measure traps. Of the compiler's own four caps, three are defended; the fourth is a fixed point's round budget whose
+   end refuses the program. `src/frontend/macro/expand.npk:3622` counts down from the queue's length on a parent-chain
+   walk, each entry queued once. `src/prelude/prelude.npk:344` counts `20i64 - dn` on the shortest-round-trip digits,
+   bounded by numeric analysis (a flt64's shortest round-trip decimal has at most 17 significant digits, C's
+   `DBL_DECIMAL_DIG`). Its stop at the cap is silent, though: the body clears the loop's flag at 20 digits, so the
+   digits end there and the measure never traps, where item 3 (b) says a cap that only a bug can reach should trap. That
+   is DEF-838, open (rulings l.38874 item 3). `npkg/elf.npk:233` counts `5i64 - n` on the bytes of a frame size's
+   ULEB128, up to npkg's own limit of five bytes (35 bits) for a frame size: a value that ends on the fifth byte is
+   read, and a fifth byte that still has its continuation bit is `fail EElf`, in the loop's body.
+   `src/driver/pipeline.npk:733` counts down from `LOCK_ROUNDS`, the round budget of the lock-level analysis's fixed
+   point: the loop leaves by `break` at the budget, and the code after the loop refuses the program with `LOCK_INTERNAL`
+   (`locks_unsettled`). That one is cited as a round budget that fails closed, not as a defended cap. By this item's own
+   test its number is not defended: no reason is written beside it, and `ESCAPE_ROUNDS`, the same shape with the same
+   number, is passed on purpose by a correct program, the 72-link chain of `tests/analysis/rejection/unsettled.npk`,
+   which the compiler refuses rather than report part of an answer. What makes a round budget acceptable is that it
+   fails closed and says so, as D-321's Alive2 budget does. Whether the round budgets take a real measure or a reason
+   line is the D-316 re-sort's question (rulings l.38138 item 6 (a)).
+3. **The form.** (a) The reason is a comment on the line or lines directly above the loop's head, naming where the
+   number comes from, as D-316's `unbounded` reasons are. No compiler checks it today; the cap-reason check queued at
+   rulings l.38138 item 6 (c) checks that it is there. The number may be a size the program holds, a named constant, a
+   `pure never fails` query (D-304 (1), through D-221 and `NITPICK-TYPE-060`) or a literal whose reason line names its
+   source. (b) Local recovery comes first: where a correct program can reach the cap (a data-dependent walk, a parse, a
+   retry), the cap is in the condition or a `break`, and the code handles reaching it, with an error returned by `fail`
+   (`npkg/elf.npk:233` is the model; its `fail` is in the loop's body) or with a named refusal after the loop
+   (`src/driver/pipeline.npk:733`'s `LOCK_INTERNAL`). A cap in the condition or a `break` doesn't replace the clause:
+   the `while` still states its `decreases` (D-304 (4)), as `npkg/elf.npk:233` does. A trapping cap, a countdown in the
+   measure only, is right only where nothing but a broken invariant of the program itself can reach it, which is the
+   case where a contract traps (D-221); `src/frontend/macro/expand.npk:3622` is the model. CONTROL_REFERENCE §2.1 shows
+   both.
 
-**Why.** Power of Ten's rule 2: "If the loop-bound cannot be proven statically, the rule is considered violated". Where a bound has no proof it names the remedy: "One way to support the rule is to add an explicit upper-bound to all loops that have a variable number of iterations (e.g., code that traverses a linked list). When the upper-bound is exceeded an assertion failure is triggered, and the function containing the failing iteration returns an error". Its rule 5: "an explicit recovery action must be taken, e.g., by returning an error condition to the caller".
-(b) is that local recovery, spelled as Nitpick's `Result`. Nitpick checks the measure at run time where no proof exists,
-which is weaker than rule 2's static demand, and D-316 lists more opt-outs than rule 2's single server loop (D-304's note
-of this date). The Power of Ten passages were read against the published PDF at the ruling (rulings l.38138).
+**Why.** Power of Ten's rule 2: "If the loop-bound cannot be proven statically, the rule is considered violated". For a loop with a variable number of iterations it suggests one way to support the rule: "One way to support the rule is to add an explicit upper-bound to all loops that have a variable number of iterations (e.g., code that traverses a linked list). When the upper-bound is exceeded an assertion failure is triggered, and the function containing the failing iteration returns an error". Its rule 5: "an explicit recovery action must be taken, e.g., by returning an error condition to the caller".
+Item 3 (b) is that local recovery, spelled as Nitpick's `Result`. Nitpick checks the measure at run time where no proof
+exists, which is weaker than rule 2's static demand, and D-316 lists more opt-outs than rule 2's single server loop
+(D-304's note of this date on the fuel budget). The Power of Ten passages were read against the published PDF at the
+ruling (rulings l.38138).
+
+**The wording.** Of this entry and of D-377: wording read by Sol, Codex, 2026-12-01, and ruled item by item by
+management_103 (rulings l.38709, and l.38874 on the first round of these words), with three corrections from
+management's own measurements and reading of the code: a first measure m allows m + 1 trips, not m; "defended" is the
+two questions of item 2; and `LOCK_ROUNDS` is a round budget that fails closed, not a defended cap. Nothing either entry
+decides moved.

@@ -184,11 +184,12 @@ while (x < 10i32) decreases 10i32 - x {
 ```
 
 **Walking an `Iterator` (D-377).** A `for` doesn't walk an `Iterator` (§2.3,
-`NITPICK-TYPE-117`); a `while` does, calling `next` by hand. An iterator that
-knows how many items remain offers a `pure never fails` count, and the `while`
-names it as its measure, so D-304 (2) checks it every trip and an iterator that
-breaks its count traps `DecreasesViolated` rather than hangs. Here `c` is a
-`Count`, which implements `Iterator` and offers
+`NITPICK-TYPE-117`); a `while` does, calling `next` by hand. Where the caller
+can call a `pure never fails` count of the items the iterator has left, the
+`while` names it as its measure. D-304 (2) checks it at the loop's head on
+every trip, so an iterator whose count doesn't fall from one trip to the next
+traps `DecreasesViolated` rather than spinning forever. Here `c` is a `Count`,
+which implements `Iterator` and offers
 `func:remaining = int64(Count->:self) pure never fails`:
 
 ```nitpick
@@ -199,25 +200,36 @@ while (true) decreases raw c.remaining() {
 }
 ```
 
-An iterator with no count is walked `unbounded`, with the reason on the line
+`next` answers `NIL` when the walk is done, and the loop leaves by that
+`break`. A count of zero passes the check: the trip at count 0 enters the body,
+and its `next` answers `NIL`, so an iterator with no items takes that one trip
+and one with three items takes four. Where the caller has no such count, the
+loop takes another real measure, or `unbounded` with its reason on the line
 above (D-316).
 
-**A cap on a loop's trips (D-316, D-378).** A measure over a number the
-condition doesn't read is a cap, and passing it traps. Write one only when the
-number is defended, that is, when passing it means a stated invariant of the
-program is already broken (a structure's size, a format's maximum, a proven
-numeric bound, a retry count from a requirement), and put the reason on the
-line above. A number a correct run could pass is a guess: write a real measure,
-or `unbounded` with its reason. There is no `capped N` clause. Two forms:
+**A cap on a loop's trips (D-316, D-378).** A countdown measure that tracks no
+progress toward the loop's normal exit is a cap: a first measure m allows m + 1
+trips, and the next visit to the loop's head traps. Write one only when the
+number is defended, that is, when its source is stated (a structure's size or
+capacity, a format's limit, a proven numeric bound, a retry count a requirement
+sets), so a correct run on valid input never needs more trips, or the
+requirement says to stop there. Put the reason in a comment on the line above
+the loop's head. A number a correct run on valid input could need more of, with
+nothing stated, is a guess: write a real measure, or `unbounded` with its
+reason. There is no `capped N` clause. What the program does at the cap depends
+on who can reach it. Two forms:
 
-- **Local recovery first.** Where the program can act, the cap is in the
-  condition or a `break`, and giving up is an error the function returns
-  (`npkg/elf.npk`'s ULEB128 read is the model):
+- **Local recovery first.** Where a correct program can reach the cap (bad
+  input, contention, retries used up), the cap is in the condition or a
+  `break`, the `while` still states its `decreases`, and the code handles
+  reaching it: an error the function returns (`npkg/elf.npk`'s ULEB128 read is
+  the model), or a named refusal (`src/driver/pipeline.npk`'s `LOCK_ROUNDS`, a
+  round budget that fails closed, which is no defended cap):
 
 ```nitpick
-// at most 3 attempts: the retry count the protocol requires
 int32:tries = 0i32;
 bool:sent = false;
+// at most 3 attempts: the retry count the protocol requires
 while ((!sent) && (tries < 3i32)) decreases 3i32 - tries {
     sent = raw try_send(link);
     tries = tries + 1i32;
@@ -225,15 +237,16 @@ while ((!sent) && (tries < 3i32)) decreases 3i32 - tries {
 if (!sent) { fail ESend; }
 ```
 
-- **A trapping cap,** a countdown in the measure only, where passing it means a
-  broken invariant, the case where a contract traps (D-221;
-  `src/frontend/macro/expand.npk`'s parent-chain walk is the model):
+- **A trapping cap,** a countdown in the measure only, where nothing but a
+  broken invariant of the program itself can reach the cap, the case where a
+  contract traps (D-221; `src/frontend/macro/expand.npk`'s parent-chain walk is
+  the model):
 
 ```nitpick
-// each entry was pushed once, so a walk back to the root is no longer than
-// the list: passing `left` means a cycle, a broken invariant, and traps
 int64:left = par.count;
 int32:back = v;
+// each entry was pushed once, so a walk back to the root is no longer than
+// the list: passing `left` means a cycle, a broken invariant, and traps
 while (back >= 0i32) decreases left {
     back = par[back => int64];
     left = left - 1i64;
