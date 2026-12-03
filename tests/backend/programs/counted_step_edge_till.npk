@@ -1,0 +1,39 @@
+// expect-exit: 93
+//
+// DEF-828 (1.6.1e, landing 177d2h2), `till`: `till(2^63 - 1, 2^62)` ascends 0,
+// 2^62, and its next value 2^63 is past the `int64` edge, so the increment
+// traps `IntOverflow` (D-210). Until this landing it wrapped to -2^63, which is
+// below the limit, and the loop never ended. The step is COMPUTED here, so the
+// step guard (BadStep) runs too, and passes. `till_k` shows the two valid
+// trips, leaving with `break` at the second.
+mod:counted_step_edge_till;
+error:E9;
+func:quarter = int64() never fails { pass 4611686018427387904i64; };
+func:till_k = int64() never fails {
+    int64:n = 0i64;
+    int64:st = raw quarter();
+    till (9223372036854775807i64, st) { n = n +% 1i64; if (n == 2i64) { if ($ != 4611686018427387904i64) { pass 0i64 -% 1i64; } break; } }
+    pass n;
+};
+func:main = int32(cstring[]:_~argv) {
+    if ((raw till_k()) != 2i64) { exit 11i32; }
+    int64:st = raw quarter();
+    int64:trips = 0i64;
+    till (9223372036854775807i64, st) {
+        trips = trips +% 1i64;
+        if ($ < 0i64) { exit 12i32; }               // the wrapped third trip this landing removes
+        if (trips > 2i64) { exit 13i32; }
+    }
+    exit 14i32;                                     // never reached: the step after trip 2 traps
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 91i32; }, (HeapOom) { exit 92i32; }, (IntOverflow) { exit 93i32; },
+        (OutOfBounds) { exit 94i32; }, (Unreachable) { exit 95i32; }, (WildLeak) { exit 96i32; },
+        (StackExhausted) { exit 106i32; }, (MachineFault) { exit 107i32; },
+        (LimitViolated) { exit 108i32; }, (DecreasesViolated) { exit 109i32; }, (TbbErr) { exit 110i32; },
+        (BadStep) { exit 112i32; }, (E9) { exit 111i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

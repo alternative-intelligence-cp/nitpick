@@ -1,0 +1,26 @@
+// expect-error: NITPICK-REACH-002
+// expect-error-at: 17:5
+//
+// DEF-828 (1.6.1e, landing 177d2h2): EVERY counted loop can trap `IntOverflow`
+// at its increment, where a step whose next value would pass the `int64` edge
+// traps (D-210). So a `failsafe` that doesn't name it is REACH-002, even
+// where nothing else in the program can overflow: the operands are `int64`,
+// and the body counts with `+%`, which wraps by its spelling and arms nothing.
+mod:reach_counted_step;
+error:E9;
+func:main = int32(cstring[]:_~argv) {
+    int64:c = 0i64;
+    loop (0i64, 10i64, 3i64) { c = c +% 1i64; }
+    exit (c =>! int32);
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 91i32; }, (HeapOom) { exit 92i32; },
+        (OutOfBounds) { exit 94i32; }, (Unreachable) { exit 95i32; }, (WildLeak) { exit 96i32; },
+        (StackExhausted) { exit 106i32; }, (MachineFault) { exit 107i32; },
+        (LimitViolated) { exit 108i32; }, (DecreasesViolated) { exit 109i32; }, (TbbErr) { exit 110i32; },
+        (E9) { exit 111i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

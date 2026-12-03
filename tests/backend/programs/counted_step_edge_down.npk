@@ -1,0 +1,47 @@
+// expect-exit: 93
+//
+// DEF-828 (1.6.1e, landing 177d2h2), DESCENDING: `loop(start, limit, step)`
+// with `start > limit` steps by `$ - step`, and a next value below -2^63
+// traps `IntOverflow` at the increment (D-210). Until this landing it wrapped
+// to the top of the range, and the loop ran on with `$` near MAX. Landing on
+// MIN, or a step of 1 above it, ends the loop with its trips. The trapping
+// loop's two valid trips are shown by `passes_min_k`, which leaves with
+// `break` at the second, before the step that traps.
+mod:counted_step_edge_down;
+error:E9;
+// MIN+8, MIN+4; the next value is MIN itself, which ends the loop: 2 trips
+func:lands_on_min = int64() never fails { int64:n = 0i64; loop (-9223372036854775800i64, (-9223372036854775807i64 - 1i64), 4i64) { n = n +% 1i64; } pass n; };
+// MIN+3, MIN+2, MIN+1: 3 trips
+func:step1_near_min = int64() never fails { int64:n = 0i64; loop (-9223372036854775805i64, (-9223372036854775807i64 - 1i64), 1i64) { n = n +% 1i64; } pass n; };
+// start and limit at MIN: no trip
+func:min_min = int64() never fails { int64:n = 0i64; loop ((-9223372036854775807i64 - 1i64), (-9223372036854775807i64 - 1i64), 1i64) { n = n +% 1i64; } pass n; };
+// the trapping loop's two trips: MIN+5, MIN+1; its next value MIN-3 is past the edge
+func:passes_min_k = int64() never fails {
+    int64:n = 0i64;
+    loop (-9223372036854775803i64, (-9223372036854775807i64 - 1i64), 4i64) { n = n +% 1i64; if (n == 2i64) { if ($ != -9223372036854775807i64) { pass 0i64 -% 1i64; } break; } }
+    pass n;
+};
+func:main = int32(cstring[]:_~argv) {
+    if ((raw lands_on_min()) != 2i64) { exit 11i32; }
+    if ((raw step1_near_min()) != 3i64) { exit 12i32; }
+    if ((raw min_min()) != 0i64) { exit 13i32; }
+    if ((raw passes_min_k()) != 2i64) { exit 14i32; }
+    int64:trips = 0i64;
+    loop (-9223372036854775803i64, (-9223372036854775807i64 - 1i64), 4i64) {
+        trips = trips +% 1i64;
+        if ($ > -9223372036854775803i64) { exit 15i32; }   // the wrapped third trip this landing removes
+        if (trips > 2i64) { exit 16i32; }
+    }
+    exit 17i32;                                              // never reached: the step after trip 2 traps
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 91i32; }, (HeapOom) { exit 92i32; }, (IntOverflow) { exit 93i32; },
+        (OutOfBounds) { exit 94i32; }, (Unreachable) { exit 95i32; }, (WildLeak) { exit 96i32; },
+        (StackExhausted) { exit 106i32; }, (MachineFault) { exit 107i32; },
+        (LimitViolated) { exit 108i32; }, (DecreasesViolated) { exit 109i32; }, (TbbErr) { exit 110i32; },
+        (BadStep) { exit 112i32; }, (E9) { exit 111i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

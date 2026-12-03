@@ -1,0 +1,52 @@
+// expect-exit: 93
+//
+// DEF-828 (1.6.1e, landing 177d2h2): A COUNTED STEP WHOSE NEXT VALUE WOULD PASS
+// THE `int64` EDGE TRAPS `IntOverflow` AT THE INCREMENT (D-210). Until this
+// landing the step was a plain `add`, and it wrapped: `loop(1, 10, 2^63 - 1)`
+// ran its body a second time with `$` at -2^63, while the verifier reads `$`
+// inside `[start, limit)`. A loop that ends AT the edge keeps its trips, since
+// its next value is representable: it lands on MAX, or the step is 1. The
+// `_k` helpers walk a trapping loop's operands and leave with `break` at its
+// last valid trip, before the step that traps, so its exact trips are shown;
+// `main`'s last loop then traps at that step and reaches `failsafe`.
+mod:counted_step_edge;
+error:E9;
+// MAX-8, MAX-4; the next value is MAX itself, which ends the loop: 2 trips
+func:lands_on_max = int64() never fails { int64:n = 0i64; loop (9223372036854775799i64, 9223372036854775807i64, 4i64) { n = n +% 1i64; } pass n; };
+// MAX-3, MAX-2, MAX-1; a step of 1 below a limit never passes the edge: 3 trips
+func:step1_near_max = int64() never fails { int64:n = 0i64; loop (9223372036854775804i64, 9223372036854775807i64, 1i64) { n = n +% 1i64; } pass n; };
+// `till(MAX, MAX)`: 0, and the next value is MAX: 1 trip
+func:till_max_max = int64() never fails { int64:n = 0i64; till (9223372036854775807i64, 9223372036854775807i64) { n = n +% 1i64; } pass n; };
+// start and limit at MAX: no trip
+func:max_max = int64() never fails { int64:n = 0i64; loop (9223372036854775807i64, 9223372036854775807i64, 9223372036854775807i64) { n = n +% 1i64; } pass n; };
+// the trapping loop's first trip: `$` is 1, and its next value 1 + MAX is past the edge
+func:one_ten_max_k = int64() never fails {
+    int64:n = 0i64;
+    loop (1i64, 10i64, 9223372036854775807i64) { n = n +% 1i64; if ($ != 1i64) { pass 0i64 -% 1i64; } break; }
+    pass n;
+};
+func:main = int32(cstring[]:_~argv) {
+    if ((raw lands_on_max()) != 2i64) { exit 11i32; }
+    if ((raw step1_near_max()) != 3i64) { exit 12i32; }
+    if ((raw till_max_max()) != 1i64) { exit 13i32; }
+    if ((raw max_max()) != 0i64) { exit 14i32; }
+    if ((raw one_ten_max_k()) != 1i64) { exit 15i32; }
+    int64:trips = 0i64;
+    loop (1i64, 10i64, 9223372036854775807i64) {
+        trips = trips +% 1i64;
+        if ($ < 1i64) { exit 16i32; }            // the wrapped second trip this landing removes
+        if (trips > 1i64) { exit 17i32; }
+    }
+    exit 18i32;                                    // never reached: the step after trip 1 traps
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 91i32; }, (HeapOom) { exit 92i32; }, (IntOverflow) { exit 93i32; },
+        (OutOfBounds) { exit 94i32; }, (Unreachable) { exit 95i32; }, (WildLeak) { exit 96i32; },
+        (StackExhausted) { exit 106i32; }, (MachineFault) { exit 107i32; },
+        (LimitViolated) { exit 108i32; }, (DecreasesViolated) { exit 109i32; }, (TbbErr) { exit 110i32; },
+        (BadStep) { exit 112i32; }, (E9) { exit 111i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

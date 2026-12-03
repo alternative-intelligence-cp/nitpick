@@ -1313,7 +1313,9 @@ func:counted_trap_if = NIL(ExprEmitter->:x, string:cond, int32:kind, string:code
 // `$ > limit` — and `step` only sizes the jump. A non-positive step is refused
 // at compile time where it is a literal; otherwise it TRAPS (BAD_STEP, -4101),
 // the runtime fallback D-022 specifies, because a zero step cannot terminate
-// and a negative one contradicts bounds it cannot see.
+// and a negative one contradicts bounds it cannot see. THE STEP ITSELF IS
+// CHECKED (D-210; DEF-828, landing 177d2h2): a step whose next value would pass
+// the `int64` edge traps IntOverflow at the increment instead of wrapping.
 func:emit_counted = IrVal(ExprEmitter->:x, StmtNode:s, StmtId:sid,
                           bool:is_till) never fails {
     VerifyId:cinv = raw stmt_counted_invariant(x.ast, s);   // checked at the head (1.5.3)
@@ -1429,13 +1431,46 @@ func:emit_counted = IrVal(ExprEmitter->:x, StmtNode:s, StmtId:sid,
     string:asci = raw irw_temp(x.fe.w);
     drop irw_line(x.fe.w, raw cat3(asci, " = trunc i8 ",
                       string_concat(ascw2, " to i1")));
+    // THE STEP IS CHECKED ARITHMETIC (D-210; DEF-828, landing 177d2h2; ruled at
+    // management's l.38258): `$ + step` ascending, `$ - step` descending, each
+    // through its overflow intrinsic, and a set bit traps IntOverflow (-4110)
+    // at the loop's site. A plain `add`/`sub` wrapped at the `int64` edge:
+    // `till(2^63-1, 2^62)` never ended, and `loop(1, 10, 2^63-1)` ran its body
+    // with `$ < 0`, while the verifier reads `$` inside `[start, limit)` and
+    // its exit value as an `int64` (`push_dollar_range`, `counter_next`,
+    // `push_dollar_exit`). A trap keeps all three true on every path that
+    // continues; a loop that never reaches the edge keeps its values and its
+    // trips. The guard has no manifest row, so it is never elided (D-068).
+    string:oup = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(oup, " = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 ", c2, ", i64 ",
+                      string_concat(pvi, ")")));
+    string:odn = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(odn, " = call { i64, i1 } @llvm.ssub.with.overflow.i64(i64 ", c2, ", i64 ",
+                      string_concat(pvi, ")")));
     string:nup = raw irw_temp(x.fe.w);
-    drop irw_line(x.fe.w, raw cat5(nup, " = add i64 ", c2, ", ", pvi));
+    drop irw_line(x.fe.w, raw cat3(nup, " = extractvalue { i64, i1 } ", string_concat(oup, ", 0")));
     string:ndown = raw irw_temp(x.fe.w);
-    drop irw_line(x.fe.w, raw cat5(ndown, " = sub i64 ", c2, ", ", pvi));
+    drop irw_line(x.fe.w, raw cat3(ndown, " = extractvalue { i64, i1 } ", string_concat(odn, ", 0")));
+    string:vup = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat3(vup, " = extractvalue { i64, i1 } ", string_concat(oup, ", 1")));
+    string:vdown = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat3(vdown, " = extractvalue { i64, i1 } ", string_concat(odn, ", 1")));
     string:nxt = raw irw_temp(x.fe.w);
     drop irw_line(x.fe.w, raw cat5(nxt, " = select i1 ", asci, ", ",
                       raw cat5("i64 ", nup, ", i64 ", ndown, "")));
+    string:ovf = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(ovf, " = select i1 ", asci, ", ",
+                      raw cat5("i1 ", vup, ", i1 ", vdown, "")));
+    string:ovf_l = raw irw_new_label(x.fe.w, "ct.ovf");
+    string:step_l = raw irw_new_label(x.fe.w, "ct.next");
+    drop irw_line(x.fe.w, raw cat5("br i1 ", ovf, ", label %", ovf_l,
+                      string_concat(", label %", step_l)));
+    drop irw_label(x.fe.w, ovf_l);
+    drop irw_line(x.fe.w, raw cat3("call void @npk_chain_reset(i32 ",
+                      int_to_string((raw x_site(x, s.span)) => int64), ")"));
+    drop irw_line(x.fe.w, "call void @npk_trap(i32 -4110)");
+    drop irw_line(x.fe.w, "unreachable");
+    drop irw_label(x.fe.w, step_l);
     drop irw_line(x.fe.w, raw cat5("store i64 ", nxt, ", ptr ", slot, ""));
     drop s_br(x, head_l);
     drop s_start(x, done_l);
