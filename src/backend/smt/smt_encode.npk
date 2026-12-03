@@ -307,6 +307,26 @@ pub struct:Encoder = {
     List<Term>:loop_casc;
     List<int64>:loop_cdollar;
     List<Term>:loop_cbound;   // a range binding's `last` (DEF-830): the head keeps it at its final visit
+    // A CLAUSE READS ITS NAMES IN ITS OWN SCOPE (DEF-839), wherever it is
+    // encoded: the head's `invariant`, `decreases` and range counter at a
+    // `continue`, an `ensures` at a `pass`. `loop_bmark` is each loop frame's
+    // binding mark at its head, `fn_bmark` the function's after its
+    // parameters; while such a clause is encoded, the bindings at
+    // `hide_lo <= i < hide_hi` -- declared between that mark and the site --
+    // are passed over by `bind_find`, so a local that shadows a name the
+    // clause reads no longer stands in for it.
+    List<int64>:loop_bmark;
+    int64:fn_bmark;
+    int64:hide_lo;
+    int64:hide_hi;
+    // AND `$` FROM THE CLAUSE'S OWN FRAME: `loop_dmark` is each loop frame's
+    // counter-stack depth at its head (a counted frame's own `$` included);
+    // while a `continue` encodes a frame's clauses, `dollar_hi` is that mark,
+    // and `$` reads `dollars[dollar_hi - 1]` -- the counter `$` named where the
+    // clause was written, never an inner counted loop's around the `continue`.
+    // -1 elsewhere: the top.
+    List<int64>:loop_dmark;
+    int64:dollar_hi;
     // THE RULE'S SUBJECT (1.5.2 step 3, L-8): the term `$` stands for while a
     // `Rules` body is being instantiated by `enc_rule`; `term_none` outside.
     Term:subject;
@@ -465,6 +485,8 @@ pub func:enc_init = Encoder(Ast->:ast, ExprTypes->:et, SymbolTable->:tab, TypeTa
                   loop_casc: raw list_init::<Term>(4i64),
                   loop_cdollar: raw list_init::<int64>(4i64),
                   loop_cbound: raw list_init::<Term>(4i64),
+                  loop_bmark: raw list_init::<int64>(4i64), fn_bmark: 0i64, hide_lo: 0i64, hide_hi: 0i64,
+                  loop_dmark: raw list_init::<int64>(4i64), dollar_hi: 0i64 - 1i64,
                   subject: raw term_none(), quiet: 0i32, in_prop: 0i32,
                   pfacts: raw list_init::<Term>(4i64),
                   res_term: raw term_none(), at_entry: false, fn_decl: 0i32, impl_decl: 0i32,
@@ -888,6 +910,7 @@ func:bind_find = int64(Encoder->:e, int32:name) never fails {
     int64:i = e.binds.count;
     while (i > 0i64) decreases i {
         i = i - 1i64;
+        if ((i >= e.hide_lo) && (i < e.hide_hi)) { continue; }   // DEF-839: out of the clause's scope
         if (e.binds[i].name == name) { pass i; }
     }
     pass (0i64 - 1i64);
@@ -4228,7 +4251,16 @@ func:record_seam = NIL(Encoder->:e, StmtId:sid, Span:at, Term:v, int32:vty, bool
         else { e.res_term = raw term_opaque(e, vty); }
     }
     e.clause_ctx = sid.index;
+    // IN THE PARAMETERS' SCOPE (DEF-839): `result` is the value passed, read
+    // at the site; every other name is the clause's own, never a local that
+    // shadows a parameter at the `pass`.
+    int64:slo = e.hide_lo;
+    int64:shi = e.hide_hi;
+    e.hide_lo = e.fn_bmark;
+    e.hide_hi = e.binds.count;
     Term:g = raw contract_conj(e, d, raw CONTRACT_ENSURES(), false);
+    e.hide_lo = slo;
+    e.hide_hi = shi;
     e.clause_ctx = 0i32;
     e.res_term = move(saved_res);
     if (!g.ok) {
@@ -4596,6 +4628,8 @@ func:walk_loop = NIL(Encoder->:e, StmtId:sid, VerifyId:inv, StmtId:body, ExprId:
     drop list_push(@e.loop_casc, raw term_copy(ctr.asc));
     drop list_push(@e.loop_cdollar, dollar);
     drop list_push(@e.loop_cbound, raw term_copy(ctr.bound));
+    drop list_push(@e.loop_bmark, e.binds.count);
+    drop list_push(@e.loop_dmark, e.dollars.count);
     drop walk_block(e, body);
     // THE PRESERVATION ROW OF THE MEASURE: the value at the body's end is below
     // the value at its start.
@@ -4625,6 +4659,8 @@ func:walk_loop = NIL(Encoder->:e, StmtId:sid, VerifyId:inv, StmtId:body, ExprId:
     discard(raw list_pop(@e.loop_casc));
     discard(raw list_pop(@e.loop_cdollar));
     discard(raw list_pop(@e.loop_cbound));
+    discard(raw list_pop(@e.loop_bmark));
+    discard(raw list_pop(@e.loop_dmark));
     if (nc > 0i32) {
         StmtNode:bs = raw ast_stmt(e.ast, body);
         // THE PRESERVATION ROW SEES THE INCREMENTED COUNTER (L-11, L-12).
@@ -5321,8 +5357,11 @@ func:enc_k_move_expr = Term(Encoder->:e, ExprId:id, ExprNode:n, int32:ty) never 
 // value at the preservation and `continue` rows, the exit value after.
 func:enc_k_iteration_var_expr = Term(Encoder->:e, ExprId:id, ExprNode:n, int32:ty) never fails {
     if (e.subject.ok) { pass (raw term_copy(e.subject)); }
-    if (e.dollars.count > 0i64) {
-        Term:top = raw term_copy(e.dollars[e.dollars.count - 1i64]);
+    // AT A `continue`, THE RE-ENTERED FRAME'S `$` (DEF-839): `dollar_hi`.
+    int64:dn = e.dollars.count;
+    if ((e.dollar_hi >= 0i64) && (e.dollar_hi < dn)) { dn = e.dollar_hi; }
+    if (dn > 0i64) {
+        Term:top = raw term_copy(e.dollars[dn - 1i64]);
         if (top.ok) { pass top; }
     }
     pass (raw term_opaque(e, ty));
@@ -7142,6 +7181,18 @@ func:walk_k_continue_stmt = NIL(Encoder->:e, StmtId:sid, StmtNode:s) never fails
     // here -- a preservation row keyed at the `continue`.
     int64:fr = raw loop_frame(e, raw stmt_label(s));
     if (fr >= 0i64) {
+        // IN THE HEAD'S SCOPE (DEF-839): every name below -- the measure's, the
+        // counter's (DEF-832's keep and restore with it) and the invariant's --
+        // is the head's binding. Read at the `continue`, a block-local or an
+        // inner loop's binding of the same name stood in, and a false
+        // invariant was discharged over it. `$` likewise reads the frame's own
+        // counter, not the top of the stack (an inner counted loop's).
+        int64:hlo = e.hide_lo;
+        int64:hhi = e.hide_hi;
+        int64:dhi = e.dollar_hi;
+        e.hide_lo = e.loop_bmark[fr];
+        e.hide_hi = e.binds.count;
+        e.dollar_hi = e.loop_dmark[fr];
         // THE MEASURE AT A `continue` (D-304): the head's check runs again
         // with the values here -- a row against the body-start value.
         VerifyId:cmeas = VerifyId{ index: e.loop_meas[fr] };
@@ -7198,6 +7249,9 @@ func:walk_k_continue_stmt = NIL(Encoder->:e, StmtId:sid, StmtNode:s) never fails
             if (keep_d.ok) { e.dollars[kd] = move(keep_d); }
             if (kb >= 0i64) { e.binds[kb].sym = keep_s; }
         }
+        e.hide_lo = hlo;
+        e.hide_hi = hhi;
+        e.dollar_hi = dhi;
     }
     pass NIL;
 };
@@ -7415,6 +7469,7 @@ pub func:enc_prepare = NIL(Encoder->:e, StmtId:body) never fails {
 
 pub func:enc_body = NIL(Encoder->:e, StmtId:body) never fails {
     e.in_body = true;
+    e.fn_bmark = e.binds.count;   // the parameters: every `ensures`' scope (DEF-839)
     drop walk_block(e, body);
     e.in_body = false;
     pass NIL;
