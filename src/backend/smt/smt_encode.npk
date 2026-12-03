@@ -4500,7 +4500,7 @@ func:walk_loop = NIL(Encoder->:e, StmtId:sid, VerifyId:inv, StmtId:body, ExprId:
     drop collect_assigned(e, body, @assigned, @aroots);
     // THE COUNTER (L-11, L-12): a `for` binding is an assigned name of its
     // loop (havoced with the rest); `$` starts at its start for the entry row.
-    if (ctr.kind == 1i32) { drop list_push(@assigned, ctr.name); }
+    if ((ctr.kind == 1i32) || (ctr.kind == 3i32)) { drop list_push(@assigned, ctr.name); }
     int64:dollar = 0i64 - 1i64;
     if (ctr.kind == 2i32) {
         dollar = e.dollars.count;
@@ -6813,6 +6813,12 @@ func:walk_k_for_stmt = NIL(Encoder->:e, StmtId:sid, StmtNode:s) never fails {
         entry = raw term_copy(ctr.start);
     } else {
         Term:it = raw enc_expr(e, iter);
+        // A RANGE VALUE advances at its head as a literal's does, to a `last` the walk cannot read
+        // (DEF-833): ranged, with no bound term, so each advance is a fresh version. A SLICE OR AN
+        // ARRAY binds an ELEMENT (kind 3), which nothing advances (`emit_for_indexed`); its invariant names no
+        // element (DEF-555's ASSIGN-001), so the head and the body agree on what the invariant reads.
+        if ((raw type_kind(e.types, raw ty_of(e, iter))) == (raw TY_RANGE())) { ctr.ranged = true; }
+        else { ctr.kind = 3i32; }
     }
     int64:mark = raw scope_mark(e);
     drop bind_define(e, raw decl_name(bd), bt, entry, 0i32, false);
