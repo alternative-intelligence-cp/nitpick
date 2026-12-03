@@ -1720,7 +1720,7 @@ func:record_shift = NIL(Encoder->:e, int32:lt, Term:b, ExprId:amount, int32:site
     Term:tb = raw term_copy(b);
     if (!(tb.ok && (raw term_is_numeral(tb)))) {
         ConstVal:cv = raw fold_const(e.tr, amount, e.scope);
-        if (cv.kind == (raw CV_INT())) { tb = raw term_lit(raw smt_int(cv.num), false); }
+        if (cv.kind == (raw CV_INT())) { tb = raw term_lit(raw fold_numeral(e, cv.num, raw ty_of(e, amount)), false); }
     }
     if (!tb.ok) { tb = raw term_opaque(e, lt); }
     string:w = int_to_string((raw type_int_bits(e.types, lt)) => int64);
@@ -4984,6 +4984,20 @@ func:walk_children = NIL(Encoder->:e, ExprNode:n) never fails {
 // with `mine` true, `t` is the arm's term.
 struct:ArmTerm = { bool:mine; Term:t; };
 
+// A FOLDED INTEGER AS ITS NUMERAL AT ITS TYPE (DEF-841): the folder holds a
+// `uint64` past 2^63-1 as its BIT PATTERN (D-310's note), negative in
+// `ConstVal.num`, so it is stated by its unsigned value, as a `uint64`
+// literal is (`enc_k_int_literal`). Written signed, `(~0u64) - 4u64` was
+// `(- 5)` beside its range axiom `0 <= x <= 2^64-1`: the block's hypotheses
+// contradicted each other, and every row over the value was discharged. Every
+// narrower width is held exactly, and a signed one is its value.
+func:fold_numeral = string(Encoder->:e, int64:v, int32:ty) never fails {
+    if ((raw is_int(e, ty)) && (!(raw type_is_signed(e.types, ty))) && ((raw type_int_bits(e.types, ty)) == 64i32)) {
+        pass (raw u64_decimal(v =>! uint64));
+    }
+    pass (raw smt_int(v));
+};
+
 // THE `ExprIntLiteral` ARM OF `enc_expr` (DEF-269).
 func:enc_k_int_literal = Term(Encoder->:e, ExprId:id, ExprNode:n, int32:ty) never fails {
     if (raw is_twisted(e, ty)) { pass (raw twisted_int_literal(e, n.payload, ty)); }
@@ -5053,7 +5067,7 @@ func:enc_k_identifier_expr = Term(Encoder->:e, ExprId:id, ExprNode:n, int32:ty) 
     // local) answers nothing here, and the read stays opaque.
     if ((raw is_word(e, ty)) && (bi < 0i64)) {
         ConstVal:gcv = raw fold_const(e.tr, id, e.scope);
-        if (gcv.kind == (raw CV_INT())) { pass (raw term_lit(raw smt_int(gcv.num), false)); }
+        if (gcv.kind == (raw CV_INT())) { pass (raw term_lit(raw fold_numeral(e, gcv.num, ty), false)); }
     }
     pass (raw term_opaque(e, ty));
 };
@@ -5135,7 +5149,7 @@ func:enc_k_binary_expr = Term(Encoder->:e, ExprId:id, ExprNode:n, int32:ty) neve
         if (raw wrap_arith_op(op)) {
             ConstVal:wcv = raw fold_node_constant(e.tr, id, e.scope, ty);
             if (wcv.kind == (raw CV_INT())) {
-                pass (raw term_lit(raw smt_int(wcv.num), false));
+                pass (raw term_lit(raw fold_numeral(e, wcv.num, ty), false));
             }
             Term:wt = raw wrap_binop(e, op, ty, a, b);
             if (!wt.ok) { pass (raw term_opaque(e, ty)); }
@@ -5147,7 +5161,7 @@ func:enc_k_binary_expr = Term(Encoder->:e, ExprId:id, ExprNode:n, int32:ty) neve
         if (ovop) {
             ConstVal:bcv = raw fold_node_constant(e.tr, id, e.scope, ty);
             if (bcv.kind == (raw CV_INT())) {
-                pass (raw term_lit(raw smt_int(bcv.num), false));
+                pass (raw term_lit(raw fold_numeral(e, bcv.num, ty), false));
             }
             Term:bt = raw term_none();
             if (a.ok && b.ok && (!a.is_bool) && (!b.is_bool)) {
@@ -5209,7 +5223,7 @@ func:enc_k_unary_expr = Term(Encoder->:e, ExprId:id, ExprNode:n, int32:ty) never
     // constant, `unencoded` where the operand has no term.
     if ((uop == TokenKind.OpMinus) && (raw is_int(e, ty))) {
         ConstVal:ucv = raw fold_node_constant(e.tr, id, e.scope, ty);
-        if (ucv.kind == (raw CV_INT())) { pass (raw term_lit(raw smt_int(ucv.num), false)); }
+        if (ucv.kind == (raw CV_INT())) { pass (raw term_lit(raw fold_numeral(e, ucv.num, ty), false)); }
         Term:ut = raw term_none();
         if (o.ok && (!o.is_bool)) { ut = raw term_app2("-", raw term_lit("0", false), o, false); }
         drop record_overflow(e, ty, ut, id.index, n.span);
