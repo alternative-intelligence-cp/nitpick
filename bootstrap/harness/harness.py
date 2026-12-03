@@ -3920,6 +3920,35 @@ def elided_ir_checks(full, ir_text, name):
     got = len(re.findall(r"call void @llvm\.assume\(", ir_text))
     if got != disch:
         fails.append("%s: the verified IR holds %d `llvm.assume` for %d elided guards (the discharged rows' traps)" % (name, got, disch))
+    # THE COUNTED STEP'S GUARD (rulings l.40463; l.38258, D-068, D-305): a
+    # counted loop's step is checked in a `ct.ovf` block of its own -- the
+    # chain reset, one `npk_trap(i32 -4110)` (IntOverflow's identity, which a
+    # `failsafe` arm reads, D-210), then `unreachable` -- and that guard has no
+    # manifest row, so it is never elided (D-068: every check exists in every
+    # build, and `--verify` decides only its elision; D-305's stack check is
+    # rowless too). The emitter's own label counts it exactly: each `ct.ovf`
+    # block holds one -4110 trap and ends `unreachable`, the `ct.ovf` blocks
+    # equal the `ct.next` labels (one of each per counted head), and the -4110
+    # traps below are the retained overflow rows' traps plus one per block.
+    ct_trap = TRAP_OF_KIND["overflow"]
+    ct_blocks, cur = [], None
+    for line in ir_text.split("\n") + ["}"]:
+        lab = re.match(r'^([A-Za-z$._][\w$.-]*|"[^"\n]*"):', line)
+        if lab or line.startswith("}"):
+            if cur is not None:
+                ct_blocks.append(cur)
+            cur = (lab.group(1), []) if lab and re.match(r"^ct\.ovf\d+$", lab.group(1)) else None
+        elif cur is not None and line.strip():
+            cur[1].append(line.strip())
+    for lab, body in ct_blocks:
+        held = sum(1 for l in body if re.search(r"@npk_trap\(i32 %s\)" % ct_trap, l))
+        if held != 1 or body[-1:] != ["unreachable"]:
+            fails.append("%s: the counted step's block `%s` holds %d %s traps and ends `%s` -- one trap, then `unreachable` (rulings l.40463)"
+                         % (name, lab, held, ct_trap, body[-1] if body else ""))
+    ct_next = len(re.findall(r"^ct\.next\d+:", ir_text, re.M))
+    if len(ct_blocks) != ct_next:
+        fails.append("%s: the verified IR holds %d `ct.ovf` blocks for %d `ct.next` labels -- one of each per counted head (rulings l.40463)"
+                     % (name, len(ct_blocks), ct_next))
     # THE TRAPS BY GROUP (1.5.3 step 2, L-13): the rows one guard shares -- a
     # loop's entry, preservation and `continue` rows, a function's entry
     # `requires` row -- carry one group and one trap count; the guard stays,
@@ -3937,9 +3966,11 @@ def elided_ir_checks(full, ir_text, name):
     for code in sorted(set(TRAP_OF_KIND.values())):
         left = sum(g[1] for (sym, c, ctx, grp), g in groups.items() if c == code and g[0])
         traps = len(re.findall(r"@npk_trap\(i32 %s\)" % code, ir_text))
-        if traps != left:
+        step = len(ct_blocks) if code == ct_trap else 0
+        if traps != left + step:
             kinds = "/".join(sorted(k for k, c in TRAP_OF_KIND.items() if c == code))
-            fails.append("%s: the verified IR holds %d %s traps for %d retained (%s rows by group)" % (name, traps, code, left, kinds))
+            fails.append("%s: the verified IR holds %d %s traps for %d retained (%s rows by group)%s" % (name, traps, code, left, kinds,
+                         " and %d `ct.ovf` blocks (the counted step's rowless guard)" % step if step else ""))
     # THE BYPASS (D-252, 1.5.2 step 4; D-268): every `.body` symbol is its own
     # define, its checked entry's tail call, or the callee of a direct call --
     # and the direct calls equal the call sites whose EVERY bypass row
