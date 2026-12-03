@@ -6872,8 +6872,9 @@ func:walk_k_for_stmt = NIL(Encoder->:e, StmtId:sid, StmtNode:s) never fails {
         Term:it = raw enc_expr(e, iter);
         // A RANGE VALUE advances at its head as a literal's does, to a `last` the walk cannot read
         // (DEF-833): ranged, with no bound term, so each advance is a fresh version. A SLICE OR AN
-        // ARRAY binds an ELEMENT (kind 3), which nothing advances (`emit_for_indexed`); its invariant names no
-        // element (DEF-555's ASSIGN-001), so the head and the body agree on what the invariant reads.
+        // ARRAY binds an ELEMENT (kind 3), which nothing advances (`emit_for_indexed`); until DEF-555's refusal
+        // lands, an invariant that names the element is assumed here over a havoced element that no head check saw:
+        // DEF-555's open face, which its ASSIGN-001 is to close (rulings l.38523 item 4).
         if ((raw type_kind(e.types, raw ty_of(e, iter))) == (raw TY_RANGE())) { ctr.ranged = true; }
         else { ctr.kind = 3i32; }
     }

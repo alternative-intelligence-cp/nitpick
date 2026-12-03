@@ -1695,8 +1695,11 @@ func:emit_for_arms = IrVal(ExprEmitter->:x, StmtNode:s, StmtId:sid) never fails 
     if (ikind == (raw TY_ARRAY())) {
         pass (raw emit_for_indexed(x, s, sid, iter, bind, btid, bll, true));
     }
-    // UNREACHABLE. The three arms above -- range, slice and array -- are exactly
-    // the set `check_for` admits; everything else it refuses before the backend,
+    // The three arms above -- range, slice and array -- are the set `check_for`
+    // admits but one: a `for` over a POINTER to an array or a slice passes the
+    // checker and reaches this line, which refuses it (EMIT-002, failing closed;
+    // 177b's open `fa_ptr_iter` road, rulings l.39111 item 4). Everything else
+    // the checker refuses before the backend,
     // with `TYPE_NOT_ITERABLE`, or with `TYPE_FOR_ITERATOR` for an `Iterator`, or
     // a pointer to one (D-377, landing 177d2h2: `emit_for_iterator`, its lowering
     // since D-166's 1.0.9d, is removed with the form).
