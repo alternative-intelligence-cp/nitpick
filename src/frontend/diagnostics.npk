@@ -195,9 +195,15 @@ pub func:diaglist_drop_inside = NIL(DiagList->:list, string:code, string:text) n
         bool:keep = true;
         {
             Diagnostic->:e = (@list.items[i]) =>! Diagnostic->;   // `@`, as in `diaglist_has` (DEF-484); the view ends before the move below
+            // `text` OR `text` AND THEN A CALL CHAIN (`fold_said`'s rule): a folder report made inside a `comptime`
+            // call ends "; reached through ...". With no `;` after `text`, the match is exact, as before.
+            bool:said = (text.len == 0i64) || (raw string_eq(e.message, text));
+            if ((!said) && (e.message.len > text.len)) {
+                if ((e.message.ptr[text.len] => uint8) == 59u8) { said = raw string_eq(raw slice_proven(e.message, 0i64, text.len), text); }   // ';'
+            }
             for (int64:j in 0i64...list.count) {
                 Diagnostic->:c = (@list.items[j]) =>! Diagnostic->;   // read only below `w` (kept, moved down) or above `i` (not reached yet)
-                if (((j < w) || (j > i)) && (raw string_eq(e.code, code)) && ((text.len == 0i64) || (raw string_eq(e.message, text))) && (c.severity == 2i32) && !(raw string_eq(c.code, e.code)) && (c.span.file == e.span.file) && (c.span.offset <= e.span.offset) && ((c.span.offset + c.span.len) >= (e.span.offset + e.span.len))) { keep = false; }
+                if (((j < w) || (j > i)) && (raw string_eq(e.code, code)) && said && (c.severity == 2i32) && !(raw string_eq(c.code, e.code)) && (c.span.file == e.span.file) && (c.span.offset <= e.span.offset) && ((c.span.offset + c.span.len) >= (e.span.offset + e.span.len))) { keep = false; }
             }
         }
         Diagnostic:cur = move(list.items[i]);

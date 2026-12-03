@@ -2838,6 +2838,38 @@ func:fold_while = FoldFlow(TypeResolver->:r, StmtNode:st, int32:scope, int32:fue
     pass (raw flow_fail());
 };
 
+// A COUNTED LOOP'S HEAD OPERAND, READ AS THE `int64` COUNTER READS IT (DEF-842;
+// D-022's dated note, DEF-129; `loop_i64` is the run time's reader): by its own
+// type, never by its bit pattern. A `uint64` past 2^63-1 has no `int64` value,
+// and the run time traps IntOverflow at the head, so the fold refuses it by name
+// (TYPE-076, D-310); it had read the pattern as a negative bound, so
+// `till(2^63+5, 1)` folded to zero trips and `loop(2^63+9, 2^63+5, 1)` inferred
+// DOWN and folded four. A `tbb` holding ERR traps TbbErr there: no fold road
+// makes one (`ERR` and a cast to `tbb` do not fold), and one that did declines
+// here, failing closed. A narrower unsigned value is held exactly.
+func:fold_counted_head = bool(TypeResolver->:r, ConstVal:v, StmtNode:st, int32:k) never fails {
+    if (!(raw cv_is_int(v))) { pass false; }
+    if ((raw type_kind(r.types, v.type_id)) == (raw TY_TBB())) {
+        int64:errv = (0i64 - 9223372036854775807i64) - 1i64;
+        int32:bits = raw type_int_bits(r.types, v.type_id);
+        if (bits < 64i32) { errv = 0i64 - (1i64 << ((bits - 1i32) => int64)); }
+        pass (v.num != errv);
+    }
+    if (!(raw fw_is_u64(raw fold_width(r, v.type_id)))) { pass true; }
+    if (v.num >= 0i64) { pass true; }
+    ExprNode:oe = raw ast_expr(r.ast, raw stmt_counted_arg(r.ast, st, k));
+    drop fold_reported(r, raw TYPE_CONST_OVERFLOW(), raw fold_head_text(), oe.span);
+    pass false;
+};
+
+// THE HEAD READING'S SENTENCE, NAMED ONCE: an operand the checker refused (TYPE-068 at a generic `T`, a
+// refused cast or operator) is folded here under the call's type arguments, so this report would say that
+// mistake again. The list's end drops it inside the checker's report (D-240, `front_run_dump`), whichever
+// came first: the folder runs while the checker types the caller.
+pub func:fold_head_text = string() never fails {
+    pass "this compile-time loop's `uint64` operand is past 2^63-1, where the `int64` counter has no value (D-022; DEF-129): the run time traps it at the loop's head (D-210), so the compiler refuses it here rather than fold a wrong count (D-310)";
+};
+
 // A COUNTED LOOP. `loop(hi)`, `loop(lo, hi)` and `loop(lo, hi, step)` are the three
 // arities, and `$` is the counter — which is why it has a node kind of its own
 // rather than a name: nobody declared it.
@@ -2864,20 +2896,20 @@ func:fold_counted = FoldFlow(TypeResolver->:r, StmtNode:st, int32:scope, int32:f
     if (argc != want) { r.fold_blown = true; pass (raw flow_fail()); }
     if (is_till) {
         ConstVal:t0 = raw fold_expr(r, raw stmt_counted_arg(r.ast, st, 0i32), scope, fuel);
-        if (!(raw cv_is_int(t0))) { pass (raw flow_fail()); }
+        if (!(raw fold_counted_head(r, t0, st, 0i32))) { pass (raw flow_fail()); }
         hi = t0.num;
         ConstVal:t1 = raw fold_expr(r, raw stmt_counted_arg(r.ast, st, 1i32), scope, fuel);
-        if (!(raw cv_is_int(t1))) { pass (raw flow_fail()); }
+        if (!(raw fold_counted_head(r, t1, st, 1i32))) { pass (raw flow_fail()); }
         step = t1.num;
     } else {
         ConstVal:a0 = raw fold_expr(r, raw stmt_counted_arg(r.ast, st, 0i32), scope, fuel);
-        if (!(raw cv_is_int(a0))) { pass (raw flow_fail()); }
+        if (!(raw fold_counted_head(r, a0, st, 0i32))) { pass (raw flow_fail()); }
         lo = a0.num;
         ConstVal:a1 = raw fold_expr(r, raw stmt_counted_arg(r.ast, st, 1i32), scope, fuel);
-        if (!(raw cv_is_int(a1))) { pass (raw flow_fail()); }
+        if (!(raw fold_counted_head(r, a1, st, 1i32))) { pass (raw flow_fail()); }
         hi = a1.num;
         ConstVal:a2 = raw fold_expr(r, raw stmt_counted_arg(r.ast, st, 2i32), scope, fuel);
-        if (!(raw cv_is_int(a2))) { pass (raw flow_fail()); }
+        if (!(raw fold_counted_head(r, a2, st, 2i32))) { pass (raw flow_fail()); }
         step = a2.num;
     }
 
@@ -2930,7 +2962,23 @@ func:fold_counted = FoldFlow(TypeResolver->:r, StmtNode:st, int32:scope, int32:f
             r.fold_counter = saved_counter;
             pass fl;
         }
-        if (asc) { i = i + step; } else { i = i - step; }
+        // THE STEP IS CHECKED, as the run time's is (D-210; DEF-828's increment,
+        // `emit_counted`): a step past the `int64` edge traps IntOverflow there,
+        // even after the last trip, so the fold refuses it by name (TYPE-076,
+        // D-310) and never takes it. Until DEF-840 this was a plain `+`/`-`, and
+        // `till(2^63-1, 2^62)` trapped the compiler itself, with no diagnostic.
+        TokenKind:sop = TokenKind.OpPlus;
+        if (!asc) { sop = TokenKind.OpMinus; }
+        Exact64:nx = raw exact_s64(sop, i, step);
+        if (nx.verdict != (raw EX_FITS())) {
+            r.fold_counting = saved_counting;
+            r.fold_counter = saved_counter;
+            drop fold_reported(r, raw TYPE_CONST_OVERFLOW(),
+                "this compile-time loop's step takes its counter past the `int64` edge (D-022): the run time traps it at the step (D-210; DEF-828), so the compiler refuses it here rather than fold a wrapped counter (D-310)",
+                st.span);
+            pass (raw flow_fail());
+        }
+        i = nx.v;
         left = left - 1i32;
     }
     r.fold_counting = saved_counting;
