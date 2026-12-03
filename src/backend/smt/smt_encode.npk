@@ -306,6 +306,7 @@ pub struct:Encoder = {
     List<Term>:loop_cstep;
     List<Term>:loop_casc;
     List<int64>:loop_cdollar;
+    List<Term>:loop_cbound;   // a range binding's `last` (DEF-830): the head keeps it at its final visit
     // THE RULE'S SUBJECT (1.5.2 step 3, L-8): the term `$` stands for while a
     // `Rules` body is being instantiated by `enc_rule`; `term_none` outside.
     Term:subject;
@@ -463,6 +464,7 @@ pub func:enc_init = Encoder(Ast->:ast, ExprTypes->:et, SymbolTable->:tab, TypeTa
                   loop_cstep: raw list_init::<Term>(4i64),
                   loop_casc: raw list_init::<Term>(4i64),
                   loop_cdollar: raw list_init::<int64>(4i64),
+                  loop_cbound: raw list_init::<Term>(4i64),
                   subject: raw term_none(), quiet: 0i32, in_prop: 0i32,
                   pfacts: raw list_init::<Term>(4i64),
                   res_term: raw term_none(), at_entry: false, fn_decl: 0i32, impl_decl: 0i32,
@@ -4325,7 +4327,7 @@ func:expr_has_break = bool(Encoder->:e, ExprId:id, int32:label, bool:nested, int
 
 // A LOOP'S COUNTER as `walk_loop` receives it (L-11, L-12): kind 0 none, 1 a
 // `for` binding by name (`ranged` when the iterable is a range: `start` and
-// `limit` its captured bounds, the limit exclusive, the step 1, ascending),
+// `limit` its captured low bound and its LAST, inclusive (DEF-830), the step 1, ascending),
 // 2 a counted loop's `$` (`start`, `limit`, `step` captured, `asc` the
 // direction term, `lit_step` the numeral step's value or 0).
 struct:Counter = {
@@ -4447,8 +4449,12 @@ func:counter_next = Term(Encoder->:e, Term:cur, Term:step, Term:asc) never fails
 
 // SUBSTITUTE the incremented counter for a head-visit row (the preservation
 // row, a `continue`'s): `$`'s entry in `dollars` set to the next value, a
-// range binding given a new version equal to `i + 1` (L-11, L-12).
-func:counter_advance = NIL(Encoder->:e, int32:kind, int32:name, Term:step, Term:asc, int64:dollar) never fails {
+// range binding given a new version equal to `i + 1` (L-11, L-12) -- BELOW
+// ITS LAST, and `last` itself at it (DEF-830: D-329's increment tests `cur ==
+// last` before it adds, so the final head visit sees `last`); a range whose
+// `last` has no term gets a fresh version, nothing claimed.
+func:counter_advance = NIL(Encoder->:e, int32:kind, int32:name, Term:step, Term:asc, int64:dollar,
+                           Term:bound) never fails {
     if (kind == 2i32) {
         if ((dollar >= 0i64) && (dollar < e.dollars.count)) {
             Term:cur = raw term_copy(e.dollars[dollar]);
@@ -4462,7 +4468,11 @@ func:counter_advance = NIL(Encoder->:e, int32:kind, int32:name, Term:step, Term:
         if (bi < 0i64) { pass NIL; }
         Term:cur = raw bind_term(e, bi);
         if (!cur.ok) { pass NIL; }
-        drop bind_assign(e, name, raw term_app2("+", cur, raw term_lit("1", false), false));
+        if (!bound.ok) { drop bind_assign(e, name, raw term_none()); pass NIL; }
+        Term:nx = Term{ ok: true, is_bool: false,
+                        text: raw smt_app3("ite", raw smt_app2("<", cur.text, bound.text), raw smt_app2("+", cur.text, "1"), cur.text),
+                        syms: raw syms_union(cur.syms, bound.syms) };
+        drop bind_assign(e, name, nx);
         pass NIL;
     }
     pass NIL;
@@ -4525,7 +4535,7 @@ func:walk_loop = NIL(Encoder->:e, StmtId:sid, VerifyId:inv, StmtId:body, ExprId:
         if (bi >= 0i64) {
             Term:iv = raw bind_term(e, bi);
             if (iv.ok && ctr.start.ok && ctr.bound.ok) {
-                Term:rf = raw term_app2("and", raw term_app2("<=", ctr.start, iv, true), raw term_app2("<", iv, ctr.bound, true), true);
+                Term:rf = raw term_app2("and", raw term_app2("<=", ctr.start, iv, true), raw term_app2("<=", iv, ctr.bound, true), true);
                 drop hyp_push(e, rf.text, rf.syms);
             }
         }
@@ -4585,6 +4595,7 @@ func:walk_loop = NIL(Encoder->:e, StmtId:sid, VerifyId:inv, StmtId:body, ExprId:
     drop list_push(@e.loop_cstep, raw term_copy(ctr.step));
     drop list_push(@e.loop_casc, raw term_copy(ctr.asc));
     drop list_push(@e.loop_cdollar, dollar);
+    drop list_push(@e.loop_cbound, raw term_copy(ctr.bound));
     drop walk_block(e, body);
     // THE PRESERVATION ROW OF THE MEASURE: the value at the body's end is below
     // the value at its start.
@@ -4613,11 +4624,12 @@ func:walk_loop = NIL(Encoder->:e, StmtId:sid, VerifyId:inv, StmtId:body, ExprId:
     discard(raw list_pop(@e.loop_cstep));
     discard(raw list_pop(@e.loop_casc));
     discard(raw list_pop(@e.loop_cdollar));
+    discard(raw list_pop(@e.loop_cbound));
     if (nc > 0i32) {
         StmtNode:bs = raw ast_stmt(e.ast, body);
         // THE PRESERVATION ROW SEES THE INCREMENTED COUNTER (L-11, L-12).
         if ((ctr.kind == 2i32) || ((ctr.kind == 1i32) && ctr.ranged)) {
-            drop counter_advance(e, ctr.kind, ctr.name, ctr.step, ctr.asc, dollar);
+            drop counter_advance(e, ctr.kind, ctr.name, ctr.step, ctr.asc, dollar, ctr.bound);
         }
         // THE HEAD CHECK RUNS HERE TOO (DEF-81, 1.5.8b step 3): the check at
         // the head is lowered once and runs at every visit, and this is the
@@ -4646,7 +4658,9 @@ func:walk_loop = NIL(Encoder->:e, StmtId:sid, VerifyId:inv, StmtId:body, ExprId:
     drop invalidate_aggs(e, aroots);
     bool:no_break = !(raw loop_has_break(e, body, label, false, 64i32));
     // THE COUNTER AFTER THE LOOP (L-11, L-12): `$`'s exit value; a range
-    // binding's fresh version exactly at its bound (`ite (< lo hi) hi lo`).
+    // binding's fresh version at its `last` -- the final head visit's value
+    // (D-329; DEF-830) -- or at `lo` when the range is empty (`ite (<= lo
+    // last) last lo`).
     if (ctr.kind == 2i32) {
         Term:x = raw dollar_fresh(e);
         e.dollars[dollar] = raw term_copy(x);
@@ -4658,7 +4672,7 @@ func:walk_loop = NIL(Encoder->:e, StmtId:sid, VerifyId:inv, StmtId:body, ExprId:
             Term:iv2 = raw bind_term(e, bi2);
             if (iv2.ok && ctr.start.ok && ctr.bound.ok) {
                 Term:xv = Term{ ok: true, is_bool: false,
-                                text: raw smt_app3("ite", raw smt_app2("<", ctr.start.text, ctr.bound.text), ctr.bound.text, ctr.start.text),
+                                text: raw smt_app3("ite", raw smt_app2("<=", ctr.start.text, ctr.bound.text), ctr.bound.text, ctr.start.text),
                                 syms: raw syms_union(ctr.start.syms, ctr.bound.syms) };
                 Term:xe = raw term_app2("=", iv2, xv, true);
                 drop hyp_push(e, xe.text, xe.syms);
@@ -6765,8 +6779,8 @@ func:walk_k_while_stmt = NIL(Encoder->:e, StmtId:sid, StmtNode:s) never fails {
 // THE `StmtForStmt` ARM OF `walk_stmt` (DEF-277).
 func:walk_k_for_stmt = NIL(Encoder->:e, StmtId:sid, StmtNode:s) never fails {
     // A RANGE `for` (L-12): the bounds are the range node's two operands
-    // (sites, encoded once here), captured at entry (D-234), the limit
-    // exclusive (`..` adds one); the binding's entry version is the low
+    // (sites, encoded once here), captured at entry (D-234), the bound
+    // LAST, inclusive (`...` subtracts one; DEF-830, DEF-831); the binding's entry version is the low
     // bound, its body version a havoc inside the bounds. Any other
     // iterable: the binding opaque, havoced per body.
     ExprId:iter = raw stmt_for_iter(e.ast, s);
@@ -6785,13 +6799,15 @@ func:walk_k_for_stmt = NIL(Encoder->:e, StmtId:sid, StmtNode:s) never fails {
         ExprNode:rn = raw ast_expr(e.ast, iter);
         Term:lo = raw enc_expr(e, raw expr_lhs(rn));
         Term:hi = raw enc_expr(e, raw expr_rhs(rn));
-        if (rn.payload == 1i64) {
-            if (hi.ok && (!hi.is_bool)) { hi = raw term_app2("+", hi, raw term_lit("1", false), false); }
-            else { hi = raw term_none(); }
-        }
         ctr.ranged = true;
         ctr.start = raw term_capture(e, bt, lo);
-        ctr.bound = raw term_capture(e, bt, hi);
+        // THE BOUND AS WRITTEN (D-329; DEF-831): `hi` is a value of the element type in both
+        // spellings and is captured at it -- `hi + 1` captured there excluded the type's
+        // maximum, a value since D-329 -- and the counter's bound is LAST, inclusive (DEF-830):
+        // `hi`, or `hi - 1` for `...`, an Int term over the capture, never a symbol of the type.
+        Term:hc = raw term_capture(e, bt, hi);
+        if (hc.ok && (rn.payload == 0i64)) { hc = raw term_app2("-", hc, raw term_lit("1", false), false); }
+        ctr.bound = move(hc);
         ctr.step = raw term_lit("1", false);
         ctr.asc = raw term_lit("true", true);
         entry = raw term_copy(ctr.start);
@@ -7142,7 +7158,7 @@ func:walk_k_continue_stmt = NIL(Encoder->:e, StmtId:sid, StmtNode:s) never fails
             int32:ck = e.loop_ckind[fr];
             if (ck != 0i32) {
                 drop counter_advance(e, ck, e.loop_cname[fr], raw term_copy(e.loop_cstep[fr]),
-                                     raw term_copy(e.loop_casc[fr]), e.loop_cdollar[fr]);
+                                     raw term_copy(e.loop_casc[fr]), e.loop_cdollar[fr], raw term_copy(e.loop_cbound[fr]));
             }
             // A VISIT OF THE HEAD, LOUD (DEF-81): its guards' rows too,
             // under the re-entered loop's clause context.
