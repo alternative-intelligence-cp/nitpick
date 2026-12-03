@@ -93,6 +93,16 @@ Modules can be defined inline or exist in external files.
     three-plus segments, `ERR:` — is `NITPICK-TYPE-007` at the arm. Before
     this rule a mis-qualified arm hashed to a code no constant has and
     matched nothing, silently.
+*   **An arm's `(file.Name)` and a value's `m.Name` are two rules (2026-11-30,
+    D-179's dated note).** The arm is the identity: it names the declaring
+    FILE, reads no scope and needs no import. The value is the member read
+    of the bullet above: `m` is a module symbol in scope (an alias, a
+    `mod:name;` file import or an inline module), and with none it is
+    `NITPICK-RESOLVE-002` at `m`. So `Error:e = digits.NotADigit;` needs
+    `use "./digits.npk" as digits;` (or `use "./digits.npk".{NotADigit};`
+    and the bare name), where `(digits.NotADigit)` in a `pick` needs
+    neither; and under `use "./digits.npk" as dg;` the value is
+    `dg.NotADigit` while the arm stays `(digits.NotADigit)`.
 
 ## 2. Imports (`use`)
 

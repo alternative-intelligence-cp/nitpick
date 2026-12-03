@@ -163,7 +163,16 @@ Nitpick supports `break;` to exit the innermost loop, and `continue;` to skip to
 > loop, a read-to-end-of-input loop), with its reason on the line above
 > (D-316). The clause comes BEFORE `invariant`. A `while`/`when` with neither,
 > or both, is `NITPICK-TYPE-072`; `for`, `loop` and `till` are bounded by
-> construction and take neither. VERIFICATION_REFERENCE §4b is the whole of it.
+> construction and take neither, TYPE-072 again. A `for` walks a range, a slice
+> or an array (D-166's counted lowering, D-329's last visit, DEF-461's TYPE-108;
+> §2.3), never an `Iterator` (D-377, `NITPICK-TYPE-117`), and `loop` and `till`
+> count to their limit, a step that would pass the `int64` edge trapping
+> `IntOverflow` (D-022, D-210, DEF-828; §2.4). On a `for` the message reads
+> "a `for` loop is bounded by construction and takes neither `decreases` nor `unbounded` (D-304): a `for` walks a range, a slice or an array (D-329, D-377), and `loop`/`till` count to their limit, a step past the `int64` edge trapping (D-022, D-210)",
+> and on `loop` and `till` the same after "a `loop` statement" and "a `till`
+> statement". Until landing 177d2h2 this sentence held every `for` bounded and
+> cited no guarantee; a `for` over an `Iterator` had none (DEF-827), and a step
+> past the edge wrapped (DEF-828). VERIFICATION_REFERENCE §4b is the whole of it.
 
 ### 2.1 `while` Loop
 Standard condition-based loop.
@@ -171,6 +180,63 @@ Standard condition-based loop.
 ```nitpick
 while (x < 10i32) decreases 10i32 - x {
     x += 1i32;
+}
+```
+
+**Walking an `Iterator` (D-377).** A `for` doesn't walk an `Iterator` (§2.3,
+`NITPICK-TYPE-117`); a `while` does, calling `next` by hand. An iterator that
+knows how many items remain offers a `pure never fails` count, and the `while`
+names it as its measure, so D-304 (2) checks it every trip and an iterator that
+breaks its count traps `DecreasesViolated` rather than hangs. Here `c` is a
+`Count`, which implements `Iterator` and offers
+`func:remaining = int64(Count->:self) pure never fails`:
+
+```nitpick
+while (true) decreases raw c.remaining() {
+    int32?:o = raw c.next();
+    if (o == NIL) { break; }
+    s = s + (o ?? 0i32);
+}
+```
+
+An iterator with no count is walked `unbounded`, with the reason on the line
+above (D-316).
+
+**A cap on a loop's trips (D-316, D-378).** A measure over a number the
+condition doesn't read is a cap, and passing it traps. Write one only when the
+number is defended, that is, when passing it means a stated invariant of the
+program is already broken (a structure's size, a format's maximum, a proven
+numeric bound, a retry count from a requirement), and put the reason on the
+line above. A number a correct run could pass is a guess: write a real measure,
+or `unbounded` with its reason. There is no `capped N` clause. Two forms:
+
+- **Local recovery first.** Where the program can act, the cap is in the
+  condition or a `break`, and giving up is an error the function returns
+  (`npkg/elf.npk`'s ULEB128 read is the model):
+
+```nitpick
+// at most 3 attempts: the retry count the protocol requires
+int32:tries = 0i32;
+bool:sent = false;
+while ((!sent) && (tries < 3i32)) decreases 3i32 - tries {
+    sent = raw try_send(link);
+    tries = tries + 1i32;
+}
+if (!sent) { fail ESend; }
+```
+
+- **A trapping cap,** a countdown in the measure only, where passing it means a
+  broken invariant, the case where a contract traps (D-221;
+  `src/frontend/macro/expand.npk`'s parent-chain walk is the model):
+
+```nitpick
+// each entry was pushed once, so a walk back to the root is no longer than
+// the list: passing `left` means a cycle, a broken invariant, and traps
+int64:left = par.count;
+int32:back = v;
+while (back >= 0i32) decreases left {
+    back = par[back => int64];
+    left = left - 1i64;
 }
 ```
 
@@ -254,15 +320,15 @@ for (int64:i in 1..3) {
 > The typed binding is required because the language forbids implicit type
 > inference outright — there is no `auto`, `var`, or `let`.
 >
-> **What `for` iterates (D-166, 1.0.9):** a range, a slice, an array, or a
-> value whose type implements the prelude trait `Iterator` —
-> `assoc:Item; func:next = Item?(Self->:self);`, `NIL` ending the loop (the
-> `Iterator` form lands at 1.0.9d). **A walk consumes the iterator's position**:
-> `for` calls `next` on the iterator value itself, so after the loop it is at
-> its end, and a second `for` over it runs no trips. **The binding's type must equal the element
+> **What `for` iterates (D-166, D-377):** a range, a slice or an array. A
+> `for` over anything else that is no `Iterator` is `NITPICK-TYPE-033`, which
+> for a struct `P` reads "`P` is not iterable: `for` takes a range, a slice or an array (D-023, D-377); an `Iterator` is walked by `while`, and `loop`/`till` count".
+> **The binding's type must equal the element
 > type**: no wrap, no widening. Anything else is refused at the checker by
 > name (`NITPICK-TYPE-007`, the type mismatch at the binding — this sentence
 > named `TYPE-033` until 1.6.1d step 4, DEF-133's d6), never at a backend rung.
+>
+> *[2026-12-01, 1.6.1e landing 177d2h2, DEF-827, D-377:]* **A `for` over an `Iterator` is `NITPICK-TYPE-117`.** D-166's fourth form, a value whose type implements the prelude trait `Iterator` (`assoc:Item; func:next = Item?(Self->:self);`, `NIL` ending the loop, from 1.0.9d), is struck. It stated no clause, had no run-time check and no `terminate` row, and spun forever over an iterator whose `next` never answered `NIL`. This paragraph said that "after the loop it is at its end", which was false: such an iterator has no end, and a body that reset the iterator restarted the walk. A `for` over an `Iterator`, or over a pointer to one, is refused at the `for` before the rest of the loop is checked, so it reaches neither the `pure`-body rule (DEF-396) nor the manual-storage rule (DEF-484) that this form alone met. For an iterator type `Repeat` the message reads "`Repeat` is an `Iterator`, and a `for` walks only a range, a slice or an array (D-377): a `for` over an `Iterator` states no clause and could run forever. Walk it with `while`, naming a `pure never fails` count of what remains as the measure, for example `while (true) decreases raw it.remaining() { ... raw it.next() ... }`, or `unbounded` with its reason on the line above where there is no count (D-304, D-316)". The road is §2.1's `while`.
 >
 > *[2026-11-03, 1.6.1e landing 177d1, DEF-461:]* **A range `for`'s binding is its loop's own counter, so it takes no assignment, no `@` and neither claim.** Any of them is `NITPICK-TYPE-108`, in a `defer` in the body too, and `$$i` with them: `$$i` and `$$m` are one pointer type. The latch ends the loop only when the counter lands on its bound, and the verified build's bound on the binding rests on that. The spelling is a copy, `int64:j = i;`, and `while` is the road for a counter that jumps.
 >
@@ -316,6 +382,13 @@ loop(10i32, 0i32, 1i32) {
 > is invisible because the sign lives in a different clause from the bounds. Here
 > the programmer never states the direction, so it cannot fall out of sync with
 > the bounds. (D-022)
+>
+> A step past the `int64` edge is a different road to a loop that doesn't end,
+> and it is closed too: a step whose next value would pass the edge traps
+> `IntOverflow` (the table's row below; D-210, DEF-828). Until landing 177d2h2
+> it wrapped: `till(9223372036854775807i64, 4611686018427387904i64)` never
+> ended, and `loop(1i64, 10i64, 9223372036854775807i64)` ran its body a second
+> time with `$` below zero.
 
 | Case | Behavior |
 |---|---|
@@ -324,7 +397,15 @@ loop(10i32, 0i32, 1i32) {
 | `till` with `limit <= 0` | zero iterations — `till` ascends from `0` |
 | a bound is `tbb` holding ERR | traps to `failsafe` — a loop bound is a control-flow decision (D-008 §5) |
 | a `uint64` bound at or above 2^63 | traps to `failsafe` with `IntOverflow` — the counter `$` is `int64`, and a value that does not fit it is D-210's trap (1.6.1d step 2) |
+| a counted step that would pass the `int64` edge | traps to `failsafe` with `IntOverflow` (−4110) at the step, before the value is stored — the next value of `$` doesn't fit `int64`, D-210's overflow (DEF-828, landing 177d2h2). A loop whose next value fits keeps its trips: `loop(9223372036854775799i64, 9223372036854775807i64, 4i64)` runs twice and lands on the edge |
 | a bound wider than 64 bits, or not an integer | refused, `NITPICK-TYPE-068` — a bound is `int8`…`int64`, `uint8`…`uint64`, or a `tbb` up to 64 bits; nothing else has a counter (1.6.1d step 2) |
+
+**So every counted loop arms `IntOverflow`** (D-179's note, landing 177d2h2).
+The reach analysis counts it wherever it walks a `loop` or `till`: in any
+function of the program's own modules, called or not, and in any function the
+program reaches. A `failsafe` must name `(IntOverflow)` there, `(*)` counting for
+nothing, or the program is `NITPICK-REACH-002`: "`failsafe` does not name `IntOverflow`, which can reach it (D-179): add the arm — `(*)` counts for nothing here, so a new failure mode is always acknowledged before the program compiles again".
+Until that landing only a `uint64` bound armed it.
 
 `till` and `loop` are **not redundant**: `till` ascends from zero only, while
 `loop` handles arbitrary start points and both directions.

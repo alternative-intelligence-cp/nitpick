@@ -16,11 +16,11 @@ Highest to lowest. Adopted from `FORMAL_DRAFT` 04 §4.2 with corrections.
 | **2** | **Result unary** *(right-assoc)* | **`raw` `_!`** · **`drop` `_?`** · **`await`** · **`relay` `_^`** |
 | 3 | Pipeline — **struck (D-362)**: `\|>` `<\|` are `NITPICK-PARSE-014`, the call `f(x)` the one spelling |
 | 4 | Cast | `=>` `=>!` |
-| 5 | Unary | `!` `~` `-` `@` `<-` `$$i` `$$m` |
+| 5 | Unary | `!` `~` `-` `@` `<-` `$$i` `$$m` `..^` |
 | 6 | Multiplicative | `*` `/` `%` `*%` |
 | 7 | Additive | `+` `-` `+%` `-%` |
 | 8 | Shift | `<<` `>>` |
-| 9 | Range / Spread | `..` `...` `..*` `..^` |
+| 9 | Range | `..` `...` |
 | 10 | Relational | `<` `<=` `>` `>=` `<=>` |
 | 11 | Equality | `==` `!=` |
 | 12 | Bitwise AND | `&` |
@@ -28,9 +28,9 @@ Highest to lowest. Adopted from `FORMAL_DRAFT` 04 §4.2 with corrections.
 | 14 | Bitwise OR | `\|` |
 | 15 | Logical AND | `&&` (short-circuiting) |
 | 16 | Logical OR | `\|\|` (short-circuiting) |
-| 17 | Null Coalescing | `??` `??!` |
+| 17 | Null Coalescing / Emphatic Unwrap | `??` `??!` `?!` |
 | 18 | Ternary / Fallback | `is`, `?\|` (bare `?` and `defaults` struck, D-175) |
-| 19 | Assignment | `=` `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` |
+| 19 | Assignment *(a statement: it does not chain)* | `=` `+=` `-=` `*=` `/=` `%=` `+%=` `-%=` `*%=` `&=` `\|=` `^=` `<<=` `>>=` |
 
 > **Level 2 is new (D-081).** `raw`, `drop`, `await`, and `relay` previously
 > appeared in **no** level, leaving their binding undefined — whether
@@ -39,6 +39,18 @@ Highest to lowest. Adopted from `FORMAL_DRAFT` 04 §4.2 with corrections.
 > Postfix so the operand is the whole call; tighter than Cast and Pipeline so it
 > is the *value* that gets cast or piped, a `Result` being meaningless to either.
 > `discard` / `_~` is absent because D-060 makes it a statement.
+
+> *[2026-11-30, the docs reads' A12:]* **`?!` is at level 17, and `+%=` `-%=` `*%=`
+> are at level 19.** This table lacked all four, though §2 and §5 describe
+> them. `?!` is read beside `??` and its twin `??!` (D-360). The three group
+> left to right, and each takes a level-16 expression on its right:
+> `a ?| f() ?! E` is `a ?| (f() ?! E)`, and `f() ?! E ?? d` is
+> `(f() ?! E) ?? d`. Arithmetic and comparison bind tighter, so
+> `1 + f() ?! E` is `(1 + f()) ?! E`, which is refused, since `+` takes no
+> `Result`: inside one, the unwrap takes parentheses, `1 + (f() ?! E)`.
+> `+%=` `-%=` `*%=` (D-312) are assignments as their trapping twins are:
+> the value is the whole expression up to the `;`, and `x +%= a +%= b;` is
+> refused as any chained assignment is (D-060).
 
 
 **Corrections against `FORMAL_DRAFT` 04 §4.2:**
@@ -50,6 +62,15 @@ Highest to lowest. Adopted from `FORMAL_DRAFT` 04 §4.2 with corrections.
   are cast operators and they must share a precedence level (D-021).
 - **`#` removed from the Unary level** (now level 5). It was the pin operator; pinning is obsolete
   without a collector, and `#` is now the compiler-directive sigil (D-020).
+- **`..^` moved to the Unary level, and `..*` removed from level 9** (2026-11-30, the
+  docs reads' A12, from the list of the parser's operators). The spread `..^xs`
+  is a prefix on a call's argument, read at the Unary level. `..*` is the variadic
+  marker of a parameter list (LEXICAL_REFERENCE §5.1, D-070): a declaration's
+  token that no expression holds, so it has no level. Row 9 had listed both
+  beside the ranges, as binary operators, where D-026's table gives each its site,
+  `..^` at a call and `..*` at a declaration (D-026's note of 2026-12-01). The
+  struck bare `?` (D-175) is read at level 17, where it is refused; row 18 names
+  it beside `?|`, which replaced it.
 
 ### 0.1 Expression semantics
 
@@ -203,6 +224,11 @@ value is ERR, so the taint cannot cross silently. See D-008.
 | `+%=` | Add wrapping & Assign | `x +%= v` IS `x = x +% v` (D-312). | `h +%= 1u64;` |
 | `-%=` | Subtract wrapping & Assign | | `h -%= 1u64;` |
 | `*%=` | Multiply wrapping & Assign | The mix step a hash states. | `h *%= 16777619u32;` |
+| `&=` | Bitwise AND & Assign | `x &= m` IS `x = x & m`. | `flags &= mask;` |
+| `\|=` | Bitwise OR & Assign | | `flags \|= bit;` |
+| `^=` | Bitwise XOR & Assign | | `flags ^= bit;` |
+| `<<=` | Shift left & Assign | The amount is held to `<<`'s rule (D-277, §4). | `x <<= 2u8;` |
+| `>>=` | Shift right & Assign | | `x >>= 2u8;` |
 
 **An assignment's order (DEF-571, DEF-572, 1.6.1e landing 177d2b2).** The target runs first (its index, its pointer, its bounds check), then the value, then the store; a compound assignment loads the old value before its value. **While the value runs, the names the target read stand still.** The value may not move one (`NITPICK-MOVE-001`) or free one (`NITPICK-MOVE-002`), and may not assign one or `$$m`-claim one (`NITPICK-ASSIGN-005`) unless it's an inline array or struct that can't drop; a compound's name counts as read, and a compound of a name that isn't assigned is `NITPICK-ASSIGN-001`. Each is refused where the value does it. The remedy is to bind the value first. **Why the exemption:** assigning or claiming an aggregate that can't drop frees nothing, so the address the target already formed stays good, and a pointer or an index it read out of the aggregate keeps the value it had, by this order. So `<-(s.p) = pick (n) { (*) { s = S{ p: @v }; give 7i64; } };` stores to the old pointee, on purpose; a pointee a `wild` pointer in the aggregate names, freed by a callee, is DEF-579's. **The rule's limit:** it stands for what the value moves, frees or assigns by name and for a `$$m` claim of a name the target read, and it says nothing of `@l` handed to a callee: a pointer a call returned, at the target, with the `List` grown in the value, is DEF-575. The prover doesn't read this order yet (DEF-573, a verified build only).
 

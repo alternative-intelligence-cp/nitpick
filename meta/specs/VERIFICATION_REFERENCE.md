@@ -512,6 +512,23 @@ When compiled with `--verify-contracts`, the Z3 solver verifies the inductive st
 > elided when discharged; a literal step is the checker's (TYPE-068, D-022)
 > and has neither. An invariant naming `$` or the binding is decided on the
 > merits now, where until 1.5.4 it was `open` because the counter was opaque.
+>
+> *[2026-12-01, 1.6.1e landing 177d2h2, DEF-828:]* The counted loop's facts
+> hold at the `int64` edge now: a step whose exact next value is no `int64`
+> traps `IntOverflow` before it is stored, so no path that continues carries a
+> wrapped `$`. Until then the step wrapped, and the body could run with `$`
+> outside the range the encoder assumed, so a guard discharged on it could be
+> removed in the verified build while it failed at run time (by reading,
+> DEF-828's row). Faults in the loops' facts stay open as of this note, each
+> HIGH by reading, in verified builds (rulings l.38258, l.38404, l.38423):
+>
+> - DEF-829: `till` always ascends, but the encoder reads its direction from `0 < limit`, so a negative limit's exit facts are false.
+> - DEF-830: a range `for`'s last head visit holds `last`, but the encoder's exit reads `hi`.
+> - DEF-831: an inclusive range's bound `hi + 1` is captured at the binding's type, so the facts over `0u8..n` exclude `n = 255`.
+> - DEF-832: a `continue` in a counted loop with an `invariant` leaves the encoder's `$` advanced for the rest of the body.
+> - DEF-833: a `continue` in a `for` over no written range advances the encoder's binding by 1, which isn't what the next head sees.
+> - DEF-834: a counted loop's exit facts are assumed after a `break` too, which can make the code after the loop unsat.
+> - DEF-555's verified-build face: an array or slice `for`'s invariant is assumed over an element no check saw (DEF-555 is HIGH by kind, rulings l.1111).
 
 ### 4b. Termination: `decreases` and `unbounded` (D-304; landed 1.5.8c step 1, 2026-09-24)
 
@@ -526,8 +543,12 @@ while (true) unbounded { … }                                   // an event loo
   values at the head, a contract expression (§3's admission, TYPE-060) under its
   own context: neither `result` nor `old(…)` exists in it. The clause comes
   BEFORE `invariant`, once; `unbounded` and `decreases` never both; `for`,
-  `loop` and `till` are bounded by construction (D-234, D-022) and take
-  neither -- each of those shapes is TYPE-072 by name, and so is a
+  `loop` and `till` are bounded by construction and take neither (a `for`
+  walks a range, a slice or an array -- D-166's counted lowering, D-329,
+  DEF-461's TYPE-108 -- and never an `Iterator`, D-377's TYPE-117; `loop` and
+  `till` count to their limit, a step past the `int64` edge trapping
+  `IntOverflow`, D-022, D-210, DEF-828; until landing 177d2h2 this cited
+  D-234, which guarantees no end) -- each of those shapes is TYPE-072 by name, and so is a
   `while`/`when` with NO clause since 1.5.8c step 4 (the tree was swept at
   step 3, D-304 (6)).
 - **The check, in every build**: at the top of the body, each time the
