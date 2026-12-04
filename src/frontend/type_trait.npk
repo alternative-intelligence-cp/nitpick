@@ -3114,6 +3114,119 @@ func:zero_resolve = int32(TypeResolver->:r, int32:t, GenericScope:g, ImplTable->
     pass bound;
 };
 
+// THE PATH, outermost first: `[0].r`, `.value`, `.Has.0`.
+func:zero_path = string(TypeResolver->:r, List<int32>->:steps) never fails {
+    string:s = "";
+    int64:p = (<-steps).count / 2i64;
+    while (p > 0i64) decreases p {
+        p = p - 1i64;
+        int32:k = (<-steps)[2i64 * p];
+        int32:v = (<-steps)[(2i64 * p) + 1i64];
+        if (k == 1i32) { s = string_concat(s, "[0]"); }
+        if (k == 3i32) { s = string_concat(s, ".value"); }
+        if ((k == 2i32) || (k == 4i32)) { s = string_concat(s, string_concat(".", raw intern_get(r.interns, v))); }
+        if (k == 5i32) { s = string_concat(s, string_concat(".", int_to_string(v => int64))); }
+    }
+    pass s;
+};
+
+// WHAT THE KIND AT THE END OF THE PATH IS, AND WHY ITS ZERO IS NO VALUE OF IT.
+func:zero_why_text = string(TypeResolver->:r, ZeroWhy->:w) never fails {
+    string:ks = raw type_display(r.types, r.interns, w.ty);
+    string:a = string_concat("a `", ks);
+    if (w.reason == (raw ZR_PTR()))  { pass string_concat(a, "`, a plain pointer, which is never null (D-355)"); }
+    if (w.reason == (raw ZR_FUNC())) { pass string_concat(a, "`, a function value, which is never null"); }
+    if (w.reason == (raw ZR_DYN()))  { pass string_concat(a, "`, whose zero has no table to call through"); }
+    if (w.reason == (raw ZR_FD()))   { pass string_concat(a, "`, whose vacant value is -1, not zero: a zero is descriptor 0, which its drop closes (D-225)"); }
+    if (w.reason == (raw ZR_ERROR())) { pass string_concat(a, "`, and no `Error` identity is zero (D-179)"); }
+    if (w.reason == (raw ZR_NOTAG0())) { pass string_concat(a, "`, an enum none of whose variants has the tag 0, so its zero is no variant"); }
+    if (w.reason == (raw ZR_FUEL())) { pass string_concat(a, "` where the walk's fuel ended, which is refused (the closed direction)"); }
+    if (w.reason == (raw ZR_SELF())) { pass string_concat(a, "` in a trait's default body, where no impl's type is on the page"); }
+    if (w.reason == (raw ZR_PROJ())) { pass string_concat(a, "`, a projection no impl here binds to a type, which is refused (the closed direction)"); }
+    if (w.reason == (raw ZR_SEALED())) {
+        string:qw = "sealed";
+        if ((w.quals & (raw QUAL_HIDDEN())) != 0i32) { qw = "hidden"; }
+        string:s1 = string_concat(a, "`, whose `");
+        string:s2 = string_concat(s1, raw intern_get(r.interns, w.field));
+        string:s3 = string_concat(s2, "` is `");
+        string:s4 = string_concat(s3, qw);
+        string:s5 = string_concat(s4, "` by the module `");
+        string:s6 = string_concat(string_concat(s5, raw zero_module_path(r, raw type_decl(r.types, w.ty))), "`, which declares `");
+        s6 = string_concat(s6, ks);
+        pass string_concat(s6, "` (D-313, D-314): its zero is a value that module never made");
+    }
+    pass string_concat(a, "`, a kind not on D-379's list: its all-zero bytes are not a value it is known to have");
+};
+
+// THE DECLARING MODULE'S PATH (A2I's wording point 1: two types of one name): the modules that hold `di`, outermost first,
+// a file's by its header. Read off the declarations, as `type_display_qualified` reads one level; only a refusal asks.
+// The parents come from the map built once (A2Z3's (e)1); a path deeper than the fuel is said to be, with `...`.
+func:zero_parent_of = int32(TypeResolver->:r, int32:d) never fails {
+    if ((d <= 0i32) || ((d => int64) >= r.tab.zero_parent.count)) { pass 0i32; }
+    pass r.tab.zero_parent[d => int64];
+};
+
+func:zero_module_path = string(TypeResolver->:r, int32:di) never fails {
+    string:s = "";
+    int32:cur = di;
+    if (r.tab.zero_parent.count == 0i64) { drop symtab_zero_parents(r.tab, r.ast); }
+    int32:fuel = 64i32;
+    while ((cur > 0i32) && (fuel > 0i32)) decreases fuel {
+        fuel = fuel - 1i32;
+        int32:up = raw zero_parent_of(r, cur);
+        cur = up;
+        if (up > 0i32) {
+            DeclNode:um = raw ast_decl(r.ast, DeclId{ index: up });
+            int32:qn = raw decl_name(um);
+            if ((qn == 0i32) && ((raw item_member_count(r.ast, um)) > 0i32)) { qn = raw decl_name(raw ast_decl(r.ast, raw item_member(r.ast, um, 0i32))); }
+            if ((qn != 0i32) && (s.len > 0i64)) { s = string_concat(".", s); }
+            if (qn != 0i32) { s = string_concat(raw intern_get(r.interns, qn), s); }
+        }
+    }
+    if ((raw zero_parent_of(r, cur)) > 0i32) { s = string_concat("...", s); }
+    pass s;
+};
+
+// TYPE-118: ONE REPORT PER CONSTRUCTION, naming the kind at the end of its path and the legal spellings (D-379).
+// PAST THE CAP NOTHING IS SHOWN (`diaglist_push` keeps 256), SO NO TEXT IS BUILT (A2Z3's (e)1): the report is pushed
+// with a fixed text, so the list still says it overflowed; the harness's `check_one_renderer` (1.0.8) refuses an empty message, and this text is never shown.
+func:zero_cap_full = bool(TypeResolver->:r, Span:at) never fails {
+    if ((raw diaglist_count(r.diags)) < 256i64) { pass false; }
+    drop diaglist_push(r.diags, raw diag_error(raw TYPE_ZERO_CONSTRUCTION(), "a zero construction past the diagnostic cap: counted, not shown (D-379)", at));
+    pass true;
+};
+
+// WHERE A CONSTRUCTION IS, for an instance's report: `L:C`, and `file:L:C` when it is in another file than the instance
+// (A2Z3's c1: a library generic's construction, refused at the client's call).
+func:zero_site = string(ImplTable->?:impls, int32:file, int32:line, int32:col, int32:at_file) never fails {
+    string:lc = string_concat(string_concat(int_to_string(line => int64), ":"), int_to_string(col => int64));
+    if ((file == at_file) || (impls == NIL)) { pass lc; }
+    ImplTable->:t = impls ?? ((NULL =>! wild ImplTable->) =>! ImplTable->);
+    if (t.sm == NULL) { pass lc; }
+    SourceManager->:sm = t.sm =>! SourceManager->;
+    string:fp = srcmgr_path(sm, file) ?| "<unknown file>";
+    pass string_concat(string_concat(fp, ":"), lc);
+};
+
+pub func:zero_report = NIL(TypeResolver->:r, string:head, int32:root, ZeroWhy->:w, List<int32>->:steps, Span:at) never fails {
+    if (raw zero_cap_full(r, at)) { pass NIL; }
+    string:path = raw zero_path(r, steps);
+    string:m1 = string_concat(head, raw type_display(r.types, r.interns, root));
+    string:m2 = string_concat(m1, "` from all-zero bytes, and ");
+    string:m3 = string_concat(m2, "it is ");
+    if (path.len > 0i64) {
+        string:p1 = string_concat(m2, "its `");
+        string:p2 = string_concat(p1, path);
+        m3 = string_concat(p2, "` is ");
+    }
+    string:m4 = string_concat(m3, raw zero_why_text(r, w));
+    string:tail = " (D-379) -- write a literal with every element, or use a `T?` element";
+    if (w.reason == (raw ZR_PTR())) { tail = " (D-379) -- write a literal with every element, or use a `T->?` element"; }
+    if (w.reason == (raw ZR_SEALED())) { tail = string_concat(tail, ", or call the declaring module's own constructor"); }
+    drop diaglist_push(r.diags, raw diag_error(raw TYPE_ZERO_CONSTRUCTION(), string_concat(m4, tail), at));
+    pass NIL;
+};
+
 // A GENERIC THAT BUILDS A ZERO AT A TYPE PARAMETER (`DECL_ZERO_T`) ANSWERS AT EACH INSTANCE, from both sites that see a
 // function instance. Each of its constructions (`symtab_note_zero_home`) is walked at its own type, the generic's
 // parameters bound to this instance's arguments and each projection resolved by the impl it names (A2I's (a)1), from the

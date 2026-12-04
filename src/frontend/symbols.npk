@@ -150,6 +150,7 @@ pub struct:SymbolTable = {
     List<int32>:zero_post;
     List<int32>:zero_depth;
     int64:zero_nscopes;
+    List<int32>:zero_parent;
     // THE OPEN-INSTANCE TABLE (W70e, 177d2i; rulings l.41587, l.41683 as amended at l.41732, l.41759 and l.41792): an
     // open function instance's judgement under its key (`zero_okey`), kept for the whole compile. `zero_okey_w` holds the
     // keys' words end to end, `zero_ov` the verdicts (one per construction), `zero_oent` seven words an entry (key start,
@@ -257,6 +258,7 @@ pub func:symtab_init = SymbolTable() never fails {
         zero_post: raw list_init::<int32>(16i64),
         zero_depth: raw list_init::<int32>(16i64),
         zero_nscopes: 0i64,
+        zero_parent: raw list_init::<int32>(16i64),
         zero_okey_w: raw list_init::<int32>(64i64),
         zero_ov: raw list_init::<int32>(16i64),
         zero_oent: raw list_init::<int32>(16i64),
@@ -1053,6 +1055,24 @@ pub func:symtab_zero_dep_begin = NIL(SymbolTable->:t, int32:road, int32:owner, i
     t.zero_dctx[5i64] = 0i32;
     t.zero_dctx[6i64] = 0i32;
     t.zero_dctx[7i64] = 0i32;
+    pass NIL;
+};
+
+// THE PARENT MAP, BUILT ONCE (A2Z3's (e)1): one pass over the modules' member lists, where the path's reader scanned every
+// declaration once per level for every refusal. A member listed by two modules keeps the later, as that scan did.
+pub func:symtab_zero_parents = NIL(SymbolTable->:t, Ast->:ast) never fails {
+    int32:nd = raw ast_decl_count(ast);
+    while ((t.zero_parent.count) < (nd => int64)) decreases (nd => int64) - t.zero_parent.count { drop list_push(@t.zero_parent, 0i32); }
+    for (int32:mi in 1i32...nd) {
+        DeclNode:m = raw ast_decl(ast, DeclId{ index: mi });
+        if (m.kind == DeclKind.DeclModuleDecl) {
+            int32:mc = raw item_member_count(ast, m);
+            for (int32:ci in 0i32...mc) {
+                int32:c = (raw item_member(ast, m, ci)).index;
+                if ((c > 0i32) && (c < nd)) { t.zero_parent[c => int64] = mi; }
+            }
+        }
+    }
     pass NIL;
 };
 
