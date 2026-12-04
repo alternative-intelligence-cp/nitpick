@@ -340,7 +340,7 @@ func:namespace_member = NsAccess(ExprTyper->:e, ExprId:id, ExprNode:n) never fai
         // record, never from a second walk of the path.
         drop exprtypes_set_ns_decl(e.expr_types, id, ms.origin);
         if (md.kind == DeclKind.DeclFunctionDecl) {
-            int32:mft = raw fn_type(@r, mdid, ms.name, e.scope);
+            int32:mft = raw fn_type_free(@r, mdid, ms.name, e.scope);
             if (id.index != e.callee_typing) { drop refuse_move_fn_value(e, mdid.index, mft, n.span); }
             pass (raw ns_yes(mft));
         }
@@ -348,7 +348,7 @@ func:namespace_member = NsAccess(ExprTyper->:e, ExprId:id, ExprNode:n) never fai
             // In the declaration's HOME scope (D-137; DEF-105, 1.6.0 step 3h),
             // as the identifier arm resolves it.
             TypeId:ty = TypeId{ index: md.a };
-            pass (raw ns_yes(raw resolve_type(@r, ty, raw symtab_home_scope(e.tab, mdid.index, e.scope))));
+            pass (raw ns_yes(raw resolve_written(@r, ty, raw symtab_home_scope(e.tab, mdid.index, e.scope), raw generic_scope_none(), 0i32, 0i32)));
         }
         // AN ERROR CONSTANT IS A VALUE OF TYPE `Error` (D-179), qualified as
         // it is bare.
@@ -841,6 +841,7 @@ func:type_trait_qualified_call = int32(ExprTyper->:e, ExprId:id, ExprNode:n,
     }
 
     TypeResolver:r = raw etyper_resolver(e);
+    r.enclosing = raw generic_scope_none();   // none of the reader's (DEF-847), as `type_method_call`
     // A FAMILY IMPL'S METHOD IS A TEMPLATE, bound by the receiver's arguments,
     // exactly as a `recv.method()` call binds it (1.0.4b/1.0.6b).
     if ((raw impl_generic_count(e.ast, raw ast_decl(e.ast,
@@ -940,6 +941,7 @@ func:type_trait_qualified_bound = int32(ExprTyper->:e, ExprId:id, ExprNode:n, in
         pass (raw te_error(e, raw TYPE_NO_METHOD(), string_concat(c3, "`"), n.span));
     }
     TypeResolver:r = raw etyper_resolver(e);
+    r.enclosing = raw generic_scope_none();   // none of the reader's (DEF-847), as `type_method_call`
     if ((raw type_args_count_of(e.types, owner)) > 0i32) {
         r.enclosing = raw trait_binding(@r, owner);
     }
@@ -1573,10 +1575,10 @@ func:check_ctor_args = int32(ExprTyper->:e, ExprNode:n, int32:enum_ty,
                                        e.scope);
     GenericScope:csaved = raw bind_instance(@r, enum_ty);
     for (int32:i in 0i32...count) {
-        int32:pt = raw resolve_type(@r,
+        int32:pt = raw resolve_written(@r,
                        TypeId{ index: raw ast_id_at(e.ast,
                                    raw variant_payload_start(v), i) },
-                       home);
+                       home, r.generics, 0i32, 0i32);
         int32:saved = e.expected;
         e.expected = pt;
         int32:at = raw type_of_expr(e, ExprId{ index: raw ast_id_at(e.ast,
@@ -1665,10 +1667,10 @@ func:enum_instance_for = int32(ExprTyper->:e, int32:decl, int32:ename, int32:vna
                     int32:got = raw type_of_expr(e, a);
                     e.expected = saved;
                     if (got != 0i32) {
-                        int32:declared = raw resolve_type(@r,
+                        int32:declared = raw resolve_written(@r,
                             TypeId{ index: raw ast_id_at(e.ast,
                                         raw variant_payload_start(vm), j) },
-                            home);
+                            home, r.generics, 0i32, 0i32);
                         drop unify_into(e, declared, got, gw, mark, 32i32);
                     }
                 }
@@ -2244,7 +2246,7 @@ func:type_namespace_call = int32(ExprTyper->:e, ExprId:id, ExprNode:n, int32:msy
     drop exprtypes_set_call(e.expr_types, id, e.fn_decl, ms.origin);   // the call graph's edge (1.5.8c step 4)
     drop exprtypes_set_ns_decl(e.expr_types, id, ms.origin);
     TypeResolver:r = raw etyper_resolver(e);
-    int32:ft = raw fn_type(@r, DeclId{ index: ms.origin }, ms.name, e.scope);
+    int32:ft = raw fn_type_free(@r, DeclId{ index: ms.origin }, ms.name, e.scope);
     pass (raw type_direct_call(e, id, n, m, ft, 0i32, start, count));
 };
 
@@ -2678,6 +2680,11 @@ pub func:type_method_call = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fa
         pass (raw te_error(e, raw TYPE_MISMATCH(), move(m2), n.span));
     }
     TypeResolver:r = raw etyper_resolver(e);
+    // NONE OF THE READER'S OWN WINDOWS (DEF-847): the method's signature is read with the windows set below and no
+    // others -- the reader's enclosing impl, `Self` and trait answered names in a signature written elsewhere.
+    r.enclosing = raw generic_scope_none();
+    r.self_type = 0i32;
+    r.self_trait = 0i32;
 
     // `Self` IN A METHOD'S SIGNATURE IS THE RECEIVER'S TYPE, and this is where the
     // resolver is told so. A trait declares its methods in terms of `Self` and

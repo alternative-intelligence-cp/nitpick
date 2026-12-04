@@ -4992,9 +4992,9 @@ func:type_holds_foreign_pointer = bool(Escape->:x, int32:t, int32:fuel) never fa
             if (vm.kind != DeclKind.DeclEnumVariant) { continue; }
             int32:pc = raw variant_payload_count(vm);
             for (int32:j in 0i32...pc) {
-                int32:ptt = raw resolve_type(x.tr,
+                int32:ptt = raw resolve_written(x.tr,
                                  TypeId{ index: raw ast_id_at(x.ast, raw variant_payload_start(vm), j) },
-                                 ehome);
+                                 ehome, x.tr.generics, 0i32, 0i32);
                 if (raw type_holds_foreign_pointer(x, ptt, fuel - 1i32)) { foreign = true; }
             }
         }
@@ -8670,9 +8670,9 @@ func:type_reachable_in_walk = bool(Escape->:x, int32:t, int32:src,
             if (vm.kind != DeclKind.DeclEnumVariant) { continue; }
             int32:pc = raw variant_payload_count(vm);
             for (int32:j in 0i32...pc) {
-                int32:ptt = raw resolve_type(x.tr,
+                int32:ptt = raw resolve_written(x.tr,
                                  TypeId{ index: raw ast_id_at(x.ast, raw variant_payload_start(vm), j) },
-                                 ehome);
+                                 ehome, x.tr.generics, 0i32, 0i32);
                 if (raw type_reachable_in(x, t, ptt, fuel - 1i32)) { reach = true; }
             }
         }

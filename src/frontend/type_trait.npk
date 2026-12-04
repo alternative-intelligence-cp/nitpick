@@ -1501,7 +1501,7 @@ func:check_copy_impl = NIL(ImplTable->:impls, BoundTable->:bounds, TypeResolver-
     for (int32:i in 0i32...n) {
         DeclNode:m = raw ast_decl(r.ast, raw item_member(r.ast, td, i));
         if (m.kind == DeclKind.DeclFieldDecl) {
-            int32:ft = raw resolve_type(r, raw field_type(m), home);
+            int32:ft = raw resolve_written(r, raw field_type(m), home, r.generics, 0i32, 0i32);
             if (!(raw copy_member_ok(impls, bounds, r, ft, copy_id))) {
                 drop copy_member_error(r, e, idl, raw intern_get(r.interns, raw decl_name(m)), "field", ft);
                 r.generics = saved;
@@ -1511,7 +1511,7 @@ func:check_copy_impl = NIL(ImplTable->:impls, BoundTable->:bounds, TypeResolver-
         if (m.kind == DeclKind.DeclEnumVariant) {
             int32:pc = raw variant_payload_count(m);
             for (int32:pi in 0i32...pc) {
-                int32:pt = raw resolve_type(r, TypeId{ index: raw ast_id_at(r.ast, raw variant_payload_start(m), pi) }, home);
+                int32:pt = raw resolve_written(r, TypeId{ index: raw ast_id_at(r.ast, raw variant_payload_start(m), pi) }, home, r.generics, 0i32, 0i32);
                 if (!(raw copy_member_ok(impls, bounds, r, pt, copy_id))) {
                     drop copy_member_error(r, e, idl, raw intern_get(r.interns, raw decl_name(m)), "payload of the variant", pt);
                     r.generics = saved;
@@ -2085,33 +2085,12 @@ pub func:assoc_binding_of = int32(TypeResolver->:r, ImplTable->?:t0,
 // its declaration's home, with that declaration's own generic window the only one live. `assoc:Item = U;` is in the impl's
 // terms, so a `U` live where it is asked -- a generic function's (DEF-845, the typer), a generic struct's the zero walk has
 // bound (Z3's capture), an impl's enclosing one -- must not answer it. The zero walk's field readers ask this too, with the
-// instance's window as `own`, so nothing but the struct's own parameters answers a field.
+// instance's window as `own`, so nothing but the struct's own parameters answers a field. `resolve_written` itself is in
+// `type_resolve.npk`, beside `resolve_type`, since DEF-847's readers of a written type are in every layer.
 func:own_window = GenericScope(TypeResolver->:r, int32:decl) never fails {
     IdSpan:gw = raw decl_generic_window(r.ast, raw ast_decl(r.ast, DeclId{ index: decl }));
     GenericScope:g = GenericScope{ params_start: gw.start, params_count: gw.count, args_start: 0i32, args_count: 0i32 };
     pass g;
-};
-
-// ALL FOUR OF THE RESOLVER'S WINDOWS ARE THE DECLARATION'S OWN (rulings l.40219 items 2 and 6; A2Z4's (b)/(c)): its generic
-// parameters (`own`), no enclosing impl, and its own `Self` and trait (`sty`, `strait`), as its body is checked. A struct's
-// field and an enum's payload have neither, and nor has a trait's assoc default, whose right side reads as on main
-// (l.40358 item 1); an impl's binding has the impl's type. The reader's trait answered a field written `Item`
-// in a trait's default body with that trait's `Self.Item`.
-pub func:resolve_written = int32(TypeResolver->:r, TypeId:b, int32:scope, GenericScope:own, int32:sty, int32:strait) never fails {
-    GenericScope:gs = r.generics;
-    GenericScope:es = r.enclosing;
-    int32:sy = r.self_type;
-    int32:st = r.self_trait;
-    r.generics = own;
-    r.enclosing = raw generic_scope_none();
-    r.self_type = sty;
-    r.self_trait = strait;
-    int32:v = raw resolve_type(r, b, scope);
-    r.generics = gs;
-    r.enclosing = es;
-    r.self_type = sy;
-    r.self_trait = st;
-    pass v;
 };
 
 pub func:assoc_binding = int32(TypeResolver->:r, SigCtx:sc,

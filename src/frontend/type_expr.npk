@@ -2990,14 +2990,14 @@ func:type_ident = int32(ExprTyper->:e, ExprNode:n) never fails {
                     pass (raw refuse_comptime_fn_use(e, s.name, n.span));
                 }
             }
-            pass (raw fn_type(@r, did, s.name, e.scope));
+            pass (raw fn_type_free(@r, did, s.name, e.scope));
         }
         // AN `extern` FUNCTION IS A FUNCTION. Missing here, its name fell through
         // to the "is a type, not a value" ending below — so every call to a
         // foreign function was refused, and refused with a sentence about the
         // wrong thing.
         if (dnode.kind == DeclKind.DeclExternFn) {
-            pass (raw extern_fn_type(@r, dnode, e.scope));
+            pass (raw extern_fn_type_free(@r, dnode, e.scope));
         }
         if (dnode.kind == DeclKind.DeclGlobalDecl) {
             // A MODULE BINDING'S ANNOTATION MEANS WHAT IT MEANS WHERE IT WAS
@@ -3008,7 +3008,7 @@ func:type_ident = int32(ExprTyper->:e, ExprNode:n) never fails {
             // IMPORTER's same-named `Row` from one that declared its own -- a
             // 24-byte stride over 16-byte rows, read past the table's end.
             TypeId:ty = TypeId{ index: dnode.a };
-            pass (raw resolve_type(@r, ty, raw symtab_home_scope(e.tab, did.index, e.scope)));
+            pass (raw resolve_written(@r, ty, raw symtab_home_scope(e.tab, did.index, e.scope), raw generic_scope_none(), 0i32, 0i32));
         }
         // A DECLARED ERROR CONSTANT IS A VALUE OF TYPE `Error` (D-179) — the
         // only way such a value comes to exist.

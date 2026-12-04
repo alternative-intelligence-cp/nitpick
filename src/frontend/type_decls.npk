@@ -127,6 +127,17 @@ pub func:fn_type = int32(TypeResolver->:r, DeclId:did, int32:name, int32:scope) 
     pass ft;
 };
 
+// A FREE FUNCTION'S SIGNATURE IS READ UNDER ITS OWN WINDOWS (DEF-847, rulings l.40219): its own generic parameters, which
+// `fn_type` binds, and no enclosing impl, `Self` or trait. A reader inside `impl:<U>:W<U>` calling a free function whose
+// signature names a module type `U` bound that `U` to the impl's parameter. A method's signature is read by its own
+// callers, which set the windows it has (`type_method_call`, `type_trait_qualified_call`, `type_trait_qualified_bound`).
+pub func:fn_type_free = int32(TypeResolver->:r, DeclId:did, int32:name, int32:scope) never fails {
+    OwnWindows:s = raw own_enter(r, raw generic_scope_none(), 0i32, 0i32);
+    int32:ft = raw fn_type(r, did, name, scope);
+    drop own_leave(r, s);
+    pass ft;
+};
+
 func:fn_type_bound = int32(TypeResolver->:r, DeclNode:d, int32:name, int32:scope) never fails {
     FnSig:s = raw fn_signature_bound(r, d, name, scope);
     // D-163: a `never fails` declaration builds a never-fails function type,
@@ -190,6 +201,14 @@ func:fn_type_bound = int32(TypeResolver->:r, DeclNode:d, int32:name, int32:scope
 // The failure contract itself is not consumed here. It is a declaration the
 // EMITTER reads to synthesise the wrapping at the call boundary (cycle 0.7); what
 // this owes the checker is the type a caller sees.
+// AND AN `extern`'S SIGNATURE UNDER ITS OWN WINDOWS (DEF-847): an `extern` has no generic parameters, `Self` or trait.
+pub func:extern_fn_type_free = int32(TypeResolver->:r, DeclNode:d, int32:scope) never fails {
+    OwnWindows:s = raw own_enter(r, raw generic_scope_none(), 0i32, 0i32);
+    int32:ft = raw extern_fn_type(r, d, scope);
+    drop own_leave(r, s);
+    pass ft;
+};
+
 pub func:extern_fn_type = int32(TypeResolver->:r, DeclNode:d, int32:scope) never fails {
     // NOTE: extern signatures still resolve in the ASKER's scope — externs are
     // refused by the backend until the FFI rung, and threading the DeclId here

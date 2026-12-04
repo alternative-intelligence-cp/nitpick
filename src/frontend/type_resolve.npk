@@ -399,6 +399,39 @@ pub func:resolve_type = int32(TypeResolver->:r, TypeId:id, int32:scope) never fa
     pass 0i32;
 };
 
+// A TYPE WRITTEN IN ONE DECLARATION AND READ FROM ANOTHER RESOLVES IN THE WRITER'S OWN WINDOWS (DEF-845, DEF-847; rulings
+// l.40219 items 2 and 4): its generic parameters (`own`), no enclosing impl, and its own `Self` and trait (`sty`, `strait`),
+// as its body is checked -- none of the reader's. A struct's field and an enum's payload have neither `Self` nor trait; a
+// trait's assoc default has neither, as on main (l.40358 item 1); an impl's binding has the impl's type; a free function's signature
+// and a module binding's type have no window but a function's own. A reader's window answered a module type its parameter
+// shadows (`enc_sig_cap`) or a field written `Item` with its trait's `Self.Item` (`st_t_item_read`). `own_enter` and
+// `own_leave` bracket a reader that resolves several such types at once (a signature, a callee's body).
+pub struct:OwnWindows = { GenericScope:g; GenericScope:e; int32:sty; int32:st; };
+
+pub func:own_enter = OwnWindows(TypeResolver->:r, GenericScope:own, int32:sty, int32:strait) never fails {
+    OwnWindows:s = OwnWindows{ g: r.generics, e: r.enclosing, sty: r.self_type, st: r.self_trait };
+    r.generics = own;
+    r.enclosing = raw generic_scope_none();
+    r.self_type = sty;
+    r.self_trait = strait;
+    pass s;
+};
+
+pub func:own_leave = NIL(TypeResolver->:r, OwnWindows:s) never fails {
+    r.generics = s.g;
+    r.enclosing = s.e;
+    r.self_type = s.sty;
+    r.self_trait = s.st;
+    pass NIL;
+};
+
+pub func:resolve_written = int32(TypeResolver->:r, TypeId:b, int32:scope, GenericScope:own, int32:sty, int32:strait) never fails {
+    OwnWindows:s = raw own_enter(r, own, sty, strait);
+    int32:v = raw resolve_type(r, b, scope);
+    drop own_leave(r, s);
+    pass v;
+};
+
 // `T.Item` — AN ASSOCIATED TYPE, PROJECTED FROM A TYPE (D-164).
 //
 // The base decides where to look, and the two cases are the two things a base
@@ -2288,16 +2321,16 @@ func:fold_call = ConstVal(TypeResolver->:r, ExprNode:e, int32:scope, int32:fuel)
     // THE BODY'S TYPES RESOLVE UNDER THE CALL'S TYPE ARGUMENTS (DEF-270): the
     // callee's window bound to `targs`, the enclosing scope none; both restored
     // with the environment.
-    GenericScope:gsaved = r.generics;
-    GenericScope:esaved = r.enclosing;
+    // AND NONE OF THE CALLER'S (DEF-847): a callee with no type arguments reads its body in its own window too, with no
+    // enclosing impl, `Self` or trait of the caller's (`resolve_written`).
+    GenericScope:own = GenericScope{ params_start: gw.start, params_count: gw.count, args_start: 0i32, args_count: 0i32 };
     if (bind_targs) {
-        r.generics = GenericScope{ params_start: gw.start, params_count: gw.count,
-                                   args_start: targs.start, args_count: targs.count };
-        r.enclosing = raw generic_scope_none();
+        own = GenericScope{ params_start: gw.start, params_count: gw.count,
+                            args_start: targs.start, args_count: targs.count };
     }
+    OwnWindows:fsaved = raw own_enter(r, own, 0i32, 0i32);
     FoldFlow:flow = raw fold_stmt(r, raw fn_body(r.ast, fndecl), sym.scope, fuel - 1i32);
-    r.generics = gsaved;
-    r.enclosing = esaved;
+    drop own_leave(r, fsaved);
     r.fold_frames = r.fold_frames - 1i32;
     r.env = move(saved);
     r.fold_depth = saved_depth;
@@ -3110,7 +3143,7 @@ func:fold_ident = ConstVal(TypeResolver->:r, ExprNode:e, int32:scope, int32:fuel
     if (gv.type_id != 0i32) { pass gv; }
     if (r.stamp_depth >= 8i32) { pass (raw cv_none()); }
     r.stamp_depth = r.stamp_depth + 1i32;
-    int32:dt = raw resolve_type(r, raw global_type(d), sym.scope);
+    int32:dt = raw resolve_written(r, raw global_type(d), sym.scope, raw generic_scope_none(), 0i32, 0i32);   // DEF-847: none of the reader's windows
     r.stamp_depth = r.stamp_depth - 1i32;
     pass (raw fold_stamp(r, move(gv), dt));
 };

@@ -1,0 +1,30 @@
+// expect-error: NITPICK-TYPE-007
+// D-379, landing 177d2i's third fix round (W70): DEF-847, the control: `def847_sig_capture.npk` with the impl's parameter renamed `A`. Refused on every build.
+// management_105's cell `m_sig_ctl.npk` (sha256 b44648522c94a3e6), its text copied whole by W70's `w70_mktests.py`, `mod:` renamed.
+mod:def847_sig_capture_ctl;
+error:E9;
+// W68 probe: a free function's return `U` (the module's struct) typed inside a generic impl's method whose `U` is live.
+struct:U = { int64:a; int32:k; };
+func:mk = U() never fails { pass U{ a: 12345i64, k: 1i32 }; };
+struct:W<U> = { U:v; };
+impl:<A>:W<A> = { func:take = A(W<A>:self) never fails { pass raw mk(); }; };
+func:main = int32(cstring[]:_~argv) { W<int64>:w = W{ v: 5i64 }; int64:g = raw w.take(); if (g == 12345i64) { exit 42i32; } exit 61i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -1,0 +1,34 @@
+// expect-exit: 61
+// D-379, landing 177d2i's third fix round (W70): DEF-847: `take`'s `U:x` is the module's `U`, also read inside `impl:<U>:W<U>`, so `id::<Cw>`'s `Cw.Item = U` is
+// accepted (refused TYPE-007 while the impl's `U` answered the signature), and it runs.
+// A2Z4 (Team)'s cell `d_split.npk` (sha256 61d0801585962a5e), its text copied whole by W70's `w70_mktests.py`, `mod:` renamed.
+mod:def847_split;
+error:E9;
+struct:U = { int64:a; int32:k; };
+trait:Seq = { assoc:Item; func:get = Item(Self:self) never fails; };
+struct:Cw = { int32:n; };
+impl:Cw:Seq = { assoc:Item = U; func:get = U(Cw:self) never fails { pass U{ a: 7i64, k: 1i32 }; }; };
+func:id<T: Seq> = T.Item(T:it) never fails { pass raw it.get(); };
+func:take = int64(U:x) never fails { pass x.a; };
+struct:W<U> = { int32:n; };
+impl:<U>:W<U> = { func:go = int64(W<U>:self) never fails { pass raw take(raw id::<Cw>(Cw{ n: 1i32 })); }; };
+func:main = int32(cstring[]:_~argv) { W<int32>:g = W{ n: 1i32 }; exit ((54i64 + raw g.go()) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

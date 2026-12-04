@@ -65,7 +65,7 @@ pub func:struct_field = FieldInfo(TypeResolver->:r, int32:struct_type,
 // Its caller has a struct type in hand, as `struct_field_bound`'s has; `scope` is the fallback for a declaration with no home, as there.
 pub func:struct_member_type = int32(TypeResolver->:r, int32:struct_type, DeclNode:m, int32:scope) never fails {
     GenericScope:saved = raw bind_instance(r, struct_type);
-    int32:ft = raw resolve_type(r, raw field_type(m), raw symtab_home_scope(r.tab, raw type_decl(r.types, struct_type), scope));
+    int32:ft = raw resolve_written(r, raw field_type(m), raw symtab_home_scope(r.tab, raw type_decl(r.types, struct_type), scope), r.generics, 0i32, 0i32);
     r.generics = saved;
     pass ft;
 };
@@ -119,7 +119,7 @@ func:struct_field_bound = FieldInfo(TypeResolver->:r, int32:struct_type,
         DeclId:mid = raw item_member(r.ast, d, i);
         DeclNode:m = raw ast_decl(r.ast, mid);
         if (m.kind == DeclKind.DeclFieldDecl) {
-            int32:ft = raw resolve_type(r, raw field_type(m), scope);   // `struct_member_type` above reads this same type and no offset: KEEP THE TWO EQUAL
+            int32:ft = raw resolve_written(r, raw field_type(m), scope, r.generics, 0i32, 0i32);   // `struct_member_type` above reads this same type and no offset: KEEP THE TWO EQUAL
             // A FIELD WHOSE LAYOUT IS NOT YET COMPUTED PUTS EVERY LATER FIELD AT
             // THE WRONG OFFSET — silently, since zero is a perfectly good number
             // to add to a running sum.
@@ -237,7 +237,7 @@ func:struct_layout_bound = int32(TypeResolver->:r, int32:struct_type, int32:scop
         DeclId:mid = raw item_member(r.ast, d, i);
         DeclNode:m = raw ast_decl(r.ast, mid);
         if (m.kind == DeclKind.DeclFieldDecl) {
-            int32:ft = raw resolve_type(r, raw field_type(m), scope);
+            int32:ft = raw resolve_written(r, raw field_type(m), scope, r.generics, 0i32, 0i32);
             // A FIELD'S OWN LAYOUT FIRST. A struct containing a struct needs the
             // inner one's real size, and a demand-driven walk gets that without an
             // ordering pass — the containment graph is acyclic because the loader
@@ -488,12 +488,12 @@ func:guard_walk = bool(TypeResolver->:r, int32:id, int32:scope, List<int32>->:se
         for (int32:i in 0i32...nm) {
             DeclNode:m = raw ast_decl(r.ast, raw item_member(r.ast, d, i));
             if ((k == (raw TY_STRUCT())) && (m.kind == DeclKind.DeclFieldDecl)) {
-                if (raw guard_walk(r, raw resolve_type(r, raw field_type(m), home), home, seen, fuel - 1i32)) { r.generics = saved; pass true; }
+                if (raw guard_walk(r, raw resolve_written(r, raw field_type(m), home, r.generics, 0i32, 0i32), home, seen, fuel - 1i32)) { r.generics = saved; pass true; }
             }
             if ((k == (raw TY_ENUM())) && (m.kind == DeclKind.DeclEnumVariant)) {
                 int32:pc = raw variant_payload_count(m);
                 for (int32:j in 0i32...pc) {
-                    int32:pt = raw resolve_type(r, TypeId{ index: raw ast_id_at(r.ast, raw variant_payload_start(m), j) }, home);
+                    int32:pt = raw resolve_written(r, TypeId{ index: raw ast_id_at(r.ast, raw variant_payload_start(m), j) }, home, r.generics, 0i32, 0i32);
                     if (raw guard_walk(r, pt, home, seen, fuel - 1i32)) { r.generics = saved; pass true; }
                 }
             }
@@ -684,10 +684,10 @@ pub func:ensure_layout = NIL(TypeResolver->:r, int32:t, int32:scope, int32:fuel)
                     int32:pc = raw variant_payload_count(m);
                     int64:vsize = 0i64;
                     for (int32:j in 0i32...pc) {
-                        int32:pt = raw resolve_type(r,
+                        int32:pt = raw resolve_written(r,
                                        TypeId{ index: raw ast_id_at(r.ast,
                                                    raw variant_payload_start(m), j) },
-                                       home);
+                                       home, r.generics, 0i32, 0i32);
                         drop ensure_layout(r, pt, home, fuel - 1i32);
                         int64:ps = raw type_size(r.types, pt);
                         int32:pa = raw type_align(r.types, pt);
