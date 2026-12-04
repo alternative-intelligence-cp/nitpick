@@ -130,6 +130,65 @@ pub struct:SymbolTable = {
     // caller's DeclId is the index. See `symtab_set_home`.
     List<int32>:decl_home;
 
+    // THE ZERO WALK'S MEMO (A2Z3's (e)2; A2Z4's (e)2: an entry per (type, judging scope, tag), not one slot per type; A2Z5's
+    // (e): found by an index, not a chain per type; A2Z6's (e): one scoped entry per (type, tag)): `zero_memo_e` five words
+    // an entry, (type, key scope, tag, levels its walk took, D), and `zero_memo` its index, an entry's number per slot, -1
+    // empty, under `zero_memo_mask` (`symtab_zero_memo_slot`). THE DEP MEMO (A2Z4's (e)1; rulings l.41213, l.41281):
+    // `zero_dmemo` ten words per type id, two partitions of five (`symtab_zero_dmemo_put`), `zero_dtouch` the type ids it
+    // holds, `zero_dxtouch` those with an exact answer, and `zero_dctx` its context (`symtab_zero_dep_enter`). THE SCOPE
+    // TREE'S NUMBERING (A2Z6's (e), rulings l.41106, l.41141): `zero_pre`, `zero_post` and `zero_depth` per scope, made for
+    // `zero_nscopes` scopes (`symtab_zero_number`). And THE PARENT MAP (A2Z3's (e)1): each declaration's enclosing module
+    // declaration, built once, at the first refusal that names a module (`symtab_zero_parents`).
+    List<int32>:zero_memo;
+    List<int32>:zero_memo_e;
+    int32:zero_memo_mask;
+    List<int32>:zero_dmemo;
+    List<int32>:zero_dtouch;
+    List<int32>:zero_dxtouch;
+    List<int32>:zero_dctx;
+    List<int32>:zero_pre;
+    List<int32>:zero_post;
+    List<int32>:zero_depth;
+    int64:zero_nscopes;
+    // THE OPEN-INSTANCE TABLE (W70e, 177d2i; rulings l.41587, l.41683 as amended at l.41732, l.41759 and l.41792): an
+    // open function instance's judgement under its key (`zero_okey`), kept for the whole compile. `zero_okey_w` holds the
+    // keys' words end to end, `zero_ov` the verdicts (one per construction), `zero_oent` seven words an entry (key start,
+    // key length, verdicts start, verdicts count, flags, the first instance's arguments' start and count), `zero_oix` its
+    // index (an entry's number per slot, -1 empty) under `zero_omask`. While a first walk runs `zero_omode` is 1,
+    // `zero_ocp` holds its caller parameters' declarations, `zero_oflag` the may-intern mark, `zero_oatt` its pushes.
+    List<int32>:zero_okey_w;
+    List<int32>:zero_ov;
+    List<int32>:zero_oent;
+    List<int32>:zero_oix;
+    int32:zero_omask;
+    int32:zero_omode;
+    int32:zero_oflag;
+    List<int32>:zero_ocp;
+    int64:zero_oatt;
+    // THE IMPL TARGETS' TYPE PARAMETERS (W70g; census C1, rulings l.42359 item 3), read once per compile by
+    // `zero_oident`: `zero_ipb` 0 not read yet, 1 read, 2 a target the reader can't take apart (then every caller
+    // parameter is keyed by its declaration).
+    int32:zero_ipb;
+    // W70i (ruling l.42558 item 2): (i) C1's membership, a mark indexed by declaration, set by `symtab_zero_ip_add`;
+    // (ii) the open instance's window as its interned entry number, the root walk's parameters met (and their marks,
+    // indexed by declaration), and `seen`'s positions + 1 indexed by type id (with the ids set, to reset them);
+    // W70l (l.43053; census section 3.1): each dep slot's stamp and clean bit (`zero_dst`, four words per type id), the
+    // candidate walks' serial (`zero_dser`) and the running one's (`zero_ds0`, 0 outside one), the dirty events
+    // (`zero_dd`, monotone), the running candidate walk's older reads that aren't clean (`zero_odirty`), and "mentions a
+    // type parameter" per type id (`zero_mp`: 0 not asked, 1 no, 2 yes).
+    List<int32>:zero_ipm;
+    int32:zero_owin;
+    List<int32>:zero_pmd;
+    List<int32>:zero_pmk;
+    List<int32>:zero_sx;
+    List<int32>:zero_sxt;
+    List<int32>:zero_dst;
+    int32:zero_dser;
+    int32:zero_ds0;
+    int64:zero_dd;
+    int32:zero_odirty;
+    List<int32>:zero_mp;
+
     // A FUNCTION'S SLOT NUMBERING (1.5.2d, D-262 §2). The resolver gives each
     // of a function's parameters, then each of its locals, a dense ordinal as
     // it declares them (`local_ord`, sparse by SYMBOL id, −1 for a symbol that
@@ -187,6 +246,39 @@ pub func:symtab_init = SymbolTable() never fails {
         syms:   raw list_init::<Symbol>(n),
         scopes: raw list_init::<Scope>(n),
         decl_home: raw list_init::<int32>(256i64),
+        zero_memo: raw list_init::<int32>(16i64),
+        zero_memo_e: raw list_init::<int32>(16i64),
+        zero_memo_mask: 0i32,
+        zero_dmemo: raw list_init::<int32>(16i64),
+        zero_dtouch: raw list_init::<int32>(16i64),
+        zero_dxtouch: raw list_init::<int32>(16i64),
+        zero_dctx: raw list_init::<int32>(8i64),
+        zero_pre: raw list_init::<int32>(16i64),
+        zero_post: raw list_init::<int32>(16i64),
+        zero_depth: raw list_init::<int32>(16i64),
+        zero_nscopes: 0i64,
+        zero_okey_w: raw list_init::<int32>(64i64),
+        zero_ov: raw list_init::<int32>(16i64),
+        zero_oent: raw list_init::<int32>(16i64),
+        zero_oix: raw list_init::<int32>(16i64),
+        zero_omask: 0i32,
+        zero_omode: 0i32,
+        zero_oflag: 0i32,
+        zero_ocp: raw list_init::<int32>(4i64),
+        zero_oatt: 0i64,
+        zero_ipb: 0i32,
+        zero_ipm: raw list_init::<int32>(4i64),
+        zero_owin: 0i32,
+        zero_pmd: raw list_init::<int32>(8i64),
+        zero_pmk: raw list_init::<int32>(4i64),
+        zero_sx: raw list_init::<int32>(4i64),
+        zero_sxt: raw list_init::<int32>(8i64),
+        zero_dst: raw list_init::<int32>(16i64),
+        zero_dser: 0i32,
+        zero_ds0: 0i32,
+        zero_dd: 0i64,
+        zero_odirty: 0i32,
+        zero_mp: raw list_init::<int32>(16i64),
         local_ord: raw list_init::<int32>(256i64),
         fn_slots: raw list_init::<int32>(256i64),
         stmt_ord: raw list_init::<int32>(256i64),
@@ -197,6 +289,8 @@ pub func:symtab_init = SymbolTable() never fails {
         ix: raw list_init::<int32>(256i64), ix_mask: 0i32
     };
     drop symtab_index_reset(@t, 256i64);
+    drop symtab_zero_memo_reset(@t, 16i64);
+    drop symtab_zero_open_reset(@t, 16i64);
 
     // Index 0 is reserved in BOTH arrays, matching the AST's convention: a zeroed
     // handle is a well-defined absence rather than a silent reference to whatever
@@ -448,6 +542,518 @@ pub func:symtab_home_scope = int32(SymbolTable->:t, int32:decl, int32:fallback) 
     int32:h = t.decl_home[decl => int64];
     if (h == 0i32) { pass fallback; }
     pass h;
+};
+
+// A STRUCT'S OR AN ENUM'S LEGAL ZERO ANSWER, KEPT (A2Z3's (e)2): `tag` is 1 + 2 x the list, so an empty slot never
+// matches. An entry is five words, (type, key scope, tag, levels its walk took below the type, D), FOUND BY AN INDEX
+// (A2Z5's (e), l.40842). Its THREE KINDS (rulings l.40990) differ by tag: free (the tag, key scope 0); exact (+ 65536,
+// keyed by its judging home); and scoped (+ 131072, key scope 0), ONE ENTRY PER (type, tag), holding D, the deepest
+// sealing scope its walk needed (A2Z6's (e), rulings l.41106, l.41141: D is the same from every home a LEGAL walk starts
+// at), which answers every home `symtab_zero_in` puts inside D. So a lookup, hit or miss, is one probe sequence a kind,
+// whatever the number of homes or the depth of their chains. The bound on memory: five words per kept answer, at most
+// one free or scoped per (struct or enum type, tag) and one exact per (type, judging home, tag), and the index's one word
+// per slot, from 2 to 4 slots per kept answer (at least 16).
+pub func:symtab_zero_memo_find = int32(SymbolTable->:t, int32:ty, int32:home, int32:tag) never fails {
+    if (ty <= 0i32) { pass -1i32; }
+    pass t.zero_memo[raw symtab_zero_memo_slot(t, ty, home, tag)];
+};
+
+// A NEW ENTRY GROWS THE INDEX FIRST if it would be more than half full, doubling it and entering every entry again from
+// `zero_memo_e`, as `symtab_index_grow_if_needed`: with `n` entries the index holds at least `2 x n` slots, so it
+// always holds an empty one, and every entry's key is distinct, so each is entered in an empty slot. An entry already
+// kept under the key takes the new levels and D.
+pub func:symtab_zero_memo_put = NIL(SymbolTable->:t, int32:ty, int32:home, int32:tag, int32:need, int32:d) never fails {
+    if (ty <= 0i32) { pass NIL; }
+    int64:slot = raw symtab_zero_memo_slot(t, ty, home, tag);
+    int32:e = t.zero_memo[slot];
+    if (e >= 0i32) {
+        int64:b0 = 5i64 * (e => int64);
+        t.zero_memo_e[b0 + 3i64] = need;
+        t.zero_memo_e[b0 + 4i64] = d;
+        pass NIL;
+    }
+    int64:n = t.zero_memo_e.count / 5i64;
+    if (((n + 1i64) * 2i64) > t.zero_memo.count) {
+        drop symtab_zero_memo_reset(t, t.zero_memo.count * 2i64);
+        int64:i = 0i64;
+        while (i < n) decreases n - i {
+            int64:b = 5i64 * i;
+            int64:s = raw symtab_zero_memo_slot(t, t.zero_memo_e[b], t.zero_memo_e[b + 1i64], t.zero_memo_e[b + 2i64]);
+            t.zero_memo[s] = i =>! int32;
+            i = i + 1i64;
+        }
+        slot = raw symtab_zero_memo_slot(t, ty, home, tag);
+    }
+    drop list_push(@t.zero_memo_e, ty);
+    drop list_push(@t.zero_memo_e, home);
+    drop list_push(@t.zero_memo_e, tag);
+    drop list_push(@t.zero_memo_e, need);
+    drop list_push(@t.zero_memo_e, d);
+    t.zero_memo[slot] = n =>! int32;
+    pass NIL;
+};
+
+// THE SCOPE TREE, NUMBERED ONCE (A2Z6's (e), rulings l.41106 item 2, l.41141 item 2): each scope's pre-order and
+// post-order number BY THE PARENT TREE, and its depth, so `symtab_zero_in` asks "is `home` inside `d`" by two comparisons
+// where `scope_is_inside` walked the chain. Scope ids are not in tree order (module scopes are opened at collection,
+// function and block scopes later, in resolve), so the numbers are not the ids. Every `scope_open` is in stages 0 and 1
+// and every judgement in stage 2 or later, so the first judgement numbers the whole tree (`zero_judge`); the count it
+// numbered is kept, and a count that has moved since (no road moves it today) is numbered again, never read stale. A
+// scope's parent is opened before it (`scope_open` takes an open scope), so subtree sizes are summed from the last id
+// down and numbers handed out from the first id up, each child taking the next block of its parent's interval: O(scopes),
+// with no recursion. A parent id not below its child's is no tree this can number: then each scope is its own interval
+// and deeper than the fuel, so nothing is inside anything else and no scoped entry is read (the closed direction). The
+// bound on memory: three words per scope, and a fourth while it numbers.
+pub func:symtab_zero_number = NIL(SymbolTable->:t) never fails {
+    int64:n = t.scopes.count;
+    if (n == t.zero_nscopes) { pass NIL; }
+    drop list_clear(@t.zero_pre);
+    drop list_clear(@t.zero_post);
+    drop list_clear(@t.zero_depth);
+    drop list_reserve(@t.zero_pre, n);
+    drop list_reserve(@t.zero_post, n);
+    drop list_reserve(@t.zero_depth, n);
+    List<int32>:cur = raw list_init::<int32>(n);
+    int64:i = 0i64;
+    while (i < n) decreases n - i {
+        drop list_push(@t.zero_pre, 0i32);
+        drop list_push(@t.zero_post, 1i32);   // the subtree's size, until the post-order numbers are set
+        drop list_push(@t.zero_depth, 0i32);
+        drop list_push(@cur, 0i32);
+        i = i + 1i64;
+    }
+    bool:tree = true;
+    int64:s = n - 1i64;
+    while (s >= 1i64) decreases s {
+        int64:p = (raw scope_parent(t, s =>! int32)) => int64;
+        if ((p < 0i64) || (p >= s)) { tree = false; }
+        else { t.zero_post[p] = t.zero_post[p] + t.zero_post[s]; }
+        s = s - 1i64;
+    }
+    if (!tree) {
+        int64:j = 0i64;
+        while (j < n) decreases n - j {
+            t.zero_pre[j] = j =>! int32;
+            t.zero_post[j] = j =>! int32;
+            t.zero_depth[j] = 4097i32;
+            j = j + 1i64;
+        }
+        t.zero_nscopes = n;
+        pass NIL;
+    }
+    if (n > 0i64) { cur[0i64] = 1i32; }
+    int64:c = 1i64;
+    while (c < n) decreases n - c {
+        int64:q = (raw scope_parent(t, c =>! int32)) => int64;
+        t.zero_pre[c] = cur[q];
+        cur[q] = cur[q] + t.zero_post[c];
+        cur[c] = t.zero_pre[c] + 1i32;
+        t.zero_depth[c] = t.zero_depth[q] + 1i32;
+        c = c + 1i64;
+    }
+    int64:k = 0i64;
+    while (k < n) decreases n - k {
+        t.zero_post[k] = ((t.zero_pre[k] - t.zero_depth[k]) + t.zero_post[k]) - 1i32;   // entered before it, less its ancestors, plus its descendants
+        k = k + 1i64;
+    }
+    t.zero_nscopes = n;
+    pass NIL;
+};
+
+// IS `home` INSIDE `d`, the same scope or a descendant, by the numbering: `d` is entered no later and left no earlier.
+// As `scope_is_inside`, nothing is inside 0. It answers as that walk does for every home whose chain reaches the root
+// within the walk's fuel (`hok`), and exactly beyond it, where the walk ran out (no program reaches that depth today).
+pub func:symtab_zero_in = bool(SymbolTable->:t, int32:home, int32:d) never fails {
+    if (d == 0i32) { pass false; }
+    pass ((t.zero_pre[d => int64] <= t.zero_pre[home => int64]) && (t.zero_post[home => int64] <= t.zero_post[d => int64]));
+};
+
+// THE MEMO'S INDEX, EMPTIED TO A CAPACITY (a power of two, at least 16): every slot -1, as `symtab_index_reset`.
+func:symtab_zero_memo_reset = NIL(SymbolTable->:t, int64:cap) never fails {
+    int64:c = 16i64;
+    while (c < cap) decreases cap - c { c = c * 2i64; }
+    drop list_clear(@t.zero_memo);
+    drop list_reserve(@t.zero_memo, c);
+    int64:i = 0i64;
+    while (i < c) decreases c - i { drop list_push(@t.zero_memo, 0i32 - 1i32); i = i + 1i64; }
+    t.zero_memo_mask = (c - 1i64) =>! int32;
+    pass NIL;
+};
+
+// The slot a (type, key scope, tag) lives in, or the empty slot it would take: linear probing under the mask, the
+// entry's own three key words compared on every occupied slot met, as `symtab_index_slot`. The hash is the type and the
+// scope, then the tag, each times 2^64 / phi, its upper half. The index always holds an empty slot (`symtab_zero_memo_put`),
+// so a search ends within `mask + 1` probes.
+func:symtab_zero_memo_slot = int64(SymbolTable->:t, int32:ty, int32:home, int32:tag) never fails {
+    int64:mask = t.zero_memo_mask => int64;
+    uint64:g = (2654435769u64 << 32u64) | 2135587861u64;   // 0x9E3779B97F4A7C15, as `symtab_index_slot`
+    uint64:k = ((((ty => int64) =>! uint64) << 32u64) ^ ((home => int64) =>! uint64)) *% g;
+    k = (k ^ ((tag => int64) =>! uint64)) *% g;
+    int64:slot = ((k >> 32u64) =>! int64) & mask;
+    int64:probes = 0i64;
+    bool:searching = true;
+    while (searching) decreases (mask + 1i64) - probes {
+        int32:e = t.zero_memo[slot];
+        if (e < 0i32) { searching = false; }
+        else {
+            int64:b = 5i64 * (e => int64);
+            if ((t.zero_memo_e[b] == ty) && (t.zero_memo_e[b + 1i64] == home) && (t.zero_memo_e[b + 2i64] == tag)) { searching = false; }
+            else { slot = (slot + 1i64) & mask; }
+        }
+        probes = probes + 1i64;
+    }
+    pass slot;
+};
+
+// THE OPEN-INSTANCE TABLE'S INDEX (W70e): as the memo's (`symtab_zero_memo_slot`), over a key of any length: its length and
+// its words hashed in order, each times 2^64 / phi, the upper half; an occupied slot's entry compared word by word. The index
+// always holds an empty slot (`symtab_zero_open_put`), so a search ends within `mask + 1` probes.
+func:symtab_zero_open_reset = NIL(SymbolTable->:t, int64:cap) never fails {
+    int64:c = 16i64;
+    while (c < cap) decreases cap - c { c = c * 2i64; }
+    drop list_clear(@t.zero_oix);
+    drop list_reserve(@t.zero_oix, c);
+    int64:i = 0i64;
+    while (i < c) decreases c - i { drop list_push(@t.zero_oix, 0i32 - 1i32); i = i + 1i64; }
+    t.zero_omask = (c - 1i64) =>! int32;
+    pass NIL;
+};
+
+func:symtab_zero_open_same = bool(SymbolTable->:t, int32:e, List<int32>->:key) never fails {
+    int64:b = 7i64 * (e => int64);
+    int64:ks = (t.zero_oent[b]) => int64;
+    int64:kl = (t.zero_oent[b + 1i64]) => int64;
+    if (kl != (<-key).count) { pass false; }
+    int64:i = 0i64;
+    while (i < kl) decreases kl - i {
+        if (t.zero_okey_w[ks + i] != (<-key)[i]) { pass false; }
+        i = i + 1i64;
+    }
+    pass true;
+};
+
+func:symtab_zero_open_slot = int64(SymbolTable->:t, List<int32>->:key) never fails {
+    int64:mask = t.zero_omask => int64;
+    uint64:g = (2654435769u64 << 32u64) | 2135587861u64;   // 0x9E3779B97F4A7C15, as `symtab_index_slot`
+    int64:n = (<-key).count;
+    uint64:k = (n =>! uint64) *% g;
+    int64:i = 0i64;
+    while (i < n) decreases n - i {
+        k = (k ^ ((((<-key)[i]) => int64) =>! uint64)) *% g;
+        i = i + 1i64;
+    }
+    int64:slot = ((k >> 32u64) =>! int64) & mask;
+    int64:probes = 0i64;
+    bool:searching = true;
+    while (searching) decreases (mask + 1i64) - probes {
+        int32:e = t.zero_oix[slot];
+        if (e < 0i32) { searching = false; }
+        else {
+            if (raw symtab_zero_open_same(t, e, key)) { searching = false; }
+            else { slot = (slot + 1i64) & mask; }
+        }
+        probes = probes + 1i64;
+    }
+    pass slot;
+};
+
+// The entry kept under a key, or -1 (W70e).
+pub func:symtab_zero_open_find = int32(SymbolTable->:t, List<int32>->:key) never fails {
+    pass t.zero_oix[raw symtab_zero_open_slot(t, key)];
+};
+
+// A NEW ENTRY (W70e) grows the index first if it would be more than half full, as `symtab_zero_memo_put`, entering every
+// entry again by its key copied out of `zero_okey_w`. A key kept already keeps its first entry.
+pub func:symtab_zero_open_put = NIL(SymbolTable->:t, List<int32>->:key, List<int32>->:vs, int32:flags,
+                                    int32:astart, int32:acount) never fails {
+    int64:slot = raw symtab_zero_open_slot(t, key);
+    if (t.zero_oix[slot] >= 0i32) { pass NIL; }
+    int64:n = t.zero_oent.count / 7i64;
+    if (((n + 1i64) * 2i64) > t.zero_oix.count) {
+        drop symtab_zero_open_reset(t, t.zero_oix.count * 2i64);
+        int64:i = 0i64;
+        while (i < n) decreases n - i {
+            int64:b = 7i64 * i;
+            int64:ks = (t.zero_oent[b]) => int64;
+            int64:kl = (t.zero_oent[b + 1i64]) => int64;
+            List<int32>:kk = raw list_init::<int32>(kl + 1i64);
+            int64:j = 0i64;
+            while (j < kl) decreases kl - j { drop list_push(@kk, t.zero_okey_w[ks + j]); j = j + 1i64; }
+            int64:s = raw symtab_zero_open_slot(t, @kk);
+            t.zero_oix[s] = i =>! int32;
+            i = i + 1i64;
+        }
+        slot = raw symtab_zero_open_slot(t, key);
+    }
+    int64:kn = (<-key).count;
+    int64:vn = (<-vs).count;
+    drop list_push(@t.zero_oent, t.zero_okey_w.count =>! int32);
+    drop list_push(@t.zero_oent, kn =>! int32);
+    drop list_push(@t.zero_oent, t.zero_ov.count =>! int32);
+    drop list_push(@t.zero_oent, vn =>! int32);
+    drop list_push(@t.zero_oent, flags);
+    drop list_push(@t.zero_oent, astart);
+    drop list_push(@t.zero_oent, acount);
+    int64:i2 = 0i64;
+    while (i2 < kn) decreases kn - i2 { drop list_push(@t.zero_okey_w, (<-key)[i2]); i2 = i2 + 1i64; }
+    int64:i3 = 0i64;
+    while (i3 < vn) decreases vn - i3 { drop list_push(@t.zero_ov, (<-vs)[i3]); i3 = i3 + 1i64; }
+    t.zero_oix[slot] = n =>! int32;
+    pass NIL;
+};
+
+// An entry's word `w` (W70e): 2 its verdicts' start, 3 their count, 4 its flags, 5 and 6 its first instance's arguments.
+pub func:symtab_zero_open_word = int32(SymbolTable->:t, int32:e, int64:w) never fails {
+    pass t.zero_oent[(7i64 * (e => int64)) + w];
+};
+
+pub func:symtab_zero_open_v = int32(SymbolTable->:t, int64:at) never fails {
+    pass t.zero_ov[at];
+};
+
+// A first walk's state (W70e): begun with its caller parameters' declarations pushed one by one, ended after its walk.
+pub func:symtab_zero_open_begin = NIL(SymbolTable->:t) never fails {
+    drop list_clear(@t.zero_ocp);
+    t.zero_omode = 1i32;
+    t.zero_oflag = 0i32;
+    t.zero_oatt = 0i64;
+    pass NIL;
+};
+
+pub func:symtab_zero_open_cp = NIL(SymbolTable->:t, int32:d) never fails {
+    drop list_push(@t.zero_ocp, d);
+    pass NIL;
+};
+
+pub func:symtab_zero_open_end = NIL(SymbolTable->:t) never fails {
+    t.zero_omode = 0i32;
+    pass NIL;
+};
+
+pub func:symtab_zero_open_mark = NIL(SymbolTable->:t) never fails {
+    t.zero_oflag = 1i32;
+    pass NIL;
+};
+
+pub func:symtab_zero_open_att = NIL(SymbolTable->:t, int64:n) never fails {
+    t.zero_oatt = t.zero_oatt + n;
+    pass NIL;
+};
+
+// THE IMPL TARGETS' TYPE PARAMETERS (W70g; census C1): one added, the reading's end, and membership.
+pub func:symtab_zero_ip_add = NIL(SymbolTable->:t, int32:d) never fails {
+    if (d >= 0i32) {   // W70i (i): the mark (the list it was set beside, read by nothing, is gone: rulings l.44563 item 3(b))
+        int64:want = (d => int64) + 1i64;
+        while (t.zero_ipm.count < want) decreases want - t.zero_ipm.count { drop list_push(@t.zero_ipm, 0i32); }
+        t.zero_ipm[d => int64] = 1i32;
+    }
+    pass NIL;
+};
+
+pub func:symtab_zero_ip_built = NIL(SymbolTable->:t, int32:st) never fails {
+    t.zero_ipb = st;
+    pass NIL;
+};
+
+// W70i (i): membership by the mark, O(1): the mark is set by the same call that pushes, and neither is changed after
+// `zero_ipb` is set, so it answers as a scan of the list would.
+pub func:symtab_zero_ip_has = bool(SymbolTable->:t, int32:d) never fails {
+    if ((d < 0i32) || ((d => int64) >= t.zero_ipm.count)) { pass false; }
+    pass (t.zero_ipm[d => int64] != 0i32);
+};
+
+// W70i (ii): a parameter declaration met by the root's one walk, recorded once; asked; and the marks reset.
+pub func:symtab_zero_pm_add = NIL(SymbolTable->:t, int32:d) never fails {
+    if (d < 0i32) { pass NIL; }
+    int64:want = (d => int64) + 1i64;
+    while (t.zero_pmk.count < want) decreases want - t.zero_pmk.count { drop list_push(@t.zero_pmk, 0i32); }
+    if (t.zero_pmk[d => int64] == 0i32) {
+        t.zero_pmk[d => int64] = 1i32;
+        drop list_push(@t.zero_pmd, d);
+    }
+    pass NIL;
+};
+
+pub func:symtab_zero_pm_has = bool(SymbolTable->:t, int32:d) never fails {
+    if ((d < 0i32) || ((d => int64) >= t.zero_pmk.count)) { pass false; }
+    pass (t.zero_pmk[d => int64] != 0i32);
+};
+
+pub func:symtab_zero_pm_reset = NIL(SymbolTable->:t) never fails {
+    int64:j = 0i64;
+    while (j < t.zero_pmd.count) decreases t.zero_pmd.count - j {
+        t.zero_pmk[(t.zero_pmd[j]) => int64] = 0i32;
+        j = j + 1i64;
+    }
+    drop list_clear(@t.zero_pmd);
+    pass NIL;
+};
+
+// W70i (ii, l.42613 item 4): a caller parameter's position in a key's `seen`, + 1 (0: not seen), indexed by its type id;
+// set as it is pushed, and reset through the ids set before each key is built.
+pub func:symtab_zero_seen_at = int32(SymbolTable->:t, int32:ty) never fails {
+    if ((ty < 0i32) || ((ty => int64) >= t.zero_sx.count)) { pass 0i32; }
+    pass t.zero_sx[ty => int64];
+};
+
+pub func:symtab_zero_seen_set = NIL(SymbolTable->:t, int32:ty, int32:q1) never fails {
+    if (ty < 0i32) { pass NIL; }
+    int64:want = (ty => int64) + 1i64;
+    while (t.zero_sx.count < want) decreases want - t.zero_sx.count { drop list_push(@t.zero_sx, 0i32); }
+    t.zero_sx[ty => int64] = q1;
+    drop list_push(@t.zero_sxt, ty);
+    pass NIL;
+};
+
+pub func:symtab_zero_seen_reset = NIL(SymbolTable->:t) never fails {
+    int64:j = 0i64;
+    while (j < t.zero_sxt.count) decreases t.zero_sxt.count - j {
+        t.zero_sx[(t.zero_sxt[j]) => int64] = 0i32;
+        j = j + 1i64;
+    }
+    drop list_clear(@t.zero_sxt);
+    pass NIL;
+};
+
+// THE DEP MEMO (A2Z4's (e)1, l.40087; A2Z6's (e), rulings l.41213 as amended at l.41281): a walk that read a type
+// parameter or a projection answers under the bindings it was made under, and those are fixed across one context's
+// judgements (`zero_judge`): one function instance's (`zero_instance`: its `g`, its `impls`, `self_trait` 0) or one
+// body's (the typer's: no scope, no impls, the body's `self_trait`). So its answer, `ZV_LEGAL` or `ZV_PARAM`, is kept for
+// the whole context, in one of TWO PARTITIONS by the scope the struct or enum is walked under -- the instance's `g`
+// (words 0-4) or `generic_scope_none()` (words 5-9) -- never mixed. Five words: levels + 1 (0 empty), the answer, the type
+// a `ZV_PARAM` named, the kind (0 free, 1 scoped under D, 2 exact) and D. A free answer holds from every home of the
+// context, a scoped one from every home `symtab_zero_in` puts inside D, and an exact one (its walk read a declaration in
+// the judging home's own scope) from its own judgement only, so those are emptied at each judgement's start. A new
+// context empties the whole memo (`symtab_zero_dep_enter`), as each function instance's start does
+// (`symtab_zero_dep_begin`). The bound on memory: ten words per type id up to the largest held, and a word per entry put
+// since the context began.
+pub func:symtab_zero_dmemo_at = int64(SymbolTable->:t, int32:ty, int32:part) never fails {
+    int64:i = (10i64 * (ty => int64)) + (part => int64);
+    if ((ty <= 0i32) || ((i + 4i64) >= t.zero_dmemo.count)) { pass -1i64; }
+    if (t.zero_dmemo[i] == 0i32) { pass -1i64; }
+    pass i;
+};
+
+pub func:symtab_zero_dmemo_put = NIL(SymbolTable->:t, int32:ty, int32:part, int32:need, int32:v, int32:named, int32:kind, int32:d) never fails {
+    if (ty <= 0i32) { pass NIL; }
+    int64:i = (10i64 * (ty => int64)) + (part => int64);
+    int64:want = (10i64 * (ty => int64)) + 10i64;
+    while (t.zero_dmemo.count < want) decreases want - t.zero_dmemo.count { drop list_push(@t.zero_dmemo, 0i32); }
+    if (t.zero_dmemo[i] == 0i32) { drop list_push(@t.zero_dtouch, ty); }
+    if (kind == 2i32) { drop list_push(@t.zero_dxtouch, ty); }
+    t.zero_dmemo[i] = need + 1i32;
+    t.zero_dmemo[i + 1i64] = v;
+    t.zero_dmemo[i + 2i64] = named;
+    t.zero_dmemo[i + 3i64] = kind;
+    t.zero_dmemo[i + 4i64] = d;
+    pass NIL;
+};
+
+// THE WHOLE DEP MEMO EMPTIED, both partitions.
+func:symtab_zero_dep_clear = NIL(SymbolTable->:t) never fails {
+    int64:j = 0i64;
+    while (j < t.zero_dtouch.count) decreases t.zero_dtouch.count - j {
+        int64:b = 10i64 * (t.zero_dtouch[j] => int64);
+        t.zero_dmemo[b] = 0i32;
+        t.zero_dmemo[b + 5i64] = 0i32;
+        j = j + 1i64;
+    }
+    drop list_clear(@t.zero_dtouch);
+    drop list_clear(@t.zero_dxtouch);
+    pass NIL;
+};
+
+// ITS EXACT ANSWERS EMPTIED, at a judgement's start: each was made from the last judgement's home.
+func:symtab_zero_dep_xclear = NIL(SymbolTable->:t) never fails {
+    int64:j = 0i64;
+    while (j < t.zero_dxtouch.count) decreases t.zero_dxtouch.count - j {
+        int64:b = 10i64 * (t.zero_dxtouch[j] => int64);
+        if (t.zero_dmemo[b + 3i64] == 2i32) { t.zero_dmemo[b] = 0i32; }
+        if (t.zero_dmemo[b + 8i64] == 2i32) { t.zero_dmemo[b + 5i64] = 0i32; }
+        j = j + 1i64;
+    }
+    drop list_clear(@t.zero_dxtouch);
+    pass NIL;
+};
+
+// A JUDGEMENT'S CONTEXT: the road (1 a function instance's, 2 the typer's), its owner (the instance's declaration, or the
+// body's function), `self_trait` and the list, and the instance's `g` where it binds anything. A context unlike the last
+// empties the dep memo; every judgement empties its exact answers.
+pub func:symtab_zero_dep_enter = NIL(SymbolTable->:t, int32:road, int32:owner, int32:st, int32:list,
+                                     int32:gps, int32:gpc, int32:gas, int32:gac) never fails {
+    while (t.zero_dctx.count < 8i64) decreases 8i64 - t.zero_dctx.count { drop list_push(@t.zero_dctx, 0i32); }
+    bool:same = (t.zero_dctx[0i64] == road) && (t.zero_dctx[1i64] == owner) && (t.zero_dctx[2i64] == st) && (t.zero_dctx[3i64] == list);
+    if (gpc > 0i32) {
+        same = same && (t.zero_dctx[4i64] == gps) && (t.zero_dctx[5i64] == gpc) && (t.zero_dctx[6i64] == gas) && (t.zero_dctx[7i64] == gac);
+    }
+    if (!same) {
+        drop symtab_zero_dep_clear(t);
+        t.zero_dctx[0i64] = road;
+        t.zero_dctx[1i64] = owner;
+        t.zero_dctx[2i64] = st;
+        t.zero_dctx[3i64] = list;
+        t.zero_dctx[4i64] = gps;
+        t.zero_dctx[5i64] = gpc;
+        t.zero_dctx[6i64] = gas;
+        t.zero_dctx[7i64] = gac;
+    }
+    drop symtab_zero_dep_xclear(t);
+    pass NIL;
+};
+
+// W70l (l.43053; census section 3.1): A DEP SLOT'S STAMP AND CLEAN BIT, four words per type id (stamp, clean for
+// partition 0; then for partition 5), written beside the slot by `zero_walk` at its put and read only where the slot's level
+// word is set. The stamp is `zero_dser` at the put: each candidate first walk (`zero_piece_k`) takes the next serial into
+// `zero_ds0`, so a slot stamped below it was put before that walk began (older); outside one, `zero_ds0` is 0 and no slot is
+// older. Clean: nothing dirty happened in the walk under it (census section 2.2).
+pub func:symtab_zero_dst_get = int32(SymbolTable->:t, int32:ty, int32:part, int64:w) never fails {
+    if (ty <= 0i32) { pass 0i32; }
+    int64:i = (4i64 * (ty => int64)) + w;
+    if (part != 0i32) { i = i + 2i64; }
+    if (i >= t.zero_dst.count) { pass 0i32; }
+    pass t.zero_dst[i];
+};
+
+pub func:symtab_zero_dst_put = NIL(SymbolTable->:t, int32:ty, int32:part, int32:stamp, int32:clean) never fails {
+    if (ty <= 0i32) { pass NIL; }
+    int64:want = (4i64 * (ty => int64)) + 4i64;
+    while (t.zero_dst.count < want) decreases want - t.zero_dst.count { drop list_push(@t.zero_dst, 0i32); }
+    int64:i = 4i64 * (ty => int64);
+    if (part != 0i32) { i = i + 2i64; }
+    t.zero_dst[i] = stamp;
+    t.zero_dst[i + 1i64] = clean;
+    pass NIL;
+};
+
+// W70l: "mentions a type parameter", per type id for the whole compile (0 not asked, 1 no, 2 yes): a type id's structure
+// never changes.
+pub func:symtab_zero_mp_get = int32(SymbolTable->:t, int32:ty) never fails {
+    if ((ty <= 0i32) || ((ty => int64) >= t.zero_mp.count)) { pass 0i32; }
+    pass t.zero_mp[ty => int64];
+};
+
+pub func:symtab_zero_mp_set = NIL(SymbolTable->:t, int32:ty, int32:c) never fails {
+    if (ty <= 0i32) { pass NIL; }
+    int64:want = (ty => int64) + 1i64;
+    while (t.zero_mp.count < want) decreases want - t.zero_mp.count { drop list_push(@t.zero_mp, 0i32); }
+    t.zero_mp[ty => int64] = c;
+    pass NIL;
+};
+
+// A FUNCTION INSTANCE'S START (rulings l.41213 item 2): the dep memo emptied, and the context its judgements give.
+pub func:symtab_zero_dep_begin = NIL(SymbolTable->:t, int32:road, int32:owner, int32:st, int32:list) never fails {
+    drop symtab_zero_dep_clear(t);
+    t.zero_dser = 0i32;   // W70m fix9 (l.43176 item 3): the serial starts again at each instance
+    while (t.zero_dctx.count < 8i64) decreases 8i64 - t.zero_dctx.count { drop list_push(@t.zero_dctx, 0i32); }
+    t.zero_dctx[0i64] = road;
+    t.zero_dctx[1i64] = owner;
+    t.zero_dctx[2i64] = st;
+    t.zero_dctx[3i64] = list;
+    t.zero_dctx[4i64] = 0i32;
+    t.zero_dctx[5i64] = 0i32;
+    t.zero_dctx[6i64] = 0i32;
+    t.zero_dctx[7i64] = 0i32;
+    pass NIL;
 };
 
 pub func:symtab_get = Symbol(SymbolTable->:t, int32:id) never fails {

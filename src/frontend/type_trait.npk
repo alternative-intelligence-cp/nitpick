@@ -2081,6 +2081,39 @@ pub func:assoc_binding_of = int32(TypeResolver->:r, ImplTable->?:t0,
     pass 0i32;
 };
 
+// A TYPE WRITTEN IN AN IMPL OR A TRAIT AND RESOLVED LATER RESOLVES WHERE IT WAS WRITTEN (A2Z3's (a)1 and (b), DEF-845): in
+// its declaration's home, with that declaration's own generic window the only one live. `assoc:Item = U;` is in the impl's
+// terms, so a `U` live where it is asked -- a generic function's (DEF-845, the typer), a generic struct's the zero walk has
+// bound (Z3's capture), an impl's enclosing one -- must not answer it. The zero walk's field readers ask this too, with the
+// instance's window as `own`, so nothing but the struct's own parameters answers a field.
+func:own_window = GenericScope(TypeResolver->:r, int32:decl) never fails {
+    IdSpan:gw = raw decl_generic_window(r.ast, raw ast_decl(r.ast, DeclId{ index: decl }));
+    GenericScope:g = GenericScope{ params_start: gw.start, params_count: gw.count, args_start: 0i32, args_count: 0i32 };
+    pass g;
+};
+
+// ALL FOUR OF THE RESOLVER'S WINDOWS ARE THE DECLARATION'S OWN (rulings l.40219 items 2 and 6; A2Z4's (b)/(c)): its generic
+// parameters (`own`), no enclosing impl, and its own `Self` and trait (`sty`, `strait`), as its body is checked. A struct's
+// field and an enum's payload have neither, and nor has a trait's assoc default, whose right side reads as on main
+// (l.40358 item 1); an impl's binding has the impl's type. The reader's trait answered a field written `Item`
+// in a trait's default body with that trait's `Self.Item`.
+pub func:resolve_written = int32(TypeResolver->:r, TypeId:b, int32:scope, GenericScope:own, int32:sty, int32:strait) never fails {
+    GenericScope:gs = r.generics;
+    GenericScope:es = r.enclosing;
+    int32:sy = r.self_type;
+    int32:st = r.self_trait;
+    r.generics = own;
+    r.enclosing = raw generic_scope_none();
+    r.self_type = sty;
+    r.self_trait = strait;
+    int32:v = raw resolve_type(r, b, scope);
+    r.generics = gs;
+    r.enclosing = es;
+    r.self_type = sy;
+    r.self_trait = st;
+    pass v;
+};
+
 pub func:assoc_binding = int32(TypeResolver->:r, SigCtx:sc,
                                int32:trait_decl, int32:name) never fails {
     if (sc.impl_decl != 0i32) {
@@ -2093,7 +2126,7 @@ pub func:assoc_binding = int32(TypeResolver->:r, SigCtx:sc,
                 if ((raw decl_name(m)) == name) {
                     TypeId:b = raw assoc_default(m);
                     if (!(raw type_is_none(b))) {
-                        pass (raw resolve_type(r, b, sc.scope));
+                        pass (raw resolve_written(r, b, sc.scope, raw own_window(r, sc.impl_decl), sc.target, 0i32));
                     }
                 }
             }
@@ -2111,7 +2144,11 @@ pub func:assoc_binding = int32(TypeResolver->:r, SigCtx:sc,
                 if ((raw decl_name(m2)) == name) {
                     TypeId:d2 = raw assoc_default(m2);
                     if (!(raw type_is_none(d2))) {
-                        pass (raw resolve_type(r, d2, sc.scope));
+                        // ITS RIGHT SIDE READS AS ON MAIN (rulings l.40358 item 1, l.44501 item 2): in the trait's enclosing scope,
+                        // with no generic window (none of the trait's own parameters, DEF-863), no `Self` and none of the
+                        // trait's assoc names, its own or a sibling's, in its lookup.
+                        pass (raw resolve_written(r, d2, raw symtab_home_scope(r.tab, trait_decl, sc.scope), raw generic_scope_none(),
+                                                  0i32, 0i32));
                     }
                 }
             }
@@ -2695,4 +2732,884 @@ func:dup_error = NIL(TypeResolver->:r, ImplEntry:e, DeclNode:first,
     drop diaglist_push(r.diags, raw diag_error(raw TYPE_IMPL_INCOMPLETE(),
         string_concat(m5, tail), second.span));
     pass NIL;
+};
+
+// --- ZERO CONSTRUCTION (D-379; DEF-835, DEF-836; landing 177d2i) ------------------------------------------------------
+//
+// A ZERO CONSTRUCTION MAKES A VALUE FROM ALL-ZERO BYTES AND ASKS ITS TYPE NOTHING: D-139's `[]` for a fixed array, a
+// `Result{}` that leaves its value out while it can be OK, and beneath either an enum's tag-0 payload. A plain `T->`
+// came out null (D-355), an `OwnedFd` came out descriptor 0, which its drop closed (D-225), and a client got a value of
+// another module's sealed type that the module never made (D-313, D-314). So a zero construction is legal only where
+// all-zero bytes are a legal value of its type at every depth (D-379). The test is ONE CLOSED LIST of kinds, walked with
+// fuel: a kind the list doesn't name refuses, and so does the fuel's end. `list` picks the list: D-379's is `ZL_D379`;
+// DEF-470's `$$m` road brings its own (no module consents there), and until it does any other value answers OFF, closed.
+// Lowering is unchanged: everything on the list has an all-zero vacant value, so `zeroinitializer` stays right.
+pub func:ZL_D379 = int32() never fails  { pass 0i32; };
+pub func:ZV_LEGAL = int32() never fails { pass 0i32; };
+pub func:ZV_OFF = int32() never fails   { pass 1i32; };
+// A TYPE PARAMETER ON A ROAD THAT MATTERS: the generic is marked (`DECL_ZERO_T`) and each instance answers.
+pub func:ZV_PARAM = int32() never fails { pass 2i32; };
+// Why OFF: what the kind at the end of the path is.
+pub func:ZR_PTR = int32() never fails    { pass 1i32; };
+pub func:ZR_FUNC = int32() never fails   { pass 2i32; };
+pub func:ZR_DYN = int32() never fails    { pass 3i32; };
+pub func:ZR_FD = int32() never fails     { pass 4i32; };
+pub func:ZR_SEALED = int32() never fails { pass 5i32; };
+pub func:ZR_KIND = int32() never fails   { pass 6i32; };
+pub func:ZR_NOTAG0 = int32() never fails { pass 7i32; };
+pub func:ZR_ERROR = int32() never fails  { pass 8i32; };
+pub func:ZR_FUEL = int32() never fails   { pass 9i32; };
+pub func:ZR_SELF = int32() never fails   { pass 10i32; };
+pub func:ZR_PROJ = int32() never fails   { pass 11i32; };
+// `dep` counts the parameters and projections the walk read, and `low` is the least fuel it reached (the memo's two inputs).
+// THE ANSWER'S NEED OF ITS HOME (rulings l.40958, l.40990): `hneed` the deepest sealing scope a `sealed` or `hidden` field
+// it met needs the judging home inside (0: none); `hexact` 1 where it read a declaration with no home of its own in the
+// judging home's scope (valid from that home only); `hok` 1 where the judging home's whole scope chain reaches the root
+// within `scope_is_inside`'s fuel (`zero_judge`), without which no scoped entry answers it and its own are kept exact.
+pub struct:ZeroWhy = { int32:reason; int32:ty; int32:field; int32:quals; int32:dep; int32:low; int32:hneed; int32:hexact;
+                       int32:hok; };
+
+// THE SCALARS ON D-379's LIST, each named against its decision with a cell (`tests/backend/programs/zero_scalars.npk`):
+// the integers, the floats and `bool`; `char8/16/32` (U+0000); `tbb` (zero, not ERR: ERR is the most-negative, D-008);
+// `tfp` (0.0, D-195); the ternary and nonary digits (0, D-197); `frac` (all-zero is ERR, denominator 0, D-198: a value of
+// the type, rendered and propagated as the canonical ERR); `dim256` (D-196), `complex` (0 + 0i, D-199) and `simd` (zero
+// lanes, D-194); a flag family (no flag, D-230); a kernel identifier (the number 0, D-042); `NIL`. And the compiler-known
+// containers and strings -- `string`, `cstring`, `buffer` and a view `T[]` -- whose zero is D-225's empty vacant value,
+// a header only the compiler writes (D-313). `List<T>`, the prelude's, is answered by its declaration below.
+func:zero_scalar_on = bool(int32:k) never fails {
+    if ((k == (raw TY_BOOL())) || (k == (raw TY_INT())) || (k == (raw TY_FLOAT())) || (k == (raw TY_CHAR()))) { pass true; }
+    if ((k == (raw TY_TBB())) || (k == (raw TY_TFP())) || (k == (raw TY_TERN())) || (k == (raw TY_FRAC()))) { pass true; }
+    if ((k == (raw TY_DIM())) || (k == (raw TY_COMPLEX())) || (k == (raw TY_SIMD())) || (k == (raw TY_FLAGS()))) { pass true; }
+    if ((k == (raw TY_KERNEL())) || (k == (raw TY_NIL()))) { pass true; }
+    if ((k == (raw TY_STRING())) || (k == (raw TY_CSTRING())) || (k == (raw TY_BUFFER())) || (k == (raw TY_SLICE()))) { pass true; }
+    pass false;
+};
+
+// THE PATH'S STEPS, innermost first, two words a step: 1 `[0]`, 2 `.field` (its interned name), 3 `.value`, 4 `.Variant`
+// (its interned name), 5 a payload's position.
+func:zero_step = NIL(List<int32>->:steps, int32:k, int32:v) never fails {
+    drop list_push(steps, k);
+    drop list_push(steps, v);
+    pass NIL;
+};
+
+// THE DEEPER OF TWO SEALING SCOPES (rulings l.40990), 0 being none: a LEGAL walk meets only scopes the judging home is
+// inside, which lie on its one chain, so one of the two is inside the other. Asked by the numbering (A2Z6's note for Z11).
+func:zero_deeper = int32(TypeResolver->:r, int32:a, int32:b) never fails {
+    if (a == 0i32) { pass b; }
+    if ((b == 0i32) || (raw symtab_zero_in(r.tab, a, b))) { pass a; }
+    pass b;
+};
+
+// THE TAG-0 VARIANT'S MEMBER POSITION, or -1: the declared integer where one is written, the position otherwise -- the
+// emitter's rule (`variant_tag_of`). No two variants of one enum share a tag (DEF-193).
+func:zero_tag0_member = int32(Ast->:ast, DeclNode:d) never fails {
+    int32:nm = raw item_member_count(ast, d);
+    for (int32:i in 0i32...nm) {
+        DeclNode:m = raw ast_decl(ast, raw item_member(ast, d, i));
+        if (m.kind == DeclKind.DeclEnumVariant) {
+            int32:tag = i;
+            ExprId:ve = raw variant_value(m);
+            if (!(raw expr_is_none(ve))) {
+                ExprNode:vn = raw ast_expr(ast, ve);
+                if (vn.kind == ExprKind.ExprIntLiteral) { tag = vn.payload =>! int32; }
+            }
+            if (tag == 0i32) { pass i; }
+        }
+    }
+    pass -1i32;
+};
+
+// IS ALL-ZERO A LEGAL VALUE OF `t` AT EVERY DEPTH, for a construction written in scope `home`? `wq` is the slot's own
+// qualifier: a `wild T->`'s zero is `NULL`, its value (D-355); a plain `T->`'s is not. `ZV_LEGAL`, `ZV_OFF` with `w` and the
+// path's steps filled, or `ZV_PARAM`. The fuel's end is OFF. `g` binds the generic's parameters at an instance and `impls`
+// says what a projection is there (`zero_instance`); a construction is walked with neither (`check_zero_construction`).
+pub func:zero_walk = int32(TypeResolver->:r, int32:t, int32:home, int32:list, bool:wq, GenericScope:g, ImplTable->?:impls,
+                           ZeroWhy->:w, List<int32>->:steps, int32:fuel) decreases (2i32 * fuel) + 1i32 never fails {
+    if (fuel <= 0i32) { w.reason = raw ZR_FUEL(); w.ty = t; pass (raw ZV_OFF()); }
+    if (fuel < w.low) { w.low = fuel; }
+    if (t <= 0i32) { pass (raw ZV_LEGAL()); }
+    int32:k = raw type_kind(r.types, t);
+    // A TYPE PARAMETER OR A PROJECTION (A2I's (a)1) stands for what it names here, walked in its place at the same fuel, as
+    // the type written out is: `g`'s argument, or the type the impl binds a projection to once its base is known
+    // (`zero_resolve`, in the caller's terms, so read on with no scope). One still a parameter answers at the enclosing
+    // instance. `Self`, or a projection nothing here resolves, has no instance left to answer it (a trait's default body,
+    // `zd::<Item>()`): OFF, below.
+    if ((k == (raw TY_PARAM())) || (k == (raw TY_ASSOC()))) {
+        w.dep = w.dep + 1i32;   // an answer for this instance: never kept (the memo, below)
+        int32:s = raw zero_resolve(r, t, g, impls, 64i32);
+        if (s > 0i32) { t = s; g = raw generic_scope_none(); k = raw type_kind(r.types, t); }
+        if ((s == 0i32) && ((k == (raw TY_PARAM())) || (r.self_trait == 0i32))) { w.ty = t; pass (raw ZV_PARAM()); }
+        if (s < 0i32) {
+            w.ty = t;
+            if (k == (raw TY_PARAM())) { w.ty = raw zero_arg(r, t, g); }   // named by what it stands for
+            w.reason = raw ZR_SELF();
+            if (s == -2i32) { w.reason = raw ZR_PROJ(); }
+            pass (raw ZV_OFF());
+        }
+    }
+    if (k == (raw TY_INVALID())) { pass (raw ZV_LEGAL()); }   // refused already, where it was written
+    if (list != (raw ZL_D379())) { w.reason = raw ZR_KIND(); w.ty = t; pass (raw ZV_OFF()); }
+    if (raw zero_scalar_on(k)) { pass (raw ZV_LEGAL()); }
+    // `T?` and `T->?`: zero is absent, whatever `T` is.
+    if (k == (raw TY_OPTIONAL())) { pass (raw ZV_LEGAL()); }
+    if (k == (raw TY_POINTER())) {
+        if (wq) { pass (raw ZV_LEGAL()); }
+        w.reason = raw ZR_PTR(); w.ty = t;
+        pass (raw ZV_OFF());
+    }
+    // AN ARRAY OF LENGTH 0 HAS NO ELEMENT (A2I's (b)): its all-zero value is the only value it has, at any depth.
+    if ((k == (raw TY_ARRAY())) && ((raw type_array_count(r.types, t)) == 0i32)) { pass (raw ZV_LEGAL()); }
+    // A FIXED ARRAY, AND A `Result` (all-zero is OK carrying `T`'s zero): what is inside answers. THE SLOT'S `wild` GOES ON
+    // ONLY WHERE THE TYPER GIVES WHAT IS READ OUT WILD PROVENANCE (A2Z4's (a)1, rulings l.40166): an array's element, yes; a
+    // `Result`'s payload, `Atomic` and `Range`, no; a struct's field and an enum's payload, by their own qualifier.
+    if ((k == (raw TY_ARRAY())) || (k == (raw TY_RESULT()))) {
+        int32:v = raw zero_walk(r, raw type_elem(r.types, t), home, list, wq && (k == (raw TY_ARRAY())), g, impls, w, steps, fuel - 1i32);
+        if (v == (raw ZV_OFF())) {
+            int32:sk = 1i32;
+            if (k == (raw TY_RESULT())) { sk = 3i32; }
+            drop zero_step(steps, sk, 0i32);
+        }
+        pass v;
+    }
+    if ((k == (raw TY_ATOMIC())) || (k == (raw TY_RANGE()))) {
+        pass (raw zero_walk(r, raw type_elem(r.types, t), home, list, false, g, impls, w, steps, fuel - 1i32));
+    }
+    if ((k == (raw TY_SELF())) || (k == (raw TY_ASSOC())) || (k == (raw TY_PARAM()))) { w.reason = raw ZR_SELF(); w.ty = t; pass (raw ZV_OFF()); }
+    // A STRUCT OR AN ENUM IS ONE LEVEL (A2Z3's fuel point: it cost two), and ITS LEGAL ANSWER IS KEPT (A2Z3's (e)2), per
+    // (type, list), with the levels its walk took, so a type reached by many paths is walked once and the fuel's end
+    // answers as the walk would: a kept answer holds only where more fuel is left than it took. An OFF answer is not kept:
+    // its path is built by the walk that reaches it, its legal siblings kept. The tag holds no `wild` flag: neither walker
+    // reads it (A2Z4's (e)2, rulings l.40166 item 3). AN ANSWER IS KEPT FOR EVERY HOME IT HOLDS FROM (A2Z5's (e), rulings
+    // l.40958, l.40990): free, exact at its home, or scoped -- one entry per (type, tag) holding D, the deepest sealing scope
+    // it needed, read back by "is the home inside D" in two comparisons (A2Z6's (e), rulings l.41106, l.41141) -- and asked
+    // for in that order, each one probe sequence. A hit passes its entry's need up, as the read it stands for would. A WALK
+    // THAT READ A TYPE PARAMETER OR A PROJECTION answers for its context's bindings (A2Z4's (e)1, rulings l.40087, l.41213,
+    // l.41281), so it is kept in the dep memo, in the partition of the scope walked under here, free, scoped or exact by the
+    // same rule, with the type its `ZV_PARAM` named, and counted as read again where it is met, its need passed up too.
+    if ((k == (raw TY_STRUCT())) || (k == (raw TY_ENUM()))) {
+        int32:tag = 1i32 + (2i32 * list);
+        int32:hk = 0i32;   // what a hit needs: 0 nothing, -1 its home exactly, or the scope D it is kept under
+        int32:e = raw symtab_zero_memo_find(r.tab, t, 0i32, tag);   // free
+        if (e < 0i32) {
+            e = raw symtab_zero_memo_find(r.tab, t, home, tag + 65536i32);   // exact, at this home
+            if (e >= 0i32) { hk = -1i32; }
+        }
+        if ((e < 0i32) && (w.hok != 0i32)) {   // scoped: the one entry for (type, tag), if this home is inside its D
+            e = raw symtab_zero_memo_find(r.tab, t, 0i32, tag + 131072i32);
+            if (e >= 0i32) {
+                hk = r.tab.zero_memo_e[(5i64 * (e => int64)) + 4i64];
+                if (!(raw symtab_zero_in(r.tab, home, hk))) { e = -1i32; hk = 0i32; }
+            }
+        }
+        if (e >= 0i32) {
+            int32:need = r.tab.zero_memo_e[(5i64 * (e => int64)) + 3i64];
+            if (fuel > need) {
+                if (hk == -1i32) { w.hexact = 1i32; }
+                if (hk > 0i32) { w.hneed = raw zero_deeper(r, w.hneed, hk); }
+                if ((fuel - need) < w.low) { w.low = fuel - need; }
+                if (raw zero_mpt(r, t)) { r.tab.zero_dd = r.tab.zero_dd + 1i64; }   // W70l: strict f1 (census 2.2 rule 3)
+                if (r.tab.zero_omode != 0i32) {   // W70e: a first walk cut short by another instance's answer (at-once 5)
+                    if (raw zero_omentions(r, t, 64i32)) { drop symtab_zero_open_mark(r.tab); }
+                }
+                pass (raw ZV_LEGAL());
+            }
+        }
+        int32:part = 5i32;   // the dep memo's partition: the instance's `g` (0) or none (5), the scope walked under here
+        if (g.params_count > 0i32) { part = 0i32; }
+        int64:li = raw symtab_zero_dmemo_at(r.tab, t, part);
+        if ((li >= 0i64) && (fuel >= r.tab.zero_dmemo[li])) {
+            int32:dk = r.tab.zero_dmemo[li + 3i64];
+            int32:dd = r.tab.zero_dmemo[li + 4i64];
+            if ((dk != 1i32) || ((w.hok != 0i32) && (raw symtab_zero_in(r.tab, home, dd)))) {
+                if ((fuel - (r.tab.zero_dmemo[li] - 1i32)) < w.low) { w.low = fuel - (r.tab.zero_dmemo[li] - 1i32); }
+                w.dep = w.dep + 1i32;
+                if (dk == 1i32) { w.hneed = raw zero_deeper(r, w.hneed, dd); }
+                if (dk == 2i32) { w.hexact = 1i32; }
+                if (r.tab.zero_dmemo[li + 1i64] == (raw ZV_PARAM())) { w.ty = r.tab.zero_dmemo[li + 2i64]; }
+                int32:dsc = raw symtab_zero_dst_get(r.tab, t, part, 1i64);   // W70l: the slot's clean bit
+                if (dsc == 0i32) { r.tab.zero_dd = r.tab.zero_dd + 1i64; }   // W70l: rule 6, a read of a slot that isn't clean
+                if ((raw symtab_zero_dst_get(r.tab, t, part, 0i64)) < r.tab.zero_ds0) {
+                    // W70l: an older read
+                    if (dsc == 0i32) {
+                        // W70l: an older read not clean
+                        r.tab.zero_odirty = r.tab.zero_odirty + 1i32;
+                    } else {
+                        // W70l: an older clean read
+                    }
+                }
+                pass r.tab.zero_dmemo[li + 1i64];
+            }
+        }
+        int32:dep0 = w.dep;
+        int32:hn0 = w.hneed;
+        int32:hx0 = w.hexact;
+        w.hneed = 0i32;
+        w.hexact = 0i32;
+        int32:low0 = w.low;
+        w.low = fuel;
+        int64:dd0 = r.tab.zero_dd;   // W70l: the clean bit's snapshots (census 2.2: every dirty event, attempts, interns)
+        int64:da0 = raw diaglist_attempts(r.diags);
+        int32:dt0 = raw tt_count(r.types);
+        int32:v = raw ZV_OFF();
+        if (k == (raw TY_STRUCT())) { v = raw zero_walk_struct(r, t, home, list, g, impls, w, steps, fuel); }
+        if (k == (raw TY_ENUM()))   { v = raw zero_walk_enum(r, t, home, list, g, impls, w, steps, fuel); }
+        if (v != (raw ZV_OFF())) {
+            int32:kh = 0i32;   // the kind kept: free (0), scoped under D (1), exact (2)
+            if (w.hneed != 0i32) { kh = 1i32; }
+            if ((w.hexact != 0i32) || ((w.hneed != 0i32) && (w.hok == 0i32))) { kh = 2i32; }
+            if ((v == (raw ZV_LEGAL())) && (w.dep == dep0)) {
+                if (raw zero_mpt(r, t)) { r.tab.zero_dd = r.tab.zero_dd + 1i64; }   // W70l: f1-latent (census 2.2 rule 4)
+                if (kh == 0i32) { drop symtab_zero_memo_put(r.tab, t, 0i32, tag, fuel - w.low, 0i32); }
+                if (kh == 1i32) { drop symtab_zero_memo_put(r.tab, t, 0i32, tag + 131072i32, fuel - w.low, w.hneed); }
+                if (kh == 2i32) { drop symtab_zero_memo_put(r.tab, t, home, tag + 65536i32, fuel - w.low, 0i32); }
+            }
+            if (w.dep != dep0) {
+                int32:dd2 = 0i32;
+                if (kh == 1i32) { dd2 = w.hneed; }
+                drop symtab_zero_dmemo_put(r.tab, t, part, fuel - w.low, v, w.ty, kh, dd2);
+                int32:dcl = 0i32;   // W70l: clean if nothing dirty happened under it (census 2.2)
+                if ((r.tab.zero_dd == dd0) && ((raw diaglist_attempts(r.diags)) == da0) && ((raw tt_count(r.types)) == dt0)) { dcl = 1i32; }
+                drop symtab_zero_dst_put(r.tab, t, part, r.tab.zero_dser, dcl);
+            }
+        }
+        w.hneed = raw zero_deeper(r, hn0, w.hneed);
+        if (hx0 != 0i32) { w.hexact = 1i32; }
+        if (low0 < w.low) { w.low = low0; }
+        pass v;
+    }
+    // OFF: a function value, `dyn`, an `OwnedFd` (vacant -1, D-225), an `Error` (no identity is zero), and every kind the
+    // list doesn't name -- `any`, a handle, a channel, an arena, the locks and their guards.
+    w.ty = t;
+    w.reason = raw ZR_KIND();
+    if ((k == (raw TY_FUNC())) || (k == (raw TY_FUNC_VARIADIC()))) { w.reason = raw ZR_FUNC(); }
+    if (k == (raw TY_DYN()))     { w.reason = raw ZR_DYN(); }
+    if (k == (raw TY_OWNEDFD())) { w.reason = raw ZR_FD(); }
+    if (k == (raw TY_ERROR()))   { w.reason = raw ZR_ERROR(); }
+    pass (raw ZV_OFF());
+};
+
+// ONE JUDGEMENT (A2Z4's (e)1): a walk from a construction or from an instance, whose bindings -- `g`, `impls` and the
+// resolver's `self_trait` -- stay fixed until it returns, and across every judgement of its context (rulings l.41213,
+// l.41281): `road` 1, a function instance's (`zero_instance`, `owner` its declaration), or 2, the typer's (`owner` the
+// body's function). The scope tree is numbered before the first judgement (`symtab_zero_number`), and `hok`, "the home's
+// whole chain reaches the root within `scope_is_inside`'s fuel" (rulings l.40990 item 2), is read from its depth.
+pub func:zero_judge = int32(TypeResolver->:r, int32:t, int32:home, int32:list, bool:wq, GenericScope:g, ImplTable->?:impls,
+                            ZeroWhy->:w, List<int32>->:steps, int32:road, int32:owner) never fails {
+    drop symtab_zero_number(r.tab);
+    drop symtab_zero_dep_enter(r.tab, road, owner, r.self_trait, list, g.params_start, g.params_count, g.args_start, g.args_count);
+    w.hok = 0i32;
+    if (r.tab.zero_depth[home => int64] <= 4096i32) { w.hok = 1i32; }
+    pass (raw zero_walk(r, t, home, list, wq, g, impls, w, steps, 64i32));
+};
+
+// A STRUCT: every field on the list, and none `sealed` or `hidden` by a module other than the construction's (D-379).
+// `List<T>`, the compiler-known container, is on the list whole: its zero is D-225's empty vacant list, which its API
+// makes, and its header is the compiler's (D-313), so its own fields are not asked.
+func:zero_walk_struct = int32(TypeResolver->:r, int32:t, int32:home, int32:list, GenericScope:g, ImplTable->?:impls,
+                              ZeroWhy->:w, List<int32>->:steps, int32:fuel) decreases 2i32 * fuel never fails {
+    if (fuel <= 0i32) { w.reason = raw ZR_FUEL(); w.ty = t; pass (raw ZV_OFF()); }
+    DeclId:did = DeclId{ index: raw type_decl(r.types, t) };
+    if (did.index <= 0i32) { w.reason = raw ZR_KIND(); w.ty = t; pass (raw ZV_OFF()); }
+    DeclNode:d = raw ast_decl(r.ast, did);
+    if ((d.span.file == 0i32) && (raw string_eq(raw intern_get(r.interns, raw decl_name(d)), "List"))) { pass (raw ZV_LEGAL()); }
+    int32:shome = raw symtab_home_scope(r.tab, did.index, 0i32);
+    int32:rhome = shome;
+    if (rhome == 0i32) { rhome = home; w.hexact = 1i32; }   // no home of its own: read in the judging home's scope
+    GenericScope:saved = raw bind_instance(r, t);
+    bool:sawp = false;
+    int32:nm = raw item_member_count(r.ast, d);
+    for (int32:i in 0i32...nm) {
+        DeclNode:m = raw ast_decl(r.ast, raw item_member(r.ast, d, i));
+        if (m.kind == DeclKind.DeclFieldDecl) {
+            int32:q = raw field_quals(m);
+            if ((q & ((raw QUAL_SEALED()) | (raw QUAL_HIDDEN()))) != 0i32) {
+                w.hneed = raw zero_deeper(r, w.hneed, shome);   // legal only from inside the sealing scope
+                if (!(raw symtab_zero_in(r.tab, home, shome))) {   // asked only here, by the numbering (rulings l.41141 item 2)
+                    r.generics = saved;
+                    w.reason = raw ZR_SEALED(); w.ty = t; w.field = raw decl_name(m); w.quals = q;
+                    pass (raw ZV_OFF());
+                }
+            }
+            bool:fw = (q & ((raw QUAL_WILD()) | (raw QUAL_WILDX()))) != 0i32;
+            drop zero_smark(r, t, (raw field_type(m)).index);   // W70l: strict omark (census 2.2 rule 2)
+            drop zero_omark(r, t, (raw field_type(m)).index);   // W70e: the may-intern mark (rulings l.41792 item 1)
+            int32:ft = raw resolve_written(r, raw field_type(m), rhome, r.generics, 0i32, 0i32);
+            int32:v = raw zero_walk(r, ft, home, list, fw, g, impls, w, steps, fuel - 1i32);
+            if (v == (raw ZV_OFF())) {
+                r.generics = saved;
+                drop zero_step(steps, 2i32, raw decl_name(m));
+                pass v;
+            }
+            if (v == (raw ZV_PARAM())) { sawp = true; }
+        }
+    }
+    r.generics = saved;
+    if (sawp) { pass (raw ZV_PARAM()); }
+    pass (raw ZV_LEGAL());
+};
+
+// AN ENUM: its zero is the variant at tag 0, every payload of it zero; an enum with no variant at tag 0 has no zero.
+func:zero_walk_enum = int32(TypeResolver->:r, int32:t, int32:home, int32:list, GenericScope:g, ImplTable->?:impls,
+                            ZeroWhy->:w, List<int32>->:steps, int32:fuel) decreases 2i32 * fuel never fails {
+    if (fuel <= 0i32) { w.reason = raw ZR_FUEL(); w.ty = t; pass (raw ZV_OFF()); }
+    DeclId:did = DeclId{ index: raw type_decl(r.types, t) };
+    if (did.index <= 0i32) { w.reason = raw ZR_KIND(); w.ty = t; pass (raw ZV_OFF()); }
+    DeclNode:d = raw ast_decl(r.ast, did);
+    int32:at0 = raw zero_tag0_member(r.ast, d);
+    if (at0 < 0i32) { w.reason = raw ZR_NOTAG0(); w.ty = t; pass (raw ZV_OFF()); }
+    DeclNode:m = raw ast_decl(r.ast, raw item_member(r.ast, d, at0));
+    int32:ehome = raw symtab_home_scope(r.tab, did.index, 0i32);
+    if (ehome == 0i32) { ehome = home; w.hexact = 1i32; }   // no home of its own: read in the judging home's scope
+    GenericScope:saved = raw bind_instance(r, t);
+    bool:sawp = false;
+    int32:pc = raw variant_payload_count(m);
+    for (int32:j in 0i32...pc) {
+        drop zero_smark(r, t, raw ast_id_at(r.ast, raw variant_payload_start(m), j));   // W70l: strict omark (census 2.2 rule 2)
+        drop zero_omark(r, t, raw ast_id_at(r.ast, raw variant_payload_start(m), j));   // W70e: the may-intern mark (rulings l.41792 item 1)
+        int32:pt = raw resolve_written(r, TypeId{ index: raw ast_id_at(r.ast, raw variant_payload_start(m), j) }, ehome, r.generics, 0i32, 0i32);
+        int32:v = raw zero_walk(r, pt, home, list, false, g, impls, w, steps, fuel - 1i32);
+        if (v == (raw ZV_OFF())) {
+            r.generics = saved;
+            drop zero_step(steps, 5i32, j);
+            drop zero_step(steps, 4i32, raw decl_name(m));
+            pass v;
+        }
+        if (v == (raw ZV_PARAM())) { sawp = true; }
+    }
+    r.generics = saved;
+    if (sawp) { pass (raw ZV_PARAM()); }
+    pass (raw ZV_LEGAL());
+};
+
+// THE ARGUMENT `g` BINDS TYPE PARAMETER `t` TO, or 0.
+func:zero_arg = int32(TypeResolver->:r, int32:t, GenericScope:g) never fails {
+    int32:pd = raw type_decl_of(r.types, t);
+    for (int32:i in 0i32...g.params_count) {
+        if (((raw ast_id_at(r.ast, g.params_start, i)) == pd) && (i < g.args_count)) { pass (raw ast_id_at(r.ast, g.args_start, i)); }
+    }
+    pass 0i32;
+};
+
+// WHAT A TYPE PARAMETER OR A PROJECTION NAMES HERE (A2I's (a)1): `g`'s argument for a parameter it binds, or what the impl
+// of the projection's trait for its base binds the name to (D-164), resolved on with no scope (an argument is in the
+// caller's terms); its head is no parameter, projection or `Self`. 0: still a parameter, which an enclosing instance
+// answers. -1: `Self`, nothing here answers it. -2: a projection no impl here binds to a type, or the fuel's end. Both
+// negatives are the closed direction.
+func:zero_resolve = int32(TypeResolver->:r, int32:t, GenericScope:g, ImplTable->?:impls, int32:fuel) decreases fuel never fails {
+    if (fuel <= 0i32) { pass -2i32; }
+    int32:k = raw type_kind(r.types, t);
+    if (k == (raw TY_SELF())) { pass -1i32; }
+    if (k == (raw TY_PARAM())) {
+        int32:a = raw zero_arg(r, t, g);
+        if ((a != 0i32) && (a != t)) { pass (raw zero_resolve(r, a, raw generic_scope_none(), impls, fuel - 1i32)); }
+        pass 0i32;
+    }
+    if (k != (raw TY_ASSOC())) { pass t; }
+    int32:b = raw zero_resolve(r, raw type_assoc_base(r.types, t), g, impls, fuel - 1i32);
+    if (b <= 0i32) { pass b; }
+    int32:bound = raw assoc_binding_of(r, impls, b, raw type_assoc_trait(r.types, t), raw type_assoc_name(r.types, t));
+    int32:bk = raw type_kind(r.types, bound);
+    if ((bound <= 0i32) || (bk == (raw TY_PARAM())) || (bk == (raw TY_ASSOC())) || (bk == (raw TY_SELF()))) { pass -2i32; }
+    pass bound;
+};
+
+// A GENERIC THAT BUILDS A ZERO AT A TYPE PARAMETER (`DECL_ZERO_T`) ANSWERS AT EACH INSTANCE, from both sites that see a
+// function instance. Each of its constructions (`symtab_note_zero_home`) is walked at its own type, the generic's
+// parameters bound to this instance's arguments and each projection resolved by the impl it names (A2I's (a)1), from the
+// module it is written in, so a library's `fill<T>` can't zero-fill a client's sealed type either. Then each type
+// argument is walked as well (DEF-837: an argument the construction doesn't reach still refuses, the closed direction). An
+// argument that is still a parameter is a template's, answered where its own instance is. ONE REPORT PER PAIR of a
+// construction and an illegal instance, placed at the instance, naming the construction's line and column.
+// AN OPEN INSTANCE'S KEY K (W70e, 177d2i; rulings l.41587, l.41683 as amended at l.41732, l.41759 and l.41792). A type
+// argument's words: a type that mentions no type parameter is itself (0, id); a parameter its index of first occurrence
+// across the arguments (1, i), kept in `seen`; a projection, a struct or enum, a function and the one-operand kinds their
+// kind and identity words, then their operands in order (2, ...). A struct's or enum's name is its display (mangled at the
+// arguments' names) and no part of its identity (`tt_instance`), so it is left out. Anything else, or the fuel's end,
+// names no K (false), and the instance is judged as Z11 judges it.
+func:zero_okey_head = NIL(List<int32>->:key, int32:k, int32:x, int32:y, int32:z) never fails {
+    drop list_push(key, 2i32);
+    drop list_push(key, k);
+    drop list_push(key, x);
+    drop list_push(key, y);
+    drop list_push(key, z);
+    pass NIL;
+};
+
+func:zero_okey_type = bool(TypeResolver->:r, int32:t, List<int32>->:seen, List<int32>->:key, int32:fuel) decreases fuel never fails {
+    if (fuel <= 0i32) { pass false; }
+    if (!(raw type_mentions_param(r.types, r.ast, t, 64i32))) {
+        drop list_push(key, 0i32);
+        drop list_push(key, t);
+        pass true;
+    }
+    int32:k = raw type_kind(r.types, t);
+    if (k == (raw TY_PARAM())) {
+        int32:sq = raw symtab_zero_seen_at(r.tab, t);   // W70i (ii): its position in `seen` + 1, or 0 (l.42613 item 4)
+        if (sq > 0i32) {
+            drop list_push(key, 1i32);
+            drop list_push(key, sq - 1i32);
+            pass true;
+        }
+        int64:ns = (<-seen).count;
+        drop symtab_zero_seen_set(r.tab, t, (ns =>! int32) + 1i32);
+        drop list_push(seen, t);
+        drop list_push(key, 1i32);
+        drop list_push(key, ns =>! int32);
+        pass true;
+    }
+    Type:y = raw tt_get(r.types, t);
+    if (k == (raw TY_ASSOC())) {
+        drop zero_okey_head(key, k, y.b, y.c, y.name);
+        pass (raw zero_okey_type(r, y.a, seen, key, fuel - 1i32));
+    }
+    if ((k == (raw TY_STRUCT())) || (k == (raw TY_ENUM()))) {
+        drop zero_okey_head(key, k, y.a, y.c, 0i32);
+        for (int32:i in 0i32...y.c) {
+            if (!(raw zero_okey_type(r, raw ast_id_at(r.ast, y.b, i), seen, key, fuel - 1i32))) { pass false; }
+        }
+        pass true;
+    }
+    if (raw type_is_func(r.types, t)) {
+        drop zero_okey_head(key, k, y.c, y.name, 0i32);
+        if (!(raw zero_okey_type(r, y.a, seen, key, fuel - 1i32))) { pass false; }
+        for (int32:i2 in 0i32...y.c) {
+            if (!(raw zero_okey_type(r, raw ast_id_at(r.ast, y.b, i2), seen, key, fuel - 1i32))) { pass false; }
+        }
+        pass true;
+    }
+    if (raw type_kind_has_elem(k)) {
+        drop zero_okey_head(key, k, y.b, y.c, y.name);
+        pass (raw zero_okey_type(r, y.a, seen, key, fuel - 1i32));
+    }
+    pass false;
+};
+
+// A BOUND'S WRITTEN TEXT (W70e; census section 7): a bound can't name a type parameter, and the walk reads it in the
+// struct's home (`resolve_projection`), so its text is its identity: a named type its name, builtin mark and arguments; a
+// projection its name and base; any other node, or the fuel's end, the node itself (its id: exact, never shared).
+func:zero_okey_name = NIL(List<int32>->:key, int64:p) never fails {
+    int64:hi = p / 2147483648i64;
+    drop list_push(key, hi =>! int32);
+    drop list_push(key, (p - (hi * 2147483648i64)) =>! int32);
+    pass NIL;
+};
+
+func:zero_okey_node = NIL(TypeResolver->:r, int32:id, List<int32>->:key, int32:fuel) decreases fuel never fails {
+    TypeNode:n = raw ast_type(r.ast, TypeId{ index: id });
+    if (fuel > 0i32) {
+        if (n.kind == TypeKind.TypeNamedType) {
+            drop list_push(key, 11i32);
+            drop zero_okey_name(key, n.payload);
+            drop list_push(key, n.c);
+            drop list_push(key, n.b);
+            for (int32:i in 0i32...n.b) { drop zero_okey_node(r, raw ast_id_at(r.ast, n.a, i), key, fuel - 1i32); }
+            pass NIL;
+        }
+        if (n.kind == TypeKind.TypeProjection) {
+            drop list_push(key, 12i32);
+            drop zero_okey_name(key, n.payload);
+            drop zero_okey_node(r, n.a, key, fuel - 1i32);
+            pass NIL;
+        }
+    }
+    drop list_push(key, 13i32);
+    drop list_push(key, id);
+    pass NIL;
+};
+
+// F1: A CALLER PARAMETER'S IDENTITY (W70g; census C1, rulings l.42359 item 3). `assoc_binding_of` matches
+// `e.target == base`, and a non-blanket impl's target is resolved under that impl's own window, so a base that mentions a
+// caller parameter can equal a target only if the parameter occurs in some non-blanket target, and then the answer
+// depends on which declaration it is (A2Z8's F1: a family impl's own `X` against a free wrapper's `U`). Such a parameter
+// is keyed by its declaration; any other by 0. The targets' parameters are read once per compile: the table is complete
+// before the open loop (pipeline l.501-519). The reader answers false at the fuel's end or at a kind whose operands it
+// doesn't take apart (`dyn`), and then every caller parameter is keyed by its declaration (the closed direction).
+func:zero_icollect = bool(TypeResolver->:r, int32:id, int32:fuel) decreases fuel never fails {
+    if (fuel <= 0i32) { pass false; }
+    if (id <= 0i32) { pass true; }
+    int32:k = raw type_kind(r.types, id);
+    Type:y = raw tt_get(r.types, id);
+    if (k == (raw TY_PARAM())) {
+        drop symtab_zero_ip_add(r.tab, y.a);
+        pass true;
+    }
+    if (k == (raw TY_DYN())) { pass false; }
+    if (k == (raw TY_ASSOC())) { pass (raw zero_icollect(r, y.a, fuel - 1i32)); }
+    if ((k == (raw TY_STRUCT())) || (k == (raw TY_ENUM()))) {
+        for (int32:i in 0i32...y.c) {
+            if (!(raw zero_icollect(r, raw ast_id_at(r.ast, y.b, i), fuel - 1i32))) { pass false; }
+        }
+        pass true;
+    }
+    if (raw type_is_func(r.types, id)) {
+        if (!(raw zero_icollect(r, y.a, fuel - 1i32))) { pass false; }
+        for (int32:i2 in 0i32...y.c) {
+            if (!(raw zero_icollect(r, raw ast_id_at(r.ast, y.b, i2), fuel - 1i32))) { pass false; }
+        }
+        pass true;
+    }
+    if (raw type_kind_has_elem(k)) { pass (raw zero_icollect(r, y.a, fuel - 1i32)); }
+    pass true;
+};
+
+func:zero_oident = int32(TypeResolver->:r, ImplTable->?:impls, int32:pd) never fails {
+    if (impls == NIL) { pass 0i32; }
+    if (r.tab.zero_ipb == 0i32) {
+        // The default is never taken, the `NIL` test above says so (as `assoc_binding_of`).
+        ImplTable->:t = impls ?? ((NULL =>! wild ImplTable->) =>! ImplTable->);
+        int32:st = 1i32;
+        int32:i = 0i32;
+        while ((i => int64) < t.v.count) decreases t.v.count - (i => int64) {
+            ImplEntry:e = raw impl_at(t, i);
+            if (!e.blanket) {
+                if (!(raw zero_icollect(r, e.target, 64i32))) { st = 2i32; }
+            }
+            i = i + 1i32;
+        }
+        drop symtab_zero_ip_built(r.tab, st);
+    }
+    if (r.tab.zero_ipb == 2i32) { pass pd; }
+    if (raw symtab_zero_ip_has(r.tab, pd)) { pass pd; }
+    pass 0i32;
+};
+
+// F2: WHICH OF THE CALLEE'S PARAMETERS DOES THE ROOT MENTION? (W70g; census A1, rulings l.42359 items 1 and 2; W70i,
+// l.42558 item 2 (ii): one walk.) 2: the fuel's end, or a kind whose operands this doesn't take apart, was met, which
+// counts every argument as mentioned; otherwise 0, with every parameter met recorded (`symtab_zero_pm_add`). The root
+// walk under `g` reads an argument only through `zero_arg`, at a callee parameter the root's structure reaches, so a
+// parameter the root doesn't mention is never asked. Over-including costs sharing only; under-including is a hole.
+// Z13's reader, one walk per parameter, answered 2 at such a leaf for every parameter alike and else 1 where the
+// parameter was met: this walk's answer and its set give each of those answers.
+func:zero_pmwalk = int32(TypeResolver->:r, int32:id, int32:fuel) decreases fuel never fails {
+    if (fuel <= 0i32) { pass 2i32; }
+    if (id <= 0i32) { pass 0i32; }
+    int32:k = raw type_kind(r.types, id);
+    Type:y = raw tt_get(r.types, id);
+    if (k == (raw TY_PARAM())) {
+        drop symtab_zero_pm_add(r.tab, y.a);
+        pass 0i32;
+    }
+    if (k == (raw TY_DYN())) { pass 2i32; }
+    if (k == (raw TY_ASSOC())) { pass (raw zero_pmwalk(r, y.a, fuel - 1i32)); }
+    int32:m = 0i32;
+    if ((k == (raw TY_STRUCT())) || (k == (raw TY_ENUM()))) {
+        for (int32:i in 0i32...y.c) {
+            int32:x = raw zero_pmwalk(r, raw ast_id_at(r.ast, y.b, i), fuel - 1i32);
+            if (x > m) { m = x; }
+        }
+        pass m;
+    }
+    if (raw type_is_func(r.types, id)) {
+        m = raw zero_pmwalk(r, y.a, fuel - 1i32);
+        for (int32:i2 in 0i32...y.c) {
+            int32:x2 = raw zero_pmwalk(r, raw ast_id_at(r.ast, y.b, i2), fuel - 1i32);
+            if (x2 > m) { m = x2; }
+        }
+        pass m;
+    }
+    if (raw type_kind_has_elem(k)) { pass (raw zero_pmwalk(r, y.a, fuel - 1i32)); }
+    pass 0i32;
+};
+
+// THE INSTANCE'S WINDOW AS ONE WORD (W70i; rulings l.42558 item 2 (ii), l.42613 item 5). The window isn't a function of
+// the declaration: a trait's default method that a family impl doesn't override is recorded under the trait method with
+// that impl's window (type_members, `record_family_impl_methods`). So it is interned in the piece table under its own
+// head 8 and its words, and the entry's number names it: the table compares keys word by word, so two windows get one
+// number exactly when they are equal. Never a hash. Asked once per open instance (`zero_open`).
+func:zero_win = int32(TypeResolver->:r, FnInstance:fi) never fails {
+    List<int32>:k = raw list_init::<int32>((fi.params_count => int64) + 2i64);
+    drop list_push(@k, 8i32);
+    drop list_push(@k, fi.params_count);
+    for (int32:p in 0i32...fi.params_count) { drop list_push(@k, raw ast_id_at(r.ast, fi.params_start, p)); }
+    int32:e = raw symtab_zero_open_find(r.tab, @k);
+    if (e >= 0i32) { pass e; }
+    List<int32>:none = raw list_init::<int32>(1i64);
+    drop symtab_zero_open_put(r.tab, @k, @none, 0i32, 0i32, 0i32);
+    pass (raw symtab_zero_open_find(r.tab, @k));
+};
+
+// THE ROOT'S MENTIONS FOR THIS WINDOW (W70i; l.42558 item 2 (ii)): made once per (construction, window) by one walk of
+// the root and kept in the piece table under head 7, the row and the window's number, its verdict words one per window
+// position (1: the root mentions that parameter, or the walk ran out). They read only the root, which is fixed per row,
+// the type and AST tables, which no zero walk changes for an existing id, and the window, which the key names exactly.
+func:zero_pmvec = int32(TypeResolver->:r, FnInstance:fi, int64:row, int32:root) never fails {
+    List<int32>:k = raw list_init::<int32>(4i64);
+    drop list_push(@k, 7i32);
+    drop list_push(@k, row =>! int32);
+    drop list_push(@k, r.tab.zero_owin);
+    int32:e = raw symtab_zero_open_find(r.tab, @k);
+    if (e >= 0i32) { pass e; }
+    // W70i: the root's one walk
+    drop symtab_zero_pm_reset(r.tab);
+    int32:x = raw zero_pmwalk(r, root, 64i32);
+    List<int32>:vs = raw list_init::<int32>((fi.params_count => int64) + 1i64);
+    for (int32:q in 0i32...fi.params_count) {
+        int32:b = 0i32;
+        if ((x == 2i32) || (raw symtab_zero_pm_has(r.tab, raw ast_id_at(r.ast, fi.params_start, q)))) { b = 1i32; }
+        drop list_push(@vs, b);
+    }
+    drop symtab_zero_pm_reset(r.tab);
+    drop symtab_zero_open_put(r.tab, @k, @vs, 0i32, 0i32, 0i32);
+    pass (raw symtab_zero_open_find(r.tab, @k));
+};
+
+// Is argument `q` in the root piece's key? A position past the window is read as mentioned, as Z13's `zero_rin` read it.
+func:zero_pmin = bool(TypeResolver->:r, FnInstance:fi, int32:me, int32:q) never fails {
+    if (q >= fi.params_count) { pass true; }
+    pass ((raw symtab_zero_open_v(r.tab, ((raw symtab_zero_open_word(r.tab, me, 2i64)) => int64) + (q => int64))) != 0i32);
+};
+
+// A PIECE'S KEY (W70g; rulings l.42359 item 1): K's head (the declaration, `self_trait` 0, the list, the parameters'
+// window as its interned number (W70i, `zero_win`), the argument count); then 5 and the construction's row for a root piece, with the words of each argument its
+// root mentions (caller parameters renamed by first occurrence across them, in `seen`) and 9 for each it doesn't; or 6,
+// the home and the argument's words for an argument piece (a concrete argument is its own type id); then each caller
+// parameter's written bounds and its identity word (C1), in order of first occurrence. False: K can't name it, and the
+// piece is walked as Z11 walks it.
+func:zero_pkey = bool(TypeResolver->:r, ImplTable->?:impls, FnInstance:fi, int64:row, int32:home, int32:t, int32:j,
+                      List<int32>->:seen, List<int32>->:key) never fails {
+    drop list_push(key, 1i32);
+    drop list_push(key, fi.decl);
+    drop list_push(key, 0i32);
+    drop list_push(key, raw ZL_D379());
+    drop symtab_zero_seen_reset(r.tab);   // W70i (ii): the seen index starts empty for this key
+    drop list_push(key, r.tab.zero_owin);   // W70i (ii): the window, as its interned number (`zero_win`)
+    drop list_push(key, fi.args_count);
+    if (j < 0i32) {
+        drop list_push(key, 5i32);
+        drop list_push(key, row =>! int32);
+        int32:me = raw zero_pmvec(r, fi, row, t);   // W70i (ii): the root's mentions, one walk per (construction, window)
+        for (int32:q2 in 0i32...fi.args_count) {
+            if (raw zero_pmin(r, fi, me, q2)) {
+                if (!(raw zero_okey_type(r, raw ast_id_at(r.ast, fi.args_start, q2), seen, key, 64i32))) { pass false; }
+            } else {
+                drop list_push(key, 9i32);
+            }
+        }
+    } else {
+        drop list_push(key, 6i32);
+        drop list_push(key, home);
+        if (!(raw zero_okey_type(r, t, seen, key, 64i32))) { pass false; }
+    }
+    int64:nb = (<-seen).count;
+    int64:qb = 0i64;
+    while (qb < nb) decreases nb - qb {
+        int32:pdc = raw type_decl_of(r.types, (<-seen)[qb]);
+        DeclNode:pdn = raw ast_decl(r.ast, DeclId{ index: pdc });
+        int32:bs = raw generic_bound_start(pdn);
+        int32:bc = raw generic_bound_count(pdn);
+        drop list_push(key, 3i32);
+        drop list_push(key, bc);
+        for (int32:b in 0i32...bc) { drop zero_okey_node(r, raw ast_id_at(r.ast, bs, b), key, 64i32); }
+        drop list_push(key, raw zero_oident(r, impls, pdc));
+        qb = qb + 1i64;
+    }
+    pass true;   // W70g: the key named
+};
+
+// (K, NAMES) (W70e; rulings l.41759 item 2): K, then each caller parameter's name, in order of first occurrence. K parses
+// to its own end, so no K equals a (K, names).
+func:zero_okey_names = NIL(TypeResolver->:r, List<int32>->:seen, List<int32>->:key) never fails {
+    int64:ns = (<-seen).count;
+    drop list_push(key, 4i32);
+    drop list_push(key, ns =>! int32);
+    int64:q = 0i64;
+    while (q < ns) decreases ns - q {
+        drop list_push(key, (raw tt_get(r.types, (<-seen)[q])).name);
+        q = q + 1i64;
+    }
+    pass NIL;
+};
+
+// W70l (census 2.2 rule 2): THE STRICT MARK, asked at the walk's two field readers in every walk: a written node other than
+// a bare name with no arguments, read inside a struct or enum whose binding mentions any type parameter, leaves the slots
+// whose walks hold it not clean. Unlike `zero_omark` it reads no first walk's caller parameters, so a clean slot is clean
+// under every first walk that reads it.
+func:zero_smark = NIL(TypeResolver->:r, int32:t, int32:node) never fails {
+    TypeNode:n = raw ast_type(r.ast, TypeId{ index: node });
+    if ((n.kind == TypeKind.TypeNamedType) && (n.b == 0i32)) { pass NIL; }
+    if (raw zero_mpt(r, t)) { r.tab.zero_dd = r.tab.zero_dd + 1i64; }
+    pass NIL;
+};
+
+// W70l: DOES THIS TYPE MENTION ANY TYPE PARAMETER? Cached per type id for the compile (`symtab_zero_mp_get`).
+func:zero_mpt = bool(TypeResolver->:r, int32:id) never fails {
+    if (id <= 0i32) { pass false; }
+    int32:c = raw symtab_zero_mp_get(r.tab, id);
+    if (c == 0i32) {
+        c = 1i32;
+        if (raw zero_mpw(r, id, 64i32)) { c = 2i32; }
+        drop symtab_zero_mp_set(r.tab, id, c);
+    }
+    pass (c == 2i32);
+};
+
+// W70l: `zero_omentions` with "is a type parameter" for "is one of `zero_ocp`"; the fuel's end answers yes.
+func:zero_mpw = bool(TypeResolver->:r, int32:id, int32:fuel) decreases fuel never fails {
+    if (fuel <= 0i32) { pass true; }
+    if (id == 0i32) { pass false; }
+    int32:k = raw type_kind(r.types, id);
+    Type:y = raw tt_get(r.types, id);
+    if (k == (raw TY_PARAM())) { pass true; }
+    // A `dyn` OR A TRAIT ANSWERS AS ONE THAT MAY MENTION A PARAMETER (rulings l.44563 item 3(a)): `type_subst` substitutes
+    // inside a `dyn`'s traits (`subst_dyn`), so a walk beneath one may intern; the closed answer, as the fuel's end gives.
+    if ((k == (raw TY_DYN())) || (k == (raw TY_TRAIT()))) { pass true; }
+    if (k == (raw TY_ASSOC())) { pass (raw zero_mpw(r, y.a, fuel - 1i32)); }
+    if ((k == (raw TY_STRUCT())) || (k == (raw TY_ENUM()))) {
+        for (int32:i in 0i32...y.c) {
+            if (raw zero_mpw(r, raw ast_id_at(r.ast, y.b, i), fuel - 1i32)) { pass true; }
+        }
+        pass false;
+    }
+    if (raw type_is_func(r.types, id)) {
+        if (raw zero_mpw(r, y.a, fuel - 1i32)) { pass true; }
+        for (int32:i2 in 0i32...y.c) {
+            if (raw zero_mpw(r, raw ast_id_at(r.ast, y.b, i2), fuel - 1i32)) { pass true; }
+        }
+        pass false;
+    }
+    if (raw type_kind_has_elem(k)) { pass (raw zero_mpw(r, y.a, fuel - 1i32)); }
+    pass false;
+};
+
+// THE MAY-INTERN MARK (W70e; rulings l.41792 item 1), asked at the walk's two field readers while a first walk runs: a
+// written node other than a bare name with no arguments, read inside a struct or enum whose binding mentions a caller
+// parameter, may make a type that another K-equal instance's walk would make anew. A bare name is the binding's argument
+// (made with the instance's type) or a type no caller parameter is in (the first walk's own).
+func:zero_omark = NIL(TypeResolver->:r, int32:t, int32:node) never fails {
+    if (r.tab.zero_omode == 0i32) { pass NIL; }
+    if (r.tab.zero_oflag != 0i32) { pass NIL; }
+    TypeNode:n = raw ast_type(r.ast, TypeId{ index: node });
+    if ((n.kind == TypeKind.TypeNamedType) && (n.b == 0i32)) { pass NIL; }
+    if (raw zero_omentions(r, t, 64i32)) { drop symtab_zero_open_mark(r.tab); }
+    pass NIL;
+};
+
+// Does this type mention one of the first walk's caller parameters (`zero_ocp`)? As `type_mentions_params_of`, but the
+// fuel's end answers yes (the closed direction).
+func:zero_omentions = bool(TypeResolver->:r, int32:id, int32:fuel) decreases fuel never fails {
+    if (fuel <= 0i32) { pass true; }
+    if (id == 0i32) { pass false; }
+    int32:k = raw type_kind(r.types, id);
+    Type:y = raw tt_get(r.types, id);
+    // A `dyn` OR A TRAIT ANSWERS AS ONE THAT MAY MENTION A PARAMETER (rulings l.44563 item 3(a)): `type_subst` substitutes
+    // inside a `dyn`'s traits (`subst_dyn`), so a walk beneath one may intern; the closed answer, as the fuel's end gives.
+    if ((k == (raw TY_DYN())) || (k == (raw TY_TRAIT()))) { pass true; }
+    if (k == (raw TY_PARAM())) {
+        int64:n = r.tab.zero_ocp.count;
+        int64:q = 0i64;
+        while (q < n) decreases n - q {
+            if (r.tab.zero_ocp[q] == y.a) { pass true; }
+            q = q + 1i64;
+        }
+        pass false;
+    }
+    if (k == (raw TY_ASSOC())) { pass (raw zero_omentions(r, y.a, fuel - 1i32)); }
+    if ((k == (raw TY_STRUCT())) || (k == (raw TY_ENUM()))) {
+        for (int32:i in 0i32...y.c) {
+            if (raw zero_omentions(r, raw ast_id_at(r.ast, y.b, i), fuel - 1i32)) { pass true; }
+        }
+        pass false;
+    }
+    if (raw type_is_func(r.types, id)) {
+        if (raw zero_omentions(r, y.a, fuel - 1i32)) { pass true; }
+        for (int32:i2 in 0i32...y.c) {
+            if (raw zero_omentions(r, raw ast_id_at(r.ast, y.b, i2), fuel - 1i32)) { pass true; }
+        }
+        pass false;
+    }
+    if (raw type_kind_has_elem(k)) { pass (raw zero_omentions(r, y.a, fuel - 1i32)); }
+    pass false;
+};
+
+// ONE PIECE'S WALK, as Z11's loop makes it (W70g): the root under the instance's `g`, or an argument under no scope.
+func:zero_pwalk = int32(TypeResolver->:r, ImplTable->?:impls, FnInstance:fi, GenericScope:g, int32:home, int32:t, int32:j) never fails {
+    ZeroWhy:w = ZeroWhy{ reason: 0i32, ty: 0i32, field: 0i32, quals: 0i32, dep: 0i32, low: 64i32, hneed: 0i32, hexact: 0i32, hok: 0i32 };
+    List<int32>:steps = raw list_init::<int32>(8i64);
+    if (j < 0i32) {
+        pass (raw zero_judge(r, t, home, raw ZL_D379(), false, g, impls, @w, @steps, 1i32, fi.decl));
+    }
+    pass (raw zero_judge(r, t, home, raw ZL_D379(), false, raw generic_scope_none(), impls, @w, @steps, 1i32, fi.decl));
+};
+
+// ONE PIECE BY ITS KEY (W70g; rulings l.42359 item 1: Z12's entry machinery per piece, l.41732 (a), l.41759 (a2), l.41792
+// (a3), l.41870 (f1)). A miss is a first walk on an empty dep memo, its verdict kept with two marks: whether its walk asked
+// for a push (diagnosing, kept under (key, names) as well) and whether it may make a type another key-equal walk would
+// make anew (the may-intern mark, f1's mark, or a type interned). A hit of an entry that may intern is walked again; of a
+// diagnosing entry at a new (key, names), walked again while the list holds fewer than 256 or hasn't overflowed; any other
+// hit takes the entry's verdict. A walk again is on the instance's dep memo, as Z11's loop has it. (W70l, l.43053: a
+// miss is walked on the instance's memo too, and stored only if every dep slot it read that was put before it began is
+// clean, so every stored entry equals its piece's stand-alone walk at the moment it is stored: I1'.)
+func:zero_piece_k = int32(TypeResolver->:r, ImplTable->?:impls, FnInstance:fi, GenericScope:g, int64:row, int32:home,
+                          int32:t, int32:j, List<int32>->:seen, List<int32>->:key) never fails {
+    List<int32>:vs = raw list_init::<int32>(2i64);
+    if (!(raw zero_pkey(r, impls, fi, row, home, t, j, seen, key))) {
+        // W70g: no key
+        pass (raw zero_pwalk(r, impls, fi, g, home, t, j));
+    }
+    int32:e = raw symtab_zero_open_find(r.tab, key);
+    if (e < 0i32) {
+        // W70g: piece miss
+        // W70l: a first walk, on the instance's dep memo; the context is the instance's (`zero_open`)
+        drop symtab_zero_open_begin(r.tab);
+        int64:ns = (<-seen).count;
+        int64:q = 0i64;
+        while (q < ns) decreases ns - q {
+            drop symtab_zero_open_cp(r.tab, raw type_decl_of(r.types, (<-seen)[q]));
+            q = q + 1i64;
+        }
+        int32:c0 = raw tt_count(r.types);
+        int64:a0 = raw diaglist_attempts(r.diags);
+        r.tab.zero_dser = r.tab.zero_dser + 1i32;   // W70l: this walk's serial; a slot stamped below it is older
+        r.tab.zero_ds0 = r.tab.zero_dser;
+        r.tab.zero_odirty = 0i32;
+        int32:v = raw zero_pwalk(r, impls, fi, g, home, t, j);
+        drop symtab_zero_open_att(r.tab, (raw diaglist_attempts(r.diags)) - a0);
+        drop symtab_zero_open_end(r.tab);
+        r.tab.zero_ds0 = 0i32;
+        if (r.tab.zero_odirty != 0i32) {
+            // W70l: not stored
+            pass v;
+        }
+        int32:fl = 0i32;
+        if (r.tab.zero_oatt != 0i64) { fl = 1i32; }
+        if ((r.tab.zero_oflag != 0i32) || ((raw tt_count(r.types)) != c0)) { fl = fl + 2i32; }
+        drop list_push(@vs, v);
+        drop symtab_zero_open_put(r.tab, key, @vs, fl, fi.args_start, fi.args_count);
+        if ((fl & 1i32) != 0i32) {
+            drop zero_okey_names(r, seen, key);
+            drop symtab_zero_open_put(r.tab, key, @vs, fl, fi.args_start, fi.args_count);
+        }
+        // W70l: stored
+        pass v;
+    }
+    // W70g: piece hit
+    int32:fl2 = raw symtab_zero_open_word(r.tab, e, 4i64);
+    if ((fl2 & 2i32) != 0i32) {
+        // W70g: may intern
+        int32:vm = raw zero_pwalk(r, impls, fi, g, home, t, j);
+        pass vm;
+    }
+    if ((fl2 & 1i32) != 0i32) {
+        drop zero_okey_names(r, seen, key);
+        if ((raw symtab_zero_open_find(r.tab, key)) < 0i32) {
+            if (((raw diaglist_count(r.diags)) < 256i64) || (!(raw diaglist_overflowed(r.diags)))) {
+                // W70g: names miss
+                int32:vn = raw zero_pwalk(r, impls, fi, g, home, t, j);
+                drop list_push(@vs, vn);
+                drop symtab_zero_open_put(r.tab, key, @vs, fl2, fi.args_start, fi.args_count);
+                pass vn;
+            }
+        }
+    }
+    // W70g: take
+    int32:vt = raw symtab_zero_open_v(r.tab, (raw symtab_zero_open_word(r.tab, e, 2i64)) => int64);
+    pass vt;
+};
+
+func:zero_piece = int32(TypeResolver->:r, ImplTable->?:impls, FnInstance:fi, GenericScope:g, int64:row, int32:home,
+                        int32:t, int32:j) never fails {
+    List<int32>:seen = raw list_init::<int32>(4i64);
+    List<int32>:key = raw list_init::<int32>(32i64);
+    pass (raw zero_piece_k(r, impls, fi, g, row, home, t, j, @seen, @key));
 };
