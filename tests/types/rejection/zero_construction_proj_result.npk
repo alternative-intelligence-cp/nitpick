@@ -1,0 +1,41 @@
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 22:75
+// D-379, landing 177d2i's fix round (W65): (a)1 (i), A2I `h2_assoc_result`.
+// `Result{}` at `Result<T.Item>`, `Item = int64->`.
+// Copied by `cat` from A2I's cell `h2_assoc_result.npk` (seat A2I, Team; sha256 a6e5ed9fa810f691), `mod:` renamed.
+mod:zero_construction_proj_result;
+error:E9;
+mod:rmod = {
+    pub struct:Ratio = { sealed int32:num; sealed int32:den; };
+    pub func:ratio = Ratio(int32:n, int32:d) never fails {
+        if (d == 0i32) { pass Ratio{ num: n, den: 1i32 }; }
+        pass Ratio{ num: n, den: d };
+    };
+    pub func:den_of = int32(Ratio:r) never fails { pass r.den; };
+    pub struct:Veil = { hidden int64:v; };
+};
+use rmod.*;
+trait:Seq = { assoc:Item; func:tag = int32(Self:self) never fails; };
+struct:Cw = { int32:n; };
+impl:Cw:Seq = { assoc:Item = int64->; func:tag = int32(Cw:self) never fails { pass self.n; }; };
+func:zf<T: Seq> = T.Item(T:it) { return Result{}; };
+func:main = int32(cstring[]:_~argv) { Cw:c = Cw{ n: 7i32 }; int64->:p = zf::<Cw>(c) ?! E9; int64:v = <-p; exit ((60i64 + v) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -1,0 +1,45 @@
+// D-379, landing 177d2i's third fix round (W70): A2Z4's (e)2: a generic struct DAG (two fields of N(d-1)<T> at each of 18 levels) zeroed in a generic body.
+// One memo entry per (type, judging scope, tag) keeps the walk linear in the type's distinct parts: this compiles at once.
+// A2Z4 (Team)'s cell `ex_b2_d18_gbody.npk` (sha256 a46c82243679b885), its text copied whole by W70's `w70_mktests.py`, `mod:` renamed.
+mod:zero_construction_gbody_d18;
+error:E9;
+struct:N0<T> = { T:f0; T:f1; };
+struct:N1<T> = { N0<T>:f0; N0<T>:f1; };
+struct:N2<T> = { N1<T>:f0; N1<T>:f1; };
+struct:N3<T> = { N2<T>:f0; N2<T>:f1; };
+struct:N4<T> = { N3<T>:f0; N3<T>:f1; };
+struct:N5<T> = { N4<T>:f0; N4<T>:f1; };
+struct:N6<T> = { N5<T>:f0; N5<T>:f1; };
+struct:N7<T> = { N6<T>:f0; N6<T>:f1; };
+struct:N8<T> = { N7<T>:f0; N7<T>:f1; };
+struct:N9<T> = { N8<T>:f0; N8<T>:f1; };
+struct:N10<T> = { N9<T>:f0; N9<T>:f1; };
+struct:N11<T> = { N10<T>:f0; N10<T>:f1; };
+struct:N12<T> = { N11<T>:f0; N11<T>:f1; };
+struct:N13<T> = { N12<T>:f0; N12<T>:f1; };
+struct:N14<T> = { N13<T>:f0; N13<T>:f1; };
+struct:N15<T> = { N14<T>:f0; N14<T>:f1; };
+struct:N16<T> = { N15<T>:f0; N15<T>:f1; };
+struct:N17<T> = { N16<T>:f0; N16<T>:f1; };
+struct:N18<T> = { N17<T>:f0; N17<T>:f1; };
+func:zf<T> = int32() never fails { N18<T>[1]:x = []; pass 61i32; };
+func:main = int32(cstring[]:_~argv) { exit raw zf::<int64>(); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -1,0 +1,31 @@
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 12:83
+// D-379, landing 177d2i's fix round (W65): (a)1 (i), A2I `fa1_assoc_min`.
+// a generic's `[]` at a projection `T.Item[1]`, `Item = int64->`: judged with the projection resolved at the instance.
+// Copied by `cat` from A2I's cell `fa1_assoc_min.npk` (seat A2I, Team; sha256 dd5e2ff120de3303), `mod:` renamed.
+mod:zero_construction_proj_ret;
+error:E9;
+trait:Seq = { assoc:Item; func:tag = int32(Self:self) never fails; };
+struct:Cw = { int32:n; };
+impl:Cw:Seq = { assoc:Item = int64->; func:tag = int32(Cw:self) never fails { pass self.n; }; };
+func:zf<T: Seq> = T.Item[1](T:it) never fails { pass []; };
+func:main = int32(cstring[]:_~argv) { Cw:c = Cw{ n: 7i32 }; int64->[1]:ps = raw zf::<Cw>(c); int64:v = <-ps[0i64]; if (v == 5i64) { exit 62i32; } exit 60i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

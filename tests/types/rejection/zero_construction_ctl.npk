@@ -1,0 +1,49 @@
+// expect-error: NITPICK-TYPE-077
+// expect-error-at: 25:15
+// expect-error: NITPICK-TYPE-027
+// expect-error-at: 26:46
+// expect-error: NITPICK-TYPE-096
+// expect-error-at: 28:45
+//
+// THE ZERO-CONSTRUCTION FOLDER'S CONTROLS THAT THE TYPE CHECKER REFUSES BY THEIR OWN CODES (D-379; landing 177d2i;
+// MANAGEMENT/probes/zero-construction-2026-12-01): each refusal is what it was before the rule, and no NITPICK-TYPE-118
+// joins it. A literal that leaves out a field (`z_holder`, TYPE-027), a `[]` over a field whose `limit<Rules>` excludes
+// zero (`zl`, TYPE-077: the limit's own check comes first) and a plain pointer initialised with `NULL` (`zn`, TYPE-096).
+// HEADER MEASURED on the row's build. The analysis's controls: `tests/analysis/rejection/zero_construction_ctl.npk`.
+mod:zero_construction_ctl;
+mod:rmod = {
+    pub struct:Ratio = { sealed int32:num; sealed int32:den; };
+    pub func:ratio = Ratio(int32:n, int32:d) never fails {
+        if (d == 0i32) { pass Ratio{ num: n, den: 1i32 }; }
+        pass Ratio{ num: n, den: d };
+    };
+};
+use rmod.*;
+error:E9;
+struct:Hd = { Ratio:r; int32:k; };
+Rules<int64>:r_pos = { $ >= 1i64, $ <= 4i64 };
+struct:Sh = { limit<r_pos> int64:n; int64:serial; };
+func:z_holder = int32() never fails { Hd:h = Hd{ k: 1i32 }; pass h.k; };
+func:zl = int64() never fails { Sh[1]:ss = []; pass ss[0i64].serial; };
+func:zn = int32() never fails { int64->:p = NULL; pass 0i32; };
+
+func:main = int32(cstring[]:_~argv) { exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -1,0 +1,25 @@
+// D-379, landing 177d2i's fix round (W65): (b), A2I `h_zero_len`.
+// an array of length 0 has no element, so its zero is its only value: legal whole.
+// Copied by `cat` from A2I's cell `h_zero_len.npk` (seat A2I, Team; sha256 742c4993bc87f5e5), `mod:` renamed.
+mod:zero_construction_zero_len;
+error:E9;
+func:main = int32(cstring[]:_~argv) { int64->[0]:a = []; exit 61i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

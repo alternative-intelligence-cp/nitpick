@@ -618,7 +618,10 @@ UNTESTED_CODES = {
     "NITPICK-MACRO-006":   "internal -- a node kind the macro clone has no case for",
     "NITPICK-RESOLVE-009": "internal -- a node kind the resolver has no case for",
     "NITPICK-TYPE-011":    "internal -- a node kind the type checker has no case for",
-    "NITPICK-EMIT-002":    "internal -- a node kind the emitter has no case for",
+    # "NITPICK-EMIT-002" IS OFF THIS LIST WHILE DEF-864 IS OPEN (landing 177d2i, rulings l.44563 item 1): its road-1A
+    # tests (`tests/backend/rejection/def864_default_*.npk`) assert it on purpose, as the pin of a known compiler defect.
+    # DEF-864's fix moves them to TYPE-118 and puts EMIT-002 back here as INTERNAL, in the same landing, as DEF-150's c2
+    # grew this list by a design that closed the route.
 
     # INTERNAL SINCE 1.6.1e STEP 2 (DEF-150's c2; the one time this list grew, by
     # a design that closed the route rather than a test that went missing). The

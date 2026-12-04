@@ -1,0 +1,30 @@
+// D-379, landing 177d2i's fix round (W65): (a)1 (ii), legal twin, A2I `h26n_plain`.
+// a generic called at `Item` from a default body, with no zero construction: accepted.
+// Copied by `cat` from A2I's cell `h26n_plain.npk` (seat A2I, Team; sha256 48d2d672d8d7d96b), `mod:` renamed.
+mod:zero_construction_proj_default_ok;
+error:E9;
+func:zo<T> = int32() never fails { pass 61i32; };
+struct:Cw = { int32:n; };
+trait:Seq = { assoc:Item; func:z = int32(Self:self) never fails { pass raw zo::<Item>(); }; };
+impl:Cw:Seq = { assoc:Item = int64; };
+func:site = int32() never fails { Cw:c = Cw{ n: 1i32 }; pass raw c.z(); };
+func:main = int32(cstring[]:_~argv) { exit (raw site()); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

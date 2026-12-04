@@ -130,6 +130,11 @@ pub struct:SymbolTable = {
     // caller's DeclId is the index. See `symtab_set_home`.
     List<int32>:decl_home;
 
+    // A GENERIC'S ZERO CONSTRUCTIONS (D-379): six words each, (decl, scope, type, line, column, file) -- the scope a `[]` or
+    // `Result{}` at a type parameter is written in (an impl's method has no `decl_home`), its type as written, and where it
+    // is. Each is judged at each instance (`zero_instance`), one report per pair.
+    List<int32>:zero_home;
+
     // THE ZERO WALK'S MEMO (A2Z3's (e)2; A2Z4's (e)2: an entry per (type, judging scope, tag), not one slot per type; A2Z5's
     // (e): found by an index, not a chain per type; A2Z6's (e): one scoped entry per (type, tag)): `zero_memo_e` five words
     // an entry, (type, key scope, tag, levels its walk took, D), and `zero_memo` its index, an entry's number per slot, -1
@@ -247,6 +252,7 @@ pub func:symtab_init = SymbolTable() never fails {
         syms:   raw list_init::<Symbol>(n),
         scopes: raw list_init::<Scope>(n),
         decl_home: raw list_init::<int32>(256i64),
+        zero_home: raw list_init::<int32>(16i64),
         zero_memo: raw list_init::<int32>(16i64),
         zero_memo_e: raw list_init::<int32>(16i64),
         zero_memo_mask: 0i32,
@@ -544,6 +550,23 @@ pub func:symtab_home_scope = int32(SymbolTable->:t, int32:decl, int32:fallback) 
     int32:h = t.decl_home[decl => int64];
     if (h == 0i32) { pass fallback; }
     pass h;
+};
+
+// One record per construction: a body typed twice records it once.
+pub func:symtab_note_zero_home = NIL(SymbolTable->:t, int32:decl, int32:scope, int32:ty, int32:line, int32:col, int32:file) never fails {
+    int64:n = t.zero_home.count;
+    int64:i = 0i64;
+    while ((i + 5i64) < n) decreases n - i {
+        if ((t.zero_home[i] == decl) && (t.zero_home[i + 2i64] == ty) && (t.zero_home[i + 3i64] == line) && (t.zero_home[i + 4i64] == col) && (t.zero_home[i + 5i64] == file)) { pass NIL; }
+        i = i + 6i64;
+    }
+    drop list_push(@t.zero_home, decl);
+    drop list_push(@t.zero_home, scope);
+    drop list_push(@t.zero_home, ty);
+    drop list_push(@t.zero_home, line);
+    drop list_push(@t.zero_home, col);
+    drop list_push(@t.zero_home, file);
+    pass NIL;
 };
 
 // A STRUCT'S OR AN ENUM'S LEGAL ZERO ANSWER, KEPT (A2Z3's (e)2): `tag` is 1 + 2 x the list, so an empty slot never

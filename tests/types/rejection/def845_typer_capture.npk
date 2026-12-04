@@ -1,0 +1,33 @@
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 13:42
+// D-379, landing 177d2i's second fix round (W68): DEF-845 (HIGH by kind, main's; rulings l.39671 items 1 and 9): the typer resolved `Cw`'s `assoc:Item = U;`
+// under `outer<U>`'s live `U`, so `outer::<int64>` returned `struct:U`'s first word. Refused now, as its control is.
+// A2Z3 (Team)'s cell `x9_typer_cap.npk` (sha256 8bf356b098e4c602), its text copied whole by W68's `w68_mktests.py`, `mod:` renamed.
+mod:def845_typer_capture;
+error:E9;
+struct:U = { int64:a; int32:k; };
+trait:Seq = { assoc:Item; func:get = Item(Self:self) never fails; };
+struct:Cw = { int32:n; };
+impl:Cw:Seq = { assoc:Item = U; func:get = U(Cw:self) never fails { pass U{ a: 12345i64, k: 1i32 }; }; };
+func:id<T: Seq> = T.Item(T:it) never fails { pass raw it.get(); };
+func:outer<U> = U(int64:k) never fails { pass raw id::<Cw>(Cw{ n: 1i32 }); };
+func:main = int32(cstring[]:_~argv) { int64:w = raw outer::<int64>(0i64); if (w == 12345i64) { exit 42i32; } exit 61i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -1,0 +1,36 @@
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 17:54
+// D-379, landing 177d2i's fix round (W65): rulings l.39240 item 4, A2I `h3_inner_gen_ctl`.
+// a sibling module's generic at `outer`'s sealed type: outside D-313's line.
+// Copied by `cat` from A2I's cell `h3_inner_gen_ctl.npk` (seat A2I, Team; sha256 9fe449fcc9b9fdd9), `mod:` renamed.
+mod:zero_construction_inner_gen_ctl;
+error:E9;
+mod:outer = {
+    pub struct:Rq = { sealed int32:num; sealed int32:den; };
+    pub func:den_of2 = int32(Rq:r) never fails { pass r.den; };
+};
+mod:side = {
+    pub func:fill<T> = T() never fails { T[1]:a = []; pass a[0i64]; };
+};
+use outer.{Rq, den_of2};
+use side.{fill};
+func:main = int32(cstring[]:_~argv) { Rq:r = raw fill::<Rq>(); exit (60i32 + raw den_of2(r)); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

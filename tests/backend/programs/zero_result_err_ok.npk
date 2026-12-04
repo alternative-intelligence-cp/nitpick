@@ -1,0 +1,77 @@
+// expect-exit: 0
+//
+// `Result{err: E}` IS NOT A ZERO CONSTRUCTION (D-379; landing 177d2i): its value half is neither read nor dropped on any
+// road, so it stays legal whatever `T` holds. Measured on 177d2h's tree before the rule was built, with `T` holding an
+// `OwnedFd` (`Fh`) and a plain `int64->` (`Ph`): the fallback `?|`, `relay`, a `pick` over `is_error`,
+// the drop at scope exit, a re-assignment's drop and a `return Result{err: E}`. None reads the value half (a null
+// `Ph.p` would trap, 97) or drops it (a zero `Fh.f` would close descriptor 0, which must still be open at the end).
+// A zero `Error` handed to `Result{err: …}` traps where it is taken (-4102): no road makes an OK out of it.
+// `?!` raises the error itself: `zero_result_err_bang_fd.npk` and `zero_result_err_bang_ptr.npk`.
+// (`??` takes an `Optional` and a bare `?` is struck, D-175: neither reaches a `Result`.)
+mod:zero_result_err_ok;
+error:E1;
+error:E9;
+struct:Fh = { OwnedFd:f; int64:k; };
+struct:Ph = { int64->:p; int64:k; };
+func:mkfd = OwnedFd() {
+    cstring:dn = to_cstring("/dev/null") ?! E9;
+    fd:f = open(dn, (O_RDONLY => int32) => int64, (S_NONE => int32) => int64) ?! E9;
+    pass own_fd(f);
+};
+func:mkf = Fh(int64:k) { OwnedFd:o = mkfd() ?! E9; pass Fh{ f: move(o), k: k }; };
+func:mkp = Ph(int64->:q, int64:k) { pass Ph{ p: q, k: k }; };
+func:badf = Fh() { return Result{err: E1}; };
+func:badp = Ph() { return Result{err: E1}; };
+func:fd_open = bool(int64:n) never fails {
+    Result<int64>:r = sys(72i64, n, 1i64, 0i64);   // fcntl(n, F_GETFD)
+    pass !(r.is_error);
+};
+
+func:f_qbar = int32() { Result<Fh>:r = Result{err: E1}; Result<Fh>:g = mkf(6i64); Fh:fb = move(g) ?! E9; Fh:x = move(r) ?| move(fb); pass 60i32 + (x.k =>! int32); };
+func:f_pick = int32() { Result<Fh>:r = Result{err: E1}; int32:v = 50i32; pick (r.is_error) { (true) { v = 71i32; }, (false) { v = 60i32 + (r.value.k =>! int32); } } pass v; };
+func:f_relay = int32() { Result<Fh>:r = Result{err: E1}; Fh:x = relay move(r); pass 60i32 + (x.k =>! int32); };
+func:f_drop = int32() { Result<Fh>:r = Result{err: E1}; pass 7i32; };
+func:f_reasg = int32() { Result<Fh>:r = Result{err: E1}; r = Result{err: E9}; pass 7i32; };
+func:f_ret = int32() { Result<Fh>:r = badf(); int32:v = 50i32; pick (r.is_error) { (true) { v = 71i32; }, (false) { v = 60i32 + (r.value.k =>! int32); } } pass v; };
+func:p_qbar = int32() { int64:loc = 4i64; Result<Ph>:r = Result{err: E1}; Result<Ph>:g = mkp(@loc, 6i64); Ph:fb = g ?! E9; Ph:x = r ?| move(fb); pass 60i32 + (x.k =>! int32) + ((<-x.p) =>! int32); };
+func:p_pick = int32() { Result<Ph>:r = Result{err: E1}; int32:v = 50i32; pick (r.is_error) { (true) { v = 71i32; }, (false) { v = 60i32 + ((<-r.value.p) =>! int32); } } pass v; };
+func:p_relay = int32() { Result<Ph>:r = Result{err: E1}; Ph:x = relay r; pass 60i32 + ((<-x.p) =>! int32); };
+func:p_drop = int32() { Result<Ph>:r = Result{err: E1}; pass 7i32; };
+func:p_ret = int32() { Result<Ph>:r = badp(); int32:v = 50i32; pick (r.is_error) { (true) { v = 71i32; }, (false) { v = 60i32 + ((<-r.value.p) =>! int32); } } pass v; };
+
+func:main = int32(cstring[]:_~argv) {
+    if ((f_qbar() ?! E9) != 66i32) { exit 1i32; }
+    if ((f_pick() ?! E9) != 71i32) { exit 2i32; }
+    if ((f_relay() ?| 72i32) != 72i32) { exit 3i32; }
+    if ((f_drop() ?! E9) != 7i32) { exit 4i32; }
+    if ((f_reasg() ?! E9) != 7i32) { exit 5i32; }
+    if ((f_ret() ?! E9) != 71i32) { exit 6i32; }
+    if ((p_qbar() ?! E9) != 70i32) { exit 7i32; }
+    if ((p_pick() ?! E9) != 71i32) { exit 8i32; }
+    if ((p_relay() ?| 72i32) != 72i32) { exit 9i32; }
+    if ((p_drop() ?! E9) != 7i32) { exit 10i32; }
+    if ((p_ret() ?! E9) != 71i32) { exit 11i32; }
+    if (!(raw fd_open(0i64))) { exit 12i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E1)                { exit 81i32; },
+        (E9)                { exit 9i32; },
+        (TbbErr)            { exit 84i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

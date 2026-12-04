@@ -2761,6 +2761,8 @@ pub func:ZR_ERROR = int32() never fails  { pass 8i32; };
 pub func:ZR_FUEL = int32() never fails   { pass 9i32; };
 pub func:ZR_SELF = int32() never fails   { pass 10i32; };
 pub func:ZR_PROJ = int32() never fails   { pass 11i32; };
+// A type parameter nothing binds where it is judged (DEF-863): at a closed instance.
+pub func:ZR_UNBOUND = int32() never fails { pass 12i32; };
 // `dep` counts the parameters and projections the walk read, and `low` is the least fuel it reached (the memo's two inputs).
 // THE ANSWER'S NEED OF ITS HOME (rulings l.40958, l.40990): `hneed` the deepest sealing scope a `sealed` or `hidden` field
 // it met needs the judging home inside (0: none); `hexact` 1 where it read a declaration with no home of its own in the
@@ -3143,6 +3145,7 @@ func:zero_why_text = string(TypeResolver->:r, ZeroWhy->:w) never fails {
     if (w.reason == (raw ZR_FUEL())) { pass string_concat(a, "` where the walk's fuel ended, which is refused (the closed direction)"); }
     if (w.reason == (raw ZR_SELF())) { pass string_concat(a, "` in a trait's default body, where no impl's type is on the page"); }
     if (w.reason == (raw ZR_PROJ())) { pass string_concat(a, "`, a projection no impl here binds to a type, which is refused (the closed direction)"); }
+    if (w.reason == (raw ZR_UNBOUND())) { pass string_concat(a, "`, a type parameter nothing here binds to a type, which is refused (the closed direction)"); }
     if (w.reason == (raw ZR_SEALED())) {
         string:qw = "sealed";
         if ((w.quals & (raw QUAL_HIDDEN())) != 0i32) { qw = "hidden"; }
@@ -3635,6 +3638,81 @@ func:zero_omentions = bool(TypeResolver->:r, int32:id, int32:fuel) decreases fue
     pass false;
 };
 
+pub func:zero_instance = NIL(TypeResolver->:r, ImplTable->?:impls, FnInstance:fi) never fails {
+    DeclNode:d = raw ast_decl(r.ast, DeclId{ index: fi.decl });
+    if (!(raw decl_has(d, raw DECL_ZERO_T()))) { pass NIL; }
+    GenericScope:g = GenericScope{ params_start: fi.params_start, params_count: fi.params_count,
+                                   args_start: fi.args_start, args_count: fi.args_count };
+    int32:st = r.self_trait;
+    r.self_trait = 0i32;   // a projection still at a caller's parameter answers at that caller's instance (zero_walk)
+    bool:open = false;     // an open instance (rulings l.41683 item 1): an argument mentions a type parameter, as the emitter's `fninst_is_template` asks
+    for (int32:j in 0i32...fi.args_count) {
+        if (raw type_mentions_param(r.types, r.ast, raw ast_id_at(r.ast, fi.args_start, j), 64i32)) { open = true; }
+    }
+    if (open) {
+        drop zero_open(r, impls, fi, g);
+    } else {
+        List<int32>:vs = raw list_init::<int32>(4i64);
+        drop zero_judge_all(r, impls, fi, g, @vs);
+    }
+    r.self_trait = st;
+    pass NIL;
+};
+
+// AN ARGUMENT'S VERDICT NEVER LIFTS ONE THAT ISN'T LEGAL (DEF-863; G9's trace, rulings l.44456 item 4(a)): an argument's
+// OFF is taken, and so is its answer over a LEGAL one; over a PARAM, a LEGAL or PARAM argument is not, since the parameter
+// that PARAM names is unbound whatever the arguments are (a generic trait's own, read from an associated-type default).
+func:zero_takes = bool(int32:v, int32:va) never fails {
+    if (va == (raw ZV_OFF())) { pass true; }
+    pass (v == (raw ZV_LEGAL()));
+};
+
+// Z11'S JUDGEMENT OF ONE INSTANCE, its loop as Z11 has it (W70e: moved here whole; the arguments read from `g`, which
+// holds the instance's own unless PLmsg plants another's; `vs` gets each construction's verdict, and the walk's pushes
+// asked for, the judgements' and not the reports', are added to the first walk's count). THE INSTANCE IS CLOSED
+// (`zero_instance`), so a PARAM left after every argument names a parameter nothing here binds: OFF (DEF-863).
+func:zero_judge_all = NIL(TypeResolver->:r, ImplTable->?:impls, FnInstance:fi, GenericScope:g, List<int32>->:vs) never fails {
+    DeclNode:d = raw ast_decl(r.ast, DeclId{ index: fi.decl });
+    drop symtab_zero_dep_begin(r.tab, 1i32, fi.decl, 0i32, raw ZL_D379());   // each instance's dep memo starts empty (rulings l.41213 item 2)
+    int64:n = r.tab.zero_home.count;
+    int64:i = 0i64;
+    while ((i + 5i64) < n) decreases n - i {
+        if (r.tab.zero_home[i] == fi.decl) {
+            ZeroWhy:w = ZeroWhy{ reason: 0i32, ty: 0i32, field: 0i32, quals: 0i32, dep: 0i32, low: 64i32, hneed: 0i32, hexact: 0i32, hok: 0i32 };
+            List<int32>:steps = raw list_init::<int32>(8i64);
+            int32:home = r.tab.zero_home[i + 1i64];
+            int32:root = r.tab.zero_home[i + 2i64];
+            string:h3 = ", a `";
+            int64:a0 = raw diaglist_attempts(r.diags);
+            int32:v = raw zero_judge(r, root, home, raw ZL_D379(), false, g, impls, @w, @steps, 1i32, fi.decl);
+            int32:pty = w.ty;   // the parameter a PARAM names, kept past the arguments' walks for its report
+            for (int32:j in 0i32...g.args_count) {
+                int32:a = raw ast_id_at(r.ast, g.args_start, j);
+                if ((v != (raw ZV_OFF())) && ((raw type_kind(r.types, a)) != (raw TY_COMPTIME()))) {
+                    int32:va = raw zero_judge(r, a, home, raw ZL_D379(), false, raw generic_scope_none(), impls, @w, @steps, 1i32, fi.decl);
+                    if (raw zero_takes(v, va)) {
+                        v = va;
+                        pty = w.ty;
+                        root = a;
+                        h3 = ", a zero value at its type argument `";
+                    }
+                }
+            }
+            if (v == (raw ZV_PARAM())) { v = raw ZV_OFF(); w.reason = raw ZR_UNBOUND(); w.ty = pty; }
+            drop symtab_zero_open_att(r.tab, (raw diaglist_attempts(r.diags)) - a0);
+            drop list_push(vs, v);
+            if ((v == (raw ZV_OFF())) && (!(raw zero_cap_full(r, fi.at)))) {
+                string:h1 = string_concat("this instance of `", raw intern_get(r.interns, raw decl_name(d)));
+                string:h2 = string_concat(string_concat(h1, "` builds, at the zero construction at "),
+                                          raw zero_site(impls, r.tab.zero_home[i + 5i64], r.tab.zero_home[i + 3i64], r.tab.zero_home[i + 4i64], fi.at.file));
+                drop zero_report(r, string_concat(h2, h3), root, @w, @steps, fi.at);
+            }
+        }
+        i = i + 6i64;
+    }
+    pass NIL;
+};
+
 // ONE PIECE'S WALK, as Z11's loop makes it (W70g): the root under the instance's `g`, or an argument under no scope.
 func:zero_pwalk = int32(TypeResolver->:r, ImplTable->?:impls, FnInstance:fi, GenericScope:g, int32:home, int32:t, int32:j) never fails {
     ZeroWhy:w = ZeroWhy{ reason: 0i32, ty: 0i32, field: 0i32, quals: 0i32, dep: 0i32, low: 64i32, hneed: 0i32, hexact: 0i32, hok: 0i32 };
@@ -3725,4 +3803,71 @@ func:zero_piece = int32(TypeResolver->:r, ImplTable->?:impls, FnInstance:fi, Gen
     List<int32>:seen = raw list_init::<int32>(4i64);
     List<int32>:key = raw list_init::<int32>(32i64);
     pass (raw zero_piece_k(r, impls, fi, g, row, home, t, j, @seen, @key));
+};
+
+// AN OFF CONSTRUCTION JUDGED AFRESH (W70g; l.41732 item 1, l.42359 item 1): Z11's loop body for row `i`, on the
+// instance's dep memo (W70i), the root and then each argument in Z11's order, then its report. Its caller asked the cap where Z11 asks it.
+func:zero_judge_one = int32(TypeResolver->:r, ImplTable->?:impls, FnInstance:fi, GenericScope:g, int64:i) never fails {
+    DeclNode:d = raw ast_decl(r.ast, DeclId{ index: fi.decl });
+    // W70i (dgo; l.42558 item 2, l.42613 item 5): on the instance's dep memo, as Z11's loop judges it
+    ZeroWhy:w = ZeroWhy{ reason: 0i32, ty: 0i32, field: 0i32, quals: 0i32, dep: 0i32, low: 64i32, hneed: 0i32, hexact: 0i32, hok: 0i32 };
+    List<int32>:steps = raw list_init::<int32>(8i64);
+    int32:home = r.tab.zero_home[i + 1i64];
+    int32:root = r.tab.zero_home[i + 2i64];
+    string:h3 = ", a `";
+    int32:v = raw zero_judge(r, root, home, raw ZL_D379(), false, g, impls, @w, @steps, 1i32, fi.decl);
+    for (int32:j in 0i32...g.args_count) {
+        int32:a = raw ast_id_at(r.ast, g.args_start, j);
+        if ((v != (raw ZV_OFF())) && ((raw type_kind(r.types, a)) != (raw TY_COMPTIME()))) {
+            int32:va = raw zero_judge(r, a, home, raw ZL_D379(), false, raw generic_scope_none(), impls, @w, @steps, 1i32, fi.decl);
+            if (raw zero_takes(v, va)) {   // DEF-863: as `zero_judge_all`; the instance is open, so a PARAM answers at its closed one
+                v = va;
+                root = a;
+                h3 = ", a zero value at its type argument `";
+            }
+        }
+    }
+    if (v == (raw ZV_OFF())) {
+        string:h1 = string_concat("this instance of `", raw intern_get(r.interns, raw decl_name(d)));
+        string:h2 = string_concat(string_concat(h1, "` builds, at the zero construction at "),
+                                  raw zero_site(impls, r.tab.zero_home[i + 5i64], r.tab.zero_home[i + 3i64], r.tab.zero_home[i + 4i64], fi.at.file));
+        drop zero_report(r, string_concat(h2, h3), root, @w, @steps, fi.at);
+    }
+    pass v;
+};
+
+// AN OPEN INSTANCE BY ITS PIECES (W70g, 177d2i Z13; rulings l.42359 item 1, after W70e's Z12, l.41587, l.41683 as amended
+// at l.41732, l.41759, l.41792 and l.41870). Each construction, in Z11's order: its root piece, then each argument's piece
+// while no verdict is OFF, as Z11's loop walks them; an OFF construction asks the cap where Z11 asks it, and if the cap
+// isn't full it is judged afresh by Z11's code, so its report is at the instance's own site with its own names.
+func:zero_open = NIL(TypeResolver->:r, ImplTable->?:impls, FnInstance:fi, GenericScope:g) never fails {
+    drop symtab_zero_dep_begin(r.tab, 1i32, fi.decl, 0i32, raw ZL_D379());   // the instance's dep memo starts empty, as in Z11's loop
+    // W70i (iii): the context carries the instance's `g` from here, as Z11's after its first judgement, so no later
+    // root walk empties the memo; and the window's number, once per open instance (ii).
+    drop symtab_zero_dep_enter(r.tab, 1i32, fi.decl, 0i32, raw ZL_D379(), g.params_start, g.params_count, g.args_start, g.args_count);
+    r.tab.zero_owin = raw zero_win(r, fi);
+    int64:n = r.tab.zero_home.count;
+    int64:i = 0i64;
+    // W70g: the instance's constructions
+    while ((i + 5i64) < n) decreases n - i {
+        if (r.tab.zero_home[i] == fi.decl) {
+            int32:home = r.tab.zero_home[i + 1i64];
+            int32:v = raw zero_piece(r, impls, fi, g, i, home, r.tab.zero_home[i + 2i64], -1i32);
+            for (int32:j in 0i32...g.args_count) {
+                int32:a = raw ast_id_at(r.ast, g.args_start, j);
+                if ((v != (raw ZV_OFF())) && ((raw type_kind(r.types, a)) != (raw TY_COMPTIME()))) {
+                    int32:va = raw zero_piece(r, impls, fi, g, i, home, a, j);
+                    if (raw zero_takes(v, va)) { v = va; }   // DEF-863: as `zero_judge_all`; open, so a PARAM answers at the closed instance
+                }
+            }
+            // W70g: composed
+            if ((v == (raw ZV_OFF())) && (!(raw zero_cap_full(r, fi.at)))) {
+                // W70g: OFF afresh
+                discard(raw zero_judge_one(r, impls, fi, g, i));
+            }
+        }
+        i = i + 6i64;
+    }
+    // W70g: instance end
+    pass NIL;
 };

@@ -1,0 +1,40 @@
+// expect-error: NITPICK-EMIT-002
+// expect-error-at: 18:76
+// ROAD 1A, PINNED ON PURPOSE (DEF-864; landing 177d2i, W73f; rulings l.44501 item 1, l.44563 item 1): this file asserts a
+// known compiler defect. A concrete impl of a generic trait inherits a default that names the trait's parameter only as a generic call's type argument
+// (`zf::<T>`, whose `[]` builds `X[1]`),
+// at `int64->`, a plain pointer. The emitter cannot lower it, on main and on 177d2i alike, and that refusal is what keeps a zero of that type
+// from being built. The frontend accepts the file (`tools/check` is silent), and D-379 never sees it: an inherited default
+// at a concrete impl forms no instance (D-379 item 5's limit). EMIT-002 is off `UNTESTED_CODES` while DEF-864 is open,
+// for these files alone.
+// DEF-864'S CONDITION: the fix that binds a generic trait's parameters where an inherited default is emitted judges each
+// such default's instance by D-379, with the trait's parameters bound to that impl's arguments. This file moves to
+// NITPICK-TYPE-118 in that landing, and EMIT-002 goes back on `UNTESTED_CODES` as INTERNAL. A fix that makes this file
+// compile without a TYPE-118 fails its gate.
+// management_112's cell `p4_gcall_ptr` (G9's read), its text copied whole, `mod:` renamed. HEADER MEASURED on W73f's TIPab.
+mod:def864_default_gcall_ptr;
+error:E9;
+func:zf<X> = X[1](int32:k) never fails { pass []; };
+trait:Zeroer<T> = { func:mk = int64(Self:self) never fails { discard(raw zf::<T>(0i32)); pass 0i64; }; };
+struct:S = { int32:x; };
+impl:S:Zeroer<int64->> = {};
+func:main = int32(cstring[]:_~argv) { S:s = S{ x: 0i32 }; discard(raw s.mk()); exit 61i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

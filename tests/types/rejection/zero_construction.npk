@@ -1,0 +1,300 @@
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 129:47
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 130:50
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 131:48
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 133:52
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 134:56
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 135:62
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 136:50
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 137:53
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 138:49
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 139:59
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 140:50
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 141:51
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 142:49
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 143:59
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 144:51
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 147:32
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 154:51
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 157:51
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 200:51
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 203:61
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 204:58
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 205:59
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 218:49
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 219:47
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 220:49
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 221:47
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 222:49
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 223:51
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 224:49
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 225:55
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 226:53
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 227:55
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 229:62
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 230:49
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 231:60
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 242:22
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 243:61
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 244:56
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 244:60
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 246:52
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 247:82
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 248:53
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 250:58
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 251:60
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 252:91
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 253:81
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 254:45
+//
+// A ZERO CONSTRUCTION IS LEGAL ONLY WHERE ALL-ZERO BYTES ARE A LEGAL VALUE OF ITS TYPE AT EVERY DEPTH (D-379; DEF-835,
+// DEF-836; landing 177d2i): D-139's `[]` for a fixed array and a `Result{}` that leaves its value out made a null plain
+// pointer (D-355), an `OwnedFd` 0 that its drop closed (D-225), and a client's value of another module's sealed type that
+// the module never made (D-313, D-314). One NITPICK-TYPE-118 per construction, naming the kind at the end of its path.
+// The legal twins compile and run: `tests/backend/programs/zero_construction_ok.npk`. HEADER MEASURED on the row's build.
+mod:zero_construction;
+
+mod:rmod = {
+    pub struct:Ratio = { sealed int32:num; sealed int32:den; };
+    pub func:ratio = Ratio(int32:n, int32:d) never fails {
+        if (d == 0i32) { pass Ratio{ num: n, den: 1i32 }; }
+        pass Ratio{ num: n, den: d };
+    };
+    pub struct:Veil = { hidden int64:v; };
+};
+use rmod.*;
+error:E9;
+
+// A library's generic, written in ITS module: the module that judges is the one the `[]` is written in (D-379).
+mod:zlib = {
+    pub func:fill<T> = T() never fails { T[1]:a = []; pass a[0i64]; };
+    pub func:rfill<T> = int32() never fails { Result<T>:r = Result{}; pass 0i32; };
+};
+use zlib.*;
+
+struct:Big = { int64[1048576]:a; };
+struct:Hd = { Ratio:r; int32:k; };
+struct:Hp = { int64->:p; int64:k; };
+enum:Box = { Has(Ratio); Empty; };
+enum:Bp = { Hp(int64->); Ep; };
+trait:Sp = { func:say = int32(Self:self); };
+
+// THE FOLDER'S FIFTEEN ROADS (MANAGEMENT/probes/zero-construction-2026-12-01), each refused where it is written.
+func:rz = int32() never fails { Ratio[1]:rs = []; pass rs[0i64].den; };
+func:z_arr = int32() never fails { Ratio[1]:rs = []; pass rs[0i64].den; };
+func:z_harr = int32() never fails { Hd[1]:hs = []; pass hs[0i64].r.den; };
+func:zz<T> = T() never fails { T[1]:a = []; pass a[0i64]; };
+func:z_gen = int32() never fails { Ratio:r = raw zz::<Ratio>(); pass r.den; };
+func:zr_res = int32() never fails { Result<Ratio>:rr = Result{}; pass 0i32; };
+func:zr_resarr = int32() never fails { Result<Ratio>[1]:rs = []; pass 0i32; };
+func:zr_enum = int32() never fails { Box[1]:bs = []; pass 0i32; };
+func:zp_ptr = int32() never fails { int64->[1]:ps = []; pass 0i32; };
+func:zp_sptr = int32() never fails { Hp[1]:hs = []; pass 0i32; };
+func:zr_resp = int32() never fails { Result<int64->>:rp = Result{}; pass 0i32; };
+func:zr_enump = int32() never fails { Bp[1]:bs = []; pass 0i32; };
+func:zp_big = int32() never fails { Big->[1]:ps = []; pass 0i32; };
+func:zp_w = int32() never fails { Big->[2]:ps = []; pass 0i32; };
+func:zr_resbig = int32() never fails { Result<Big->>:rp = Result{}; pass 0i32; };
+func:z_fd = int32() never fails { OwnedFd[2]:fs = []; pass 7i32; };
+
+// A `return Result{}` is the same construction.
+func:zr_ret = Ratio() { return Result{}; };
+
+// NESTING: the path reaches through arrays, a `Result`, a struct and an enum's tag-0 payload.
+enum:Ex = { A(int64->); B; };
+struct:In = { Ex:e; };
+struct:Mid = { Result<In>:r; };
+struct:Outer = { Mid[2]:m; int64:k; };
+func:n_deep = int32() never fails { Outer[2]:os = []; pass 0i32; };
+// A field the construction's own module declares is fine, one level down it isn't.
+struct:Own = { int64:a; Veil:v; };
+func:n_hidden = int32() never fails { Own[1]:os = []; pass 0i32; };
+
+// FUEL'S END REFUSES (the closed direction): 65 levels (the array, F62..F0, the `int64`; F40..F62 at the file's end), every field on the list.
+struct:F0 = { int64:x; };
+struct:F1 = { F0:f; };
+struct:F2 = { F1:f; };
+struct:F3 = { F2:f; };
+struct:F4 = { F3:f; };
+struct:F5 = { F4:f; };
+struct:F6 = { F5:f; };
+struct:F7 = { F6:f; };
+struct:F8 = { F7:f; };
+struct:F9 = { F8:f; };
+struct:F10 = { F9:f; };
+struct:F11 = { F10:f; };
+struct:F12 = { F11:f; };
+struct:F13 = { F12:f; };
+struct:F14 = { F13:f; };
+struct:F15 = { F14:f; };
+struct:F16 = { F15:f; };
+struct:F17 = { F16:f; };
+struct:F18 = { F17:f; };
+struct:F19 = { F18:f; };
+struct:F20 = { F19:f; };
+struct:F21 = { F20:f; };
+struct:F22 = { F21:f; };
+struct:F23 = { F22:f; };
+struct:F24 = { F23:f; };
+struct:F25 = { F24:f; };
+struct:F26 = { F25:f; };
+struct:F27 = { F26:f; };
+struct:F28 = { F27:f; };
+struct:F29 = { F28:f; };
+struct:F30 = { F29:f; };
+struct:F31 = { F30:f; };
+struct:F32 = { F31:f; };
+struct:F33 = { F32:f; };
+struct:F34 = { F33:f; };
+struct:F35 = { F34:f; };
+struct:F36 = { F35:f; };
+struct:F37 = { F36:f; };
+struct:F38 = { F37:f; };
+struct:F39 = { F38:f; };
+func:fuel_end = int32() never fails { F62[1]:fs = []; pass 0i32; };
+
+// A GENERIC ACROSS MODULES: `zlib.fill` is written in `zlib`, so `Ratio`'s seal (by `rmod`) refuses it, at the instance.
+func:g_lib_sealed = int32() never fails { Ratio:r = raw fill::<Ratio>(); pass r.den; };
+func:g_lib_result = int32() never fails { pass (raw rfill::<Ratio>()); };
+func:g_lib_fd = int32() never fails { OwnedFd:f = raw fill::<OwnedFd>(); pass 0i32; };
+
+// AN ENUM WHOSE VARIANT 0 CARRIES EACH KIND OFF THE LIST.
+enum:V_ptr = { A(int64->); B; };
+enum:V_fn = { A(func int64(int64)); B; };
+enum:V_dyn = { A(dyn Sp); B; };
+enum:V_fd = { A(OwnedFd); B; };
+enum:V_err = { A(Error); B; };
+enum:V_seal = { A(Ratio); B; };
+enum:V_hid = { A(Veil); B; };
+enum:V_handle = { A(Handle<int64>); B; };
+enum:V_mutex = { A(Mutex<int64, 1i32>); B; };
+enum:V_notag0 = { A = 1i32; B = 2i32; };
+func:v_ptr = int32() never fails { V_ptr[1]:a = []; pass 0i32; };
+func:v_fn = int32() never fails { V_fn[1]:a = []; pass 0i32; };
+func:v_dyn = int32() never fails { V_dyn[1]:a = []; pass 0i32; };
+func:v_fd = int32() never fails { V_fd[1]:a = []; pass 0i32; };
+func:v_err = int32() never fails { V_err[1]:a = []; pass 0i32; };
+func:v_seal = int32() never fails { V_seal[1]:a = []; pass 0i32; };
+func:v_hid = int32() never fails { V_hid[1]:a = []; pass 0i32; };
+func:v_handle = int32() never fails { V_handle[1]:a = []; pass 0i32; };
+func:v_mutex = int32() never fails { V_mutex[1]:a = []; pass 0i32; };
+func:v_notag0 = int32() never fails { V_notag0[1]:a = []; pass 0i32; };
+// And each of those kinds directly.
+func:d_fn = int32() never fails { (func int64(int64))[1]:a = []; pass 0i32; };
+func:d_err = int32() never fails { Error[1]:a = []; pass 0i32; };
+func:d_handle = int32() never fails { Handle<int64>[1]:a = []; pass 0i32; };
+
+// EVERY POSITION A ZERO CONSTRUCTION TAKES ITS TYPE FROM: a generic struct's field (a generic calling a generic is an instance
+// only the emitter's worklist forms: `tests/backend/rejection/zero_construction_transitive.npk`), a nested `[]` (one report each), an argument, a family impl's method (judged at the
+// instance, from the module the `[]` is written in), a module binding, a struct literal's field, a `Result{}` argument and a
+// generic struct's `Result<T>` field, a `pick`'s `give`, an assignment and a `pass`.
+struct:G<T> = { T[2]:a; int32:k; };
+struct:GR<T> = { Result<T>:r; int32:k; };
+struct:Hs = { Ratio[2]:rs; int32:k; };
+struct:W<T> = { int32:k; };
+impl:<T>:W<T> = { func:mk = T(W<T>->:self) never fails { T[1]:a = []; pass a[0i64]; }; };
+fixed Ratio[2]:GRS = [];
+func:p_genstruct = int32() never fails { G<Ratio>:g = G{ a: [], k: 1i32 }; pass g.k; };
+func:p_nested = int32() never fails { Ratio[1][2]:x = [[], []]; pass x[0i64][0i64].den; };
+func:p_argf = int32(Ratio[2]:a) never fails { pass a[0i64].den; };
+func:p_arg = int32() never fails { pass raw p_argf([]); };
+func:p_genimpl = int32() never fails { W<Ratio>:w = W{ k: 1i32 }; Ratio:r = raw w.mk(); pass r.den; };
+func:p_field = int32() never fails { Hs:h = Hs{ rs: [], k: 1i32 }; pass h.k; };
+func:p_resargf = int32(Result<Ratio>:r) never fails { pass 7i32; };
+func:p_resarg = int32() never fails { pass raw p_resargf(Result{}); };
+func:p_genres = int32() never fails { GR<Ratio>:g = GR{ r: Result{}, k: 1i32 }; pass g.k; };
+func:p_give = int32() never fails { int32:k = 1i32; Ratio[1]:x = pick (k) { (1i32) { give []; }, (*) { give [raw ratio(1i32, 2i32)]; } }; pass x[0i64].den; };
+func:p_assign = int32() never fails { Ratio[1]:x = [raw ratio(1i32, 2i32)]; x = []; pass x[0i64].den; };
+func:p_pass = Ratio[1]() never fails { pass []; };
+
+func:main = int32(cstring[]:_~argv) { exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
+
+// `fuel_end`'s chain, continued (F0..F39 above): one type level each, so `F62[1]` is 65 levels (item 5, the fuel in type levels).
+struct:F40 = { F39:f; };
+struct:F41 = { F40:f; };
+struct:F42 = { F41:f; };
+struct:F43 = { F42:f; };
+struct:F44 = { F43:f; };
+struct:F45 = { F44:f; };
+struct:F46 = { F45:f; };
+struct:F47 = { F46:f; };
+struct:F48 = { F47:f; };
+struct:F49 = { F48:f; };
+struct:F50 = { F49:f; };
+struct:F51 = { F50:f; };
+struct:F52 = { F51:f; };
+struct:F53 = { F52:f; };
+struct:F54 = { F53:f; };
+struct:F55 = { F54:f; };
+struct:F56 = { F55:f; };
+struct:F57 = { F56:f; };
+struct:F58 = { F57:f; };
+struct:F59 = { F58:f; };
+struct:F60 = { F59:f; };
+struct:F61 = { F60:f; };
+struct:F62 = { F61:f; };

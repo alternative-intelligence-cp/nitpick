@@ -1,0 +1,31 @@
+// expect-exit: 61
+// D-379, landing 177d2i's third fix round (W70): A2Z4's (b)/(c) (rulings l.40219 items 2 and 6): `Hold.x` is written `Item`, the MODULE's struct. Zeroed in `Seq`'s
+// default body, it was read under that trait's `Self.Item` (`int64` for `Cw`). A field has no trait: legal, and it runs.
+// A2Z4 (Team)'s cell `st_z_item_legal.npk` (sha256 81344022d93ac038), its text copied whole by W70's `w70_mktests.py`, `mod:` renamed.
+mod:zero_construction_trait_item_legal;
+error:E9;
+struct:Item = { int64:v; };
+struct:Hold = { Item:x; int32:k; };
+struct:Cw = { int32:n; };
+trait:Seq = { assoc:Item; func:z = int64(Self:self) never fails { Hold[1]:a = []; pass (a[0i64].k => int64); }; };
+impl:Cw:Seq = { assoc:Item = int64; };
+func:main = int32(cstring[]:_~argv) { Cw:c = Cw{ n: 1i32 }; int64:v = raw c.z(); exit ((61i64 + v) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

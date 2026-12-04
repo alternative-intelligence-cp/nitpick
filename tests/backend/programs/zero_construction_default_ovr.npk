@@ -1,0 +1,29 @@
+// expect-exit: 61
+// D-379 judges a generic at its instances (item 5), so a zero-building default over `T` (`mk = T[1](...) { pass []; }`) that the only impl overrides builds no zero `T` and is
+// accepted, and it runs (rulings l.44501 item 1: part 4 of DEF-863's fix, not taken, refused it). management_112's cell `p4_ovr`,
+// its text copied whole, `mod:` renamed (landing 177d2i, W73f).
+mod:zero_construction_default_ovr;
+error:E9;
+trait:Zeroer<T> = { func:mk = T[1](Self:self) never fails { pass []; }; };
+struct:S = { int32:x; };
+impl:S:Zeroer<int64> = { func:mk = int64[1](S:self) never fails { pass []; }; };
+func:main = int32(cstring[]:_~argv) { S:s = S{ x: 0i32 }; int64[1]:ps = raw s.mk(); exit ((61i64 + ps[0i64]) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

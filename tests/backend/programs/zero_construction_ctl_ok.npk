@@ -1,0 +1,44 @@
+// expect-exit: 0
+//
+// THE ZERO-CONSTRUCTION FOLDER'S TWO RUNNING CONTROLS (D-379; landing 177d2i; MANAGEMENT/probes/zero-construction-2026-12-01):
+// a sealed `Ratio` made by its own module's constructor (`z_ctl`) and a holder of a sealed `Bag` read in place (`z_mv_ctl`)
+// compile and run as before the rule; each answered 61 in the folder, and both are checked here.
+mod:zero_construction_ctl_ok;
+mod:rmod = {
+    pub struct:Ratio = { sealed int32:num; sealed int32:den; };
+    pub func:ratio = Ratio(int32:n, int32:d) never fails {
+        if (d == 0i32) { pass Ratio{ num: n, den: 1i32 }; }
+        pass Ratio{ num: n, den: d };
+    };
+    pub struct:Bag = { sealed List<int64>:xs; sealed int64:n; };
+    pub func:mkbag = Bag() never fails { List<int64>:l = raw list_init::<int64>(1i64); pass Bag{ xs: move(l), n: 1i64 }; };
+};
+use rmod.*;
+error:E9;
+struct:Hb = { Bag:b; int64:k; };
+func:main = int32(cstring[]:_~argv) {
+    Ratio:r = raw ratio(3i32, 0i32);
+    if ((60i32 + r.den) != 61i32) { exit 1i32; }
+    Hb:h = Hb{ b: raw mkbag(), k: 1i64 };
+    if ((60i64 + h.b.n) != 61i64) { exit 2i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -1,0 +1,34 @@
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 13:13
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 14:35
+// D-379, landing 177d2i's fix round (W65): (a)1 (iii), A2I `h21_free_proj`.
+// a projection from a concrete type in a non-generic function stays unspellable (TYPE-001); were it spelled, `check_zero_construction` refuses a parameter answer outside a generic.
+// Copied by `cat` from A2I's cell `h21_free_proj.npk` (seat A2I, Team; sha256 eaa4c392d7bfbdb4), `mod:` renamed.
+mod:zero_construction_proj_free;
+error:E9;
+trait:Seq = { assoc:Item; func:tag = int32(Self:self) never fails; };
+struct:Cw = { int32:n; };
+impl:Cw:Seq = { assoc:Item = int64->; func:tag = int32(Cw:self) never fails { pass self.n; }; };
+func:fz = Cw.Item[1]() never fails { pass []; };
+func:site = int32() never fails { int64->[1]:a = raw fz(); int64:v = <-a[0i64]; pass 61i32; };
+func:main = int32(cstring[]:_~argv) { exit (raw site()); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

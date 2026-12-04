@@ -1,0 +1,29 @@
+// expect-error: NITPICK-TYPE-118
+// D-379, landing 177d2i's fix round after A2Z5 (W70c): rulings l.40874 item 3: a generic impl's method builds a zero `T[1]`; called on a `Box<int64->>`,
+// its instance is judged, and the plain pointer element refuses (main runs it and reads a null pointer).
+// A2Z5 (Team)'s cell `im_self_p.npk` (sha256 198f961586d9f79a), its text copied whole by W70c's `w70c_mktests.py`, `mod:` renamed.
+mod:zero_construction_impl_instance;
+error:E9;
+// A2Z5 hand cell (gen/hand_impl.py): `im_self_p`.
+struct:Box<T> = { T:v; };
+impl:<T>:Box<T> = { func:zz = T[1](Box<T>:self) never fails { pass []; }; };
+func:main = int32(cstring[]:_~argv) { int64:q = 5i64; Box<int64->>:b = Box{ v: @q }; int64->[1]:ps = raw b.zz(); int64:v = <-ps[0i64]; exit ((61i64 + v) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

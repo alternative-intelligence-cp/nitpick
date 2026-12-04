@@ -1,0 +1,40 @@
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 16:48
+// D-379'S INSTANCE ONLY A GENERIC BODY FORMS (DEF-835, DEF-836; landing 177d2i). `outer<U>` builds no zero itself and is legal where
+// it is written; the instance `fill<Ratio>` is formed by the emitter's worklist, from `fill::<U>` in `outer`'s body, and is refused
+// there, at that site, as TYPE-107's twin (`wild_generic_transitive.npk`) is: `tools/check` reads this file silently. `fill` is
+// written in this module, outside the one that seals `Ratio`, so its `[]` at `T` makes a `Ratio` its module never made.
+// The instances the checker sees: `tests/types/rejection/zero_construction.npk`. HEADER MEASURED on the row's build.
+mod:zero_construction_transitive;
+mod:rmod = {
+    pub struct:Ratio = { sealed int32:num; sealed int32:den; };
+};
+use rmod.*;
+error:E9;
+
+func:fill<T> = T() never fails { T[1]:a = []; pass a[0i64]; };
+func:outer<U> = U() never fails { pass raw fill::<U>(); };
+func:through_a_generic = int32() never fails { Ratio:r = raw outer::<Ratio>(); pass r.den; };
+
+func:main = int32(cstring[]:_~argv) {
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

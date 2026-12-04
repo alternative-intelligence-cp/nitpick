@@ -1,0 +1,41 @@
+// D-379, landing 177d2i's fix round (W65): (a)1 (i) and (iii), legal twin, A2I `g5_S1_3`.
+// the projection at `Item = int64`: accepted.
+// Copied by `cat` from A2I's cell `g5_S1_3.npk` (seat A2I, Team; sha256 a5baa1f8f3e76b9d), `mod:` renamed.
+mod:zero_construction_proj_ok;
+error:E9;
+mod:rmod = {
+    pub struct:Ratio = { sealed int32:num; sealed int32:den; };
+    pub func:ratio = Ratio(int32:n, int32:d) never fails {
+        if (d == 0i32) { pass Ratio{ num: n, den: 1i32 }; }
+        pass Ratio{ num: n, den: d };
+    };
+    pub func:den_of = int32(Ratio:r) never fails { pass r.den; };
+    pub struct:Veil = { hidden int64:v; };
+};
+use rmod.*;
+trait:Seq = { assoc:Item; func:tag = int32(Self:self) never fails; };
+struct:Cw = { int32:n; };
+struct:Os = { int64:a; bool:b; };
+impl:Cw:Seq = { assoc:Item = int64; func:tag = int32(Cw:self) never fails { pass self.n; }; };
+func:zf<T: Seq> = T.Item[1](T:it) never fails { pass []; };
+func:site = int32() never fails { Cw:c = Cw{ n: 1i32 }; int64[1]:a = raw zf::<Cw>(c); pass 61i32 + (a[0i64] =>! int32); };
+func:main = int32(cstring[]:_~argv) { exit (raw site()); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

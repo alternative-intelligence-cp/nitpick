@@ -1,0 +1,32 @@
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 13:87
+// D-379, landing 177d2i's second fix round (W68): the renamed twin of `zero_construction_capture` (`Pr<A, V>`): one type, one answer, however its parameter is spelled.
+// A2Z3 (Team)'s cell `x4b_renamed.npk` (sha256 a6f3bad0ab616857), its text copied whole by W68's `w68_mktests.py`, `mod:` renamed.
+mod:zero_construction_capture_renamed;
+error:E9;
+struct:U = { int64->:p; int32:k; };
+trait:Seq = { assoc:Item; func:tag = int32(Self:self) never fails; };
+struct:Cw = { int32:n; };
+impl:Cw:Seq = { assoc:Item = U; func:tag = int32(Cw:self) never fails { pass self.n; }; };
+struct:Pr<A, V> = { V:y; A:x; };
+func:zf<T: Seq> = Pr<int64, T.Item>[1](T:it) never fails { pass []; };
+func:main = int32(cstring[]:_~argv) { Cw:c = Cw{ n: 1i32 }; Pr<int64, U>[1]:r = raw zf::<Cw>(c); int64:v = <-(r[0i64].y.p); exit ((60i64 + v) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

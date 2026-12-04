@@ -1,0 +1,31 @@
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 11:73
+// C1'S MEMBERSHIP, REACHED (landing 177d2i, W73g; rulings l.44972 item 2): `zero_construction_open_impl_param`'s twin at
+// `int64->`. The open instance `zf::<T>()` inside `impl:<T>:W<T>` is keyed through `zero_oident`, and at the closed
+// instance the zero `X[1]` holds a plain pointer, which is refused. W73g's cell `c1_ptr`, its text copied whole, `mod:`
+// renamed.
+mod:zero_construction_open_impl_param_ptr;
+error:E9;
+struct:W<T> = { int32:k; };
+func:zf<X> = int32() never fails { X[1]:a = []; pass 0i32; };
+impl:<T>:W<T> = { func:go = int32(W<T>->:self) never fails { pass raw zf::<T>(); }; };
+func:main = int32(cstring[]:_~argv) { W<int64->>:w = W{ k: 1i32 }; exit (61i32 + (raw w.go())); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

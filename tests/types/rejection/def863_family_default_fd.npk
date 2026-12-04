@@ -1,0 +1,36 @@
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 17:85
+// ROAD 1B (DEF-863's fix, parts 2 and 3; landing 177d2i, W73f; rulings l.44563 item 2): a FAMILY impl
+// (`impl:<U>:Box<U>:Zeroer<OwnedFd>`) inherits a default that builds `T[1]` from `[]`, `T` the trait's parameter. The
+// method's instance is formed and judged closed, and the walk meets `T`, which nothing binds in the inherited body
+// (DEF-864's root): the judge refuses it, closed (it is "a type parameter nothing here binds"), and an argument never
+// lifts it (DEF-863). Before the fix the PARAM was lifted to LEGAL and the emitter refused the program (TYPE-001,
+// EMIT-002), as main does.
+// DEF-864'S CONDITION, WIDENED (rulings l.44563 item 2): its fix binds the trait's parameters at a family impl's inherited
+// default too, and this file then moves to the bound type's verdict (`OwnedFd`: "whose vacant value is -1, not zero").
+// management_112's cell `g9_1e` (G9's read), its text copied whole, `mod:` renamed. HEADER MEASURED on W73f's TIPab, by `tools/check`, the suite's judge.
+mod:def863_family_default_fd;
+error:E9;
+trait:Zeroer<T> = { func:mk = int64(Self:self) never fails { T[1]:a = []; pass 7i64; }; };
+struct:Box<U> = { U:v; };
+impl:<U>:Box<U>:Zeroer<OwnedFd> = {};
+func:main = int32(cstring[]:_~argv) { Box<int32>:b = Box{ v: 0i32 }; int64:k = raw b.mk(); exit ((54i64 + k) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

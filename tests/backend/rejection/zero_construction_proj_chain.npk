@@ -1,0 +1,33 @@
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 12:63
+// D-379, landing 177d2i's fix round (W65): (a)1 (i), A2I `h7_assoc_chain`.
+// a generic calling a generic at `T`; the inner instance is formed by the emitter's worklist and refused there (`tools/check` reads this file silently, as `zero_construction_transitive.npk`).
+// Copied by `cat` from A2I's cell `h7_assoc_chain.npk` (seat A2I, Team; sha256 d588a1a760792918), `mod:` renamed.
+mod:zero_construction_proj_chain;
+error:E9;
+trait:Seq = { assoc:Item; func:tag = int32(Self:self) never fails; };
+struct:Cw = { int32:n; };
+impl:Cw:Seq = { assoc:Item = int64->; func:tag = int32(Cw:self) never fails { pass self.n; }; };
+func:zf<T: Seq> = T.Item[1](T:it) never fails { pass []; };
+func:outer<T: Seq> = T.Item[1](T:it) never fails { pass raw zf::<T>(it); };
+func:site = int32() never fails { Cw:c = Cw{ n: 1i32 }; int64->[1]:a = raw outer::<Cw>(c); pass 61i32; };
+func:main = int32(cstring[]:_~argv) { exit (raw site()); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

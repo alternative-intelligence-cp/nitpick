@@ -1,0 +1,26 @@
+// expect-exit: 61
+// D-379, landing 177d2i's third fix round (W70): A2Z4's (a)1, the twin: a `wild` array's elements are wild, so `S[1]:a = []` is legal: accepted, and it runs.
+// A2Z4 (Team)'s cell `wr_arr.npk` (sha256 e3f44a56545eab18), its text copied whole by W70's `w70_mktests.py`, `mod:` renamed.
+mod:zero_construction_wild_array;
+error:E9;
+struct:S = { wild int64->[2]:r; int32:k; };
+func:main = int32(cstring[]:_~argv) { S[1]:a = []; exit ((61i64 + (a[0i64].k => int64)) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

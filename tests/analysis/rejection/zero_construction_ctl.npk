@@ -1,0 +1,41 @@
+// expect-error: NITPICK-ASSIGN-001
+// expect-error-at: 19:51
+// expect-error: NITPICK-MOVE-001
+// expect-error-at: 20:97
+//
+// THE ZERO-CONSTRUCTION FOLDER'S CONTROLS THAT AN ANALYSIS REFUSES BY ITS OWN CODE (D-379; landing 177d2i;
+// MANAGEMENT/probes/zero-construction-2026-12-01): a sealed type's binding read before it is written (`z_decl`,
+// ASSIGN-001) and a field read after it is moved out (`z_mv`, MOVE-001) are refused as before the rule, and no
+// NITPICK-TYPE-118 joins them. HEADER MEASURED on the row's build. The type checker's: `tests/types/rejection/zero_construction_ctl.npk`.
+mod:zero_construction_ctl;
+mod:rmod = {
+    pub struct:Ratio = { sealed int32:num; sealed int32:den; };
+    pub struct:Bag = { sealed List<int64>:xs; sealed int64:n; };
+    pub func:mkbag = Bag() never fails { List<int64>:l = raw list_init::<int64>(1i64); pass Bag{ xs: move(l), n: 1i64 }; };
+};
+use rmod.*;
+error:E9;
+struct:Hb = { Bag:b; int64:k; };
+func:z_decl = int32() never fails { Ratio:r; pass r.den; };
+func:z_mv = int64() never fails { Hb:h = Hb{ b: raw mkbag(), k: 1i64 }; Bag:x = move(h.b); pass h.b.n; };
+
+func:main = int32(cstring[]:_~argv) { exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

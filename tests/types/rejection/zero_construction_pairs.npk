@@ -1,0 +1,41 @@
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 21:47
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 21:47
+// D-379, landing 177d2i's fix round (W65): (c), A2I `h24_two_constr_one_inst`.
+// two constructions, one illegal instance: one TYPE-118 per pair, both at the instance, each naming its construction.
+// Copied by `cat` from A2I's cell `h24_two_constr_one_inst.npk` (seat A2I, Team; sha256 58ec3a2702fcdf87), `mod:` renamed.
+mod:zero_construction_pairs;
+error:E9;
+mod:rmod = {
+    pub struct:Ratio = { sealed int32:num; sealed int32:den; };
+    pub func:ratio = Ratio(int32:n, int32:d) never fails {
+        if (d == 0i32) { pass Ratio{ num: n, den: 1i32 }; }
+        pass Ratio{ num: n, den: d };
+    };
+    pub func:den_of = int32(Ratio:r) never fails { pass r.den; };
+    pub struct:Veil = { hidden int64:v; };
+};
+use rmod.*;
+func:zf2<T> = int32() never fails { T[1]:a = []; T[1]:b = []; pass 7i32; };
+func:site = int32() never fails { pass raw zf2::<OwnedFd>(); };
+func:main = int32(cstring[]:_~argv) { exit (raw site()); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

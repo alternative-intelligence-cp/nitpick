@@ -2872,9 +2872,13 @@ func:type_result_literal = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fai
             discard(raw te_mismatch(e, n.span, want, vt));
         }
     }
-    pass (raw tt_result(e.types, want,
-                        raw type_size(e.types, want),
-                        raw type_align(e.types, want)));
+    int32:rt = raw tt_result(e.types, want, raw type_size(e.types, want), raw type_align(e.types, want));
+    // `Result{}` LEAVES BOTH FIELDS OUT, so it is OK carrying `T`'s zero: a zero construction (D-379). `Result{err: e}` is
+    // not one: its value half is neither read nor dropped on any road, and a zero `e` traps where it is taken.
+    if ((raw expr_is_none(vid)) && (raw expr_is_none(raw expr_rhs(n)))) {
+        drop check_zero_construction(e, rt, leaves && (raw fn_ret_wild(e)), "`Result{}` builds a `", n.span);
+    }
+    pass rt;
 };
 
 // An identifier naming a function, typed where it is not the callee of the call being typed (DEF-372).
@@ -4190,6 +4194,31 @@ pub func:type_give_operand = NIL(ExprTyper->:e, StmtNode:s) never fails {
     pass NIL;
 };
 
+// D-379 AT A ZERO CONSTRUCTION (DEF-835, DEF-836; landing 177d2i): `t` is the type whose all-zero bytes the construction
+// makes -- `[]`'s fixed array, `Result{}`'s `Result<T>` -- and `wq` the slot's own qualifier. A type parameter on a road
+// that matters marks this generic, and each instance answers (`zero_instance`), judged from this module. A construction
+// no function holds has no instance to wait for: it answers here, refused.
+pub func:check_zero_construction = NIL(ExprTyper->:e, int32:t, bool:wq, string:head, Span:at) never fails {
+    if (t == 0i32) { pass NIL; }
+    TypeResolver:r = raw etyper_resolver(e);
+    ZeroWhy:w = ZeroWhy{ reason: 0i32, ty: 0i32, field: 0i32, quals: 0i32, dep: 0i32, low: 64i32, hneed: 0i32, hexact: 0i32, hok: 0i32 };
+    List<int32>:steps = raw list_init::<int32>(8i64);
+    int32:v = raw zero_judge(@r, t, e.scope, raw ZL_D379(), wq, raw generic_scope_none(), NIL, @w, @steps, 2i32, e.fn_decl);
+    if (v == (raw ZV_LEGAL())) { pass NIL; }
+    if (v == (raw ZV_PARAM())) {
+        // ONLY A GENERIC HAS AN INSTANCE TO ANSWER (A2I's (a)1, its third face): in a function with no parameters of its
+        // own or its impl's, nothing judges it later, so it is refused here.
+        if ((e.fn_decl != 0i32) && ((e.generics.params_count + e.enclosing.params_count) > 0i32)) {
+            drop ast_or_decl_flags(e.ast, DeclId{ index: e.fn_decl }, raw DECL_ZERO_T());
+            drop symtab_note_zero_home(e.tab, e.fn_decl, e.scope, t, at.line, at.col, at.file);   // judged from here, at its own type, at each instance
+            pass NIL;
+        }
+        w.reason = raw ZR_KIND();
+    }
+    drop zero_report(@r, head, t, @w, @steps, at);
+    pass NIL;
+};
+
 // `[1i32, 2i32, 3i32]` — ONE ELEMENT TYPE, AND A COUNT (D-129, 0.6.7).
 //
 // THE EXPECTED TYPE IS THE AUTHORITY WHEN THERE IS ONE, because the declaration is
@@ -4215,7 +4244,10 @@ func:type_array_literal = int32(ExprTyper->:e, ExprNode:n) never fails {
             // NON-empty literal still has to match the length exactly: partial
             // initialisation stays unspellable, deliberately, because "the
             // first three, then zeros" is a meaning the reader must guess.
-            if (cnt == 0i32) { pass want; }
+            if (cnt == 0i32) {
+                drop check_zero_construction(e, want, e.null_ctx == 1i32, "`[]` builds a `", n.span);   // D-379
+                pass want;
+            }
             if ((raw type_array_count(e.types, want)) != cnt) {
                 string:c1 = string_concat("this array literal has ",
                                 int_to_string(cnt => int64));

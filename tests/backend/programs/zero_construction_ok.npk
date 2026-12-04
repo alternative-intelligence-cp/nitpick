@@ -1,0 +1,117 @@
+// expect-exit: 0
+//
+// THE LEGAL TWINS OF D-379's REFUSALS (DEF-835, DEF-836; landing 177d2i; the refusals are
+// `tests/types/rejection/zero_construction.npk`): each road the zero-construction folder found
+// (MANAGEMENT/probes/zero-construction-2026-12-01) spelled as the rule allows -- a literal with every element,
+// a `T?` or `T->?` element, the declaring module's own constructor, or an enum whose tag-0 variant is on the list, and the
+// sealing module's own zero constructions --
+// compiles and runs, and so does a zero of each kind D-379's list names. Each check that fails exits with its
+// own number; descriptor 0 must still be open at the end (an `OwnedFd?`'s zero is absent, and closes nothing).
+mod:zero_construction_ok;
+
+mod:rmod = {
+    pub struct:Ratio = { sealed int32:num; sealed int32:den; };
+    pub func:ratio = Ratio(int32:n, int32:d) never fails {
+        if (d == 0i32) { pass Ratio{ num: n, den: 1i32 }; }
+        pass Ratio{ num: n, den: d };
+    };
+    // INSIDE the module that seals `Ratio`, its zero is the module's own to make (D-379: judged from where it is written):
+    // a plain `[]` and `Result{}`, and a family impl's method whose `[]` at `T` the instance at `Ratio` reaches.
+    pub func:zr = int32() never fails { int32:k = 1i32; if (k == 1i32) { Ratio[1]:a = []; pass a[0i64].den; } pass 5i32; };
+    pub func:zres = int32() never fails { Result<Ratio>:r = Result{}; pass 3i32; };
+    pub struct:W<T> = { int32:k; };
+    impl:<T>:W<T> = { func:mk = T(W<T>->:self) never fails { T[1]:a = []; pass a[0i64]; }; };
+};
+use rmod.*;
+// A library's generic at the library's OWN sealed type: the module that judges is the one the `[]` is written in.
+mod:zlib = {
+    pub struct:Tok = { sealed int64:t; };
+    pub func:tok_t = int64(Tok:k) never fails { pass k.t; };
+    pub func:fill<T> = T() never fails { T[1]:a = []; pass a[0i64]; };
+};
+use zlib.*;
+
+error:E9;
+struct:Hd = { Ratio:r; int32:k; };
+struct:Hq = { int64->?:p; int64:k; };
+enum:Box0 = { Empty; Has(Ratio); };
+enum:Bq = { Eq; Hq(int64->); };
+func:zz<T> = T() never fails { T[1]:a = []; pass a[0i64]; };
+func:fd_open = bool(int64:n) never fails {
+    Result<int64>:r = sys(72i64, n, 1i64, 0i64);   // fcntl(n, F_GETFD)
+    pass !(r.is_error);
+};
+func:fds = int32() never fails { OwnedFd?[2]:fs = []; pass 7i32; };
+
+func:main = int32(cstring[]:_~argv) {
+    int64:x = 41i64;
+    // the folder's roads, legal
+    Ratio[1]:rs = [raw ratio(3i32, 0i32)];
+    if (rs[0i64].den != 1i32) { exit 1i32; }
+    Hd[1]:hs = [Hd{ r: raw ratio(3i32, 0i32), k: 1i32 }];
+    if (hs[0i64].r.den != 1i32) { exit 2i32; }
+    if ((raw zz::<int64>()) != 0i64) { exit 3i32; }
+    Result<Ratio>:rr = Result{value: raw ratio(3i32, 0i32)};
+    Ratio:r1 = move(rr) ?! E9;
+    if (r1.den != 1i32) { exit 4i32; }
+    Box0[1]:bs = [];
+    int32:t = 9i32;
+    pick (bs[0i64]) { (Box0.Empty) { t = 70i32; }, (Box0.Has(r)) { t = 60i32 + r.den; } }
+    if (t != 70i32) { exit 5i32; }
+    int64->?[1]:ps = [];
+    int64->:q = ps[0i64] ?? @x;
+    if ((<-q) != 41i64) { exit 6i32; }
+    Hq[1]:hqs = [];
+    int64->:q2 = hqs[0i64].p ?? @x;
+    if ((<-q2) != 41i64) { exit 7i32; }
+    Result<int64->>:rp = Result{value: @x};
+    int64->:q3 = move(rp) ?! E9;
+    if ((<-q3) != 41i64) { exit 8i32; }
+    Bq[1]:bqs = [];
+    int64:u = 9i64;
+    pick (bqs[0i64]) { (Bq.Eq) { u = 70i64; }, (Bq.Hq(p)) { u = <-p; } }
+    if (u != 70i64) { exit 9i32; }
+    Hd->?[1]:hps = [];
+    Hd->:hq = hps[0i64] ?? @hs[0i64];
+    if (hq.k != 1i32) { exit 10i32; }
+    if ((raw fds()) != 7i32) { exit 11i32; }
+    if ((raw tok_t(raw fill::<Tok>())) != 0i64) { exit 12i32; }
+    // a zero of each kind D-379's list names beyond the scalars (`zero_scalars.npk`)
+    wild int64->[2]:ws = [];
+    if (ws[0i64] != NULL) { exit 13i32; }
+    fd[2]:pfd = [];
+    string[2]:ss = [];
+    if (ss[1i64].len != 0i64) { exit 14i32; }
+    List<int64>[1]:ls = [];
+    if (ls[0i64].count != 0i64) { exit 15i32; }
+    int64[][1]:vs = [];
+    if (vs[0i64].len != 0i64) { exit 16i32; }
+    buffer[1]:bf = [];
+    if (bf[0i64].len != 0i64) { exit 17i32; }
+    if (!(raw fd_open(0i64))) { exit 18i32; }
+    if (((raw zr()) + (raw zres())) != 3i32) { exit 19i32; }
+    W<Ratio>:wr = W{ k: 1i32 };
+    Ratio:rw = raw wr.mk();
+    if (rw.den != 0i32) { exit 20i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (TbbErr)            { exit 84i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

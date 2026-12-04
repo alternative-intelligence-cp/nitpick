@@ -1,0 +1,29 @@
+// expect-error: NITPICK-TYPE-118
+// D-379, landing 177d2i's fix round after A2Z5 (W70c): A2Z5's (a) (rulings l.40792): a `wild T` function's whole `Result`, bound into a plain
+// `Result<int64->>`, loses wild provenance in the typer (DEF-850), so the walk passes no `wild` into the function's own
+// `Result{}` payload: `rf`'s `return Result{}` refuses. (Passing it, Z7 accepted this, and the one read faulted.)
+// A2Z5 (Team)'s cell `fr2_bind_plain_z.npk` (sha256 fe10ac6f44730f9a), its text copied whole by W70c's `w70c_mktests.py`, `mod:` renamed.
+mod:zero_construction_wild_fn_result;
+error:E9;
+// A2Z5 hand cell (gen/hand_fr2.py): fix 2 road `fr2_bind_plain_z`.
+func:rf = wild int64->() { return Result{}; };
+func:main = int32(cstring[]:_~argv) { Result<int64->>:r = rf(); if (r.is_error) { exit 60i32; } int64->:p = r.value; int64:v = <-p; exit ((61i64 + v) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

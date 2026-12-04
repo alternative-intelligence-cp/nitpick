@@ -1,0 +1,30 @@
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 11:55
+// D-379, landing 177d2i's second fix round (W68): A2Z3's c1 (rulings l.39671 item 5): a library generic's `[]` at a client's sealed type, refused at the client's call.
+// The message names the construction as `file:L:C`, the fixture's path; the runners match codes and positions, not text.
+// A2I (Team)'s cell `h3_lib_client_own.npk` (sha256 b9c6f10f4cc2f5e3), its text copied whole by W68's `w68_mktests.py`, `mod:` renamed, its `use` re-pointed at the fixture beside it.
+mod:zero_construction_lib_client;
+error:E9;
+use "./zero_construction_lib_fill.npk".*;
+struct:Cs = { sealed int32:num; sealed int32:den; };
+func:cs_den = int32(Cs:c) never fails { pass c.den; };
+func:main = int32(cstring[]:_~argv) { Cs:c = raw fillf::<Cs>(); exit (60i32 + raw cs_den(c)); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

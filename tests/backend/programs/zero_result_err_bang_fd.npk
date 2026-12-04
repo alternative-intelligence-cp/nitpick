@@ -1,0 +1,37 @@
+// expect-exit: 81
+//
+// `?!` ON `Result{err: E1}` RAISES E1 AND NEVER TOUCHES THE VALUE HALF (D-379; landing 177d2i; `zero_result_err_ok.npk`
+// has the other roads): with `T` holding an `OwnedFd`, whose zero would be descriptor 0, the failsafe's `E1` arm runs
+// and finds descriptor 0 still open (81; a closed one is 80).
+mod:zero_result_err_bang_fd;
+error:E1;
+error:E9;
+struct:Fh = { OwnedFd:f; int64:k; };
+struct:Ph = { int64->:p; int64:k; };
+func:fd_open = bool(int64:n) never fails {
+    Result<int64>:r = sys(72i64, n, 1i64, 0i64);   // fcntl(n, F_GETFD)
+    pass !(r.is_error);
+};
+func:run = int32() { Result<Fh>:r = Result{err: E1}; Fh:x = move(r) ?! E1; pass 60i32 + (x.k =>! int32); };
+func:main = int32(cstring[]:_~argv) { exit (run() ?! E9); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E1)                { if (raw fd_open(0i64)) { exit 81i32; } exit 80i32; },
+        (E9)                { exit 9i32; },
+        (TbbErr)            { exit 84i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -1,0 +1,42 @@
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 20:78
+// D-379, landing 177d2i's fix round (W65): (a)1 (ii), A2I `h26_default_item_fd`.
+// a trait's default body calls `zd::<Item>()`: a projection argument nothing resolves is judged as `Self` is, refused closed.
+// Copied by `cat` from A2I's cell `h26_default_item_fd.npk` (seat A2I, Team; sha256 f1441bf70dc2c1bc), `mod:` renamed.
+mod:zero_construction_proj_default;
+error:E9;
+mod:rmod = {
+    pub struct:Ratio = { sealed int32:num; sealed int32:den; };
+    pub func:ratio = Ratio(int32:n, int32:d) never fails {
+        if (d == 0i32) { pass Ratio{ num: n, den: 1i32 }; }
+        pass Ratio{ num: n, den: d };
+    };
+    pub func:den_of = int32(Ratio:r) never fails { pass r.den; };
+    pub struct:Veil = { hidden int64:v; };
+};
+use rmod.*;
+func:zd<T> = int32() never fails { T[1]:a = []; pass 7i32; };
+struct:Cw = { int32:n; };
+trait:Seq = { assoc:Item; func:z = int32(Self:self) never fails { pass raw zd::<Item>(); }; };
+impl:Cw:Seq = { assoc:Item = OwnedFd; };
+func:site = int32() never fails { Cw:c = Cw{ n: 1i32 }; pass raw c.z(); };
+func:main = int32(cstring[]:_~argv) { exit (raw site()); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

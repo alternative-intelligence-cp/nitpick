@@ -1,0 +1,52 @@
+// expect-exit: 0
+//
+// THE SCALARS ON D-379's LIST, EACH AGAINST ITS DECISION (landing 177d2i): a zero construction of each is a value of it.
+// `tbb8/32/64` are zero, not ERR (ERR is the most-negative, D-008); `tfp32/64` are 0.0 (D-195); `trit`, `tryte`, `nit`
+// and `nyte` are 0 (D-197); `char8/16/32` are U+0000. `frac`'s all-zero is ERR, its denominator 0 (D-198): a value of
+// the type, rendered "ERR" and sticky as the canonical ERR (`5/0`) is -- so a zero-filled `frac` is an ERR, not 0.
+mod:zero_scalars;
+error:E9;
+
+func:main = int32(cstring[]:_~argv) {
+    tbb8[1]:a8 = []; tbb32[1]:a32 = []; tbb64[1]:a64 = [];
+    if (is_err(a8[0i64]) || is_err(a32[0i64]) || is_err(a64[0i64])) { exit 1i32; }
+    if (!((a8[0i64] == 0tbb8) && (a32[0i64] == 0tbb32) && (a64[0i64] == 0tbb64))) { exit 2i32; }
+    tfp32[1]:t32 = []; tfp64[1]:t64 = [];
+    if (is_err(t32[0i64]) || is_err(t64[0i64])) { exit 3i32; }
+    if (!((t32[0i64] == 0.0tfp32) && (t64[0i64] == 0.0tfp64))) { exit 4i32; }
+    trit[1]:ta = []; tryte[1]:tb = []; nit[1]:tc = []; nyte[1]:td = [];
+    trit:za = 0; tryte:zb = 0; nit:zc = 0; nyte:zd = 0;
+    if (is_err(ta[0i64]) || is_err(tb[0i64]) || is_err(tc[0i64]) || is_err(td[0i64])) { exit 5i32; }
+    if (!((ta[0i64] == za) && (tb[0i64] == zb) && (tc[0i64] == zc) && (td[0i64] == zd))) { exit 6i32; }
+    char8[1]:c8 = []; char16[1]:c16 = []; char32[1]:c32 = [];
+    if (!((c8[0i64] == 0char8) && (c16[0i64] == 0char16) && (c32[0i64] == 0char32))) { exit 7i32; }
+    frac32[1]:fr = [];
+    frac32:z = 0i32 => frac32;
+    frac32:canon = (5i32 => frac32) / z;
+    frac32:sum = fr[0i64] + (1i32 => frac32);
+    if (!(is_err(fr[0i64]) && is_err(canon) && is_err(sum) && !is_err(z))) { exit 8i32; }
+    string:sz = `&{fr[0i64]}`;
+    string:sc = `&{canon}`;
+    if (!(sz.eq(sc) ?! E9)) { exit 9i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (TbbErr)            { exit 84i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
