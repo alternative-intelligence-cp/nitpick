@@ -619,7 +619,8 @@ UNTESTED_CODES = {
     "NITPICK-RESOLVE-009": "internal -- a node kind the resolver has no case for",
     "NITPICK-TYPE-011":    "internal -- a node kind the type checker has no case for",
     # "NITPICK-EMIT-002" IS OFF THIS LIST WHILE DEF-864 IS OPEN (landing 177d2i, rulings l.44563 item 1): its road-1A
-    # tests (`tests/backend/rejection/def864_default_*.npk`) assert it on purpose, as the pin of a known compiler defect.
+    # tests (`tests/backend/rejection/def864_default_*.npk`) assert it on purpose, as the pin of a known compiler defect,
+    # and `PINNED_INTERNAL_CODES` below names them, so no other test may (rulings l.45161 item 5).
     # DEF-864's fix moves them to TYPE-118 and puts EMIT-002 back here as INTERNAL, in the same landing, as DEF-150's c2
     # grew this list by a design that closed the route.
 
@@ -661,6 +662,26 @@ UNTESTED_CODES = {
     # state-machine codes WILDX-001/002 that the DEFAULT build enforces are both
     # in analysis/rejection/wildx_rules.npk. The "build-mode" excuse that stood
     # here from 0.10.5 retired with the suite.
+}
+
+# A CODE THAT ONLY NAMED PINS MAY ASSERT (landing 177d2i; rulings l.44563 item 1, l.45161 item 5). An INTERNAL code
+# asserted by a test is a test asserting that the compiler is broken. While DEF-864 is open, EMIT-002 is that on
+# purpose in road 1A's four pins, and nowhere else: `check_codes_tested` fails any other test that asserts it
+# (`expect-error`, `expect-note` or `raw EMIT_INTERNAL()`), a listed pin that is gone or no longer asserts it, and the
+# code standing on `UNTESTED_CODES` beside this list. DEF-864's fix moves the four to TYPE-118, takes the entry off
+# this list and puts EMIT-002 back on `UNTESTED_CODES` as INTERNAL, in the same landing. Like that list, this one
+# shrinks and never grows.
+PINNED_INTERNAL_CODES = {
+    "NITPICK-EMIT-002": {
+        "tests/backend/rejection/def864_default_body_fd.npk":
+            "DEF-864, road 1A: an inherited default names the trait's parameter in its body, at `OwnedFd`",
+        "tests/backend/rejection/def864_default_gcall_fd.npk":
+            "DEF-864, road 1A: an inherited default names it only as a generic call's type argument, at `OwnedFd`",
+        "tests/backend/rejection/def864_default_gcall_ptr.npk":
+            "DEF-864, road 1A: an inherited default names it only as a generic call's type argument, at `int64->`",
+        "tests/backend/rejection/def864_default_sig_ptr.npk":
+            "DEF-864, road 1A: an inherited default names it in its signature and its body, at `int64->`",
+    },
 }
 
 
@@ -2019,16 +2040,37 @@ def check_codes_tested():
     # unit tests, which check in-process -- by naming the constant.
     names = set(codes.values())
     asserted = set()
+    asserted_by = {}   # a pinned code -> the test files asserting it, by path from ROOT
     for p in glob.glob(os.path.join(ROOT, "tests", "**", "*.npk"), recursive=True):
         with open(p, encoding="utf-8") as fh:
             text = fh.read()
-        asserted.update(re.findall(r"expect-error:\s*([A-Z0-9\-]+)", text))
-        asserted.update(re.findall(r"expect-note:\s*([A-Z0-9\-]+)", text))
+        here = set(re.findall(r"expect-error:\s*([A-Z0-9\-]+)", text))
+        here.update(re.findall(r"expect-note:\s*([A-Z0-9\-]+)", text))
         for name in re.findall(r"raw ([A-Z][A-Z0-9_]+)\(\)", text):
             if name in names:
-                asserted.update(c for c, n in codes.items() if n == name)
+                here.update(c for c, n in codes.items() if n == name)
+        asserted.update(here)
+        for code in PINNED_INTERNAL_CODES:
+            if code in here:
+                asserted_by.setdefault(code, set()).add(os.path.relpath(p, ROOT).replace(os.sep, "/"))
 
     fails = []
+    for code, pins in sorted(PINNED_INTERNAL_CODES.items()):
+        for rel in sorted(asserted_by.get(code, set()) - set(pins)):
+            fails.append("%s asserts %s, which only the named pins of PINNED_INTERNAL_CODES may "
+                         "assert -- an internal code asserted elsewhere is a test asserting that "
+                         "the compiler is broken" % (rel, code))
+        for rel in sorted(pins):
+            if not os.path.exists(os.path.join(ROOT, rel)):
+                fails.append("%s is pinned for %s and no longer exists" % (rel, code))
+            elif rel not in asserted_by.get(code, set()):
+                fails.append("%s is pinned for %s and no longer asserts it -- a pin that "
+                             "outlives its assertion stops being read" % (rel, code))
+        if code in UNTESTED_CODES:
+            fails.append("%s is on UNTESTED_CODES and PINNED_INTERNAL_CODES at once -- its "
+                         "pins' landing takes it off one list as it goes back on the other" % code)
+        if code not in codes:
+            fails.append("%s is on PINNED_INTERNAL_CODES and no longer exists" % code)
     for code in sorted(codes):
         if code not in asserted and code not in UNTESTED_CODES:
             fails.append("%s (%s) is emitted by the compiler and asserted by no test"

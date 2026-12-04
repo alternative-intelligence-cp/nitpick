@@ -1,0 +1,37 @@
+// DEF-863'S FIX, THE ASSOCIATED-TYPE DEFAULT, SHADOWED, THE LEGAL TWIN (landing 177d2i, W73h; rulings l.45526 item 3):
+// `def863_assoc_default_shadow_fd`'s text with the module struct `U` holding an `int64`, whose zero is a value. The
+// default resolves at the trait's home to the module's `U`, and `zf::<Cw>`'s zero is legal: accepted on P2, TIPf and
+// TIPh (exit 61).
+// THE PLANT: with `assoc_binding`'s `generic_scope_none()` put back to `own_window(r, trait_decl)`, the default reads
+// the trait's parameter, unbound at the instance, and this file is refused, TYPE-118 at 18:91 (`ZR_UNBOUND`). It is
+// the pin its rejection twin can't be, since the plant moves only that file's message.
+// W73h's cell: `g9_2j`'s text with `struct:U = { OwnedFd:f; };` written `struct:U = { int64:f; };`, `mod:` renamed.
+mod:def863_assoc_default_shadow_plain;
+error:E9;
+struct:Wrap<Z> = { Z:z; };
+struct:U = { int64:f; };
+trait:Seq<U> = { assoc:Item = Wrap<U>; func:tag = int32(Self:self) never fails; };
+struct:Cw = { int32:n; };
+impl:Cw:Seq<int64> = { func:tag = int32(Cw:self) never fails { pass self.n; }; };
+func:zf<T: Seq<int64>> = T.Item[1](T:it) never fails { pass []; };
+func:take = int64(Wrap<U>:w) never fails { pass 3i64; };
+func:main = int32(cstring[]:_~argv) { Cw:c = Cw{ n: 1i32 }; int64:k = 3i64; discard(raw zf::<Cw>(c)); exit ((58i64 + k) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

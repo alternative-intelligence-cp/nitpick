@@ -1,0 +1,41 @@
+// expect-error: NITPICK-TYPE-118
+// expect-error-at: 22:91
+// DEF-863'S FIX, THE ASSOCIATED-TYPE DEFAULT, SHADOWED (landing 177d2i, W73h; rulings l.45444 item 7, l.45526 item 3):
+// the trait's parameter `U` shares its name with a module struct `U` that holds an `OwnedFd`. The default
+// `assoc:Item = Wrap<U>;` resolves at the trait's home, with none of the trait's own parameters, so its `U` is the
+// module's struct, and at `zf::<Cw>` the zero `T.Item[1]` holds an `OwnedFd` at `[0].z.f`: refused. P2 and TIPf build
+// that zero and run (exit 61): DEF-835's face on main.
+// THE PLANT (l.45526 item 3) LEAVES THIS FILE GREEN: with `assoc_binding`'s window put back, it is still TYPE-118 at
+// 22:91, by `ZR_UNBOUND` ("a `U`, a type parameter nothing here binds") and not by the `OwnedFd`, and the harness
+// pins no message text. Its legal twin, `tests/accept/def863_assoc_default_shadow_plain.npk`, is this fix's pin.
+// management_112's cell `g9_2j` (G9's read; `/tmp/claude-1000/m113_g9dv/g92/g9_2j.npk`, `af3fd9d506cda4fe`), its text
+// copied whole, `mod:` renamed. HEADER MEASURED on W73h's TIPh, by `tools/check`, the suite's judge.
+mod:def863_assoc_default_shadow_fd;
+error:E9;
+struct:Wrap<Z> = { Z:z; };
+struct:U = { OwnedFd:f; };
+trait:Seq<U> = { assoc:Item = Wrap<U>; func:tag = int32(Self:self) never fails; };
+struct:Cw = { int32:n; };
+impl:Cw:Seq<int64> = { func:tag = int32(Cw:self) never fails { pass self.n; }; };
+func:zf<T: Seq<int64>> = T.Item[1](T:it) never fails { pass []; };
+func:take = int64(Wrap<U>:w) never fails { pass 3i64; };
+func:main = int32(cstring[]:_~argv) { Cw:c = Cw{ n: 1i32 }; int64:k = 3i64; discard(raw zf::<Cw>(c)); exit ((58i64 + k) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

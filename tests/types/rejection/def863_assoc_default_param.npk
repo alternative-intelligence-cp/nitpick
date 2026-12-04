@@ -1,0 +1,39 @@
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 16:36
+// DEF-863'S FIX, THE ASSOCIATED-TYPE DEFAULT (landing 177d2i, W73h; rulings l.45444 item 7, l.45526 item 3): a trait's
+// default associated type names the trait's own parameter (`assoc:Item = Wrap<U>;` in `trait:Seq<U>`). It resolves at the
+// trait's home, with none of the trait's own parameters (`assoc_binding`, D-379 item 6), where nothing declares `U`, so
+// it is TYPE-001 there, as P2 answers. Before the fix it read in the trait's generic window, where `U` is the parameter
+// and nothing binds it at the instance `zf::<Cw>`: TIPf accepted the file and `llc` refused its `.ll` (the type
+// `Wrap<U>` undefined).
+// THE PLANT (l.45526 item 3): with `assoc_binding`'s `generic_scope_none()` put back to `own_window(r, trait_decl)` in a
+// scratch build, this file gives TYPE-118 at 20:75 instead (the walk's closed direction at an unbound `U`), so it fails.
+// management_112's cell `g9_2d` (G9's read; `/tmp/claude-1000/m113_g9dv/g92/g9_2d.npk`, `fe60dfa7194cf839`), its text
+// copied whole, `mod:` renamed. HEADER MEASURED on W73h's TIPh, by `tools/check`, the suite's judge.
+mod:def863_assoc_default_param;
+error:E9;
+struct:Wrap<Z> = { Z:z; };
+trait:Seq<U> = { assoc:Item = Wrap<U>; func:tag = int32(Self:self) never fails; };
+struct:Cw = { int32:n; };
+impl:Cw:Seq<OwnedFd> = { func:tag = int32(Cw:self) never fails { pass self.n; }; };
+func:zf<T: Seq<OwnedFd>> = T.Item[1](T:it) never fails { pass []; };
+func:main = int32(cstring[]:_~argv) { Cw:c = Cw{ n: 1i32 }; discard(raw zf::<Cw>(c)); exit 61i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

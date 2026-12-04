@@ -2,12 +2,12 @@
 // expect-error-at: 18:62
 // expect-error: NITPICK-EMIT-002
 // expect-error-at: 18:62
-// ROAD 1A, PINNED ON PURPOSE (DEF-864; landing 177d2i, W73f; rulings l.44501 item 1, l.44563 item 1): this file asserts a
-// known compiler defect. A concrete impl of a generic trait inherits a default that names the trait's parameter in its body (`T[1]:a = [];`),
-// at `OwnedFd`. The emitter cannot lower it, on main and on 177d2i alike, and that refusal is what keeps a zero of that type
-// from being built. The frontend accepts the file (`tools/check` is silent), and D-379 never sees it: an inherited default
-// at a concrete impl forms no instance (D-379 item 5's limit). EMIT-002 is off `UNTESTED_CODES` while DEF-864 is open,
-// for these files alone.
+// ROAD 1A, PINNED ON PURPOSE (DEF-864; landing 177d2i, W73f; rulings l.44501 item 1, l.44563 item 1): this file asserts a known compiler
+// defect. A concrete impl of a generic trait inherits a default that names the trait's parameter in its body (`T[1]:a = [];`), at `OwnedFd`.
+// The emitter cannot lower it, on main and on 177d2i alike, and that refusal is what keeps a zero of that type from being built, unless a
+// type of the trait parameter's name is visible where the emitter resolves it: then the default is built at that type (DEF-864's open face,
+// HIGH; rulings l.45444). The frontend accepts the file (`tools/check` is silent), and D-379 never sees it: an inherited default at a
+// concrete impl forms no instance (D-379 item 5's limit). EMIT-002 is off `UNTESTED_CODES` while DEF-864 is open, for these files alone.
 // DEF-864'S CONDITION: the fix that binds a generic trait's parameters where an inherited default is emitted judges each
 // such default's instance by D-379, with the trait's parameters bound to that impl's arguments. This file moves to
 // NITPICK-TYPE-118 in that landing, and EMIT-002 goes back on `UNTESTED_CODES` as INTERNAL. A fix that makes this file

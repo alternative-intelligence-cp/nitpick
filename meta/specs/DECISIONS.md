@@ -24673,11 +24673,12 @@ vacant value is −1 (DEF-835). Astra's cross-family read of docs page 10 found 
    the fuel's end, the closed direction (`tests/types/rejection/zero_construction_fuel_65.npk`). A trait's default inherited
    by a concrete impl isn't yet an instance (rulings l.44563 item 5): until DEF-864, such a default naming the trait's
    parameter doesn't build (`NITPICK-EMIT-002`), pinned by road 1A's tests (`tests/backend/rejection/def864_default_*.npk`),
-   and DEF-864's fix makes it one.
+   unless a type of that name is visible where the emitter resolves it; then the default is built at that type (DEF-864's
+   open face, HIGH; rulings l.45444). DEF-864's fix makes it one.
 6. **Where a written type resolves** (rulings l.40013, l.40017, l.40381, l.44501 item 2). The walk reads a type as its
    declaration wrote it: an impl's associated-type binding, a struct's field and an enum's payload each resolve in their
    declaring scope, with only that declaration's own generic window live. A trait's default associated type resolves at the
-   trait's home with none of the trait's own parameters, no `Self` and none of its assoc names, as on main (l.40381). A generic parameter of the asker (the instance being
+   trait's home with none of the trait's own parameters, no `Self` and none of its assoc names (l.40381). A generic parameter of the asker (the instance being
    checked, a generic function, an enclosing impl) never answers a name written there. The same rule closes DEF-845 in the
    typer, and D-160's note of this date states the default's.
 7. **The judgement is a function of the type, the judging module and the `wild` flag alone,** which is what lets the
