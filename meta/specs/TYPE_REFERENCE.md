@@ -1227,6 +1227,27 @@ without paying for a field.
 emitter had no arm for it, so a local `uint8[20]` asking its length was an
 internal-defect refusal where a slice asking the same compiled).
 
+**`[]` is the zero array, where zero is a value** (D-139, bounded by D-379; landing 177d2i). An empty literal where a
+fixed array type is expected is that array zeroed, lowered as `zeroinitializer`. It is legal only where all-zero bytes are a
+value of the element type at every depth, by D-379's closed list. Elsewhere it is `NITPICK-TYPE-118`, one report per
+construction, naming the path to the first kind whose zero is no value, and why:
+
+```
+NITPICK-TYPE-118 …: `[]` builds a `Hp[1]` from all-zero bytes, and its `[0].p` is a `int64->`, a plain pointer, which is never null (D-355) (D-379) -- write a literal with every element, or use a `T->?` element
+```
+
+The legal spellings are a literal with every element, a `T?` or `T->?` element, or, where a field is `sealed` or `hidden`
+by another module, that module's own constructor. A generic is judged at each instance, from the module its body's
+construction is written in. An instance's report names that construction, as `file:L:C` when it is in another file:
+
+```
+NITPICK-TYPE-118 …: this instance of `fillf` builds, at the zero construction at tests/types/rejection/zero_construction_lib_fill.npk:4:48, a `T[1]` from all-zero bytes, and its `[0]` is a `Cs`, whose `num` is `sealed` by the module `zero_construction_lib_client`, which declares `Cs` (D-313, D-314): its zero is a value that module never made (D-379) -- …
+```
+
+`tools/check` misses an instance that only another generic's body forms, which the compiler's emitter worklist refuses
+(`tests/backend/rejection/zero_construction_transitive.npk`), as with TYPE-107. A known over-refusal, DEF-837: an instance
+walks every type argument of the generic, so `f<T, U>`, zero-filling only `T`, is refused at `f<int64, int64->>`.
+
 ### 9.2.1 Slices (Unsized Arrays)
 
 `T[]` is a **slice** — a non-owning view of contiguous elements (D-070).
@@ -1590,6 +1611,9 @@ order is free** — the names are matched, so `Result{value: v, err: e}` and
 [2026-10-30, landing 171: a literal writes ONE field since DEF-373 retired the both form -- `NITPICK-TYPE-101`
 for `Result{value: v, err: e}` in either order --, so the order sentence describes the retired form; the parser still reads
 both fields in either order and forwards them, and the typer refuses them.]
+[2026-12-03, landing 177d2i: leaving BOTH fields out makes an OK carrying `T`'s zero, which is D-379's zero construction, so
+`Result{}` is `NITPICK-TYPE-118` where all-zero bytes are no value of `T` at some depth (§9.2). `Result{err: e}` is not a zero
+construction and is unaffected: its value half is neither read nor dropped.]
 
 **There is no `is_error` field to write** (D-069). It is derived on every read.
 

@@ -10435,6 +10435,11 @@ length exactly; partial initialisation stays unspellable, deliberately, because
 "the first three, then zeros" is a meaning the reader must guess. Lowered as
 `zeroinitializer`.
 
+*[2026-12-03, 1.6.1e landing 177d2i — a dated note (D-379; DEF-835, DEF-836).]* **Absent means zero only where zero is a
+value.** Both halves of "absent means zero" are bounded by D-379: `[]` and a `Result{}` that leaves its value out are refused,
+`NITPICK-TYPE-118`, where all-zero bytes are no value of the type at some depth (a plain `T->`, an `OwnedFd`, a type another
+module seals, and the rest of D-379's off list). Where the construction is legal, it is still lowered as `zeroinitializer`.
+
 ## D-140 — Enum tag casts, final form — **SETTLED**
 
 `enum =>! intN` reads the tag (identity treated as quantity is an assertion, and
@@ -11803,6 +11808,11 @@ onward) needs it. What lands at 1.0.6:
 > required binding is reported ONCE, by the completeness walk that names the
 > associated type — the signature mismatch it also causes is suppressed, because
 > it points at the method rather than at the omission.
+
+
+*[2026-12-03, 1.6.1e landing 177d2i — a dated note (DEF-847; rulings l.40401 item 5, l.40758 item 4).]* **Where an
+associated type's default reads.** An assoc default's right side reads in the trait's enclosing scope, with no `Self` and
+none of the trait's assoc names. A method signature keeps the trait's window.
 
 ## D-161 — Impls over generic families: the target between generics and trait — **SETTLED; superseded by D-171 (the segment/shape rule is retired — every impl names its target explicitly)**
 
@@ -16851,6 +16861,11 @@ zero-filled, then the type's vacant body -- so the claim of a dropping binding s
 
 > *Note 2026-10-31 (landing 174, DEF-385; `nitpick-compiler_53`):* an exhaustive `pick` over a valued enum holding this decision's VACANT FILL (an enum with no tag-0 variant, read before it is written) takes no arm; it now TRAPS `(Unreachable)` (`npk_trap(-4102)`) at the no-arm path -- `emit_pick`'s switch default and `emit_pick_chain`'s `.none` (which emitted a bare `unreachable`, UB) -- instead of falling off the function into a fabricated success or reading an unwritten local (DEF-385). This guards the SYMPTOM; the invalid-discriminant ROOT (whether D-225's vacant fill for an enum with no zero variant should be producible at all) is this decision's next-look question, the author's.
 
+*[2026-12-03, 1.6.1e landing 177d2i — a dated note (DEF-835; D-379).]* **The vacant value had a road around it.**
+`OwnedFd`'s vacant value is −1, but `[]` and `Result{}` wrote 0, a descriptor the program never opened, and the drop closed
+descriptor 0 (DEF-835's descriptor face, cell `z_fd`: `close(0)` twice). D-379 puts `OwnedFd` off its list, so both
+constructions are refused, `NITPICK-TYPE-118`, wherever they reach one.
+
 ## D-226 — the index type follows the count — **SETTLED (user decision, 2026-08-31; numbered 2026-08-31)**
 
 Ratified during 1.4.7 step 2 and recorded in the subcycle file; given a number
@@ -21760,6 +21775,13 @@ The tests, in both runners:
 
 `List`'s fields are qualified at step 1b, under the bridging refresh (§5).
 
+
+*[2026-12-03, 1.6.1e landing 177d2i — a dated note (DEF-836; D-379; rulings l.39250).]* **A zero construction is held to the
+seal.** Outside the declaring module, `[]` or `Result{}` of a type with a `sealed` field, at any depth, is `NITPICK-TYPE-118`
+(DEF-836): its zero is a value that module never made. A generic is judged from where its body's construction is written.
+"Unreachable by name" still holds, but a generic instance reaches a nested module's code without naming the type, and that is
+the module's own act: a construction written in a module nested inside the declaring one counts as inside.
+
 ## D-314 — A struct field may be `hidden`: neither read nor written outside its struct's declaring module; `List<T>` is indexed `l[i]`, bounds-checked against `count` — **SETTLED (user decision, 2026-09-19: "hidden sounds fine to me. it says what it does. i like it"; S-94)**
 
 Found at 1.5.8b's planning, designing the prelude side of D-313 (DEF-74). The
@@ -21897,6 +21919,12 @@ qualifiers land at step 1b.]*
   - `OutOfBounds` guards in the compiler's own emission, 13 → 765;
   - `IntOverflow` guards, 2,250 → 2,248;
   - the churn probe's peak equal to one round's (10,764 bytes; `tests/cost/list_ops.toml`).
+
+
+*[2026-12-03, 1.6.1e landing 177d2i — a dated note (DEF-836; D-379).]* **A zero construction is held to `hidden` as to
+`sealed`.** Outside the declaring module, `[]` or `Result{}` of a type with a `hidden` field, at any depth, is
+`NITPICK-TYPE-118`, as D-313's note of this date states for `sealed`. A generic is judged from where its body's construction
+is written.
 
 ## D-315 — `#wild_slice`'s "legal only in `wild` context" is STRUCK: the `#wild_` spelling is the acknowledgement, and the length is checked — **SETTLED (user decision, 2026-09-23: "i am sure your recommendation is likely fine as long as it doesn't compromise on safety anywhere"; S-95)**
 
@@ -24055,6 +24083,11 @@ re-pin carrying landings 104-115.
 
 *[2026-11-02, 1.6.1e landing 177c — a dated note (DEF-425, DEF-423; management_14's rulings §1, §2, §6).]* INDEXING AGREES NOW. "A plain `T->` always points at something" says nothing about the next `T`, and TYPE_REFERENCE §10 let `p[k]` walk from it with no bound: `NITPICK-TYPE-106` since this landing, unless `k` is the constant 0 or `p` has `wild` provenance. `b.ptr != NULL` stands, and a header's `ptr` keeps its `wild` answer for `NULL`'s question and for TYPE-097 (`expr_wild_provenance`). At a `wild` slot it has no such answer: it enters uncast only by D-223's note's W3. A header's `x.ptr[i]` is its own checked read, `wild` or not (R3). And this decision's "a plain `T->` is never null" has one open exception: a plain pointer left null by an unwritten `$$m` claim (DEF-470, open, 177d).
 
+
+*[2026-12-03, 1.6.1e landing 177d2i — a dated note (DEF-835; D-379).]* **Two holes closed.** "A plain `T->` is never null" had
+two roads around it until this landing: `[]` over an array holding one, and a `Result{}` whose value half holds one. Each made
+a null plain pointer with nothing on the page (DEF-835). D-379 refuses both, `NITPICK-TYPE-118`, at any depth.
+
 ## D-356 — A PAYLOAD-LESS ENUM VARIANT IS A CONSTANT OUTSIDE THE EVALUATOR: A MODULE BINDING (A STRUCT'S OR AN ARRAY'S MEMBER TOO) MAY BE INITIALISED WITH ONE, AND `comptime(…)` MAY YIELD ONE — **SETTLED (user decision, 2026-10-15: "yes, pass those to compiler_37 too")**
 
 Settles S-127 (raised 2026-10-01 by `nitpick-compiler_28` with D-338's landing). The ruling, the user, 2026-10-15 at 07:50:47 (management_0's transcript; first given as "about 08:05"), through `management_0`, which relayed it to `nitpick-compiler_37` at about 08:15 with the three recommendations it had batched: "yes, pass those to compiler_37 too" -- the recommendation
@@ -24192,6 +24225,15 @@ D-365, the author's ruling of 2026-10-29 09:06:08).
 *[2026-11-02, 1.6.1e landing 177c's rebuild — a dated note (DEF-477, DEF-423, DEF-479, DEF-481; the second rulings R6 to R9, R15, R16, R17).]* THE CHECK REACHES MORE ROADS, EACH WITH NO `=>!` ON THE PAGE UNTIL NOW. FIVE AT R6 TO R9: A pick expression's `give`, judged in the slot the `pick` stands in as a ternary's arm is; a method's declared `wild` return, read as a function's is, here and at this check's other readers; a `wild` value as a receiver of a plain parameter; a checked cast whose target is `wild` or `wildx` or whose operand has `wild` provenance, at this check alone (`wild_into_plain_at`: `expr_wild_provenance` keeps its answer, or TYPE-104 and TYPE-032 would relax through a checked cast, `xg2`, `xg1b`); and a slice whose element holds a pointer, over a `wild` place or from `#wild_slice<T>`, which this check skipped: a view of bytes writes no address and stays legal. AND AT R15, R16 AND R17: `?|`'s and `??`'s left side, `?!`, `??!`, `raw`, `await`, `?.` over a `wild` field, a dereference of a `wild` place, an element of a value no binding holds, a `wild` view's `.ptr[i]`, a `for`'s binding over a `wild` array or view, a variant's payload, a spread of a `wild` slice, a whole `wild` array into a slot whose elements are plain pointers, and a value too deep to read, whose walk refuses at its fuel's end past the parser's depth. A function with a `wild` return is no value (TYPE-100), since a function type carries no qualifier; this decision's text above listed "a function value" among what it didn't cover, and that never had a row until DEF-477. Its "container element" stands open as DEF-481 and its neighbour, an atomic, as DEF-391's face; a `Result<T->>` slot is DEF-479; an address or view through a `wild` pointer, freed through a copy, is DEF-482. Every answer since R15 sits in `wild_into_plain_at`, not in `expr_wild_provenance`, where the same answer would relax TYPE-104, TYPE-032 and a store's drop; R9's method return is in the shared predicate. The crossing `v =>! T->` is the spelling in every case.
 
 *[2026-11-03, 1.6.1e landing 177d2's record — a dated note; OPTION (b) TAKEN, NOT BUILT.]* The author, in `management_19`'s session, queued 10:56:50 EST: "I just finished reviewing the wild-type-recommendation-2026-11-02.md in breifs that your predecessor asked me to look at and i approve the plan. Go with the recommendations." It answers the question in `MANAGEMENT/briefs/wild-type-recommendation-2026-11-02.md`, and it reverses their word of 10-16 above the way that word allowed. So this decision's option (b), S-138, is taken: `wild T->` becomes a type, before the freeze. Taken, not built, placed after 177e's HIGHs, the urgent `wild` faults still landing as walks first (`MANAGEMENT/briefs/177d-held-rulings-2026-11-02.md`, "`wild T->` AS A TYPE"). The full decision row is written at the type's opening landing.
+
+
+*[2026-12-03, 1.6.1e landing 177d2i — a dated note (D-379; DEF-850; rulings l.40166 item 4, l.40358 item 2, l.40792 items 2,
+3 and 5, l.43855 item 5).]* **`wild` and a `Result` slot: three things.** (a) The typer accepts `wild` on a `Result` slot,
+and it changes nothing. Whether it should mean anything is open, with no number. (b) D-379's zero walk passes no `wild` into
+any `Result`'s payload, a `wild T` function's own `Result{}` included (`h4_wild_ret_res`, refused by `NITPICK-TYPE-118` until
+DEF-850's fix). (c) This decision's own check has an open fault, DEF-850 (HIGH, fails open): `check_wild_into_plain` asks no
+`Result` slot, so a value of wild provenance, `NULL` included, bound whole into a plain `Result<T->>` reaches a plain pointer
+without the explicit crossing `v =>! T->`. DEF-850's fix may bring back a `wild T` function's own payload, by a ruling then.
 
 ## D-362 — THE PIPE OPERATORS ARE STRUCK: `x |> f` AND `f <| x` ARE REFUSED BY NAME, AND THE CALL `f(x)` IS THE ONE SPELLING — **SETTLED (user decision, 2026-10-18: "If we don't need them for anything i'm fine with getting rid of them.")**
 
@@ -24588,3 +24630,81 @@ management's own measurements and reading of the code: a first measure m allows 
 two questions of item 2; and `LOCK_ROUNDS` is a round budget that fails closed, not a defended cap. A second wording
 read of these words, by Muse Wonder (Meta), via Muse Code, 2026-12-01, was ruled at rulings l.38943. Nothing either
 entry decides moved.
+
+## D-379 — A ZERO CONSTRUCTION IS LEGAL ONLY WHERE ALL-ZERO BYTES ARE A VALUE OF ITS TYPE AT EVERY DEPTH: ELSEWHERE `[]` AND `Result{}` ARE `NITPICK-TYPE-118` — **SETTLED (management_102's ruling, 2026-12-01 14:20:08 EST, rulings l.38621 items 3 to 5, on DEF-835 and DEF-836; the author told as news, who may overrule; built by landing 177d2i)**
+
+**The question.** D-139 made `[]` the zero array, "the same rule `Result{…}` has for omitted fields: absent means zero". But
+all-zero bytes are not a value of every type. A client's `Ratio[1]:rs = []` holds a `Ratio` whose `den` is 0, a value
+`ratio`'s only constructor never makes (DEF-836: a sealed type's invariant broken from outside its module). `[]` and
+`Result{}` also hand out a null plain `T->`, which D-355 says never exists, and an `OwnedFd` holding descriptor 0 where D-225's
+vacant value is −1 (DEF-835). Astra's cross-family read of docs page 10 found the first (rulings l.38621).
+
+**The decision.**
+
+1. **A zero construction is legal only where all-zero bytes are a legal value of its type at every depth.** The zero
+   constructions are `[]` for a fixed array (D-139), a `Result{…}` that leaves its value out while it can be OK (its `err`
+   left out too), and, beneath either, the payload of an enum's tag-0 variant. Anywhere else, the construction is refused by
+   `NITPICK-TYPE-118`, one report per construction.
+2. **`Result{err: E}` is not a zero construction.** Naming an error, its value half is neither read nor dropped (DEF-471's
+   row drops the value only when `err` is 0). The first cells measured both, with `T` holding an `OwnedFd` and a plain
+   pointer, through `?`, `?!`, `??`, `pick` and the drop at scope exit. If the value half is ever read or dropped, this
+   spelling falls under the rule too.
+3. **The test is one closed list of kinds, walked with fuel** (`zero_scalar_on` and `zero_walk`,
+   `src/frontend/type_trait.npk`). A kind not on the list refuses, and so does the fuel's end. As built:
+   - **On the list:** `bool`, the integers, the floats and `char8`/`char16`/`char32`; `tbb`, `tfp`, the ternary and nonary
+     kinds, and `frac` (whose zero is ERR, a value of the type), whether `[]` should mean 0/1 for `frac` being the author's
+     question, open (rulings l.43855 item 11); `dim`, `complex`, `simd` and the flag families; the kernel
+     identifiers; `NIL`, `string`, `cstring`, `buffer`, slices and `List`, whose zero is D-225's empty vacant value, which
+     their API makes; `T?` and `T->?`, whose zero is absent; a `wild T->`, whose zero is `NULL`, a value of it; `atomic<T>`
+     and a range over an on-list `T`; a fixed array, a `Result<T>` and a struct over on-list members; an array of length 0,
+     at any depth; an enum, by its tag-0 variant's payload.
+   - **Off the list:** a plain `T->` (D-355); function values; `dyn`; `OwnedFd`, `Error`, `Handle`, `Channel`, `arena` and
+     `shared_arena`, the locks and guards, and `any`; an enum with no tag-0 variant; a struct with a field `sealed` or
+     `hidden` by a module whose home the construction's scope is not within (D-313's line: a module nested inside the
+     declaring one counts as inside, rulings l.39250); `Self` in a trait's default body, and a projection nothing on the
+     page resolves; the fuel's end.
+4. **The module** is the one the construction is written in, and for a generic, the one its body's construction is written
+   in (`symtab_note_zero_home`, the field `zero_home`). So a library's `fill<T>` can't zero-fill a client's sealed type, and a module's own generic made
+   at its own sealed type is the module's own act (rulings l.39250).
+5. **Generics are judged at each instance,** by the pipeline's loop and the emitter's worklist, beside `NITPICK-TYPE-107`.
+   An instance's type is walked as the same type written out: a type parameter or a projection is read at the level it
+   stands for, at no fuel step (rulings l.39461). The fuel counts 64 TYPE LEVELS: an array, a `Result`, an `atomic`, a `range`,
+   a struct and an enum take one step each. A type 64 levels deep is judged (`tests/accept/zero_construction_fuel_64.npk`), and one 65 deep is refused at
+   the fuel's end, the closed direction (`tests/types/rejection/zero_construction_fuel_65.npk`). A trait's default inherited
+   by a concrete impl isn't yet an instance (rulings l.44563 item 5): until DEF-864, such a default naming the trait's
+   parameter doesn't build (`NITPICK-EMIT-002`), pinned by road 1A's tests (`tests/backend/rejection/def864_default_*.npk`),
+   and DEF-864's fix makes it one.
+6. **Where a written type resolves** (rulings l.40013, l.40017, l.40381, l.44501 item 2). The walk reads a type as its
+   declaration wrote it: an impl's associated-type binding, a struct's field and an enum's payload each resolve in their
+   declaring scope, with only that declaration's own generic window live. A trait's default associated type resolves at the
+   trait's home with none of the trait's own parameters, no `Self` and none of its assoc names, as on main (l.40381). A generic parameter of the asker (the instance being
+   checked, a generic function, an enclosing impl) never answers a name written there. The same rule closes DEF-845 in the
+   typer, and D-160's note of this date states the default's.
+7. **The judgement is a function of the type, the judging module and the `wild` flag alone,** which is what lets the
+   compiler compute it once per compile and keep it. A sealed field's verdict depends on the judging module.
+8. **The `wild` qualifier** (rulings l.40817): the walk passes `wild` into an array's element only. A `Result`'s payload
+   takes none, a `wild T` function's own `Result{}` included, because a whole `Result` loses wild provenance in the typer
+   (DEF-850).
+9. **The refusal, `NITPICK-TYPE-118`,** names the construction's type, the path to the first kind whose zero is no value,
+   and why, then the legal spellings: a literal with every element, a `T?` or `T->?` element, or, for a sealed or hidden
+   field, the declaring module's own constructor. The module is named by its path, built once per compile from a parent
+   map; past its fuel the path begins `...`. An instance's report names its construction `L:C` in the same file and
+   `file:L:C` in another. `tools/check` has a known gap: an instance only the emitter's worklist forms is refused by the
+   compiler and not by `tools/check` (`tests/backend/rejection/zero_construction_transitive.npk`), as with TYPE-107.
+10. **Lowering is unchanged.** Everything on the list has an all-zero vacant value, so `zeroinitializer` stays right and no
+    fixup is added.
+11. **One predicate with DEF-470.** `zero_walk(r, t, home, list, …)` takes its list as a parameter. This decision passes
+    `ZL_D379()`, and DEF-470's `$$m` road will pass its own, since no module consents there.
+12. **A known over-refusal, DEF-837 (LOW, fails closed).** An instance walks every type argument of a generic that makes a
+    zero construction, not only those its construction reaches. So `f<T, U>`, zero-filling only `T`, is refused at
+    `f<int64, int64->>`. A later row walks only the parameters the construction reaches.
+
+**Options not taken** (rulings l.38621 item 4). (c), "the zero value is part of every sealed type's state space", is
+rejected: it's Go's known weakness, it makes D-313's promise false, and D-010 removed implicit defaults on purpose. (b), a
+module-declared zero or `Default`, isn't built: it's Rust's opt-in model, and Ada and SPARK let the module state its default
+initial condition. The census found no program that needs zeroed storage of another module's sealed type. It comes back as a
+design question, with that program, if a real one needs it.
+
+**Why management's** (rulings l.38621 item 5). The ruling makes the promises of D-355, D-225 and D-313/D-314 true on two
+roads they missed, and it tightens D-139, which is settled but not the author's. Refusing a spelling where it would break a
+stated rule is the same kind of call as DEF-470's closed test.
