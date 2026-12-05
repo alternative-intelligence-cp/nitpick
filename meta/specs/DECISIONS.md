@@ -24729,17 +24729,23 @@ plain build with no `wild` and no `=>!` (DEF-886, rulings l.48962).
    value `pick`'s arm loop (`src/frontend/type_expr.npk`). A `Self->` call needs the typed call, so it runs after typing.
 3. **A binding whose type can't drop is not covered.** Writing it can free nothing the selector holds. The check asks
    `type_may_drop` (`src/frontend/type_layout.npk`), so a type parameter, `Self`, an associated type and a type past the
-   walk's fuel count as dropping (rulings l.49324 item 2): in a generic body a guard that writes its binding of type `T` is
-   refused at every `T`, `int64` included, failing closed. A binding whose drop lies past 64 levels stays DEF-448's.
+   walk's own fuel count as dropping (rulings l.49324 item 2): in a generic body a guard that writes its binding of type `T` is
+   refused at every `T`, `int64` included, failing closed. A binding whose drop lies past 64 levels stays DEF-448's: the walk asks the recorded
+   drop bit first, and DEF-448's fuel-0 "doesn't drop" sets it false (rulings l.49342).
 4. **The checker doesn't read the callee.** `@b` handed to a callee that only reads (`slen(@b)`) is refused as a writing
    one is. The roads: read the part directly in the guard (`b.len`); hand a callee that only reads `$$i b`, a shared claim,
    which reaches no callee that may write (that is `NITPICK-BORROW-013`, D-286), so this rule needn't name it (rulings
-   l.49180 item 3); or make the call in the arm's body.
+   l.49180 item 3); or make the call in the arm's body. A method call through a `dyn` binding of the arm is refused the
+   same way, a reader as a writer, and through `dyn` the callee can't be known before run time (rulings l.50005).
+   BORROW-013 isn't checked at a bare builtin's argument (`src/frontend/analysis/alias.npk` l.3512): no builtin writes
+   through an argument today, so the `$$i` road holds, and a builtin that does checks that site when it's added
+   (rulings l.49360 item 6).
 5. **Lowering is unchanged.** The rule refuses; it adds no emitted text.
 
 **Its price** (rulings l.49014 item 2, l.49137 item 2, l.49180 item 3, l.49324 item 2). A guard that writes its binding and then succeeds was legal and is
 refused (`def886_guard_asg_true`, `def886_guard_ptr_true`, `def886_guard_list_true`), and so is a guard that hands `@b` to a
-reading callee (`def886_guard_a7_a3_two_named_t`); and, in a generic body, a guard that writes its binding of type `T` at
+reading callee (`def886_guard_a7_a3_two_named_t`), or calls a method through a `dyn` binding of the arm, a reader as a
+writer (A2K2's `t3_dyn_rd` and `t3_dyn_gr_fail`, rulings l.50005); and, in a generic body, a guard that writes its binding of type `T` at
 every `T`, `int64` included, or a `Self` or associated-type binding (`def886_guard_g_meth2`, `def886_guard_g_at2`,
 `def886_guard_g_self3`, `def886_guard_g_proj3`). No file of the tree, of the 430 published programs or of the libraries'
 4,281 was refused by it at landing 177d2k; its refusals are that landing's 18 rejection tests,
