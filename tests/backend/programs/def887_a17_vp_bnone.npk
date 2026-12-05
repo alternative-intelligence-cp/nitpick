@@ -1,0 +1,37 @@
+// expect-exit: 61
+// DEF-887, 177d2k row 6 (rulings l.49393, l.49508, l.49538, l.49579): the value pick's selector type read through `pick_sel_tid`. a FACE: NOLLC pk - on C5 (S887a's C4), 61 pk 10 on C6, NOLLC pk - on the plant (the call reverted); P NOLLC pk -. Lanes p0/d0/p2/d2 (plain and detector, -O0 and `opt -O2`) when they differ.
+// S887a's cell `a17_vp_bnone` (folder a17, sha256 32019d3312bfe6ea), its text copied whole, `mod:` renamed.
+mod:def887_a17_vp_bnone;
+error:E9;
+error:E5;
+enum:EG<T> = { A(T, int64, string); B(T); C; };
+func:mk = string() never fails { pass string_concat("ab", "cde"); };
+func:gw<T> = int64(move EG<T>:e) never fails { int64:v = pick (move(e)) { (EG.A(x, k, y)) { give 1i64; }, (EG.B(_)) { give 1i64; }, (EG.C) { give 1i64; } }; pass v; };
+func:mkeg = EG<string>(int64:i) never fails { int64:m = i % 3i64; if (m == 0i64) { pass EG.A(raw mk(), i, raw mk()); } if (m == 1i64) { pass EG.B(raw mk()); } EG<string>:z = EG.C; pass z; };
+func:work = int64(int64:i) never fails { EG<string>:e = raw mkeg(i); pass raw gw::<string>(move(e)); };
+func:main = int32(cstring[]:_~argv) {
+    int64:t = 0i64;
+    for (int64:i in 0i64...1000i64) { t = t + (raw work(i)); }
+    exit ((61i64 + t - 1000i64) =>! int32);
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (E5)                { exit 5i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

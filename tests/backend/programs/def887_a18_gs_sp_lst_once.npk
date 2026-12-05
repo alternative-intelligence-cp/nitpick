@@ -1,0 +1,39 @@
+// expect-exit: 0
+// DEF-887, 177d2k row 6 (rulings l.49393, l.49538, l.49579; management_120's word of 12:05:41): a RUN-ONCE copy of `def887_a18_gs_sp_lst_x0` (its loop `0i64...1000i64` run `0i64...1i64`, its exit's `- 1000i64` made `- 1i64`), the `against` of tests/cost/def887_a18_gs_sp_lst_churn.toml.
+// From `def887_a18_gs_sp_lst_x0` (sha256 6f331c698b85ad97), its text copied whole but for those two lines, `mod:` renamed.
+mod:def887_a18_gs_sp_lst_once;
+error:E9;
+error:E5;
+struct:GS<T> = { string:s; T:v; int64:k; };
+enum:E2<T> = { A(T, int64, string); B(T, string); };
+func:mk = string() never fails { pass string_concat("ab", "cde"); };
+func:mk7 = string() never fails { pass string_concat("ab", "cdefg"); };
+func:mkl = List<string>() never fails { List<string>:l = raw list_init::<string>(2i64); drop list_push(@l, raw mk7()); pass l; };
+func:gw<T> = int64(move GS<T>:g) never fails { int64:v = 0i64; pick (move(g)) { (GS { s, k }) { v = k; } } pass v; };
+func:work = int64(int64:i) never fails { GS<List<string>>:g = GS{ s: raw mk(), v: raw mkl(), k: 1i64 }; pass raw gw::<List<string>>(move(g)); };
+func:main = int32(cstring[]:_~argv) {
+    int64:t = 0i64;
+    for (int64:i in 0i64...1i64) { t = t + (raw work(i)); }
+    exit ((0i64 + t - 1i64) =>! int32);
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (E5)                { exit 5i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

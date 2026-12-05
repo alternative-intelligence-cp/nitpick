@@ -1,0 +1,42 @@
+// expect-exit: 61
+// DEF-887, 177d2k row 6 (rulings l.49393, l.49508, l.49538, l.49579): the value pick's selector type read through `pick_sel_tid`. a FACE: NOLLC pk - on C5 (S887a's C4), 61 pk 12 on C6, NOLLC pk - on the plant (the call reverted); P NOLLC pk -. Lanes p0/d0/p2/d2 (plain and detector, -O0 and `opt -O2`) when they differ.
+// S887a's cell `a20_ptr_vp` (folder a20, sha256 23d5528680aeea22), its text copied whole, `mod:` renamed.
+mod:def887_a20_ptr_vp;
+error:E9;
+error:E5;
+enum:E4<T> = { A(T, int64, string); B(T); };
+enum:EP<T> = { A(T->, int64, string); B; };
+enum:EC = { A(string, int64, string); B(string); };
+struct:BX = { string:s; int8:t; };
+struct:HS<T> = { E4<T>:e; int64:k; };
+func:mk = string() never fails { pass string_concat("ab", "cde"); };
+func:mk7 = string() never fails { pass string_concat("ab", "cdefg"); };
+func:mkl = List<string>() never fails { List<string>:l = raw list_init::<string>(2i64); drop list_push(@l, raw mk7()); pass l; };
+func:gw<T> = int64(move EP<T>:e) never fails { int64:v = pick (move(e)) { (EP.A(p, k, y)) { give (y.len - 4i64); }, (EP.B) { give 1i64; } }; pass v; };
+func:work = int64(int64:i) never fails { string:own = raw mk7(); EP<string>:e = EP.A(@own, 1i64, raw mk()); pass raw gw::<string>(move(e)); };
+func:main = int32(cstring[]:_~argv) {
+    int64:t = 0i64;
+    for (int64:i in 0i64...10i64) { t = t + (raw work(i)); }
+    exit ((61i64 + t - 10i64) =>! int32);
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (E5)                { exit 5i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -1,0 +1,40 @@
+// expect-exit: 61
+// DEF-887, 177d2k row 6 (rulings l.49393, l.49508, l.49538, l.49579): the value pick's selector type read through `pick_sel_tid`. a FACE: 94 pk 5 on C5 (S887a's C4), 61 pk 5 on C6, 94 pk 5 on the plant (the call reverted); P 94 pk 5. Lanes p0/d0/p2/d2 (plain and detector, -O0 and `opt -O2`) when they differ.
+// S887a's cell `s2_r_vp_int` (folder s2b, sha256 e33343ca4a800420), its text copied whole, `mod:` renamed.
+mod:def887_s2_r_vp_int;
+error:E9;
+error:E5;
+enum:ER<T> = { A(Result<T>, int64, string); B(string); };
+enum:EO<T> = { A(T?, int64, string); B(string); };
+func:mk = string() never fails { pass string_concat("ab", "cde"); };
+func:mk7 = string() never fails { pass string_concat("ab", "cdefg"); };
+func:rs = string(bool:c) { if (!c) { fail E5; } pass raw mk7(); };
+func:ri = int64(bool:c) { if (!c) { fail E5; } pass 7i64; };
+func:gw<T> = int64(move ER<T>:e) never fails { int64:v = pick (move(e)) { (ER.A(r, k, y)) { give (y.len - 4i64); }, (ER.B(b)) { give 1i64; } }; pass v; };
+func:work = int64(int64:i) never fails { Result<int64>:r = ri(true); ER<int64>:e = ER.A(move(r), 1i64, raw mk()); pass raw gw::<int64>(move(e)); };
+func:main = int32(cstring[]:_~argv) {
+    int64:t = 0i64;
+    for (int64:i in 0i64...10i64) { t = t + (raw work(i)); }
+    exit ((61i64 + t - 10i64) =>! int32);
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (E5)                { exit 5i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

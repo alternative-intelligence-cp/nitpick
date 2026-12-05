@@ -1,0 +1,40 @@
+// expect-exit: 61
+// DEF-887, 177d2k row 6 (rulings l.49393, l.49508, l.49538, l.49579): the value pick's selector type read through `pick_sel_tid`. a LEAK: 61 pk 55005 on C5 (S887a's C4), 61 pk 60 on C6, 61 pk 55005 on the plant (the call reverted); P 61 pk 55005. Lanes p0/d0/p2/d2 (plain and detector, -O0 and `opt -O2`) when they differ.
+// Its peak_live is held to 2 times its statement twin's by tests/cost/def887_a18_gs_vp_lst_t.toml, over the exit-0 twins `def887_a18_gs_vp_lst_t_x0` and `def887_a18_gs_sp_lst_x0` (a cost point is taken only at exit 0).
+// S887a's cell `a18_gs_vp_lst_t` (folder a18, sha256 3256e2cb6bfb5e6b), its text copied whole, `mod:` renamed.
+mod:def887_a18_gs_vp_lst_t;
+error:E9;
+error:E5;
+struct:GS<T> = { string:s; T:v; int64:k; };
+enum:E2<T> = { A(T, int64, string); B(T, string); };
+func:mk = string() never fails { pass string_concat("ab", "cde"); };
+func:mk7 = string() never fails { pass string_concat("ab", "cdefg"); };
+func:mkl = List<string>() never fails { List<string>:l = raw list_init::<string>(2i64); drop list_push(@l, raw mk7()); pass l; };
+func:gw<T> = int64(move GS<T>:g) never fails { int64:v = pick (move(g)) { (GS { s, v, k }) { give k; } }; pass v; };
+func:work = int64(int64:i) never fails { GS<List<string>>:g = GS{ s: raw mk(), v: raw mkl(), k: 1i64 }; pass raw gw::<List<string>>(move(g)); };
+func:main = int32(cstring[]:_~argv) {
+    int64:t = 0i64;
+    for (int64:i in 0i64...1000i64) { t = t + (raw work(i)); }
+    exit ((61i64 + t - 1000i64) =>! int32);
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (E5)                { exit 5i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

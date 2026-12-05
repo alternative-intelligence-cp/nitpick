@@ -1479,7 +1479,10 @@ func:emit_k_pick_expr = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never fail
     LlType:pll2 = raw ll_type(x.fe.ctx, ptid);
     if (!(raw ll_is_ok(pll2))) { pass (raw iv_from_ll_at(x, pll2, ptid, n.span)); }
     ExprId:psel = ExprId{ index: n.a };
-    int32:pstid = raw exprtypes_get(x.et, psel);
+    // THE SELECTOR'S TYPE AS THE INSTANCE THE BODY IS EMITTED FOR (DEF-887): the statement form's one reader
+    // (`pick_sel_tid`, D-261). Read raw, a generic body's `E<T>` kept `T` unsubstituted, so the arms bound
+    // the payloads after a `T` at a 0-byte `T`'s offsets, and a binds-nothing arm called `E<T>`'s drop body.
+    int32:pstid = raw pick_sel_tid(x, psel);
     // A LENDING PICK'S VIEWS BIND FROM THE SELECTOR'S ADDRESS (D-266,
     // 1.5.2h): the statement form's rule, for this spelling.
     SelAddr:psa = raw pick_selector_address(x, psel, pstid, n.b, n.c);
