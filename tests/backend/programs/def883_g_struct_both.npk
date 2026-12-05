@@ -1,0 +1,154 @@
+// expect-exit: 61
+// D
+// E
+// F
+// -
+// 8
+// 8
+// 3
+//  
+// (
+// r
+// u
+// l
+// i
+// n
+// g
+// s
+//  
+// l
+// .
+// 4
+// 8
+// 3
+// 6
+// 9
+// ,
+//  
+// l
+// .
+// 4
+// 8
+// 4
+// 1
+// 8
+//  
+// i
+// t
+// e
+// m
+// s
+//  
+// 7
+//  
+// a
+// n
+// d
+//  
+// 8
+// ;
+//  
+// l
+// a
+// n
+// d
+// i
+// n
+// g
+//  
+// 1
+// 7
+// 7
+// d
+// 2
+// k
+// ,
+//  
+// r
+// o
+// w
+//  
+// 1
+// )
+// ,
+//  
+// a
+//  
+// c
+// o
+// n
+// t
+// r
+// o
+// l
+// :
+//  
+// e
+// v
+// e
+// r
+// y
+//  
+// f
+// i
+// e
+// l
+// d
+//  
+// n
+// a
+// m
+// e
+// d
+//  
+// u
+// n
+// d
+// e
+// r
+//  
+// t
+// h
+// e
+//  
+// f
+// a
+// i
+// l
+// i
+// n
+// g
+//  
+// g
+// u
+// a
+// r
+// d
+// .
+// F850q's census cell `q_g_struct_both` (sha256 8d213179a16b7b40), its text copied whole, `mod:` renamed.
+mod:def883_g_struct_both;
+error:E9;
+// F850q census cell: a struct field bound under a FAILING guard, then an arm that binds it again
+struct:NP = { string:s; int64:k; };
+func:work = int64() never fails { NP:np = NP{ s: string_concat("ab", "cde"), k: 7i64 }; pick (move(np)) { (NP { s, k }) where (k > 100i64) { int64:n = k; }, (NP { s, k }) { int64:n = s.len; } } pass 0i64; };
+func:main = int32(cstring[]:_~argv) { int64:r = raw work(); exit ((61i64 + r) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

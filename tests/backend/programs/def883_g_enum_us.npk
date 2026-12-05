@@ -1,0 +1,31 @@
+// expect-exit: 61
+// DEF-883 (rulings l.48369, l.48418 items 7 and 8; landing 177d2k, row 1): a consuming arm's `_` payload under a FAILING guard, then the arm
+// that binds it. The `_` payload's drop was written at the bind, before the guard, and the later arm dropped it again: 94 on
+// every runtime before the fix. Since row 1 it is written once the arm is taken.
+// F850q's census cell `q_g_enum_us` (sha256 68a95689638ed955), its text copied whole, `mod:` renamed.
+mod:def883_g_enum_us;
+error:E9;
+// F850q census cell: an enum `_` payload (dropped at the bind, step 6d) under a FAILING guard, then an arm that binds it
+enum:EN = { A(string, int64); B; };
+func:work = int64() never fails { EN:e = EN.A(string_concat("ab", "cde"), 7i64); pick (move(e)) { (EN.A(_, k)) where (k > 100i64) { int64:n = k; }, (EN.A(s, k)) { int64:n = s.len; }, (EN.B) { } } pass 0i64; };
+func:main = int32(cstring[]:_~argv) { int64:r = raw work(); exit ((61i64 + r) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

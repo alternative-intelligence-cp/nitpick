@@ -1,0 +1,33 @@
+// expect-exit: 61
+// DEF-883 (rulings l.48369, l.48418 items 7 and 8; landing 177d2k, row 1): the slot reuse in PLAIN code, no `wild` and no `=>!`: `main`'s own
+// `outer` is written by the failing guard and its block freed again by the next arm. Before the fix it exits 61 on the tree's
+// runtime and traps only under the UAF detector (94), so on this runtime it is a run that must stay 61, not a witness;
+// `def883_g_reuse.npk` is the plain runtime's witness.
+// management_117's cell `m_reuse3_plain` (sha256 aa59f306c00b160e), its text copied whole, `mod:` renamed.
+mod:def883_reuse3_plain;
+error:E9;
+// management_117: DEF-883 slot reuse, a PLAIN owner in main (no wild, no unchecked cast): the guard writes a 5-byte string into main's outer through p; 62 = outer reads y's bytes, 61 = not
+enum:EN = { A(string); B; };
+func:stash = int64(string->:p) never fails { <-p = string_concat("ab", "cde"); pass 0i64; };
+func:work = int64(string->:p) never fails { EN:e = EN.A(string_concat("ab", "cde")); pick (move(e)) { (EN.A(_)) where ((raw stash(p)) > 100i64) { int64:n = 1i64; }, (EN.A(s)) { int64:n = s.len; }, (EN.B) { } } string:y = string_concat("zz", "zzz"); int64:r = 0i64; if (string_bytes(<-p)[0i64] == 122u8) { r = 1i64; } pass r; };
+func:main = int32(cstring[]:_~argv) { string:outer = string_concat("q", ""); int64:r = raw work(@outer); if (r == 1i64) { exit 62i32; } exit 61i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

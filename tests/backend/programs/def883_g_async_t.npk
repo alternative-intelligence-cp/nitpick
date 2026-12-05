@@ -1,0 +1,170 @@
+// expect-exit: 61
+// D
+// E
+// F
+// -
+// 8
+// 8
+// 3
+//  
+// (
+// r
+// u
+// l
+// i
+// n
+// g
+// s
+//  
+// l
+// .
+// 4
+// 8
+// 3
+// 6
+// 9
+// ,
+//  
+// l
+// .
+// 4
+// 8
+// 4
+// 1
+// 8
+//  
+// i
+// t
+// e
+// m
+// s
+//  
+// 7
+//  
+// a
+// n
+// d
+//  
+// 8
+// ;
+//  
+// l
+// a
+// n
+// d
+// i
+// n
+// g
+//  
+// 1
+// 7
+// 7
+// d
+// 2
+// k
+// ,
+//  
+// r
+// o
+// w
+//  
+// 1
+// )
+// ,
+//  
+// t
+// h
+// e
+//  
+// c
+// o
+// n
+// t
+// r
+// o
+// l
+//  
+// o
+// f
+//  
+// `
+// d
+// e
+// f
+// 8
+// 8
+// 3
+// _
+// g
+// _
+// a
+// s
+// y
+// n
+// c
+// .
+// n
+// p
+// k
+// `
+// :
+//  
+// e
+// v
+// e
+// r
+// y
+//  
+// g
+// u
+// a
+// r
+// d
+//  
+// h
+// o
+// l
+// d
+// s
+// .
+// F883a's cell `f883_g_async_t` (sha256 5560754f05284751), its text copied whole, `mod:` renamed.
+mod:def883_g_async_t;
+error:E9;
+// F883a cell: f883_g_async's control, every guard TRUE: each value is dropped once, by the arm that leaves it unbound
+enum:EN = { A(string, int64); B; };
+struct:NP = { string:s; int64:k; };
+async func:tick = int32() { pass 1i32; };
+async func:work = int64() {
+    int64:r0 = 7i64;
+    int64:acc = 0i64;
+    discard(await tick() ?| 0i32);
+    EN:e = EN.A(string_concat("ab", "cde"), 7i64);
+    pick (move(e)) { (EN.A(_, k)) where (k > 1i64) { acc = acc + 5i64; }, (EN.A(s, k)) { discard(await tick() ?| 0i32); acc = acc + 100i64; }, (EN.B) { } }
+    EN:e2 = EN.A(string_concat("ab", "cde"), 7i64);
+    pick (move(e2)) { (EN.A(_)) where (r0 > 1i64) { acc = acc + 5i64; }, (EN.A(s, k)) { acc = acc + 100i64; }, (EN.B) { } }
+    NP:np = NP{ s: string_concat("ab", "cde"), k: 7i64 };
+    pick (move(np)) { (NP { }) where (r0 > 1i64) { acc = acc + 5i64; }, (NP { s, k }) { acc = acc + 100i64; } }
+    discard(await tick() ?| 0i32);
+    pass acc - 15i64;
+};
+async func:main = int32(cstring[]:_~argv) { int64:r = await work() ?| 0i64; exit ((61i64 + r) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

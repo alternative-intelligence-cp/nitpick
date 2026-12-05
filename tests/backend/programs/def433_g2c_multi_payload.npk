@@ -1,0 +1,30 @@
+// expect-exit: 67
+// DEF-433 (register l.5523's row; rulings l.48369, l.48418 and l.48721; landing 177d2k, row 1): a two-payload variant, `(V(_, n)) where (n > 5)` failing, then
+// `(V(s, m))` binds the `_` position's string (74 before the fix).
+// The register's cell `g2c_multi_payload` (MANAGEMENT/probes/emitter-guards/, sha256 03515f1546743f3c), its text copied whole, `mod:` renamed.
+mod:def433_g2c_multi_payload;
+error:E5;
+func:mk = string() never fails { pass string_concat("ab", "cde"); };
+func:setq = int64(string->:q) never fails { <-q = string_concat("wx", "yz"); pass 0i64; };
+func:fs = int64(string:v, int64:k) never fails { string:junk = string_concat("qq", "qq"); pass (string_bytes(v)[0i64] => int64) - 90i64 + k; };
+func:gvv = int64(fixed uint8[]:v, int64:k) never fails { string:junk = string_concat("qq", "qq"); pass (v[0i64] => int64) - 90i64 + k; };
+func:midv = int64(string:v, string->:q) never fails { <-q = string_concat("wx", "yz"); string:junk = string_concat("qq", "qq"); pass (string_bytes(v)[0i64] => int64) - 90i64; };
+enum:V2 = { Non; V(string, int64); };
+func:f = int64() never fails { V2:e = V2.V(raw mk(), 1i64); pick (move(e)) { (V(_, n)) where (n > 5i64) { pass 1i64; }, (V(s, m)) { pass raw fs(s, 0i64); }, (V2.Non) { pass 2i64; } } };
+func:main = int32(cstring[]:_~argv) { exit (((raw f()) + 60i64) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

@@ -1,0 +1,44 @@
+// expect-exit: 61
+// DEF-883 (rulings l.48369, l.48418 items 7 and 8; landing 177d2k, row 1): the three faces in an `async` function, where a binding's flag is
+// a frame byte: a `_` payload, an enum arm and a struct arm that bind nothing, each under a failing guard (94 before the fix).
+// F883a's cell `f883_g_async` (sha256 50b7fd7776a898f7), its text copied whole, `mod:` renamed.
+mod:def883_g_async;
+error:E9;
+// F883a cell: DEF-883's three faces in an `async` function, where a binding's flag is a frame byte (`scan_pick_binds`): a `_` payload, an enum arm that binds nothing and a struct arm that binds nothing, each under a FAILING guard, then an arm that binds the value; a suspension before, inside an arm, and after
+enum:EN = { A(string, int64); B; };
+struct:NP = { string:s; int64:k; };
+async func:tick = int32() { pass 1i32; };
+async func:work = int64() {
+    int64:r0 = 7i64;
+    int64:acc = 0i64;
+    discard(await tick() ?| 0i32);
+    EN:e = EN.A(string_concat("ab", "cde"), 7i64);
+    pick (move(e)) { (EN.A(_, k)) where (k > 100i64) { acc = acc + 100i64; }, (EN.A(s, k)) { discard(await tick() ?| 0i32); acc = acc + s.len; }, (EN.B) { } }
+    EN:e2 = EN.A(string_concat("ab", "cde"), 7i64);
+    pick (move(e2)) { (EN.A(_)) where (r0 > 100i64) { acc = acc + 100i64; }, (EN.A(s, k)) { acc = acc + s.len; }, (EN.B) { } }
+    NP:np = NP{ s: string_concat("ab", "cde"), k: 7i64 };
+    pick (move(np)) { (NP { }) where (r0 > 100i64) { acc = acc + 100i64; }, (NP { s, k }) { acc = acc + s.len; } }
+    discard(await tick() ?| 0i32);
+    pass acc - 15i64;
+};
+async func:main = int32(cstring[]:_~argv) { int64:r = await work() ?| 0i64; exit ((61i64 + r) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

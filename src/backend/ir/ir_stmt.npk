@@ -2440,9 +2440,28 @@ func:enum_bind_is_wild = bool(ExprEmitter->:x, PatNode:pn, int32:i) never fails 
     pass (raw string_eq(raw intern_get(x.interns, nm), "_"));
 };
 
+// THE DROPS AN ARM LEAVES TO THE EMITTER ARE WRITTEN WHERE THE ARM IS TAKEN
+// (DEF-883). `bind_payload` puts on `pend` the drop of what a consuming arm
+// leaves unbound -- a `_` payload, or the whole selector of an arm that binds
+// nothing -- and its caller writes them here: right after the bind when the arm
+// has no guard, and on the guard's TRUE edge when it has one. Never at the bind
+// before a guard: a guard that fails hands the selector to a later arm, which
+// binds the same value and owns it, so a drop already written there freed it
+// twice -- and on the plain runtime, with the guard allocating between, freed
+// another owner's live block. Each line names a value the bind's block made,
+// and that block dominates both places.
+func:flush_unbound_drops = NIL(ExprEmitter->:x, List<string>->:pend) never fails {
+    int64:n = pend.count;
+    for (int64:i in 0i64...n) {
+        drop irw_line(x.fe.w, (<-pend)[i]);
+    }
+    pass NIL;
+};
+
 func:bind_payload = IrVal(ExprEmitter->:x, PatNode:pn, int32:sel_tid,
                           IrVal:sel, int32:arm_idx, Span:at,
-                          bool:consuming, string:sel_addr) never fails {
+                          bool:consuming, string:sel_addr,
+                          List<string>->:pend) never fails {
     // WHAT THE ARM BINDS: a NAME. `_` binds nothing (DEF-88), so an arm of
     // wildcards alone binds nothing, whatever its count -- the one notion
     // the whole-drop below, the address check and the binding paths share.
@@ -2464,6 +2483,7 @@ func:bind_payload = IrVal(ExprEmitter->:x, PatNode:pn, int32:sel_tid,
     // variant's arm gets a call that does nothing, which is the right amount of
     // code for a value with nothing to free. An arm that DOES bind takes
     // ownership into the binding instead, and that binding carries the flag.
+    // The drop's CALL waits on `pend` until the arm is taken (DEF-883).
     if (consuming) {
         if (!binds) {
             if (raw type_drops_recorded(x.fe.ctx.types, sel_tid, 64i32)) {
@@ -2471,7 +2491,7 @@ func:bind_payload = IrVal(ExprEmitter->:x, PatNode:pn, int32:sel_tid,
                 drop irw_alloca(x.fe.w, cds, sel.ll);
                 drop irw_line(x.fe.w, raw cat5("store ", sel.ll, " ", sel.ref,
                                   string_concat(", ptr ", cds)));
-                drop irw_line(x.fe.w, raw cat4("call void ",
+                drop list_push(pend, raw cat4("call void ",
                                   raw drop_fn_sym(x.fe.ctx, sel_tid),
                                   raw cat3("(ptr ", cds, ")"), ""));
             }
@@ -2621,12 +2641,13 @@ func:bind_payload = IrVal(ExprEmitter->:x, PatNode:pn, int32:sel_tid,
         // bound there. A lending arm leaves the payload where it is; a
         // CONSUMING arm owns it and no binding will free it -- the selector's
         // own drop was cleared by `move` and the whole-drop above runs only
-        // for an arm that names nothing -- so the payload is dropped HERE,
-        // in place, through its type's own drop body.
+        // for an arm that names nothing -- so the payload is dropped in place,
+        // through its type's own drop body, once the arm is taken: the call
+        // waits on `pend`, as the whole-drop's does (DEF-883).
         if (raw enum_bind_is_wild(x, pn, bi)) {
             if (consuming) {
                 if (raw type_drops_recorded(x.fe.ctx.types, bs.type_id, 64i32)) {
-                    drop irw_line(x.fe.w, raw cat4("call void ",
+                    drop list_push(pend, raw cat4("call void ",
                                       raw drop_fn_sym(x.fe.ctx, bs.type_id),
                                       raw cat3("(ptr ", bpp, ")"), ""));
                 }
@@ -2841,9 +2862,13 @@ func:emit_pick = IrVal(ExprEmitter->:x, StmtNode:s) never fails {
         // locals window and is dropped at the arm's end as at every exit.
         drop fnem_defer_frame_push(x.fe);
         PatNode:pn = raw ast_pat(x.ast, raw arm_pattern(arm));
+        // No arm of the switch has a guard (a guard sends the pick to the
+        // chain), so the arm is taken at its label (DEF-883).
+        List<string>:pend = raw list_init::<string>(2i64);
         IrVal:bp = raw bind_payload(x, pn, sel_tid, sel, armid.index, arm.span,
-                                    raw pick_is_consuming(x, s), sel_addr);
+                                    raw pick_is_consuming(x, s), sel_addr, @pend);
         if (!(raw iv_is_ok(bp))) { pass bp; }
+        drop flush_unbound_drops(x, @pend);
         IrVal:b = raw emit_stmt(x, raw arm_body(arm));
         if (!(raw iv_is_ok(b))) { pass b; }
         // THE ARM'S OWN EXIT (DEF-121): its consuming bindings, flag-tested,
@@ -3071,6 +3096,8 @@ pub func:emit_pick_chain = IrVal(ExprEmitter->:x, IrVal:sel, int32:sel_tid,
         }
 
         // --- bindings, then the guard --------------------------------------
+        // What the arm leaves unbound is dropped once it is taken (DEF-883).
+        List<string>:pend = raw list_init::<string>(2i64);
         ExprId:g = raw arm_guard(arm);
         if (raw expr_is_none(g)) {
             if (raw string_eq(hit, "true")) {
@@ -3092,7 +3119,7 @@ pub func:emit_pick_chain = IrVal(ExprEmitter->:x, IrVal:sel, int32:sel_tid,
             }
             drop s_start(x, prep_l);
             IrVal:gb = raw bind_payload(x, pn, sel_tid, sel, armid.index, arm.span,
-                                        consuming, sel_addr);
+                                        consuming, sel_addr, @pend);
             if (!(raw iv_is_ok(gb))) { pass gb; }
             // A guard's suspension would kill the chain's selector value —
             // the next arm's test re-reads it — so `await` rungs inside a
@@ -3101,17 +3128,32 @@ pub func:emit_pick_chain = IrVal(ExprEmitter->:x, IrVal:sel, int32:sel_tid,
             IrVal:gc = raw emit_cond(x, g);
             x.fe.guard_depth = x.fe.guard_depth - 1i32;
             if (!(raw iv_is_ok(gc))) { pass gc; }
+            // THE ARM IS TAKEN ON THE GUARD'S TRUE EDGE (DEF-883): its unbound
+            // drops are written in a block of their own there, not at `body_l`,
+            // which a `fall` from an earlier arm enters too -- by a road that
+            // made none of the bind's values and has nothing of this arm's to
+            // drop.
+            string:take_l = string_concat(body_l, "");
+            if (pend.count > 0i64) {
+                take_l = raw pk_named(seq, string_concat(".k", int_to_string(i => int64)));
+            }
             drop irw_line(x.fe.w, raw cat5("br i1 ", gc.ref, ", label %",
-                              body_l, string_concat(", label %", next_l)));
+                              take_l, string_concat(", label %", next_l)));
             x.fe.terminated = true;
+            if (pend.count > 0i64) {
+                drop s_start(x, take_l);
+                drop flush_unbound_drops(x, @pend);
+                drop s_br(x, body_l);
+            }
         }
 
         // --- the body ------------------------------------------------------
         drop s_start(x, body_l);
         if (raw expr_is_none(g)) {
             IrVal:bp = raw bind_payload(x, pn, sel_tid, sel, armid.index, arm.span,
-                                        consuming, sel_addr);
+                                        consuming, sel_addr, @pend);
             if (!(raw iv_is_ok(bp))) { pass bp; }
+            drop flush_unbound_drops(x, @pend);
         }
         IrVal:b = raw emit_stmt(x, raw arm_body(arm));
         if (!(raw iv_is_ok(b))) { pass b; }

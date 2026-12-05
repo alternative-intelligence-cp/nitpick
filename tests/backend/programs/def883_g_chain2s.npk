@@ -1,0 +1,41 @@
+// expect-exit: 61
+// DEF-883 (rulings l.48369, l.48418 items 7 and 8; landing 177d2k, row 1): two guarded STRUCT arms that both fail, one binding nothing and
+// one leaving the owning field out, before the third binds it (94 before the fix; row 2's drop of the field left out waits
+// for its arm too).
+// F883a's cell `f883_g_chain2s` (sha256 436c67d93be9c3e3), its text copied whole, `mod:` renamed.
+mod:def883_g_chain2s;
+error:E9;
+// F883a cell: two guarded STRUCT arms that both fail, one binding nothing and one leaving the owning field out, before the third binds it
+struct:NP = { string:s; int64:k; };
+func:work = int64() never fails {
+    int64:r0 = 7i64;
+    int64:acc = 0i64;
+    NP:np = NP{ s: string_concat("ab", "cde"), k: 7i64 };
+    pick (move(np)) {
+        (NP { }) where (r0 > 100i64) { acc = acc + 100i64; },
+        (NP { k }) where (k > 100i64) { acc = acc + 200i64; },
+        (NP { s, k }) { acc = acc + s.len; }
+    }
+    pass acc - 5i64;
+};
+func:main = int32(cstring[]:_~argv) { int64:r = raw work(); exit ((61i64 + r) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

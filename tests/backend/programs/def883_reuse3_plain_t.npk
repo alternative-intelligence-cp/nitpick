@@ -1,0 +1,160 @@
+// expect-exit: 61
+// D
+// E
+// F
+// -
+// 8
+// 8
+// 3
+//  
+// (
+// r
+// u
+// l
+// i
+// n
+// g
+// s
+//  
+// l
+// .
+// 4
+// 8
+// 3
+// 6
+// 9
+// ,
+//  
+// l
+// .
+// 4
+// 8
+// 4
+// 1
+// 8
+//  
+// i
+// t
+// e
+// m
+// s
+//  
+// 7
+//  
+// a
+// n
+// d
+//  
+// 8
+// ;
+//  
+// l
+// a
+// n
+// d
+// i
+// n
+// g
+//  
+// 1
+// 7
+// 7
+// d
+// 2
+// k
+// ,
+//  
+// r
+// o
+// w
+//  
+// 1
+// )
+// ,
+//  
+// t
+// h
+// e
+//  
+// c
+// o
+// n
+// t
+// r
+// o
+// l
+//  
+// o
+// f
+//  
+// `
+// d
+// e
+// f
+// 8
+// 8
+// 3
+// _
+// r
+// e
+// u
+// s
+// e
+// 3
+// _
+// p
+// l
+// a
+// i
+// n
+// .
+// n
+// p
+// k
+// `
+// :
+//  
+// t
+// h
+// e
+//  
+// g
+// u
+// a
+// r
+// d
+//  
+// h
+// o
+// l
+// d
+// s
+// .
+// management_117's cell `m_reuse3_plain_t` (sha256 7ab8d18d200dff97), its text copied whole, `mod:` renamed.
+mod:def883_reuse3_plain_t;
+error:E9;
+// management_117: DEF-883 slot reuse, a PLAIN owner in main (no wild, no unchecked cast): the guard writes a 5-byte string into main's outer through p; 62 = outer reads y's bytes, 61 = not
+enum:EN = { A(string); B; };
+func:stash = int64(string->:p) never fails { <-p = string_concat("ab", "cde"); pass 0i64; };
+func:work = int64(string->:p) never fails { EN:e = EN.A(string_concat("ab", "cde")); pick (move(e)) { (EN.A(_)) where ((raw stash(p)) > -1i64) { int64:n = 1i64; }, (EN.A(s)) { int64:n = s.len; }, (EN.B) { } } string:y = string_concat("zz", "zzz"); int64:r = 0i64; if (string_bytes(<-p)[0i64] == 122u8) { r = 1i64; } pass r; };
+func:main = int32(cstring[]:_~argv) { string:outer = string_concat("q", ""); int64:r = raw work(@outer); if (r == 1i64) { exit 62i32; } exit 61i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
