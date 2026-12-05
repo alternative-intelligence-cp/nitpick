@@ -24709,3 +24709,45 @@ design question, with that program, if a real one needs it.
 **Why management's** (rulings l.38621 item 5). The ruling makes the promises of D-355, D-225 and D-313/D-314 true on two
 roads they missed, and it tightens D-139, which is settled but not the author's. Refusing a spelling where it would break a
 stated rule is the same kind of call as DEF-470's closed test.
+
+## D-381 — IN A CONSUMING `pick`, A `where` GUARD DOESN'T WRITE ITS OWN ARM'S BINDINGS: NO ASSIGNMENT ROOTED AT ONE, NO `@` OR `$$m` OF ONE, NO `Self->` CALL ON ONE, WHEN THE BINDING'S TYPE MAY DROP — `NITPICK-TYPE-120` — **SETTLED (management_118's ruling, 2026-12-05 08:34:44 EST, rulings l.49014 item 2 (iii)(a), on DEF-886; its price read again by management_119, l.49137 item 2; widened to a type that may drop by management_119, l.49324 item 2; built by landing 177d2k's rows 4 and 5)**
+
+**The question.** A consuming `pick`'s arm binds a copy of the payload before its `where` guard runs. When the guard fails,
+the next arm binds the same payload again from the selector. TYPE-089 (DEF-138) already refuses a `move` of the binding in
+its guard for that reason. A write is the same fault by another road: an assignment, a write through `@b`, or a push that
+grows the storage frees what the selector still holds, and the next arm binds and frees it a second time. A2K1 found it
+(`a6_asg_fail`, `a6_ptr_fail`, `a6_sasg_fail`, `a6_list_fail`, then `a7_a3_*`), 94 on main and on every candidate, in a
+plain build with no `wild` and no `=>!` (DEF-886, rulings l.48962).
+
+**The decision.**
+
+1. **In a consuming `pick`, a `where` guard doesn't write its own arm's bindings, when the binding's type may drop (a type parameter, `Self` and an associated type count as dropping).** Refused
+   in the guard: an assignment rooted at the binding (its parts included), `@b`, `$$m b`, and a call on a `Self->`
+   receiver that is the binding. One report per site, `NITPICK-TYPE-120`, naming the write and the binding.
+2. **It extends TYPE-089 from moves to writes.** The check runs TYPE-089's guard walk again in a WRITES mode once the guard
+   is typed (`check_guard_writes`, `src/frontend/type_stmt.npk`), from the statement `pick`'s arms (`check_arms`) and the
+   value `pick`'s arm loop (`src/frontend/type_expr.npk`). A `Self->` call needs the typed call, so it runs after typing.
+3. **A binding whose type can't drop is not covered.** Writing it can free nothing the selector holds. The check asks
+   `type_may_drop` (`src/frontend/type_layout.npk`), so a type parameter, `Self`, an associated type and a type past the
+   walk's fuel count as dropping (rulings l.49324 item 2): in a generic body a guard that writes its binding of type `T` is
+   refused at every `T`, `int64` included, failing closed. A binding whose drop lies past 64 levels stays DEF-448's.
+4. **The checker doesn't read the callee.** `@b` handed to a callee that only reads (`slen(@b)`) is refused as a writing
+   one is. The roads: read the part directly in the guard (`b.len`); hand a callee that only reads `$$i b`, a shared claim,
+   which reaches no callee that may write (that is `NITPICK-BORROW-013`, D-286), so this rule needn't name it (rulings
+   l.49180 item 3); or make the call in the arm's body.
+5. **Lowering is unchanged.** The rule refuses; it adds no emitted text.
+
+**Its price** (rulings l.49014 item 2, l.49137 item 2, l.49180 item 3, l.49324 item 2). A guard that writes its binding and then succeeds was legal and is
+refused (`def886_guard_asg_true`, `def886_guard_ptr_true`, `def886_guard_list_true`), and so is a guard that hands `@b` to a
+reading callee (`def886_guard_a7_a3_two_named_t`); and, in a generic body, a guard that writes its binding of type `T` at
+every `T`, `int64` included, or a `Self` or associated-type binding (`def886_guard_g_meth2`, `def886_guard_g_at2`,
+`def886_guard_g_self3`, `def886_guard_g_proj3`). No file of the tree, of the 430 published programs or of the libraries'
+4,281 was refused by it at landing 177d2k; its refusals are that landing's 18 rejection tests,
+`tests/types/rejection/def886_guard_*.npk`.
+
+**Options not taken** (rulings l.48962 item 2, l.49014). (b), the binding owning its payload only once the arm is taken,
+with the guard seeing a read-only view, would be the refusal plus about 13 statements in the emitter, and alone it leaves
+`@b` and growth a free.
+
+**Why management's** (rulings l.49014 item 2). It isn't a change to `pick`'s design: it refuses one unsafe use inside a
+guard, as TYPE-089 and TYPE-067 do.

@@ -87,6 +87,14 @@ In a lending `pick` these names are views of `event`'s fields and payload
     `move` of the arm's own binding inside its guard is refused — the guard runs before the arm is
     chosen, over bindings copied out of the selector, and a guard that fails hands the same payload
     to the next arm. Read the binding in the guard; move it in the body.
+*   **A `where` guard does not write its own arm's binding** (D-381; DEF-886; landing 177d2k;
+    `NITPICK-TYPE-120`): in a consuming `pick`, when the binding's type may drop (a type parameter, `Self` and an
+    associated type count), an assignment rooted at
+    it, `@b`, `$$m b` and a `Self->` call on it are refused inside its guard, for the same reason: a
+    write can free what the selector still holds, and the next arm binds and frees it again. `@b` to a
+    callee that only reads is refused too, since the checker doesn't read the callee: hand that callee
+    `$$i b`, a shared claim, which reaches no writer (`NITPICK-BORROW-013`). Read the part in the guard
+    (`b.len`); write in the body.
 *   **An arm over an enum names one of ITS variants** (DEF-142; 1.6.1d step 4; `NITPICK-RESOLVE-002`):
     `(K.C)` over a `K` that has no `C`, or `(Other.A)` — another type's name before the dot — is refused
     at the pattern, naming the enum, the missing name and the variants it has. Until that step such an
