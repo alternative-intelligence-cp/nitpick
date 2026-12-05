@@ -1,0 +1,30 @@
+// expect-exit: 67
+// DEF-432 (register l.5521's row; rulings l.48646, l.48664, l.48701 and l.48721; landing 177d2k, row 3): a source `(Som(_))` that binds nothing falls to `done:`
+// (74 before the fix).
+// The register's cell `g1c_fall_from_underscore` (MANAGEMENT/probes/emitter-guards/, sha256 4fe2d0d116100eaa), its text copied whole, `mod:` renamed.
+mod:def432_g1c_fall_from_underscore;
+error:E5;
+func:mk = string() never fails { pass string_concat("ab", "cde"); };
+func:setq = int64(string->:q) never fails { <-q = string_concat("wx", "yz"); pass 0i64; };
+func:fs = int64(string:v, int64:k) never fails { string:junk = string_concat("qq", "qq"); pass (string_bytes(v)[0i64] => int64) - 90i64 + k; };
+func:gvv = int64(fixed uint8[]:v, int64:k) never fails { string:junk = string_concat("qq", "qq"); pass (v[0i64] => int64) - 90i64 + k; };
+func:midv = int64(string:v, string->:q) never fails { <-q = string_concat("wx", "yz"); string:junk = string_concat("qq", "qq"); pass (string_bytes(v)[0i64] => int64) - 90i64; };
+enum:Opt = { Non; Som(string); };
+func:f = int64() never fails { Opt:e = Opt.Som(raw mk()); pick (move(e)) { (Som(_)) { fall done; }, done: (Opt.Non) { pass 7i64; } } };
+func:main = int32(cstring[]:_~argv) { exit (((raw f()) + 60i64) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

@@ -1,0 +1,38 @@
+// expect-exit: 61
+// DEF-432 (register l.5521's row; rulings l.48646 and l.48664; landing 177d2k, row 3): `def432_switch.npk`'s control, no `fall`: 61 on every build.
+// F883a's cell `f432_switch_nf` (sha256 985c742ea63db02e), its text copied whole, `mod:` renamed.
+mod:def432_switch_nf;
+error:E9;
+// F883a, row 3 (DEF-432): `f432_switch`'s nofall control
+enum:EN = { A(string, int64); B(string); C; };
+func:work = int64() never fails {
+    int64:acc = 0i64;
+    EN:e = EN.A(string_concat("ab", "cde"), 7i64);
+    pick (move(e)) {
+        (EN.A(s, k)) { acc = acc + s.len; acc = acc + 1i64; },
+        (EN.B(t)) { acc = acc + t.len; },
+        (EN.C) { acc = acc + 1i64; }
+    }
+    pass acc - 6i64;
+};
+func:main = int32(cstring[]:_~argv) { int64:r = raw work(); exit ((61i64 + r) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

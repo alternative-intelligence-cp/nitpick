@@ -1,0 +1,42 @@
+// expect-exit: 61
+// DEF-432 (register l.5521's row; rulings l.48646 and l.48664; landing 177d2k, row 3): a source arm MOVES its binding out, then falls; the payload is
+// the receiver's, and a target that dropped the selector freed what `keep` owns (94 before the fix). The cut is at the target
+// because a cut at `emit_fall` would still free it here.
+// F883a's cell `f432_src_move` (sha256 8e602d6811716b30), its text copied whole, `mod:` renamed.
+mod:def432_src_move;
+error:E9;
+// F883a, row 3 (DEF-432): a source arm that moves its binding out, then falls: the payload is the receiver's, so a target that drops the selector frees what `keep` owns (the cell a cut at `emit_fall` would fail)
+enum:EN = { A(string, int64); B; };
+func:work = int64() never fails {
+    int64:acc = 0i64;
+    string:keep = string_concat("", "");
+    EN:e = EN.A(string_concat("ab", "cde"), 7i64);
+    pick (move(e)) {
+        (EN.A(s, k)) where (k < 100i64) { keep = move(s); fall w; },
+        w: (EN.A(_)) { acc = acc + 1i64; },
+        (EN.B) { }
+    }
+    acc = acc + keep.len;
+    pass acc - 6i64;
+};
+func:main = int32(cstring[]:_~argv) { int64:r = raw work(); exit ((61i64 + r) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

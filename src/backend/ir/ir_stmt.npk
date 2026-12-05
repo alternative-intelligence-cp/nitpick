@@ -2895,6 +2895,12 @@ func:emit_pick = IrVal(ExprEmitter->:x, StmtNode:s) never fails {
         StmtNode:arm = raw ast_stmt(x.ast, raw pick_arm_at(x.ast,
                                           raw pick_arm_start(s), i));
         string:arm_l = raw pk_label(seq, i);
+        // A LABELLED ARM IS A `fall`'S TARGET (DEF-432): its case enters by a
+        // block of its own that drops what the arm leaves unbound, and a `fall`
+        // enters at the body, past it, its source having taken the selector.
+        if ((raw arm_label(arm)) != 0i32) {
+            arm_l = raw pk_named(seq, string_concat(".k", int_to_string(i => int64)));
+        }
         labels[i => int64] = string_concat(arm_l, "");
         PatNode:pn = raw ast_pat(x.ast, raw arm_pattern(arm));
         if (pn.kind == PatKind.PatWildcard) {
@@ -2965,6 +2971,10 @@ func:emit_pick = IrVal(ExprEmitter->:x, StmtNode:s) never fails {
                                     raw pick_is_consuming(x, s), sel_addr, @pend);
         if (!(raw iv_is_ok(bp))) { pass bp; }
         drop flush_unbound_drops(x, @pend);
+        if ((raw arm_label(arm)) != 0i32) {
+            drop s_br(x, raw pk_label(seq, i));
+            drop s_start(x, raw pk_label(seq, i));
+        }
         IrVal:b = raw emit_stmt(x, raw arm_body(arm));
         if (!(raw iv_is_ok(b))) { pass b; }
         // THE ARM'S OWN EXIT (DEF-121): its consuming bindings, flag-tested,
@@ -3195,12 +3205,18 @@ pub func:emit_pick_chain = IrVal(ExprEmitter->:x, IrVal:sel, int32:sel_tid,
         // What the arm leaves unbound is dropped once it is taken (DEF-883).
         List<string>:pend = raw list_init::<string>(2i64);
         ExprId:g = raw arm_guard(arm);
+        // An unguarded labelled arm is entered by its test through a block of
+        // its own (DEF-432); a guarded one is, since DEF-883, on its guard's edge.
+        string:ent_l = string_concat(body_l, "");
+        if ((raw expr_is_none(g)) && ((raw arm_label(arm)) != 0i32)) {
+            ent_l = raw pk_named(seq, string_concat(".k", int_to_string(i => int64)));
+        }
         if (raw expr_is_none(g)) {
             if (raw string_eq(hit, "true")) {
-                drop s_br(x, body_l);
+                drop s_br(x, ent_l);
             } else {
                 drop irw_line(x.fe.w, raw cat5("br i1 ", hit, ", label %",
-                                  body_l, string_concat(", label %", next_l)));
+                                  ent_l, string_concat(", label %", next_l)));
                 x.fe.terminated = true;
             }
         } else {
@@ -3244,12 +3260,16 @@ pub func:emit_pick_chain = IrVal(ExprEmitter->:x, IrVal:sel, int32:sel_tid,
         }
 
         // --- the body ------------------------------------------------------
-        drop s_start(x, body_l);
+        drop s_start(x, ent_l);
         if (raw expr_is_none(g)) {
             IrVal:bp = raw bind_payload(x, pn, sel_tid, sel, armid.index, arm.span,
                                         consuming, sel_addr, @pend);
             if (!(raw iv_is_ok(bp))) { pass bp; }
             drop flush_unbound_drops(x, @pend);
+        }
+        if (!(raw string_eq(ent_l, body_l))) {
+            drop s_br(x, body_l);
+            drop s_start(x, body_l);
         }
         IrVal:b = raw emit_stmt(x, raw arm_body(arm));
         if (!(raw iv_is_ok(b))) { pass b; }

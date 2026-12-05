@@ -1,0 +1,39 @@
+// expect-exit: 61
+// DEF-432 (register l.5521's row; rulings l.48646 and l.48664; landing 177d2k, row 3): the face on the SWITCH path (no guard, string or range in the
+// pick): an arm that binds the payload falls to a labelled arm of a payload-less variant (94 before the fix).
+// F883a's cell `f432_switch` (sha256 a1f25e2ecbd19a42), its text copied whole, `mod:` renamed.
+mod:def432_switch;
+error:E9;
+// F883a, row 3 (DEF-432): the switch path's face: no guard, string or range in the pick, so it rides the switch; a consuming arm that binds the payload falls to a labelled arm of a payload-less variant, which binds nothing
+enum:EN = { A(string, int64); B(string); C; };
+func:work = int64() never fails {
+    int64:acc = 0i64;
+    EN:e = EN.A(string_concat("ab", "cde"), 7i64);
+    pick (move(e)) {
+        (EN.A(s, k)) { acc = acc + s.len; fall w; },
+        (EN.B(t)) { acc = acc + t.len; },
+        w: (EN.C) { acc = acc + 1i64; }
+    }
+    pass acc - 6i64;
+};
+func:main = int32(cstring[]:_~argv) { int64:r = raw work(); exit ((61i64 + r) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
