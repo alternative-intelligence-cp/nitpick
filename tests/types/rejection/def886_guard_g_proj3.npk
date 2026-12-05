@@ -1,0 +1,45 @@
+// expect-error: NITPICK-TYPE-120
+// expect-error-at: 16:62
+// DEF-886 met again in a generic body, D-381, 177d2k row 5 (rulings l.48962, l.49014, l.49324): `@s`, of the projection type `C.Item`, handed to a generic callee that only reads: the price, as `def886_guard_a7_a3_two_named_t`.
+// C4 refuses it at emission (EMIT-002 and TYPE-001 at the `move C.Item` parameter, failing closed); refused TYPE-120 by the checker since row 5.
+// F883d's cell `g_proj3` (sha256 4d7edae5dc271965), its text copied whole, `mod:` renamed.
+mod:def886_guard_g_proj3;
+error:E9;
+error:E5;
+enum:EG<T> = { A(T, string); B; };
+trait:Bag = { assoc:Item; func:id = int32(Self:self) never fails; };
+struct:Hs = { int32:n; };
+impl:Hs:Bag = { assoc:Item = string; func:id = int32(Hs:self) never fails { pass self.n; }; };
+func:peek<U> = int64(U->:p) never fails { pass 0i64; };
+func:workp<C: Bag> = int64(C:c, move C.Item:v) never fails {
+    EG<C.Item>:e = EG.A(move(v), string_concat("q", "rs"));
+    pick (move(e)) { (EG.A(s, k)) where ((raw peek::<C.Item>(@s)) > 100i64) { pass 1i64; }, (EG.A(t, k)) { pass 1i64; }, (EG.B) { } }
+    pass 1i64;
+};
+func:work = int64(int64:i) never fails { Hs:h = Hs{ n: 1i32 }; pass (raw workp::<Hs>(h, string_concat("ab", "cde"))); };
+func:main = int32(cstring[]:_~argv) {
+    int64:t = 0i64;
+    for (int64:i in 0i64...100i64) { t = t + (raw work(i)); }
+    exit ((61i64 + t - 100i64) =>! int32);
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (E5)                { exit 5i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

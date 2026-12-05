@@ -1,0 +1,45 @@
+// expect-error: NITPICK-TYPE-120
+// expect-error-at: 16:56
+// DEF-886 met again in a generic body, D-381, 177d2k row 5 (rulings l.48962, l.49014, l.49324): `@s`, of type `T`, handed to a generic callee that writes through it (94 / 94 / 94).
+// exit P / C3 / C4; refused TYPE-120 since row 5; the plant runs 94 again.
+// management_119's cell `g_at2` (sha256 4cf4b2db59d6f03b), its text copied whole, `mod:` renamed.
+mod:def886_guard_g_at2;
+error:E9;
+error:E5;
+trait:Rs = { func:rs = int64(Self->:p) never fails; };
+func:mk = string() never fails { pass string_concat("xy", "zzz"); };
+impl:string:Rs = { func:rs = int64(string->:p) never fails { <-p = raw mk(); pass 0i64; }; };
+enum:EG<T> = { A(T, string); B; };
+func:rsg<T: Rs> = int64(T->:p) never fails { pass (raw p.rs()); };
+func:workg<T: Rs> = int64(move T:v) never fails {
+    EG<T>:e = EG.A(move(v), string_concat("q", "rs"));
+    pick (move(e)) { (EG.A(s, k)) where ((raw rsg::<T>(@s)) > 100i64) { pass 1i64; }, (EG.A(t, k)) { pass 1i64; }, (EG.B) { } }
+    pass 1i64;
+};
+func:work = int64(int64:i) never fails { pass (raw workg::<string>(string_concat("ab", "cde"))); };
+func:main = int32(cstring[]:_~argv) {
+    int64:t = 0i64;
+    for (int64:i in 0i64...100i64) { t = t + (raw work(i)); }
+    exit ((61i64 + t - 100i64) =>! int32);
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (E5)                { exit 5i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

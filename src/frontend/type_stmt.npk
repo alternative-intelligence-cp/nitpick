@@ -821,8 +821,9 @@ pub func:check_guard_writes = NIL(ExprTyper->:e, ExprId:selid, ExprId:guard) nev
     pass NIL;
 };
 
-// IS `place` ROOTED AT THIS `pick`'S OWN BINDING, OF A TYPE THAT DROPS? The binding's type is the window the pick
-// check recorded on its pattern (`type_ident`'s road).
+// IS `place` ROOTED AT THIS `pick`'S OWN BINDING, OF A TYPE THAT MAY DROP? The binding's type is the window the pick
+// check recorded on its pattern (`type_ident`'s road). It asks `type_may_drop`, so a type parameter, `Self`, an associated
+// type and the fuel's end count as dropping (D-381; DEF-886 in a generic body, landing 177d2k row 5, rulings l.49324).
 func:guard_owns_root = bool(ExprTyper->:e, ExprId:place, ExprId:selid) never fails {
     int32:root = raw root_sym_through_views(e, place, 64i32);
     if (root == 0i32) { pass false; }
@@ -835,7 +836,7 @@ func:guard_owns_root = bool(ExprTyper->:e, ExprId:place, ExprId:selid) never fai
     int32:wstart = pn.payload =>! int32;
     if (wstart == 0i32) { pass false; }
     TypeResolver:lr = raw etyper_resolver(e);
-    pass (raw type_drops(@lr, raw ast_id_at(e.ast, wstart, widx), e.scope, 64i32));
+    pass (raw type_may_drop(@lr, raw ast_id_at(e.ast, wstart, widx), e.scope, 64i32));
 };
 
 func:guard_write_said = NIL(ExprTyper->:e, ExprId:place, string:how, Span:at) never fails {
