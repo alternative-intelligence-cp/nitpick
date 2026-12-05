@@ -1,0 +1,43 @@
+// expect-exit: 0
+// DEF-433 and DEF-882's guard-exit road, 177d2k row 4 (rulings l.48921, l.48943, l.48962, l.49014, l.49109 item 2): a relaying guard on the SECOND arm (5 / 5,000 / 5; exit 94 on P, 61 on C3 and C4).
+// peak_live at 1,000 rounds, P / C3 / C4. `tests/cost/def433_guard_a2_relay_second.toml` holds the leak against `def433_guard_a2_relay_second_once.npk`.
+// A2K1's attack cell `a2_relay_second` (sha256 d1ced22af4470f00), its text copied whole, its exit made 0 (`61i64 + t` -> `t`), `mod:` renamed.
+mod:def433_guard_a2_relay_second;
+error:E9;
+error:E5;
+enum:EN = { A(string, int64); B; };
+enum:E2 = { A(string, string); B; };
+func:chk = int64(int64:k) { if (k > 0i64) { fail E5; } pass k; };
+func:mk = string() never fails { pass string_concat("ab", "cde"); };
+func:work = int64(int64:i) {
+    int64:n = 0i64;
+    EN:e = EN.A(raw mk(), 7i64);
+    pick (move(e)) { (EN.A(_, k)) where (k > 100i64) { n = n + 1i64; }, (EN.A(_, k)) where ((relay chk(k)) > 100i64) { n = n + 1i64; }, (EN.A(s, k)) { n = n + 1i64; }, (EN.B) { } }
+    pass 1i64;
+};
+func:main = int32(cstring[]:_~argv) {
+    int64:t = 0i64;
+    for (int64:i in 0i64...1000i64) { int64:r = work(i) ?| 1i64; t = t + r; }
+    exit ((t - 1000i64) =>! int32);
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (E5)                { exit 5i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

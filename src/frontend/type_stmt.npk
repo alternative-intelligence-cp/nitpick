@@ -726,12 +726,15 @@ func:guard_move_of_binding = NIL(ExprTyper->:e, ExprId:id, ExprId:selid, int32:f
         pass NIL;
     }
     ExprNode:n = raw ast_expr(e.ast, id);
+    if (e.guard_writes) {
+        if (raw guard_write_at(e, id, n, selid)) { pass NIL; }
+    }
     if (n.kind == ExprKind.ExprMoveExpr) {
         int32:root = raw root_sym_through_views(e, raw expr_operand(n), 64i32);
         if (root != 0i32) {
             Symbol:rs = raw symtab_get(e.tab, root);
             if (rs.origin_kind == (raw SYM_PAT())) {
-                if (rs.link == selid.index) {
+                if ((rs.link == selid.index) && (!e.guard_writes)) {
                     string:m1 = string_concat("`move` of `", raw intern_get(e.interns, rs.name));
                     drop diaglist_push(e.diags, raw diag_error(raw TYPE_GUARD_MOVES_BINDING(),
                         string_concat(m1, "` inside its own arm's `where` guard spends the payload before the arm is chosen: when the guard fails, the next arm binds the same payload from the selector and frees it a second time (DEF-138) -- decide in the guard, move in the body"),
@@ -797,6 +800,96 @@ func:guard_move_of_binding = NIL(ExprTyper->:e, ExprId:id, ExprId:selid, int32:f
     pass NIL;
 };
 
+// A `where` GUARD DOESN'T WRITE ITS OWN ARM'S BINDINGS (D-381, DEF-886; landing 177d2k row 4, rulings l.48962 and
+// l.49014). A consuming arm's binding is a copy of the payload made before the guard decides, and the selector still
+// holds the payload's storage: a write -- an assignment rooted at the binding, an `@` or `$$m` a callee writes through,
+// a `Self->` method that grows or resets it -- drops or reallocates that storage, and when the guard fails the next
+// arm binds it from the selector and frees it again. TYPE-089's walk (a `move` of the binding) is run again over the
+// TYPED guard in a writes mode, since a `Self->` call is known only once the call is typed. A lending arm's binding is
+// the place itself, and a binding whose type drops nothing frees nothing, so neither is asked; `$$i` and reads stay.
+pub func:check_guard_writes = NIL(ExprTyper->:e, ExprId:selid, ExprId:guard) never fails {
+    if (raw expr_is_none(selid)) { pass NIL; }
+    if ((raw ast_expr(e.ast, selid)).kind != ExprKind.ExprMoveExpr) { pass NIL; }
+    if (raw expr_is_none(guard)) { pass NIL; }
+    // TYPE-089's walk over this guard said its fuel's end already, if it reached it: the second walk says nothing there.
+    bool:said = e.guard_deep_said;
+    e.guard_deep_said = true;
+    e.guard_writes = true;
+    drop guard_move_of_binding(e, guard, selid, raw AST_DEPTH_MAX());
+    e.guard_writes = false;
+    e.guard_deep_said = said;
+    pass NIL;
+};
+
+// IS `place` ROOTED AT THIS `pick`'S OWN BINDING, OF A TYPE THAT DROPS? The binding's type is the window the pick
+// check recorded on its pattern (`type_ident`'s road).
+func:guard_owns_root = bool(ExprTyper->:e, ExprId:place, ExprId:selid) never fails {
+    int32:root = raw root_sym_through_views(e, place, 64i32);
+    if (root == 0i32) { pass false; }
+    Symbol:rs = raw symtab_get(e.tab, root);
+    if (rs.origin_kind != (raw SYM_PAT())) { pass false; }
+    if (rs.link != selid.index) { pass false; }
+    PatNode:pn = raw ast_pat(e.ast, PatId{ index: rs.origin });
+    int32:widx = raw pat_binding_index(e.ast, pn, rs.name);
+    if (widx < 0i32) { pass false; }
+    int32:wstart = pn.payload =>! int32;
+    if (wstart == 0i32) { pass false; }
+    TypeResolver:lr = raw etyper_resolver(e);
+    pass (raw type_drops(@lr, raw ast_id_at(e.ast, wstart, widx), e.scope, 64i32));
+};
+
+func:guard_write_said = NIL(ExprTyper->:e, ExprId:place, string:how, Span:at) never fails {
+    Symbol:rs = raw symtab_get(e.tab, raw root_sym_through_views(e, place, 64i32));
+    string:m1 = string_concat(how, string_concat(" `", raw intern_get(e.interns, rs.name)));
+    drop diaglist_push(e.diags, raw diag_error(raw TYPE_GUARD_WRITES_BINDING(),
+        string_concat(m1, "` inside its own arm's `where` guard writes a payload the selector still holds: when the guard fails, the next arm binds it from the selector and frees it again (D-381, DEF-886) -- decide in the guard, write in the body"),
+        at));
+    pass NIL;
+};
+
+// A METHOD CALL TAKES ITS RECEIVER'S ADDRESS when its first parameter is a pointer, as `note_recv_taken` reads it
+// (analysis/bindings.npk): a callee with no type is a built-in, by value only for the five value kinds; a receiver
+// that is itself a pointer passes its value.
+func:guard_call_writes_recv = bool(ExprTyper->:e, ExprId:call, ExprId:recv) never fails {
+    int32:ft = raw exprtypes_callee_ft(e.expr_types, call);
+    if ((ft == 0i32) && (raw exprtypes_known(e.expr_types, recv))) {
+        int32:rk = raw type_kind(e.types, raw exprtypes_get(e.expr_types, recv));
+        if ((rk == (raw TY_SIMD())) || (rk == (raw TY_TFP())) || (rk == (raw TY_DIM()))
+                || (rk == (raw TY_TERN())) || (rk == (raw TY_COMPLEX()))) { pass false; }
+    }
+    if (ft != 0i32) {
+        if ((raw type_param_count_of(e.types, ft)) == 0i32) { pass false; }
+        int32:p0 = raw type_param_at_of(e.ast, e.types, ft, 0i32);
+        if ((raw type_kind(e.types, p0)) != (raw TY_POINTER())) { pass false; }
+    }
+    if (raw exprtypes_known(e.expr_types, recv)) {
+        if ((raw type_kind(e.types, raw exprtypes_get(e.expr_types, recv))) == (raw TY_POINTER())) { pass false; }
+    }
+    pass true;
+};
+
+// The writes mode's question at one expression: `@b`, `$$m b`, a `Self->` call on `b`. One report per write (D-240).
+func:guard_write_at = bool(ExprTyper->:e, ExprId:id, ExprNode:n, ExprId:selid) never fails {
+    if (n.kind == ExprKind.ExprAddressOfExpr) {
+        if (!(raw guard_owns_root(e, raw expr_operand(n), selid))) { pass false; }
+        drop guard_write_said(e, raw expr_operand(n), "`@` of", n.span);
+        pass true;
+    }
+    if (n.kind == ExprKind.ExprBorrowExpr) {
+        if (!(raw borrow_is_mut(n))) { pass false; }
+        if (!(raw guard_owns_root(e, raw expr_operand(n), selid))) { pass false; }
+        drop guard_write_said(e, raw expr_operand(n), "`$$m` of", n.span);
+        pass true;
+    }
+    if (n.kind == ExprKind.ExprMethodCallExpr) {
+        if (!(raw guard_owns_root(e, raw expr_operand(n), selid))) { pass false; }
+        if (!(raw guard_call_writes_recv(e, id, raw expr_operand(n)))) { pass false; }
+        drop guard_write_said(e, raw expr_operand(n), "a `Self->` call on", n.span);
+        pass true;
+    }
+    pass false;
+};
+
 func:guard_move_window = NIL(ExprTyper->:e, int32:start, int32:count, ExprId:selid,
                              int32:fuel) never fails {
     for (int32:i in 0i32...count) {
@@ -813,6 +906,11 @@ func:stmt_moves_binding = NIL(ExprTyper->:e, StmtId:sid, ExprId:selid, int32:fue
         if (!e.guard_deep_said) { drop diaglist_push(e.diags, raw diag_error(raw TYPE_GUARD_MOVES_BINDING(), "this statement in a `where` guard nests deeper than the move check follows (DEF-430), so a `move` of the arm's own binding in it can't be ruled out -- decide in the guard with less nesting, and move in the body", s.span)); }
         e.guard_deep_said = true;
         pass NIL;
+    }
+    if (e.guard_writes && (s.kind == StmtKind.StmtAssignStmt)) {
+        if (raw guard_owns_root(e, raw stmt_target(s), selid)) {
+            drop guard_write_said(e, raw stmt_target(s), "an assignment to", s.span);
+        }
     }
     if (s.kind == StmtKind.StmtPickStmt) {
         drop guard_move_of_binding(e, raw pick_selector(s), selid, fuel - 1i32);
@@ -1416,6 +1514,7 @@ func:check_arms = NIL(ExprTyper->:e, ExprId:sel, bool:consuming, int32:start,
         if (frz) { drop list_push(@e.frozen, froot); }
         drop check_stmt(e, aid);
         if (frz) { discard(raw list_pop(@e.frozen)); }
+        drop check_guard_writes(e, sel, raw arm_guard(raw ast_stmt(e.ast, aid)));   // D-381: the typed guard's writes
     }
     pass NIL;
 };

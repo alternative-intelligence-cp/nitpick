@@ -1,0 +1,25 @@
+// expect-exit: 61
+// DEF-850's b5b R4: the cell `p1r17_nd` (db8cad56197b4bef), copied whole with `mod:` renamed. DEF-874: a `nodrop wild string` local over another owner's body
+mod:def874_p1r17_nd;
+error:E9;
+// F850h cell: row 17: a `nodrop wild string` local bound over a body another owner holds; that owner's byte read after (detector: 97 if dropped)
+func:main = int32(cstring[]:_~argv) { string:o = string_concat("AB", "CD"); wild int8->:b = calloc(4i64, 8i64); discard(mcpy(b, (@o) =>! wild int8->, 24i64)); wild string->:ps = b =>! wild string->; { nodrop wild string:s = move(<-ps); } fixed uint8[]:by = string_bytes(o); int64:v = by[0i64] => int64; if (v == 65i64) { exit 61i32; } exit 62i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

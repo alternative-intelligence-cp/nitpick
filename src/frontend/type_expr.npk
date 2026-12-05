@@ -187,6 +187,8 @@ pub struct:ExprTyper = {
     // A `where` GUARD'S MOVE WALK REPORTED ITS END ALREADY (DEF-430's H1): cleared before each guard's walk, so the walk's
     // closed end is one report per guard however many of its branches run out (D-240).
     bool:guard_deep_said;
+    // THE SAME WALK ASKS FOR WRITES (D-381, DEF-886): set while `check_guard_writes` runs it over a typed guard.
+    bool:guard_writes;
 
     // THE CONTRACT CONTEXT (1.5.1, D-221): nonzero — one of the CTX_* values
     // — while a `requires`, an `ensures`, an `invariant`, a `Rules` clause, a
@@ -295,7 +297,7 @@ pub func:etyper_init = ExprTyper(Ast->:ast, TypeTable->:types, SymbolTable->:tab
     ExprTyper:e = ExprTyper{ ast: ast, types: types, tab: tab, interns: interns,
                              diags: diags, expected: 0i32, expect_refused: false, null_ctx: 0i32, door_role: 0i32, door_count: raw expr_none(), give_ctx: 0i32, give_free: 0i32, ptr_ok: 0i32, scope: scope,
                              fn_success: 0i32, fn_decl: 0i32, wip_mark: false, fn_terminal: false, fn_never_fails: false, in_defer: false, fn_is_async: false, fn_gives: false, give_operand: 0i32, await_operand: 0i32, return_lit: 0i32, callee_typing: 0i32, arm_depth: 0i32, givex_depth: 0i32,
-                             counted_depth: 0i32, guard_deep_said: false,
+                             counted_depth: 0i32, guard_deep_said: false, guard_writes: false,
                              contract_ctx: 0i32, rules_subject: 0i32,
                              contract_raw_operand: 0i32, in_old: false,
                              fn_pure: false, fn_comptime: false, const_site: false,
@@ -4124,6 +4126,7 @@ func:type_pick_expr_arms = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fai
         if (froot != 0i32) { if (raw arm_binds_name(e, a)) { frz = true; } }
         if (frz) { drop list_push(@e.frozen, froot); }
         discard(raw type_of_expr(e, raw arm_guard(a)));
+        drop check_guard_writes(e, raw pickx_selector(n), raw arm_guard(a));   // D-381: the typed guard's writes
 
         // EVERY ARM IS WALKED AS A STATEMENT, so a mistake anywhere in its body is
         // reported; the `give` is then looked for on top of that rather than

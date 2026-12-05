@@ -189,6 +189,11 @@ pub struct:FnEmitter = {
     List<int64>:dcfmarks;
     List<int32>:dspawns;
     List<string>:djmarks;
+    //   `dgpmarks` — the GUARD'S OWED DROPS it holds (177d2k row 4, rulings
+    //     l.48921 and l.49014): a consuming arm's unbound parts while its
+    //     `where` guard is emitted, which every road that leaves the guard
+    //     drops on its way out (`run_scope_gpend`).
+    List<int64>:dgpmarks;
     int32:spawn_count;
 
     // THE LOOP STACK: continue target, break target, and the DEFER DEPTH at
@@ -295,6 +300,7 @@ pub struct:FnEmitter = {
     // alloca in a sync body, a role-30+ frame slot in a coroutine.
     List<string>:chfins;
     List<int32>:chfin_elems;      // the element's tid when it OWNS, else 0
+    List<string>:gpend;            // the guard's owed drop lines (`dgpmarks`)
     int32:chopen_ord;              // per-statement channel-open ordinal
 };
 
@@ -341,6 +347,7 @@ pub func:fnem_init = FnEmitter(IrWriter->:w, LlCtx->:ctx) never fails {
         dcfmarks: raw list_init::<int64>(16i64),
         dspawns: raw list_init::<int32>(16i64),
         djmarks: raw list_init::<string>(16i64),
+        dgpmarks: raw list_init::<int64>(16i64),
         loop_heads: raw list_init::<string>(8i64),
         loop_dones: raw list_init::<string>(8i64),
         loop_depths: raw list_init::<int64>(8i64),
@@ -368,6 +375,7 @@ pub func:fnem_init = FnEmitter(IrWriter->:w, LlCtx->:ctx) never fails {
         cross_geps: raw list_init::<string>(8i64),
         cross_fgeps: raw list_init::<string>(8i64),
         chfins: raw list_init::<string>(8i64),
+        gpend: raw list_init::<string>(4i64),
         chfin_elems: raw list_init::<int32>(8i64)
     };
     pass fe;
@@ -435,6 +443,7 @@ pub func:fnem_begin = LlType(FnEmitter->:fe, string:name, int32:decl_index,
     drop list_clear(@fe.dcfmarks);
     drop list_clear(@fe.dspawns);
     drop list_clear(@fe.djmarks);
+    drop list_clear(@fe.dgpmarks);
     fe.spawn_count = 0i32;
     drop list_clear(@fe.loop_heads);
     drop list_clear(@fe.loop_dones);
@@ -466,6 +475,7 @@ pub func:fnem_begin = LlType(FnEmitter->:fe, string:name, int32:decl_index,
     drop list_clear(@fe.cross_fgeps);
     drop list_clear(@fe.chfins);
     drop list_clear(@fe.chfin_elems);
+    drop list_clear(@fe.gpend);
     fe.chopen_ord = 0i32;
     // EVERY FUNCTION STARTS FROM ZERO — a one-function change produces a
     // one-function diff, which is what makes the fixpoint check readable.
@@ -1125,6 +1135,7 @@ pub func:fnem_defer_frame_push = NIL(FnEmitter->:fe) never fails {
     drop list_push(@fe.dcfmarks, fe.chfins.count);
     drop list_push(@fe.dspawns, fe.spawn_count);
     drop list_push(@fe.djmarks, "");
+    drop list_push(@fe.dgpmarks, fe.gpend.count);
     pass NIL;
 };
 
@@ -1132,20 +1143,23 @@ pub func:fnem_defer_frame_push = NIL(FnEmitter->:fe) never fails {
 // use, for the same reason: what a block registered stops existing when it does.
 // The channel stashes and the spawn count truncate for the same reason (D-207).
 pub func:fnem_defer_frame_pop = NIL(FnEmitter->:fe) never fails {
-    // The frame group's five drop together; the windows they name are read
+    // The frame group's six drop together; the windows they name are read
     // BEFORE the pop, because after it the marks are past the count.
     int64:top = fe.dframes.count - 1i64;
     int64:dmark = fe.dframes[top];
     int64:cfmark = fe.dcfmarks[top];
     int32:smark = fe.dspawns[top];
+    int64:gpmark = fe.dgpmarks[top];
     drop list_truncate(@fe.dframes, top);
     drop list_truncate(@fe.dlmarks, top);
     drop list_truncate(@fe.dcfmarks, top);
     drop list_truncate(@fe.dspawns, top);
     drop list_truncate(@fe.djmarks, top);
+    drop list_truncate(@fe.dgpmarks, top);
     drop list_truncate(@fe.dstmts, dmark);
     drop list_truncate(@fe.chfins, cfmark);
     drop list_truncate(@fe.chfin_elems, cfmark);
+    drop list_truncate(@fe.gpend, gpmark);
     fe.spawn_count = smark;
     pass NIL;
 };
@@ -1159,6 +1173,35 @@ pub func:fnem_scope_cfmark = int64(FnEmitter->:fe, int64:f) never fails {
 pub func:fnem_scope_cfhi = int64(FnEmitter->:fe, int64:f) never fails {
     if (f == (fe.dframes.count - 1i64)) { pass fe.chfins.count; }
     pass fe.dcfmarks[f + 1i64];
+};
+
+// THE GUARD'S OWED DROPS (177d2k row 4, rulings l.48921 item 3 and l.49014):
+// while a consuming arm's `where` guard is emitted, the arm's unbound parts --
+// rows 1 and 2's `pend` -- are owed by every road that leaves the guard. They
+// sit in the arm's frame's window, read as the channel stashes are, and
+// `run_defers_down_to` writes them; the guard's emitter cuts them back once
+// the guard's value is made, so the false edge, the take block and the body
+// never write them.
+pub func:fnem_gpend_add = NIL(FnEmitter->:fe, move string:line) never fails {
+    drop list_push(@fe.gpend, move(line));
+    pass NIL;
+};
+pub func:fnem_gpend_count = int64(FnEmitter->:fe) never fails {
+    pass fe.gpend.count;
+};
+pub func:fnem_gpend_cut = NIL(FnEmitter->:fe, int64:n) never fails {
+    drop list_truncate(@fe.gpend, n);
+    pass NIL;
+};
+pub func:fnem_scope_gplo = int64(FnEmitter->:fe, int64:f) never fails {
+    pass fe.dgpmarks[f => int64];
+};
+pub func:fnem_scope_gphi = int64(FnEmitter->:fe, int64:f) never fails {
+    if (f == (fe.dframes.count - 1i64)) { pass fe.gpend.count; }
+    pass fe.dgpmarks[f + 1i64];
+};
+pub func:fnem_gpend_at = string(FnEmitter->:fe, int64:i) never fails {
+    pass (string_from_bytes(fe.gpend[i => int64].ptr, fe.gpend[i => int64].len));
 };
 
 // DID THIS SCOPE SPAWN? A spawn in a deeper scope was joined at that scope's

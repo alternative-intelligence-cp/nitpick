@@ -1,0 +1,310 @@
+// expect-exit: 0
+//
+// DEF-433 and DEF-882's guard-exit road, 177d2k row 4 (rulings l.48921, l.48943, l.48962, l.49014): THE CHURN TWIN of `def433_guard_exit_once.npk`. The `work` of 25 tests, each renamed, run 1,000 rounds:
+// `def433_guard_rel_us`, `def433_guard_rel_us_t`, `def433_guard_rel_none`, `def882_guard_rel_struct`, `def882_guard_rel_struct_t`, `def882_guard_rel_few`, `def882_guard_rel_few_t`, `def433_guard_pass_us`, `def433_guard_pass_us_t`, `def433_guard_pass_none`, `def882_guard_pass_struct`, `def882_guard_pass_few`, `def433_guard_cont_us`, `def433_guard_cont_us_t`, `def882_guard_cont_struct`, `def433_guard_val_us`, `def433_guard_struct_none_relay`, `def433_guard_brk_lab`, `def433_guard_brk_lab_t`, `def433_guard_ret_us`, `def433_guard_ret_us_t`, `def433_guard_fail_us`, `def433_guard_fail_us_t`, `def433_guard_nest_rel`, `def433_guard_nest_rel_t`.
+// `tests/cost/def433_guard_exit.toml` holds the churn's peak to the once's: a part a road out of a guard left
+// unfreed peaks thousands of times it (measured on C3, the faces at 5,000 to 15,000 each against 5).
+mod:def433_guard_exit_churn;
+error:E9;
+error:E5;
+enum:EN = { A(string, int64); B; };
+enum:EM = { A(int64, string); B; };
+struct:NP = { string:s; int64:k; };
+func:chk = int64(int64:k) { if (k > 0i64) { fail E5; } pass k; };
+func:mk = string() never fails { pass string_concat("ab", "cde"); };
+func:w_def433_guard_rel_us = int64(int64:i) {
+    EN:e = EN.A(raw mk(), 7i64);
+    pick (move(e)) {
+        (EN.A(_, k)) where ((relay chk(k)) > 100i64) { pass 1i64; },
+        (EN.A(s, k)) { pass 1i64; },
+        (EN.B) { }
+    }
+    pass 1i64;
+};
+func:w_def433_guard_rel_us_t = int64(int64:i) {
+    EN:e = EN.A(raw mk(), 7i64);
+    pick (move(e)) {
+        (EN.A(s0, k)) where ((relay chk(k)) > 100i64) { pass 1i64; },
+        (EN.A(s, k)) { pass 1i64; },
+        (EN.B) { }
+    }
+    pass 1i64;
+};
+func:w_def433_guard_rel_none = int64(int64:i) {
+    int64:k = 7i64; EN:e = EN.A(raw mk(), 7i64);
+    pick (move(e)) {
+        (EN.A(_)) where ((relay chk(k)) > 100i64) { pass 1i64; },
+        (EN.A(s, k2)) { pass 1i64; },
+        (EN.B) { }
+    }
+    pass 1i64;
+};
+func:w_def882_guard_rel_struct = int64(int64:i) {
+    NP:e = NP{ s: raw mk(), k: 7i64 };
+    pick (move(e)) {
+        (NP { k }) where ((relay chk(k)) > 100i64) { pass 1i64; },
+        (NP { s, k }) { pass 1i64; }
+    }
+    pass 1i64;
+};
+func:w_def882_guard_rel_struct_t = int64(int64:i) {
+    NP:e = NP{ s: raw mk(), k: 7i64 };
+    pick (move(e)) {
+        (NP { s, k }) where ((relay chk(k)) > 100i64) { pass 1i64; },
+        (NP { s, k }) { pass 1i64; }
+    }
+    pass 1i64;
+};
+func:w_def882_guard_rel_few = int64(int64:i) {
+    EM:e = EM.A(7i64, raw mk());
+    pick (move(e)) {
+        (EM.A(k)) where ((relay chk(k)) > 100i64) { pass 1i64; },
+        (EM.A(k, s)) { pass 1i64; },
+        (EM.B) { }
+    }
+    pass 1i64;
+};
+func:w_def882_guard_rel_few_t = int64(int64:i) {
+    EM:e = EM.A(7i64, raw mk());
+    pick (move(e)) {
+        (EM.A(k, s0)) where ((relay chk(k)) > 100i64) { pass 1i64; },
+        (EM.A(k, s)) { pass 1i64; },
+        (EM.B) { }
+    }
+    pass 1i64;
+};
+func:w_def433_guard_pass_us = int64(int64:i) never fails {
+    EN:e = EN.A(raw mk(), 7i64);
+    pick (move(e)) {
+        (EN.A(_, k)) where (pick (k) { (7i64) { pass 1i64; }, (*) { give false; } }) { pass 1i64; },
+        (EN.A(s, k)) { pass 1i64; },
+        (EN.B) { }
+    }
+    pass 1i64;
+};
+func:w_def433_guard_pass_us_t = int64(int64:i) never fails {
+    EN:e = EN.A(raw mk(), 7i64);
+    pick (move(e)) {
+        (EN.A(s0, k)) where (pick (k) { (7i64) { pass 1i64; }, (*) { give false; } }) { pass 1i64; },
+        (EN.A(s, k)) { pass 1i64; },
+        (EN.B) { }
+    }
+    pass 1i64;
+};
+func:w_def433_guard_pass_none = int64(int64:i) never fails {
+    int64:k = 7i64; EN:e = EN.A(raw mk(), 7i64);
+    pick (move(e)) {
+        (EN.A(_)) where (pick (k) { (7i64) { pass 1i64; }, (*) { give false; } }) { pass 1i64; },
+        (EN.A(s, k2)) { pass 1i64; },
+        (EN.B) { }
+    }
+    pass 1i64;
+};
+func:w_def882_guard_pass_struct = int64(int64:i) never fails {
+    NP:e = NP{ s: raw mk(), k: 7i64 };
+    pick (move(e)) {
+        (NP { k }) where (pick (k) { (7i64) { pass 1i64; }, (*) { give false; } }) { pass 1i64; },
+        (NP { s, k }) { pass 1i64; }
+    }
+    pass 1i64;
+};
+func:w_def882_guard_pass_few = int64(int64:i) never fails {
+    EM:e = EM.A(7i64, raw mk());
+    pick (move(e)) {
+        (EM.A(k)) where (pick (k) { (7i64) { pass 1i64; }, (*) { give false; } }) { pass 1i64; },
+        (EM.A(k, s)) { pass 1i64; },
+        (EM.B) { }
+    }
+    pass 1i64;
+};
+func:w_def433_guard_cont_us = int64(int64:i) never fails {
+    int64:n = 0i64;
+    for (int64:j in 0i64...3i64) {
+        n = n + 1i64;
+        EN:e = EN.A(raw mk(), 7i64);
+        pick (move(e)) {
+            (EN.A(_, k)) where (pick (k) { (7i64) { continue; }, (*) { give false; } }) { n = n + 1i64; },
+            (EN.A(s, k)) { n = n + 1i64; },
+            (EN.B) { }
+        }
+    }
+    pass (n - n + 1i64);
+};
+func:w_def433_guard_cont_us_t = int64(int64:i) never fails {
+    int64:n = 0i64;
+    for (int64:j in 0i64...3i64) {
+        n = n + 1i64;
+        EN:e = EN.A(raw mk(), 7i64);
+        pick (move(e)) {
+            (EN.A(s0, k)) where (pick (k) { (7i64) { continue; }, (*) { give false; } }) { n = n + 1i64; },
+            (EN.A(s, k)) { n = n + 1i64; },
+            (EN.B) { }
+        }
+    }
+    pass (n - n + 1i64);
+};
+func:w_def882_guard_cont_struct = int64(int64:i) never fails {
+    int64:n = 0i64;
+    for (int64:j in 0i64...3i64) {
+        n = n + 1i64;
+        NP:e = NP{ s: raw mk(), k: 7i64 };
+        pick (move(e)) {
+            (NP { k }) where (pick (k) { (7i64) { continue; }, (*) { give false; } }) { n = n + 1i64; },
+            (NP { s, k }) { n = n + 1i64; }
+        }
+    }
+    pass (n - n + 1i64);
+};
+func:w_def433_guard_val_us = int64(int64:i) {
+    EN:e = EN.A(raw mk(), 7i64);
+    pick (move(e)) {
+        (EN.A(_, k)) where (k > 100i64) { pass 1i64; },
+        (EN.A(s, k)) { pass 1i64; },
+        (EN.B) { }
+    }
+    pass 1i64;
+};
+func:w_def433_guard_struct_none_relay = int64(int64:i) {
+    int64:k = 7i64;
+    NP:e = NP{ s: string_concat("ab", "cde"), k: 7i64 };
+    pick (move(e)) { (NP { }) where ((relay chk(k)) > 100i64) { pass 1i64; }, (NP { s, k }) { pass 1i64; } }
+    pass 1i64;
+};
+func:w_def433_guard_brk_lab = int64(int64:i) never fails {
+    int64:n = 0i64;
+    int64:j = 0i64;
+    lp: while (j < 3i64) decreases 3i64 - j {
+        j = j + 1i64;
+        EN:e = EN.A(raw mk(), 7i64);
+        pick (move(e)) {
+            (EN.A(_, k)) where (pick (k) { (7i64) { break lp; }, (*) { give false; } }) { n = n + 1i64; },
+            (EN.A(s, k)) { n = n + 1i64; },
+            (EN.B) { }
+        }
+        n = n + 1i64;
+    }
+    pass 1i64;
+};
+func:w_def433_guard_brk_lab_t = int64(int64:i) never fails {
+    int64:n = 0i64;
+    int64:j = 0i64;
+    lp: while (j < 3i64) decreases 3i64 - j {
+        j = j + 1i64;
+        EN:e = EN.A(raw mk(), 7i64);
+        pick (move(e)) {
+            (EN.A(s0, k)) where (pick (k) { (7i64) { break lp; }, (*) { give false; } }) { n = n + 1i64; },
+            (EN.A(s, k)) { n = n + 1i64; },
+            (EN.B) { }
+        }
+        n = n + 1i64;
+    }
+    pass 1i64;
+};
+func:w_def433_guard_ret_us = int64(int64:i) {
+    EN:e = EN.A(raw mk(), 7i64);
+    pick (move(e)) {
+        (EN.A(_, k)) where (pick (k) { (7i64) { return Result{ value: 1i64 }; }, (*) { give false; } }) { pass 1i64; },
+        (EN.A(s, k)) { pass 1i64; },
+        (EN.B) { }
+    }
+    pass 1i64;
+};
+func:w_def433_guard_ret_us_t = int64(int64:i) {
+    EN:e = EN.A(raw mk(), 7i64);
+    pick (move(e)) {
+        (EN.A(s0, k)) where (pick (k) { (7i64) { return Result{ value: 1i64 }; }, (*) { give false; } }) { pass 1i64; },
+        (EN.A(s, k)) { pass 1i64; },
+        (EN.B) { }
+    }
+    pass 1i64;
+};
+func:w_def433_guard_fail_us = int64(int64:i) {
+    EN:e = EN.A(raw mk(), 7i64);
+    pick (move(e)) {
+        (EN.A(_, k)) where (pick (k) { (7i64) { fail E5; }, (*) { give false; } }) { pass 1i64; },
+        (EN.A(s, k)) { pass 1i64; },
+        (EN.B) { }
+    }
+    pass 1i64;
+};
+func:w_def433_guard_fail_us_t = int64(int64:i) {
+    EN:e = EN.A(raw mk(), 7i64);
+    pick (move(e)) {
+        (EN.A(s0, k)) where (pick (k) { (7i64) { fail E5; }, (*) { give false; } }) { pass 1i64; },
+        (EN.A(s, k)) { pass 1i64; },
+        (EN.B) { }
+    }
+    pass 1i64;
+};
+func:w_def433_guard_nest_rel = int64(int64:i) {
+    EN:f = EN.A(raw mk(), 7i64);
+    EN:e = EN.A(raw mk(), 7i64);
+    pick (move(e)) {
+        (EN.A(_, k)) where (pick (move(f)) { (EN.A(_, k2)) where ((relay chk(k2)) > 100i64) { give true; }, (EN.A(s2, k2)) { give false; }, (EN.B) { give false; } }) { pass 1i64; },
+        (EN.A(s, k)) { pass 1i64; },
+        (EN.B) { }
+    }
+    pass 1i64;
+};
+func:w_def433_guard_nest_rel_t = int64(int64:i) {
+    EN:f = EN.A(raw mk(), 7i64);
+    EN:e = EN.A(raw mk(), 7i64);
+    pick (move(e)) {
+        (EN.A(s0, k)) where (pick (move(f)) { (EN.A(s0, k2)) where ((relay chk(k2)) > 100i64) { give true; }, (EN.A(s2, k2)) { give false; }, (EN.B) { give false; } }) { pass 1i64; },
+        (EN.A(s, k)) { pass 1i64; },
+        (EN.B) { }
+    }
+    pass 1i64;
+};
+func:main = int32(cstring[]:_~argv) {
+    int64:t = 0i64;
+    for (int64:i in 0i64...1000i64) {
+        int64:r_def433_guard_rel_us = w_def433_guard_rel_us(i) ?| 1i64; t = t + r_def433_guard_rel_us;
+        int64:r_def433_guard_rel_us_t = w_def433_guard_rel_us_t(i) ?| 1i64; t = t + r_def433_guard_rel_us_t;
+        int64:r_def433_guard_rel_none = w_def433_guard_rel_none(i) ?| 1i64; t = t + r_def433_guard_rel_none;
+        int64:r_def882_guard_rel_struct = w_def882_guard_rel_struct(i) ?| 1i64; t = t + r_def882_guard_rel_struct;
+        int64:r_def882_guard_rel_struct_t = w_def882_guard_rel_struct_t(i) ?| 1i64; t = t + r_def882_guard_rel_struct_t;
+        int64:r_def882_guard_rel_few = w_def882_guard_rel_few(i) ?| 1i64; t = t + r_def882_guard_rel_few;
+        int64:r_def882_guard_rel_few_t = w_def882_guard_rel_few_t(i) ?| 1i64; t = t + r_def882_guard_rel_few_t;
+        t = t + (raw w_def433_guard_pass_us(i));
+        t = t + (raw w_def433_guard_pass_us_t(i));
+        t = t + (raw w_def433_guard_pass_none(i));
+        t = t + (raw w_def882_guard_pass_struct(i));
+        t = t + (raw w_def882_guard_pass_few(i));
+        t = t + (raw w_def433_guard_cont_us(i));
+        t = t + (raw w_def433_guard_cont_us_t(i));
+        t = t + (raw w_def882_guard_cont_struct(i));
+        int64:r_def433_guard_val_us = w_def433_guard_val_us(i) ?| 1i64; t = t + r_def433_guard_val_us;
+        int64:r_def433_guard_struct_none_relay = w_def433_guard_struct_none_relay(i) ?| 1i64; t = t + r_def433_guard_struct_none_relay;
+        t = t + (raw w_def433_guard_brk_lab(i));
+        t = t + (raw w_def433_guard_brk_lab_t(i));
+        int64:r_def433_guard_ret_us = w_def433_guard_ret_us(i) ?| 1i64; t = t + r_def433_guard_ret_us;
+        int64:r_def433_guard_ret_us_t = w_def433_guard_ret_us_t(i) ?| 1i64; t = t + r_def433_guard_ret_us_t;
+        int64:r_def433_guard_fail_us = w_def433_guard_fail_us(i) ?| 1i64; t = t + r_def433_guard_fail_us;
+        int64:r_def433_guard_fail_us_t = w_def433_guard_fail_us_t(i) ?| 1i64; t = t + r_def433_guard_fail_us_t;
+        int64:r_def433_guard_nest_rel = w_def433_guard_nest_rel(i) ?| 1i64; t = t + r_def433_guard_nest_rel;
+        int64:r_def433_guard_nest_rel_t = w_def433_guard_nest_rel_t(i) ?| 1i64; t = t + r_def433_guard_nest_rel_t;
+    }
+    exit ((t - 25000i64) =>! int32);
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (E5)                { exit 5i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

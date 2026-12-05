@@ -389,6 +389,23 @@ func:run_scope_chfins = NIL(ExprEmitter->:x, int64:f) never fails {
     pass NIL;
 };
 
+// THE GUARD'S OWED DROPS (177d2k row 4, rulings l.48921 item 3 and l.49014):
+// frame `f`'s window of a consuming arm's unbound parts, held while its `where`
+// guard is emitted. Every road that leaves the guard -- `relay`, `pass`,
+// `fail`, `return`, `break`, `continue`, a nested `pick`'s roads, a park's
+// wind-up -- comes through `run_defers_down_to`, so each writes them, latest
+// first. `exit` runs `run_exit_defers`, which drops nothing (D-183), and an
+// `await` in a guard is SUSPEND-003.
+func:run_scope_gpend = NIL(ExprEmitter->:x, int64:f) never fails {
+    int64:lo = raw fnem_scope_gplo(x.fe, f);
+    int64:i = raw fnem_scope_gphi(x.fe, f);
+    while (i > lo) decreases i - lo {
+        i = i - 1i64;
+        drop irw_line(x.fe.w, raw fnem_gpend_at(x.fe, i));
+    }
+    pass NIL;
+};
+
 // Run the frames deeper than `depth`, innermost first, latest first — without
 // popping anything: the frames belong to scopes that are still open on other
 // paths. A deferred body is emitted AT EACH EXIT that runs it; cleanup code is
@@ -429,6 +446,7 @@ pub func:run_defers_down_to = IrVal(ExprEmitter->:x, int64:depth) never fails {
         // makes two owners are a use-after-free, measured, not a leak fix.
         IrVal:dr = raw run_scope_drops(x, f);
         if (!(raw iv_is_ok(dr))) { pass dr; }
+        drop run_scope_gpend(x, f);
         drop run_scope_chfins(x, f);
     }
     // A FULL EXIT ALSO RELEASES THE `move` PARAMETERS (D-183, 1.2.3): they
@@ -844,7 +862,9 @@ func:emit_vardecl = IrVal(ExprEmitter->:x, StmtNode:s, StmtId:sid) never fails {
     // a non-framed local in a coroutine is one the widened suspend walk
     // proved suspension-free to the function's end, so its alloca flag and
     // every read of it sit inside one resume call.
-    if (raw type_drops_recorded(x.fe.ctx.types, dty, 64i32)) {
+    // A `nodrop` LOCAL HAS NO FLAG (DEF-874, 177d2k row 4; R4's text): it holds what another owner drops, so its scope's exit drops nothing,
+    // an assignment over it drops no old value (`emit_assign` drops a whole local by its flag), and a coroutine's frame byte stays unread.
+    if ((((raw stmt_quals(x.ast, s)) & (raw QUAL_NODROP())) == 0i32) && (raw type_drops_recorded(x.fe.ctx.types, dty, 64i32))) {
         string:seed = "store i8 0, ptr ";
         if (!(raw expr_is_none(init))) { seed = "store i8 1, ptr "; }
         if (ffl.len > 0i64) {
@@ -2450,6 +2470,17 @@ func:enum_bind_is_wild = bool(ExprEmitter->:x, PatNode:pn, int32:i) never fails 
 // twice -- and on the plain runtime, with the guard allocating between, freed
 // another owner's live block. Each line names a value the bind's block made,
 // and that block dominates both places.
+// THE GUARD OWES THEM TOO (177d2k row 4): the same lines, put in the arm's
+// frame's window for the guard's emission (`run_scope_gpend`).
+func:owe_guard_drops = NIL(ExprEmitter->:x, List<string>->:pend) never fails {
+    int64:n = pend.count;
+    for (int64:i in 0i64...n) {
+        string:ln = string_concat((<-pend)[i], "");
+        drop fnem_gpend_add(x.fe, move(ln));
+    }
+    pass NIL;
+};
+
 func:flush_unbound_drops = NIL(ExprEmitter->:x, List<string>->:pend) never fails {
     int64:n = pend.count;
     for (int64:i in 0i64...n) {
@@ -3233,12 +3264,20 @@ pub func:emit_pick_chain = IrVal(ExprEmitter->:x, IrVal:sel, int32:sel_tid,
             IrVal:gb = raw bind_payload(x, pn, sel_tid, sel, armid.index, arm.span,
                                         consuming, sel_addr, @pend);
             if (!(raw iv_is_ok(gb))) { pass gb; }
+            // EVERY ROAD OUT OF THE GUARD OWES WHAT THE ARM LEAVES UNBOUND
+            // (177d2k row 4, rulings l.48921 item 3): the lines go in the
+            // arm's frame's window until the guard's value is made, so an
+            // exit written inside the guard drops them and the false edge,
+            // the take block and the body, written after the cut, don't.
+            int64:gpm = raw fnem_gpend_count(x.fe);
+            drop owe_guard_drops(x, @pend);
             // A guard's suspension would kill the chain's selector value —
             // the next arm's test re-reads it — so `await` rungs inside a
             // `where` (the depth is read by `emit_await`).
             x.fe.guard_depth = x.fe.guard_depth + 1i32;
             IrVal:gc = raw emit_cond(x, g);
             x.fe.guard_depth = x.fe.guard_depth - 1i32;
+            drop fnem_gpend_cut(x.fe, gpm);
             if (!(raw iv_is_ok(gc))) { pass gc; }
             // THE ARM IS TAKEN ON THE GUARD'S TRUE EDGE (DEF-883): its unbound
             // drops are written in a block of their own there, not at `body_l`,
@@ -4227,8 +4266,10 @@ func:emit_function_body_subst = IrVal(ExprEmitter->:x, DeclId:did, DeclNode:d,
         if (specialize) {
             pt = raw type_subst_ctx(x.tr, pt, g, pd.span, 64i32, x.fe.ctx.impls);
         }
+        // A `move nodrop` PARAMETER IS NOT THIS FUNCTION'S TO DROP (DEF-874, 177d2k row 4; R4's text): the caller hands it over and `nodrop` says
+        // nothing here owns it, so it registers as a lent one: no flag in a plain function, no frame flag in a coroutine (`fnem_open_async`).
         LlType:pl = raw fnem_param(x.fe, raw decl_name(pd), pt,
-                        ((raw param_quals(pd)) & (raw QUAL_MOVE())) != 0i32);
+                        ((raw param_quals(pd)) & ((raw QUAL_MOVE()) | (raw QUAL_NODROP()))) == (raw QUAL_MOVE()));
         if (!(raw ll_is_ok(pl))) { pass (raw iv_from_ll_at(x, pl, pt, pd.span)); }
         drop list_push(@obl_pn, raw decl_name(pd));
         drop list_push(@obl_pt, pt);

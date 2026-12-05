@@ -1,0 +1,46 @@
+// expect-exit: 61
+// DEF-433 and DEF-882's guard-exit road, 177d2k row 4 (rulings l.48921, l.48943, l.48962, l.49014): the CONTROL: DEF-433's own shape, a `_` payload under a guard that decides (5 on C3 and C4).
+// A2K1's attack cell `a1_val_us` (sha256 43217307037eed26), its text copied whole, `mod:` renamed.
+mod:def433_guard_val_us;
+error:E9;
+error:E5;
+enum:EN = { A(string, int64); B; };
+enum:EM = { A(int64, string); B; };
+struct:NP = { string:s; int64:k; };
+func:chk = int64(int64:k) { if (k > 0i64) { fail E5; } pass k; };
+func:mk = string() never fails { pass string_concat("ab", "cde"); };
+func:work = int64(int64:i) {
+    EN:e = EN.A(raw mk(), 7i64);
+    pick (move(e)) {
+        (EN.A(_, k)) where (k > 100i64) { pass 1i64; },
+        (EN.A(s, k)) { pass 1i64; },
+        (EN.B) { }
+    }
+    pass 1i64;
+};
+func:main = int32(cstring[]:_~argv) {
+    int64:t = 0i64;
+    for (int64:i in 0i64...1000i64) { int64:r = work(i) ?| 1i64; t = t + r; }
+    exit ((61i64 + t - 1000i64) =>! int32);
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (E5)                { exit 5i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

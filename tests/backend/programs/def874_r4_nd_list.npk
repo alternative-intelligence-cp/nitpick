@@ -1,0 +1,26 @@
+// expect-exit: 61
+// DEF-850's b5b R4: the cell `r4_nd_list` (76c79e782bcd6301), copied whole with `mod:` renamed. DEF-874: under a `nodrop` root a `List` element's store keeps the `List`'s drop (rulings l.47549 item 5)
+mod:def874_r4_nd_list;
+error:E9;
+// F850m: DEF-850's b5b R4 legal program (DEF-874): l.47549 item 5: a `nodrop wild` local over another owner's struct with a `List` field; one element stored over drops its old value (the `List`'s), the owner sees the new one and drops it once (61 plain and under the detector)
+struct:LS = { List<string>:l; int64:k; };
+func:main = int32(cstring[]:_~argv) { int64:n = 0i64; { LS:own = LS{ l: raw list_init::<string>(4i64), k: 0i64 }; drop list_push(@own.l, string_concat("ab", "")); wild int8->:b = calloc(1i64, #size_of<LS>()); discard(mcpy(b, (@own) =>! wild int8->, #size_of<LS>())); wild LS->:pl = b =>! wild LS->; { nodrop wild LS:nd = move(<-pl); nd.l[0i64] = string_concat("xyz", ""); } n = own.l[0i64].len; } if (n == 3i64) { exit 61i32; } exit 62i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

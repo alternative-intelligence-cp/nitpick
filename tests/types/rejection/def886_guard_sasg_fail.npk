@@ -1,0 +1,46 @@
+// expect-error: NITPICK-TYPE-120
+// expect-error-at: 18:60
+// DEF-886, D-381, 177d2k row 4 (rulings l.48921, l.48943, l.48962, l.49014): an assignment to the binding in the statement form (94 on C3).
+// A2K1's attack cell `a6_sasg_fail` (sha256 53a44e5268077a5f), its text copied whole, `mod:` renamed.
+mod:def886_guard_sasg_fail;
+error:E9;
+error:E5;
+enum:EN = { A(string, int64); B; };
+enum:EL = { A(List<int64>, int64); B; };
+struct:NP = { string:s; int64:k; };
+func:chk = int64(int64:k) { if (k > 0i64) { fail E5; } pass k; };
+func:mk = string() never fails { pass string_concat("xy", "zzz"); };
+func:mkl = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 41i64); pass l; };
+func:resets = int64(string->:p) never fails { <-p = raw mk(); pass 0i64; };
+func:grow = int64(List<int64>->:p) never fails { for (int64:j in 0i64...64i64) { drop list_push(p, j); } pass 0i64; };
+func:work = int64(int64:i) never fails {
+    NP:e = NP{ s: string_concat("ab", "cde"), k: 7i64 };
+    pick (move(e)) { (NP { s, k }) where (pick (k) { (*) { s = raw mk(); give false; } }) { pass 1i64; }, (NP { s, k }) { pass (s.len - 4i64); } }
+    pass 1i64;
+};
+func:main = int32(cstring[]:_~argv) {
+    int64:t = 0i64;
+    for (int64:i in 0i64...100i64) { t = t + (raw work(i)); }
+    exit ((61i64 + t - 100i64) =>! int32);
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (E5)                { exit 5i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
