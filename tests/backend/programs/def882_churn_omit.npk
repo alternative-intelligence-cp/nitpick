@@ -1,0 +1,32 @@
+// expect-exit: 61
+// DEF-882 (rulings l.48323, l.48418 item 8; landing 177d2k, row 2): a consuming struct pattern naming one field of two, 1,000 times.
+// Before the fix the field left out was dropped by nothing (peak_live 5,032 under NPK_HEAP_STATS); since row 2 it is dropped
+// once the arm is taken. The leak's verdict is `tests/cost/def882_unnamed.toml`; this run must stay 61.
+// F850q's census cell `q_churn_omit` (sha256 0031d918e0701d59), its text copied whole, `mod:` renamed.
+mod:def882_churn_omit;
+error:E9;
+// F850q census cell: control for q_omit: a plain owner field left out of a consuming struct pattern
+struct:FW = { int64:a; int64:b; int64:c; int64:d; };
+struct:NP = { string:s; int64:k; };
+func:work = int64(wild string->:pw) never fails { int64:i = 0i64; while (i < 1000i64) decreases 1000i64 - i { NP:nd = NP{ s: string_concat("ab", "cde"), k: i }; pick (move(nd)) { (NP { k }) { int64:n = k; } } i = i + 1i64; } pass 0i64; };
+func:main = int32(cstring[]:_~argv) { wild int8->:b = calloc(4i64, 8i64); wild FW->:fw = b =>! wild FW->; <-fw = FW{ a: 4096i64, b: 1i64, c: 16i64, d: 0i64 }; wild string->:pw = b =>! wild string->; int64:r = raw work(pw); exit ((61i64 + r) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

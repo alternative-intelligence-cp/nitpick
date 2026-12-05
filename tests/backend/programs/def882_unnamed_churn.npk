@@ -1,0 +1,102 @@
+// expect-exit: 0
+//
+// DEF-882 (rulings l.48323, l.48418 item 8; landing 177d2k, row 2): THE CHURN TWIN of `def882_unnamed_once.npk`. A consuming `pick` arm takes its
+// selector apart, and what its pattern leaves out -- an owning struct field it doesn't name, an enum payload past the last
+// position it names -- was dropped by nothing: `move` cleared the selector's flag and only a named field or payload has a
+// binding. Seven shapes and a control, each once a round: `tests/cost/def882_unnamed.toml` holds the churn's peak to the
+// once's, and before the fix each round left 46 bytes per shape live (F850q's `q_churn_omit`: peak_live 5,032 at 1,000).
+// Since row 2 each is dropped in place once the arm is taken, on DEF-883's pending list; a `nodrop` field is skipped
+// (`def882_omit_nodrop.npk`).
+mod:def882_unnamed_churn;
+
+struct:NP = { string:s; int64:k; };
+struct:G<T> = { T:v; int64:k; };
+struct:IN = { string:s; int64:j; };
+struct:OUT = { IN:inner; int64:k; };
+enum:EA = { A(int64, string); B; };
+enum:EC = { C(int64, int64, string); D(int64, string, string); B; };
+
+func:mk = string() never fails { pass string_concat("abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "c"); };
+
+// (a) a struct pattern naming one field of two
+func:omit_stmt = int64(move NP:v) never fails {
+    int64:acc = 0i64;
+    pick (move(v)) { (NP { k }) { acc = k; } }
+    pass acc;
+};
+// (b) the same in a `pick` expression
+func:omit_expr = int64(move NP:v) never fails {
+    int64:r = pick (move(v)) { (NP { k }) { give k; } };
+    pass r;
+};
+// (c) an enum pattern naming the first payload of two (the single-binding road)
+func:few_one = int64(move EA:v) never fails {
+    int64:acc = 0i64;
+    pick (move(v)) { (EA.A(k)) { acc = k; }, (EA.B) { } }
+    pass acc;
+};
+// (d) the multi-payload road: two of three named; and a `_` before the payload left out
+func:few_multi = int64(move EC:v) never fails {
+    int64:acc = 0i64;
+    pick (move(v)) { (EC.C(a, b)) { acc = a + b; }, (EC.D(a, _)) { acc = a; }, (EC.B) { } }
+    pass acc;
+};
+// (e) a generic instance's `T` field left out
+func:gen_omit = int64(move G<string>:v) never fails {
+    int64:acc = 0i64;
+    pick (move(v)) { (G { k }) { acc = k; } }
+    pass acc;
+};
+// (f) a struct field left out whose own drop body frees a string
+func:nested_omit = int64(move OUT:v) never fails {
+    int64:acc = 0i64;
+    pick (move(v)) { (OUT { k }) { acc = k; } }
+    pass acc;
+};
+// (g) the control: every field named, each binding dropped at the arm's end
+func:both = int64(move NP:v) never fails {
+    int64:acc = 0i64;
+    pick (move(v)) { (NP { s, k }) { acc = k + s.len; } }
+    pass acc;
+};
+
+// 1 + 1 + 2 + 3 + 4 + 5 + 6 + (7 + 46) = 75.
+func:round = int64() never fails {
+    int64:acc = 0i64;
+    NP:a = NP{ s: raw mk(), k: 1i64 };
+    acc = acc + raw omit_stmt(move(a));
+    NP:b = NP{ s: raw mk(), k: 1i64 };
+    acc = acc + raw omit_expr(move(b));
+    EA:c = EA.A(2i64, raw mk());
+    acc = acc + raw few_one(move(c));
+    EC:d = EC.C(1i64, 2i64, raw mk());
+    acc = acc + raw few_multi(move(d));
+    EC:d2 = EC.D(4i64, raw mk(), raw mk());
+    acc = acc + raw few_multi(move(d2));
+    G<string>:g = G{ v: raw mk(), k: 5i64 };
+    acc = acc + raw gen_omit(move(g));
+    OUT:o = OUT{ inner: IN{ s: raw mk(), j: 0i64 }, k: 6i64 };
+    acc = acc + raw nested_omit(move(o));
+    NP:h = NP{ s: raw mk(), k: 7i64 };
+    acc = acc + raw both(move(h));
+    pass acc;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    for (int32:i in 0i32...2000i32) {
+        int64:r = raw round();
+        if (r != 75i64) { exit 5i32; }
+    }
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 91i32; }, (HeapOom) { exit 92i32; }, (IntOverflow) { exit 93i32; },
+        (OutOfBounds) { exit 94i32; }, (Unreachable) { exit 95i32; }, (WildLeak) { exit 96i32; },
+        (StackExhausted) { exit 106i32; }, (MachineFault) { exit 107i32; },
+        (LimitViolated) { exit 108i32; }, (DecreasesViolated) { exit 109i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

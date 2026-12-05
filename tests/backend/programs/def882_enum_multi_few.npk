@@ -1,0 +1,30 @@
+// expect-exit: 61
+// DEF-882 (rulings l.48323, l.48418 item 8; landing 177d2k, row 2): the multi-payload road, `(EN.C(a, b))` over `C(int64, int64,
+// string)`, 1,000 times (peak_live 5,000 before the fix, 5 after).
+// F883a's cell `f882_enum_multi_few` (sha256 307c8395b5a70732), its text copied whole, `mod:` renamed.
+mod:def882_enum_multi_few;
+error:E9;
+// F883a cell, DEF-882 enum face on the MULTI-payload road: `(EN.C(a, b))` over `C(int64, int64, string)` leaves the string, churned
+enum:EN = { C(int64, int64, string); B; };
+func:work = int64() never fails { int64:i = 0i64; while (i < 1000i64) decreases 1000i64 - i { EN:nd = EN.C(i, 2i64, string_concat("ab", "cde")); pick (move(nd)) { (EN.C(a, b)) { int64:n = a + b; }, (EN.B) { } } i = i + 1i64; } pass 0i64; };
+func:main = int32(cstring[]:_~argv) { int64:r = raw work(); exit ((61i64 + r) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

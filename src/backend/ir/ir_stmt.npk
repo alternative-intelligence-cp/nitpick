@@ -2458,6 +2458,82 @@ func:flush_unbound_drops = NIL(ExprEmitter->:x, List<string>->:pend) never fails
     pass NIL;
 };
 
+// THE OWNING FIELDS A CONSUMING STRUCT PATTERN LEAVES OUT (DEF-882). `(NP { k })`
+// takes the struct apart and names `k`; the fields it leaves out are the arm's
+// too, and nothing else drops them -- `move` cleared the selector's flag, and
+// only a named field has a binding. Each that drops is dropped in place, from a
+// spill of the selector, through its type's drop body, as the struct's own drop
+// body would drop it, and once the arm is taken: on `pend` (DEF-883). A `nodrop`
+// field is SKIPPED: it holds what another owner drops (DEF-874), and leaving it
+// out of the pattern is its road (rulings l.48323).
+func:pend_unnamed_fields = IrVal(ExprEmitter->:x, PatNode:pn, int32:sel_tid,
+                                 IrVal:sel, Span:at,
+                                 List<string>->:pend) never fails {
+    DeclNode:d = raw ast_decl(x.ast, DeclId{ index: raw type_decl(x.fe.ctx.types, sel_tid) });
+    int32:sbc = raw pat_bind_count(pn);
+    int32:sbs = raw pat_bind_start(pn);
+    string:spill = "";
+    int32:nm = raw item_member_count(x.ast, d);
+    for (int32:m in 0i32...nm) {
+        DeclNode:fm = raw ast_decl(x.ast, raw item_member(x.ast, d, m));
+        if (fm.kind != DeclKind.DeclFieldDecl) { continue; }
+        if (((raw field_quals(fm)) & (raw QUAL_NODROP())) != 0i32) { continue; }
+        int32:fname = raw decl_name(fm);
+        bool:named = false;
+        for (int32:si in 0i32...sbc) {
+            if ((raw ast_id_at(x.ast, sbs, si)) == fname) { named = true; }
+        }
+        if (named) { continue; }
+        FieldInfo:fi = raw struct_field(x.tr, sel_tid, fname, x.scope);
+        if (!fi.found) { pass (raw iv_broken(at)); }
+        if (!(raw type_drops_recorded(x.fe.ctx.types, fi.type_id, 64i32))) { continue; }
+        if (spill.len == 0i64) {
+            spill = raw irw_temp(x.fe.w);
+            drop irw_alloca(x.fe.w, spill, sel.ll);
+            drop irw_line(x.fe.w, raw cat5("store ", sel.ll, " ", sel.ref,
+                              string_concat(", ptr ", spill)));
+        }
+        string:fp = raw irw_temp(x.fe.w);
+        drop irw_line(x.fe.w, raw cat5(fp, " = getelementptr ", sel.ll, ", ptr ",
+                          raw cat3(spill, ", i32 0, i32 ", int_to_string(fi.index => int64))));
+        drop list_push(pend, raw cat4("call void ", raw drop_fn_sym(x.fe.ctx, fi.type_id),
+                           raw cat3("(ptr ", fp, ")"), ""));
+    }
+    pass (raw iv_nil());
+};
+
+// THE PAYLOADS A CONSUMING ENUM PATTERN NAMES NO POSITION FOR (DEF-882's enum
+// face): `(EN.A(k))` over `A(int64, string)` binds payload 0, and payloads
+// `from` on are the arm's with no binding. Each that drops is dropped in place,
+// as a `_` payload is, once the arm is taken (on `pend`). `spill` holds the
+// selector's value; the payload area is its field 1.
+func:pend_unnamed_payloads = IrVal(ExprEmitter->:x, int32:sel_tid, int32:vname,
+                                   string:sel_ll, string:spill, int32:from,
+                                   int32:count, Span:at,
+                                   List<string>->:pend) never fails {
+    string:base = "";
+    for (int32:j in from...count) {
+        PayloadSlot:ps = raw variant_payload_slot(x, sel_tid, vname, j);
+        if (!ps.ok) { pass (raw iv_broken(at)); }
+        if (!(raw type_drops_recorded(x.fe.ctx.types, ps.type_id, 64i32))) { continue; }
+        if (base.len == 0i64) {
+            base = raw irw_temp(x.fe.w);
+            drop irw_line(x.fe.w, raw cat5(base, " = getelementptr ", sel_ll,
+                              ", ptr ", string_concat(spill, ", i32 0, i32 1")));
+        }
+        string:pp = string_concat(base, "");
+        if (ps.offset != 0i64) {
+            string:pp2 = raw irw_temp(x.fe.w);
+            drop irw_line(x.fe.w, raw cat5(pp2, " = getelementptr i8, ptr ",
+                              base, ", i64 ", int_to_string(ps.offset)));
+            pp = move(pp2);
+        }
+        drop list_push(pend, raw cat4("call void ", raw drop_fn_sym(x.fe.ctx, ps.type_id),
+                           raw cat3("(ptr ", pp, ")"), ""));
+    }
+    pass (raw iv_nil());
+};
+
 func:bind_payload = IrVal(ExprEmitter->:x, PatNode:pn, int32:sel_tid,
                           IrVal:sel, int32:arm_idx, Span:at,
                           bool:consuming, string:sel_addr,
@@ -2543,6 +2619,14 @@ func:bind_payload = IrVal(ExprEmitter->:x, PatNode:pn, int32:sel_tid,
                                   string_concat(", ptr ", fslot)));
             }
         }
+        // ... and what it leaves out (DEF-882). An arm that binds nothing took
+        // the whole-drop above; a lending arm owns nothing.
+        if (!view) {
+            if (binds) {
+                IrVal:uf = raw pend_unnamed_fields(x, pn, sel_tid, sel, at, pend);
+                if (!(raw iv_is_ok(uf))) { pass uf; }
+            }
+        }
         pass (raw iv_nil());
     }
     if (pn.kind != PatKind.PatEnumDestructure) { pass (raw iv_nil()); }
@@ -2599,6 +2683,10 @@ func:bind_payload = IrVal(ExprEmitter->:x, PatNode:pn, int32:sel_tid,
         if (slot.len == 0i64) { pass (raw iv_broken(at)); }
         drop irw_line(x.fe.w, raw cat5("store ", pll.text, " ", val,
                           string_concat(", ptr ", slot)));
+        // The payloads after the one it names (DEF-882).
+        IrVal:ur1 = raw pend_unnamed_payloads(x, sel_tid, vname1, sel.ll, tmp,
+                                              1i32, vi.payload_count, at, pend);
+        if (!(raw iv_is_ok(ur1))) { pass ur1; }
         pass (raw iv_nil());
     }
 
@@ -2670,6 +2758,14 @@ func:bind_payload = IrVal(ExprEmitter->:x, PatNode:pn, int32:sel_tid,
             if (bslot.len == 0i64) { pass (raw iv_broken(at)); }
             drop irw_line(x.fe.w, raw cat5("store ", bpll.text, " ", bval,
                               string_concat(", ptr ", bslot)));
+        }
+    }
+    // The payloads after the last position it names (DEF-882).
+    if (!view) {
+        if (bc < vi.payload_count) {
+            IrVal:urm = raw pend_unnamed_payloads(x, sel_tid, vn2, sel.ll, mtmp,
+                                                  bc, vi.payload_count, at, pend);
+            if (!(raw iv_is_ok(urm))) { pass urm; }
         }
     }
     pass (raw iv_nil());

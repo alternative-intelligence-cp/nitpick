@@ -1,0 +1,31 @@
+// expect-exit: 61
+// DEF-882 (rulings l.48323, l.48418 item 8; landing 177d2k, row 2), the guard order: `(EN.A(k)) where (k > 100i64)` leaves the string
+// and fails, then `(EN.A(k, s))` binds it. The drop of what the pattern leaves out waits for its arm to be taken; at the
+// bind it is a double free (94).
+// F883a's cell `f882_g_enum_few` (sha256 1c77014ff5ece085), its text copied whole, `mod:` renamed.
+mod:def882_g_enum_few;
+error:E9;
+// F883a cell, DEF-882 enum face under a FAILING guard: `(EN.A(k)) where (k > 100i64)` leaves the string, then `(EN.A(k, s))` binds it; the drop must wait for the arm to be taken
+enum:EN = { A(int64, string); B; };
+func:work = int64() never fails { int64:acc = 0i64; EN:e = EN.A(7i64, string_concat("ab", "cde")); pick (move(e)) { (EN.A(k)) where (k > 100i64) { acc = acc + 100i64; }, (EN.A(k, s)) { acc = acc + s.len; }, (EN.B) { } } pass acc - 5i64; };
+func:main = int32(cstring[]:_~argv) { int64:r = raw work(); exit ((61i64 + r) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

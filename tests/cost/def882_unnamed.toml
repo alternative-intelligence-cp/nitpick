@@ -1,0 +1,10 @@
+# DEF-882 (rulings l.48323, l.48418 item 8; landing 177d2k, row 2): a consuming `pick` arm takes its selector apart, and
+# what its pattern leaves out -- an owning struct field it doesn't name, an enum payload past the last position it names --
+# was dropped by nothing. `def882_unnamed_churn.npk` runs seven such shapes and a control two thousand times;
+# `def882_unnamed_once.npk` runs them once. Under NPK_HEAP_STATS the churn's peak must stay within `bound` times the once's:
+# a field or payload any arm left unfreed would peak thousands of times it (before the fix: 644,046 against 368).
+kind    = "probe"
+program = "tests/backend/programs/def882_unnamed_churn.npk"
+against = "tests/backend/programs/def882_unnamed_once.npk"
+bound   = 2
+expect  = "pass"

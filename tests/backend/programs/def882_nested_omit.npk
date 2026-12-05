@@ -1,0 +1,31 @@
+// expect-exit: 61
+// DEF-882 (rulings l.48323, l.48418 item 8; landing 177d2k, row 2): a STRUCT field left out whose own drop body frees a string, 1,000
+// times (peak_live 5,000 before the fix, 5 after).
+// F883a's cell `f882_nested_omit` (sha256 c8bad037b2abc56c), its text copied whole, `mod:` renamed.
+mod:def882_nested_omit;
+error:E9;
+// F883a cell, DEF-882 struct face with an owning STRUCT field left out (its own drop body frees its string), churned
+struct:IN = { string:s; int64:j; };
+struct:OUT = { IN:inner; int64:k; };
+func:work = int64() never fails { int64:i = 0i64; while (i < 1000i64) decreases 1000i64 - i { OUT:nd = OUT{ inner: IN{ s: string_concat("ab", "cde"), j: 1i64 }, k: i }; pick (move(nd)) { (OUT { k }) { int64:n = k; } } i = i + 1i64; } pass 0i64; };
+func:main = int32(cstring[]:_~argv) { int64:r = raw work(); exit ((61i64 + r) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

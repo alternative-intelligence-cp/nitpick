@@ -1,0 +1,30 @@
+// expect-exit: 61
+// DEF-882 (rulings l.48323, l.48418 item 8; landing 177d2k, row 2), the guard order in a `pick` EXPRESSION: `(NP { k })` under a
+// failing guard, then the arm that names the field (94 if the drop were written at the bind).
+// F883a's cell `f882_omit_x_pick` (sha256 5256c0748d719e59), its text copied whole, `mod:` renamed.
+mod:def882_omit_x_pick;
+error:E9;
+// F883a cell, DEF-882 struct face in a `pick` EXPRESSION under a failing guard, then the arm that names the field gives its length
+struct:NP = { string:s; int64:k; };
+func:work = int64() never fails { NP:np = NP{ s: string_concat("ab", "cde"), k: 7i64 }; int64:v = pick (move(np)) { (NP { k }) where (k > 100i64) { give 100i64; }, (NP { s, k }) { give s.len; } }; pass v - 5i64; };
+func:main = int32(cstring[]:_~argv) { int64:r = raw work(); exit ((61i64 + r) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
