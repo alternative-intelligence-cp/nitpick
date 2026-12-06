@@ -115,8 +115,12 @@ func:obl_finish = NIL(ExprEmitter->:x, string:symbol, Encoder->:en) never fails 
             drop list_push(@c.pv_hashes, string_concat(en.obls[pi].hash, ""));
         }
     }
-    if (c.obl.elide.count > 0i64) {
-        drop enc_mark_discharged(en, c.obl.elide);
+    // `obl` is a `wild ObTable->`, handed in by `npkc.npk` over its own live local: every list in it is written, and a plain pointer says so (DEF-484).
+    // HOISTED ABOVE ITS FIRST READ INTO A PLAIN SLOT (DEF-850's b5b): `c.obl.elide` is a `List` read through a `wild` pointer, of wild provenance to
+    // D-361's read rule. THE CROSSING IS TRUE: both callers return before this function when `c.obl` is `NULL` (`obl_function`, `obl_rule`).
+    ObTable->:ob = c.obl =>! ObTable->;
+    if (ob.elide.count > 0i64) {
+        drop enc_mark_discharged(en, ob.elide);
         // ONE GUARD, EVERY ROW OF IT (DEF-81, 1.5.8b step 3): a guard inside a
         // loop's invariant runs at every visit of the head, and has a row per
         // context it runs in -- the entry, the back edge, each `continue` --
@@ -140,8 +144,6 @@ func:obl_finish = NIL(ExprEmitter->:x, string:symbol, Encoder->:en) never fails 
         }
     }
     if (!c.obl.want_files) { pass NIL; }
-    // `obl` is a `wild ObTable->`, handed in by `npkc.npk` over its own live local: every list in it is written, and a plain pointer says so (DEF-484).
-    ObTable->:ob = c.obl =>! ObTable->;
     int64:checks = 0i64;
     for (int64:oi2 in 0i64...en.obls.count) { if (en.obls[oi2].encoded) { checks = checks + 1i64; } }
     drop list_push(@ob.files, raw enc_file_text(en));

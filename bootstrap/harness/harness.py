@@ -1363,8 +1363,8 @@ FIT_SITE_NO_ASK = {
         "a `simd`'s lanes are numbers: a `simd` of pointers is no type (TYPE-001)",
     ("type_array_literal", "src/frontend/type_expr.npk"):
         "an element against the literal's own element type; the slot the literal stands in asks each element "
-        "(`check_wild_into_plain`'s array arm). A literal that is an ARM of a ternary, `??` or `?|` is not "
-        "the slot's own value, and `wild_into_plain_at` has no arm for it: reported with DEF-850's build, unmeasured",
+        "(`check_wild_into_plain`'s array arm), and `wild_into_plain_at` asks them wherever the literal stands, "
+        "a ternary's arm and `??`'s or `?|`'s default among them (DEF-850's b5b, DESIGN_B5 1a)",
     ("type_pipe", "src/frontend/type_expr.npk"):
         "the pipe is struck: the parser refuses every one (PARSE-014), so no accepted program reaches this fit",
     ("builtin_arg_fits", "src/frontend/type_members.npk"):

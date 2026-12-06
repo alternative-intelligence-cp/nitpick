@@ -772,7 +772,7 @@ struct:SS_hi_lh = { wild string:s; int64:k; };
 struct:LH_hi_lh = { List<SS_hi_lh>:l; int64:k; };
 func:g_hi_lh = int64(int64:n) {
     wild LH_hi_lh:h = LH_hi_lh{ l: raw list_init::<SS_hi_lh>(2i64), k: 1i64 };
-    drop list_push(@(h.l), SS_hi_lh{ s: string_concat("ab1", "cde"), k: 1i64 });
+    drop list_push((@(h.l)) =>! List<SS_hi_lh>->, SS_hi_lh{ s: string_concat("ab1", "cde"), k: 1i64 });
     dalloc(h.l[0i64].s.ptr =>! wild any->); //F
     pass 7i64;
 };
@@ -781,7 +781,7 @@ func:cell_main_hi_lh = int32() never fails { pass (((g_hi_lh(1i64) ?! E5) + 60i6
 struct:SS_hi_wl = { wild string:s; int64:k; };
 func:g_hi_wl = int64(int64:n) {
     wild List<SS_hi_wl>:l = raw list_init::<SS_hi_wl>(2i64);
-    drop list_push(@l, SS_hi_wl{ s: string_concat("ab1", "cde"), k: 1i64 });
+    drop list_push((@l) =>! List<SS_hi_wl>->, SS_hi_wl{ s: string_concat("ab1", "cde"), k: 1i64 });
     dalloc(l[0i64].s.ptr =>! wild any->); //F
     pass 7i64;
 };
@@ -815,7 +815,7 @@ struct:WG_hp_g<T> = { wild string:s; T:v; };
 func:fr_hp_g<T> = int64(wild WG_hp_g<T>:h) never fails { dalloc(h.s.ptr =>! wild any->); pass 0i64; }; //F
 func:g_hp_g = int64(int64:n) {
     wild WG_hp_g<int64>:w = WG_hp_g{ s: string_concat("ab1", "cde"), v: 1i64 };
-    pass (raw fr_hp_g::<int64>(move(w))) + 7i64;
+    pass (raw fr_hp_g::<int64>(move(w) =>! WG_hp_g<int64>)) + 7i64;
 };
 func:cell_main_hp_g = int32() never fails { pass (((g_hp_g(1i64) ?! E5) + 60i64) =>! int32); };
 // hp_gf

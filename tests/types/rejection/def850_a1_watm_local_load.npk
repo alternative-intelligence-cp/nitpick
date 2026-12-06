@@ -1,0 +1,29 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 7:87
+// DEF-850: the cell `a1_watm_local_load` (16c9339483b5440e), copied whole with `mod:` renamed. atomic slot in a wild context; neither site has a crossing in a `wild atomic` (`=>! int64->` is BORROW-011, `=>! wild int64->` TYPE-097, `NULL` TYPE-001): b4's rule (rulings l.44918 item 3), an atomic slot is plain in any context, so the road is a plain atomic, `atomic<int64->>:a = w =>! int64->;`
+mod:def850_a1_watm_local_load;
+error:E9;
+func:rf = wild int64->() { pass NULL; };
+func:main = int32(cstring[]:_~argv) { wild int64->:w = NULL; wild atomic<int64->>:a = w; int64->:p = a.load(); int64:v = <-p; exit ((61i64 + v) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
+// The second site (rulings l.47957 item 1; F850o ITEM3.md): a second value of `wild` provenance, its own ruled price with its own crossing, class (i).
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 7:102

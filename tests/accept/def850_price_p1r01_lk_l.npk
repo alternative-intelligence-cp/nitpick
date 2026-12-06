@@ -1,0 +1,25 @@
+// DEF-850's landing (F850u): the cell `p1r01_lk_l` (a8deb6f202a25c5e), copied whole with `mod:` renamed. the road of the first four named over-refusals: cross the lock into a plain binding (l.46645) Stays legal, an assertion of the checker, so an accept test, checked and emitted and never run (l.50421 item 3): run, it gives 97 on every build and both runtimes, its failsafe's `MachineFault` arm, since its own `=>!` names a zeroed `calloc` block a `Mutex`, a crossing it writes, not the compiler's fault.
+mod:def850_price_p1r01_lk_l;
+error:E9;
+// F850h cell: row 1 twin: the crossing written on the moved lock
+async func:main = int32(cstring[]:_~argv) { wild int8->:b = calloc(4i64, 8i64); wild Mutex<int64, 3i32>->:pm = b =>! wild Mutex<int64, 3i32>->; Mutex<int64, 3i32>:m = (move(<-pm)) =>! Mutex<int64, 3i32>; Guard<int64>:g = await m.acquire(raw duration_ms(100i64)) ?! E9; int64:v = g.value; exit ((61i64 + v) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

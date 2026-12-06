@@ -62,10 +62,10 @@ func:pick_on_a_borrow = NIL() never fails {
 // compiler alike: `NITPICK-BORROW-009`, one report each.
 struct:H__for_borrow = { string:s; };
 func:mk__for_borrow = H__for_borrow() never fails { pass H__for_borrow{ s: string_concat("ab", "cde") }; };
-func:c_ra2a_for_binding_move = int64() never fails { H__for_borrow:h = raw mk__for_borrow(); H__for_borrow->[1]:ps = [@h]; for (H__for_borrow->:x in ps) { string:t = move((<-(x =>! wild H__for_borrow->)).s); } pass h.s.len; };
-func:g__rc6a_for_elem_store = int64(H__for_borrow->:q) never fails { H__for_borrow:h = raw mk__for_borrow(); H__for_borrow->[1]:ps = [q]; ps[0i64] = @h; for (H__for_borrow->:x in ps) { string:t = move((<-(x =>! wild H__for_borrow->)).s); } pass h.s.len; };
+func:c_ra2a_for_binding_move = int64() never fails { H__for_borrow:h = raw mk__for_borrow(); H__for_borrow->[1]:ps = [@h]; for (H__for_borrow->:x in ps) { string:t = move((<-(x =>! wild H__for_borrow->)).s) =>! string; } pass h.s.len; };
+func:g__rc6a_for_elem_store = int64(H__for_borrow->:q) never fails { H__for_borrow:h = raw mk__for_borrow(); H__for_borrow->[1]:ps = [q]; ps[0i64] = @h; for (H__for_borrow->:x in ps) { string:t = move((<-(x =>! wild H__for_borrow->)).s) =>! string; } pass h.s.len; };
 func:c_rc6a_for_elem_store = int64() never fails { H__for_borrow:o = raw mk__for_borrow(); pass raw g__rc6a_for_elem_store(@o); };
-func:c_rc6g_for_over_wild_array = int64() never fails { H__for_borrow:h = raw mk__for_borrow(); wild H__for_borrow->[1]:ps = [(@h) =>! wild H__for_borrow->]; for (H__for_borrow->:x in (ps =>! H__for_borrow->[1])) { string:t = move((<-(x =>! wild H__for_borrow->)).s); } pass h.s.len; };
+func:c_rc6g_for_over_wild_array = int64() never fails { H__for_borrow:h = raw mk__for_borrow(); wild H__for_borrow->[1]:ps = [(@h) =>! wild H__for_borrow->]; for (H__for_borrow->:x in (ps =>! H__for_borrow->[1])) { string:t = move((<-(x =>! wild H__for_borrow->)).s) =>! string; } pass h.s.len; };
 
 func:main = int32(cstring[]:_~argv) { exit 0i32; };
 

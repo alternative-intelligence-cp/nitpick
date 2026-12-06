@@ -1,0 +1,27 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 7:218
+// DEF-850's landing (F850u): the cell `or_rw_cross` (cecd75448baa9dc7), copied whole with `mod:` renamed. the third named over-refusal, a `wild` lock or arena local used as a receiver, refused: the price of keeping 1c with b4's receiver gate, road: cross it into a plain binding (`p1r01_lk_l`) (l.46566, l.46645, l.46647); F850e's cell (l.45356)
+mod:def850_price_or_rw_cross;
+error:E9;
+// F850e cell: O: a wild RwLock built with the crossing written at entry, read into a plain RGuard
+async func:main = int32(cstring[]:_~argv) { wild int8->:b0 = calloc(1i64, 8i64); wild int64->:w = b0 =>! wild int64->; <-w = 5i64; wild RwLock<int64->, 1i32>:r = rwlock(w =>! int64->) ?! E9; RGuard<int64->>:g = await r.read(raw duration_ms(100i64)) ?! E9; int64->:p = g.value; int64:v = <-p; exit ((61i64 + v) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

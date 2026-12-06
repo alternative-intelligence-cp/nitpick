@@ -21,11 +21,11 @@ func:take<T> = T(Holder<T>->:h, int64:i) never fails {
     // THE TAKE GOES THROUGH THE DECLARED-UNCHECKED ROAD (DEF-416, landing 177b): `h` is a plain pointer, and a `move` through
     // one is TYPE-104; the cast asserts what this program arranges -- the holder outlives the call, and the slot the move
     // leaves VACANT is one the holder's drop skips (S-26).
-    pass (move((<-(h =>! wild Holder<T>->)).items[i]));
+    pass (move((<-(h =>! wild Holder<T>->)).items[i])) =>! T;
 };
 
 func:take_str = string(Holder<string>->:h, int64:i) never fails {
-    pass (move((<-(h =>! wild Holder<string>->)).items[i]));   // the declared-unchecked road, as `take`'s
+    pass (move((<-(h =>! wild Holder<string>->)).items[i])) =>! string;   // the declared-unchecked road, as `take`'s
 };
 
 func:read_at<T> = T(Holder<T>->:h, int64:i) never fails {

@@ -2341,6 +2341,14 @@ pub func:type_kind_stateful = bool(int32:kind) never fails {
     pass false;
 };
 
+// THE CELL KINDS (DEF-850's b5b, DESIGN_B5 section 3): a kind whose method hands its element out as a plain value, wherever the cell
+// is. An atomic's `load`, a guard's value, an arena's `get`, a channel's `recv`, a lock's `acquire` (a guard). One list, read by the
+// D-361 walk's read rule (`wip_holder`, type_expr.npk); a new cell kind joins it here.
+pub func:type_kind_cell = bool(int32:kind) never fails {
+    pass (kind == (raw TY_ATOMIC())) || (kind == (raw TY_MUTEX())) || (kind == (raw TY_RWLOCK())) || (kind == (raw TY_GUARD())) || (kind == (raw TY_RGUARD()))
+        || (kind == (raw TY_ARENA())) || (kind == (raw TY_SHARED_ARENA())) || (kind == (raw TY_CHANNEL()));
+};
+
 // --- walks over a type's structure (moved here from ir_types.npk at 1.6.1e landing 96) ----
 
 // DOES THIS TYPE HOLD A TYPE PARAMETER BY VALUE (DEF-365, landing 172)? A `T`, `Self` or an associated type,

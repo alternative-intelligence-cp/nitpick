@@ -1,0 +1,29 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 10:196
+// DEF-850's landing (F850u): the cell `m114_dyn_wptr_s` (3e0539eea6cff67b), copied whole with `mod:` renamed. `m114_dyn_wptr`'s real-storage twin, refused too (l.46623, l.46656): b5b's test
+mod:def850_b5b_m114_dyn_wptr_s;
+error:E9;
+// management_114 cell: row 13 road check (m114_dyn_wptr_s)
+struct:KS = { int64:n; };
+trait:TG = { func:m = int64(Self:self); };
+impl:KS:TG = { func:m = int64(KS:self) { pass self.n; }; };
+func:main = int32(cstring[]:_~argv) { wild int8->:b = calloc(4i64, 8i64); wild (dyn TG)->:pd = b =>! wild (dyn TG)->; KS:k = KS{ n: 0i64 }; dyn TG:k0 = k => dyn TG; <-pd = move(k0); int64:v = (<-pd).m() ?! E9; exit ((61i64 + v) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

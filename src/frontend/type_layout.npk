@@ -479,7 +479,11 @@ pub func:slot_asks_wild = int32(TypeResolver->:r, int32:id, int32:fuel) never fa
     // A view asks by what it can write or drop: a view of plain bytes writes no address (R6 of 177c's second rulings, DEF-486).
     if (k == (raw TY_SLICE())) {
         int32:el = raw type_elem(r.types, id);
-        if ((raw type_contains_borrow(r, el, 0i32, 64i32)) || (raw type_drops(r, el, 0i32, 64i32)) || (raw type_holds_param(r.types, r.ast, el, 64i32))) { pass (raw SLOT_WILD_ASK()); }
+        if ((raw type_contains_borrow(r, el, 0i32, 64i32)) || (raw type_drops(r, el, 0i32, 64i32)) || (raw type_holds_assoc(r.types, r.ast, el, 64i32))) { pass (raw SLOT_WILD_ASK()); }
+        // WHERE ONLY A TYPE PARAMETER DECIDES, THE INSTANCE ANSWERS (DEF-850's b5b, Q5 of rulings l.46180): a `Result<T[]>` slot asked in the
+        // generic's body refused it at `int64` too (`or_resslice`). A projection has no instance to answer and asks above; a trait's default
+        // body has none either, and the check asks there itself (`check_wild_into_plain`'s INSTANCE line).
+        if (raw type_holds_param(r.types, r.ast, el, 64i32)) { pass (raw SLOT_WILD_INSTANCE()); }
         pass (raw SLOT_WILD_NO());
     }
     // Wrappers answer from what they carry.

@@ -2403,8 +2403,8 @@ pub func:type_method_call = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fa
 
     // DEF-484'S FOURTH FORM AT A BUILT-IN KIND (F4 of 177d2's reopen): the dispatch below returns before `check_args`' line, and these seven read through what their place holds, so `w.m.acquire(d)` handed the runtime a block's bytes as a cell (97 over a memset block, a `Channel` a failed `recv`). `atomic`, `simd`, `tfp`, `dim`, `tern` and `complex` hold their value in the place: `emit_expr` reads the bytes as bytes, as `w.x` does, and an atomic's cell is the place itself. A pointer receiver passes its value and takes `recv`'s peel, so it's asked of the receiver's own type.
     // A `wild` POINTER TO ONE AS THE RECEIVER ANSWERS AS `rd1(w)` DOES (TYPE-097): its value is what the runtime reads through. `recv` is peeled, so this asks the receiver's own type; a place of the kind isn't a pointer slot and passes here, to the next line.
-    // NARROWED TO THE LINE ABOVE (DEF-850's b5, rulings l.46180): it asks only when the receiver's own type is a pointer. Since b5 these kinds ask whatever they carry (`slot_asks_wild`), so without the test every `wild` lock local was refused as a receiver (`or_mtx_cross`).
-    if ((raw kind_reads_through_place(raw type_kind(e.types, recv))) && ((raw type_kind(e.types, raw exprtypes_get(e.expr_types, raw expr_operand(n)))) == (raw TY_POINTER()))) { drop check_wild_into_plain(e, raw expr_operand(n), raw exprtypes_get(e.expr_types, raw expr_operand(n))); }
+    // A PLACE OF THE KIND IS ASKED HERE TOO SINCE b5 (DEF-850's b5b; rulings l.46538 item 2 as l.46613 item 2 corrects it): these kinds ask whatever they carry (`slot_asks_wild`), so a `wild` local of one is refused as a receiver. b5a narrowed this line to a pointer receiver for an exception that isn't built: no build asks the six ways into such a binding (`p1r02_*`, 97), so the closed road stays, and `or_mtx_cross` and its three kin are the price. The road is the lock crossed into a plain binding (`p1r01_lk_l`).
+    if (raw kind_reads_through_place(raw type_kind(e.types, recv))) { drop check_wild_into_plain(e, raw expr_operand(n), raw exprtypes_get(e.expr_types, raw expr_operand(n))); }
     if ((raw kind_reads_through_place(raw type_kind(e.types, raw exprtypes_get(e.expr_types, raw expr_operand(n))))) && (raw expr_is_place(e.ast, raw expr_operand(n), 300i32))) {
         drop refuse_manual_address(e, raw expr_operand(n), (raw ast_expr(e.ast, raw expr_operand(n))).span);
     }
@@ -2914,12 +2914,17 @@ pub func:type_method_call = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fa
     } else {
         // A RECEIVER IS AN ARGUMENT (R8 of 177c's second rulings). A pointer passes its value, D-361's question (`w.rd1()`, `rd1(w)`'s twin, TYPE-097); any other `Self->` receiver passes its
         // address, and an auto-referenced `wild` slot of pointer or slice type is W4's `@` (`a.seta(@s)`, `seta(@a, @s)`'s twin, 62).
-        if ((raw type_kind(e.types, wrt)) == (raw TY_POINTER())) {
+        // A BY-VALUE `self` IS A SLOT WHATEVER ITS RECEIVER'S KIND (DEF-850's b5b, DESIGN_B5 section 5; rulings l.45363, l.46613 item 4): only a
+        // receiver of pointer type was asked, so `(<-blk).m()` and `ws.m()` over a `wild` local copied a block's bytes into `self`, a
+        // plain parameter (`dy_e3_m`, `dy_e3_wm`, `ts_call`, 97; a `dyn`'s too, `m114_dyn_wptr`). The road is the crossing on the receiver,
+        // `((<-blk) =>! SP).m()`. Below this test the receiver is a `Self->`'s, handed by its address.
+        if (((raw type_kind(e.types, wrt)) == (raw TY_POINTER())) || (!ptr_recv)) {
             drop check_wild_into_plain(e, wrv, p0);
         } else {
             if (ptr_recv && (raw place_wild(e.ast, e.tab, e.interns, e.expr_types, e.types, wrv)) && (raw door_gated(e, wrt))) { drop list_push(@e.expr_types.door, wrv.index); }
             // DEF-484's fourth form: `w.t.rs()` hands `Self->` the address `@w.t`, so it answers as `rs(@w.t)` does. The spelling is `((@w.t) =>! SS->).rs()`: a pointer receiver passes its value. A receiver that isn't a place (a ternary, a cast) is a value with its own answers (TYPE-046, EMIT-002): one mistake, one report (D-240).
-            if (ptr_recv && (raw expr_is_place(e.ast, wrv, 300i32))) { drop refuse_manual_address(e, wrv, (raw ast_expr(e.ast, wrv)).span); }
+            // AND SECTION 8'S (DEF-850's b5b): `ws.rp()` over a `wild` local that holds a plain address answers as `rp(@ws)` does. The spelling is `((@ws) =>! SP->).rp()`.
+            if (ptr_recv && (raw expr_is_place(e.ast, wrv, 300i32))) { drop refuse_manual_address(e, wrv, (raw ast_expr(e.ast, wrv)).span); drop refuse_wild_place_address(e, wrv, (raw ast_expr(e.ast, wrv)).span); }
         }
     }
     pass (raw check_args(e, ft, start, count, 1i32, n.span, raw exprtypes_callee(e.expr_types, id)));

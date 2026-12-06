@@ -1,0 +1,31 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 9:59
+// DEF-850: the cell `c_enmXres_pbind_SL` (e9badb23446341f2), copied whole with `mod:` renamed. result arm
+mod:def850_c_enmxres_pbind_sl;
+error:E9;
+// F850c extra row: enmXres pbind SL, twin c.
+func:rf = wild int64->() { pass NULL; };
+enum:ER = { A(Result<int64->>); Z; };
+func:main = int32(cstring[]:_~argv) { wild ER:we = ER.A(rf()); pick (we) { (ER.A(x)) { if (x.is_error) { exit 60i32; } int64->:n1 = x.value; int64:v = <-n1; exit ((61i64 + v) =>! int32); }, (ER.Z) { exit 62i32; } } exit 63i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
+// The second site (rulings l.47957 item 1; F850o ITEM3.md): a second value of `wild` provenance, its own ruled price with its own crossing, class (i).
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 9:133

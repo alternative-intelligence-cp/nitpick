@@ -221,8 +221,11 @@ pub func:obl_keep_held = NIL(ObTable->:t, string:ir) never fails {
         if (!held) { continue; }
         drop list_push(@olds, raw file_number(i + 1i64));
         drop list_push(@news, raw file_number(files.count + 1i64));
-        drop list_push(@files, move((<-(t =>! wild ObTable->)).files[i]));
-        drop list_push(@fsyms, move((<-(t =>! wild ObTable->)).file_syms[i]));
+        // THE VALUES CROSS BACK, HERE AND AT THE TWO PUSHES BELOW (DEF-850's b5b): an element read through the `wild` cast is of wild provenance to
+        // D-361's read rule. THE CROSSINGS ARE TRUE: `t` is a plain pointer to a live `ObTable` (D-355), each index is checked against its `List`'s
+        // count, and a slot below the count holds the string its push moved in; the cast is TYPE-104's road alone, and each slot is moved out once.
+        drop list_push(@files, (move((<-(t =>! wild ObTable->)).files[i])) =>! string);
+        drop list_push(@fsyms, (move((<-(t =>! wild ObTable->)).file_syms[i])) =>! string);
         drop list_push(@fchecks, t.file_checks[i]);
         drop list_push(@fgroups, t.file_groups[i]);
         drop list_push(@fmeasured, t.file_measured[i]);
@@ -260,7 +263,7 @@ pub func:obl_keep_held = NIL(ObTable->:t, string:ir) never fails {
                 drop list_push(@rtraps, t.row_traps[r]);
                 drop list_push(@rdefer, t.row_defer[r]);
                 drop list_push(@rmult, t.row_mult[r]);
-                drop list_push(@rtail, move((<-(t =>! wild ObTable->)).row_tail[r]));
+                drop list_push(@rtail, (move((<-(t =>! wild ObTable->)).row_tail[r])) =>! string);
                 break;
             }
         }
@@ -272,7 +275,7 @@ pub func:obl_keep_held = NIL(ObTable->:t, string:ir) never fails {
         for (int64:k2 in 0i64...olds.count) {
             if (raw string_eq(string_from_bytes(olds[k2].ptr, olds[k2].len), tname)) {
                 drop list_push(@t2n, string_concat(string_from_bytes(news[k2].ptr, news[k2].len), ""));
-                drop list_push(@t2t, move((<-(t =>! wild ObTable->)).t2_texts[j]));
+                drop list_push(@t2t, (move((<-(t =>! wild ObTable->)).t2_texts[j])) =>! string);
                 break;
             }
         }

@@ -1,0 +1,27 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 7:230
+// DEF-850's landing (F850u): the cell `p1r07s_wloc` (dd5dba4c9052f3b7), copied whole with `mod:` renamed. a `wild Channel<string>` local as a receiver, refused at the receiver: b5b's test (l.46647)
+mod:def850_b5b_p1r07s_wloc;
+error:E9;
+// F850h cell: row 7 (string): the channel moved whole into a wild Channel local, then recv into a plain string (10a's shape)
+async func:main = int32(cstring[]:_~argv) { wild int8->:b = calloc(64i64, 8i64); wild Channel<string, 2i32, 2i64>->:pc = b =>! wild Channel<string, 2i32, 2i64>->; wild Channel<string, 2i32, 2i64>:c = move(<-pc); string:s = await c.recv(raw duration_ms(50i64)) ?! E9; fixed uint8[]:by = string_bytes(s); int64:v = by[0i64] => int64; exit ((61i64 + v) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

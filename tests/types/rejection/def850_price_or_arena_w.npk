@@ -1,0 +1,31 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 11:117
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 11:128
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 11:160
+// DEF-850's landing (F850u): the cell `or_arena_w` (a3ea1da4cffe0dfe), copied whole with `mod:` renamed. the fourth named over-refusal, a `wild` lock or arena local used as a receiver, refused: the price of keeping 1c with b4's receiver gate, road: cross it into a plain binding (`p1r01_lk_l`) (l.46566, l.46645, l.46647)
+mod:def850_price_or_arena_w;
+error:E9;
+// F850e cell: O: a wild arena of pointers, put with a frame address and got
+func:main = int32(cstring[]:_~argv) { int64:y = 5i64; wild arena<int64->>:a = arena_make(2i64); Handle<int64->>:h = a.alloc(); a.put(h, @y) ?! E9; int64->:p = a.get(h) ?! E9; int64:v = <-p; exit ((61i64 + v) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (StaleHandle)       { exit 88i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -327,11 +327,14 @@ pub func:llctx_elided = bool(LlCtx->:c, int32:space, int32:site, int32:kind) nev
 // "absent from the manifest" when it names no such row.
 pub func:llctx_prove_word = string(LlCtx->:c, int32:site) never fails {
     if (c.obl == NULL) { pass "absent from the manifest"; }
+    // THE POINTER CROSSES WHERE IT IS FIRST HELD (DEF-850's b5b): a string read through a `wild` pointer is of wild provenance to D-361's read rule.
+    // THE CROSSING IS TRUE: not `NULL` by the line above, and `npkc.npk` hands `obl` in over its own live `ObTable`, every list in it written (DEF-484).
+    ObTable->:ob = c.obl =>! ObTable->;
     for (int64:i in 0i64...c.pv_sites.count) {
         if (c.pv_sites[i] != site) { continue; }
-        for (int64:j in 0i64...c.obl.man_hashes.count) {
-            if (string_equals(c.obl.man_hashes[j], c.pv_hashes[i])) {
-                pass (string_concat(c.obl.man_words[j], ""));
+        for (int64:j in 0i64...ob.man_hashes.count) {
+            if (string_equals(ob.man_hashes[j], c.pv_hashes[i])) {
+                pass (string_concat(ob.man_words[j], ""));
             }
         }
     }
