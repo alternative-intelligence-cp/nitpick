@@ -1,0 +1,27 @@
+// expect-error: NITPICK-MOVE-003
+// expect-error-at: 6:1
+// DEF-850's b5c (F850q): the cell `nd_gwptr` (ca3358d7c8005788), copied whole with `mod:` renamed. DEF-879: `nodrop` on a `wild` module binding (a pointer), which is never dropped
+mod:def879_nd_gwptr;
+error:E9;
+fixed nodrop wild int64->:GW = NULL;
+func:main = int32(cstring[]:_~argv) { exit 61i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

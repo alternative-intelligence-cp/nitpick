@@ -129,6 +129,8 @@ pub struct:ExprTyper = {
     bool:wip_param;  // ... and the slot is a type parameter's own, or a wrapper or a cell of one (DEF-850): the mark is `DECL_WILD_INTO_T`
     bool:wip_hdr;    // `wild_into_plain_at` is asked for a view of plain elements, R6's slot: only a header it ranges over is asked (DEF-850's b5b, 2d)
     int32:wip_probe; // `wild_into_plain_at` is running as a PROBE: 1 asked, 2 it found `wild` provenance. Nothing is reported and nothing marked (`wip_refuse`)
+    bool:wip_drop;   // `wild_into_plain_at` is asked for a `wild` slot whose type drops (Q10's gate): its report names the drop (DEF-850's b5c)
+    int32:wip_elem;  // ... for a `for` binding of this element type: over a view whose element drops, its report names the element (DEF-850's b5c)
     List<int32>:wtemps;   // Q10's temporaries (DEF-850's b5b): this function's producers of `wild` provenance whose type may drop, each 0 once a sink has seen it (`wtemp_flush`)
     bool:fn_terminal;
     // D-163: the enclosing function declared `never fails` — its body may not
@@ -300,7 +302,7 @@ pub func:etyper_init = ExprTyper(Ast->:ast, TypeTable->:types, SymbolTable->:tab
                                  ExprTypes->:expr_types) never fails {
     ExprTyper:e = ExprTyper{ ast: ast, types: types, tab: tab, interns: interns,
                              diags: diags, expected: 0i32, expect_refused: false, null_ctx: 0i32, door_role: 0i32, door_count: raw expr_none(), give_ctx: 0i32, give_free: 0i32, ptr_ok: 0i32, scope: scope,
-                             fn_success: 0i32, fn_decl: 0i32, wip_mark: false, wip_param: false, wip_probe: 0i32, wip_hdr: false, wtemps: raw list_init::<int32>(8i64), fn_terminal: false, fn_never_fails: false, in_defer: false, fn_is_async: false, fn_gives: false, give_operand: 0i32, await_operand: 0i32, return_lit: 0i32, callee_typing: 0i32, arm_depth: 0i32, givex_depth: 0i32,
+                             fn_success: 0i32, fn_decl: 0i32, wip_mark: false, wip_param: false, wip_probe: 0i32, wip_hdr: false, wip_drop: false, wip_elem: 0i32, wtemps: raw list_init::<int32>(8i64), fn_terminal: false, fn_never_fails: false, in_defer: false, fn_is_async: false, fn_gives: false, give_operand: 0i32, await_operand: 0i32, return_lit: 0i32, callee_typing: 0i32, arm_depth: 0i32, givex_depth: 0i32,
                              counted_depth: 0i32, guard_deep_said: false, guard_writes: false,
                              contract_ctx: 0i32, rules_subject: 0i32,
                              contract_raw_operand: 0i32, in_old: false,
@@ -3379,12 +3381,14 @@ pub func:check_wild_slot = NIL(ExprTyper->:e, ExprId:v, int32:slot, bool:keeps) 
         if ((!asks) && (!keeps) && (e.null_ctx == 1i32) && (slot > 0i32) && ((raw type_kind(e.types, slot)) != (raw TY_POINTER()))) {
             TypeResolver:dr = raw etyper_resolver(e);
             asks = raw type_may_drop(@dr, slot, e.scope, 64i32);
+            e.wip_drop = asks;   // the slot asks for its drop, not as a cell's element: the report says so
         }
         if ((!asks) && keeps) { drop wtemp_seen(e, v, 300i32); }
         if (!asks) { pass NIL; }
         int32:cellsv = e.null_ctx;
         e.null_ctx = 0i32;
         drop check_wild_into_plain(e, v, slot);
+        e.wip_drop = false;
         e.null_ctx = cellsv;
         pass NIL;
     }
@@ -3541,10 +3545,12 @@ pub func:wtemp_flush = NIL(ExprTyper->:e) never fails {
         if (p.index != 0i32) {
             drop wtemp_take(e, p.index);
             int32:pt = raw exprtypes_get(e.expr_types, p);
-            if ((!(raw type_drops(@fr, pt, e.scope, 64i32))) && (raw type_holds_param(e.types, e.ast, pt, 64i32)) && (e.self_trait == 0i32) && (e.fn_decl != 0i32)) {
+            // A PROJECTION HAS NO INSTANCE TO ASK (FOUND-5, `aj_dis`; the slice arm's own test): `check_wild_instance` reads the type arguments,
+            // and none says what `T.Item` is, so a producer whose type holds one is refused here.
+            if ((!(raw type_drops(@fr, pt, e.scope, 64i32))) && (raw type_holds_param(e.types, e.ast, pt, 64i32)) && (!(raw type_holds_assoc(e.types, e.ast, pt, 64i32))) && (e.self_trait == 0i32) && (e.fn_decl != 0i32)) {
                 drop ast_or_decl_flags(e.ast, DeclId{ index: e.fn_decl }, raw DECL_WILD_INTO_T());
             } else {
-                discard(raw te_error(e, raw TYPE_WILD_INTO_PLAIN(), "a value of wild provenance whose type drops is left here for its statement to drop (D-361, DEF-850): `move(e)` out of manual storage, or a call of a `wild`-returning function, made a value that no slot, parameter or store takes, so the managed regime would free what nothing on the page calls live. Write the crossing where the value is made, `(move(e)) =>! T`, which is the author's assertion that a live `T` is there, or store it into manual storage, which drops nothing", (raw ast_expr(e.ast, p)).span));
+                discard(raw te_error(e, raw TYPE_WILD_INTO_PLAIN(), "a value of wild provenance whose type drops is left here for its statement to drop (D-361, DEF-850): `move(e)` out of manual storage, or a call of a `wild`-returning function, made a value that no slot, parameter or store takes, so the managed regime would free what nothing on the page calls live. Write the crossing where the value is made, `move(e) =>! T`, which is the author's assertion that a live `T` is there, or store it into manual storage, which drops nothing", (raw ast_expr(e.ast, p)).span));
             }
         }
     }
@@ -3700,6 +3706,13 @@ func:wild_into_plain_at = NIL(ExprTyper->:e, ExprId:v, int32:d) never fails {
         }
     }
     if ((raw type_kind(e.types, raw exprtypes_get(e.expr_types, v))) == (raw TY_SLICE())) { m = raw wild_view_sentence(); }
+    // THE TEXT SAYS WHERE THE VALUE GOES (DEF-850's b5c; rulings l.47857 items 2 and 4): a `wild` slot that drops and a `for` binding of a
+    // view's dropping element are no plain pointer slots, and "declare the view `wild T[]`" is false over a view that already is (`hl_fe2_ok`).
+    if (e.wip_drop) { m = "a value of wild provenance enters a `wild` slot whose type drops (D-361, DEF-850): the managed regime drops what that slot holds -- a `wild` local at its scope's end, a `wild` field by its struct's drop body, a `move wild` parameter by its callee, an argument's temporary by its statement -- and over manual storage nothing on the page says a live value is there to drop. Write the crossing where the value enters, `move(v) =>! T`, the author's assertion that a live `T` is there, or store it into manual storage, which drops nothing"; }
+    if ((e.wip_elem != 0i32) && ((raw type_kind(e.types, raw exprtypes_get(e.expr_types, v))) == (raw TY_SLICE()))) {
+        TypeResolver:er = raw etyper_resolver(e);
+        if (raw type_may_drop(@er, e.wip_elem, e.scope, 64i32)) { m = "a `for` over a view of manual storage binds each element as a plain `T`, and `T` drops: a plain binding of it says a live value is there, and over manual storage nothing on the page says so (D-361, DEF-850). Cross the view where the `for` reads it, `v =>! T[]`, the author's assertion that its elements are live"; }
+    }
     drop wip_refuse(e, move(m), n.span);
     pass NIL;
 };

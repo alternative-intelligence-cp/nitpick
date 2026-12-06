@@ -225,6 +225,28 @@ pub async func:selfcheck_run = int64(Ctx->:c, bool:verbose) {
     drop strlist_push(@report, raw case_line("derived-path-control", okc, "the same finding at a real path must not be flagged"));
     if (!okc) { drop strlist_push(@report, "      the parser flagged a real path; it should not have"); }
 
+    // A SPAN-LESS ERROR IS A FINDING (rulings l.50213 item 3, l.50252 item 4):
+    // canned lines through `findings_of` and `match_findings`, no compiler
+    // involved, in both directions -- expected at `0:0` and met; unexpected
+    // and failed -- and a span-less note, which stays out of the findings. The
+    // Python self-check carries the same three cases by name; the parser
+    // before them fails the first two.
+    string:sl = "NITPICK-TYPE-018 <no span>: a type nests more than 64 levels deep\n";
+    Expect:se1 = raw expect_read("// expect-error: NITPICK-TYPE-018\n// expect-error-at: 0:0\n");
+    List<string>:sm1 = raw match_findings("s.npk", se1, sl);
+    bool:oks1 = (sm1.count == 0i64);
+    if (!oks1) { bad = bad + 1i64; }
+    drop strlist_push(@report, raw case_line("spanless-expected", oks1, "a span-less error expected at 0:0 must be met"));
+    Expect:se2 = raw expect_read("// expect-error: NITPICK-TYPE-024\n// expect-error-at: 5:3\n");
+    List<string>:sm2 = raw match_findings("s.npk", se2, string_concat("NITPICK-TYPE-024 s.npk:5:3: m\n", sl));
+    bool:oks2 = (sm2.count > 0i64);
+    if (!oks2) { bad = bad + 1i64; }
+    drop strlist_push(@report, raw case_line("spanless-unexpected", oks2, "a span-less error no expectation names must fail the file"));
+    List<Finding>:sn = raw findings_of("note NITPICK-DIAG-001 <no span>: m\n");
+    bool:oks3 = (sn.count == 0i64);
+    if (!oks3) { bad = bad + 1i64; }
+    drop strlist_push(@report, raw case_line("spanless-note-stays-out", oks3, "a span-less note is not a finding: notes keep their channel"));
+
     // AN EXPECTATION WRITTEN AFTER CODE IS FLAGGED, AND A FIXTURE'S PROSE IS
     // NOT (1.5.8b step 4): the reader takes a `//` comment that is the whole
     // line, so `stmt;  // expect-error-at:3 CODE` parses as nothing and the

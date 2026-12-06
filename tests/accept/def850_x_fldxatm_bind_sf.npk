@@ -1,0 +1,26 @@
+// DEF-850: the cell `x_fldXatm_bind_SF` (0b304f7240ec34dc), copied whole with `mod:` renamed. atomic arm, the silent twin (crossing at the field; since DEF-850's b5c its second site is crossed too, the old form being refused from b5a on as class (i): rulings l.48001 item 2)
+mod:def850_x_fldxatm_bind_sf;
+error:E9;
+// F850c census cell: chain fldXatm, road bind, source SF, twin c.
+struct:SF_atm = { atomic<int64->>:f; int64:k; };
+func:rfk = wild SF_atm() { wild int64->:w0 = NULL; pass SF_atm{ f: w0 =>! int64->, k: 0i64 }; };
+func:main = int32(cstring[]:_~argv) { SF_atm:x = (rfk() ?! E9) =>! SF_atm; int64->:n2 = x.f.load(); int64:v = <-n2; exit ((61i64 + v) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

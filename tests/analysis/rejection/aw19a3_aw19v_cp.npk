@@ -1,0 +1,37 @@
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 16:58
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 17:233
+// DEF-850's landing (F850t): the cell `aw19v_cp` (4dab7245370512ad), copied whole with `mod:` renamed. aw19a3 (l.49435 item 3, l.49457 item 2, l.49591 item 3): test-only, placed with DEF-850's landing: both of P's sites; kills NOHOLD (BORROW-002 alone there)
+mod:aw19a3_aw19v_cp;
+error:E5;
+func:mks = string() never fails { pass string_concat("a", "b"); };
+struct:NE = { NE->?:nx; NE->?:ny; string:s; int64:z; };
+struct:R2 = { NE:a; NE:b; int64:z; };
+struct:HP = { R2->:p; int64:z; };
+func:wse = int64(NE->:o) never fails { (<-o).s = string_concat("q", "r"); pass 7i64; };
+func:getx = fixed uint8[](NE->:o) never fails { NE->:p1 = (<-o).nx ??! E5; pass string_bytes((<-p1).s); };
+func:idr = R2->(R2->:x) never fails { pass x; };
+func:mkh = HP(R2->:x) never fails { pass HP{ p: x, z: 0i64 }; };
+func:lk = int64(R2->:r) never fails { R2->:q = r; (<-r).a.nx = @((<-q).b); pass 0i64; };
+func:f = int64(int64:n) never fails { R2:r = R2{ a: NE{ nx: NIL, ny: NIL, s: raw mks(), z: 1i64 }, b: NE{ nx: NIL, ny: NIL, s: raw mks(), z: 1i64 }, z: 0i64 }; discard(raw lk(@r)); fixed uint8[]:vw = raw getx(@r.a); discard(raw wse(@r.b)); pass (vw[0i64] => int64) - 90i64; };
+func:main = int32(cstring[]:argv) { exit (((raw f(argv.len)) + 60i64) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

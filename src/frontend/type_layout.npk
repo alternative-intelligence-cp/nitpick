@@ -746,8 +746,25 @@ pub func:chan_elem_verdict = int32(TypeResolver->:r, int32:elem, int32:scope,
 };
 
 pub func:ensure_layout = NIL(TypeResolver->:r, int32:t, int32:scope, int32:fuel) never fails {
-    if (fuel <= 0i32) { pass NIL; }
     if (t == 0i32) { pass NIL; }
+    // OUT OF FUEL, A LAYOUT IS A REFUSAL (DEF-448, RULED 11-02; DEF-850's FOUND-1, rulings l.50173 item 2). Until
+    // here the fuel end passed with nothing laid out, so a type nested past the cap kept a size of 0 and the
+    // emitter wrote `[0 x i32]` for a payload that has bytes (`l1d`): D-064's silent truncation. The report has
+    // no span, because the resolver keeps none at this depth (a span can come later as a diagnostics row); the
+    // number in it is LAYOUT_FUEL's, 64, which GENERIC_DEPTH also is. Only a type this function would still have
+    // COMPUTED is refused: a struct or an enum already laid out, and every kind with no arm below, is complete here.
+    if (fuel <= 0i32) {
+        int32:fk = raw type_kind(r.types, t);
+        bool:sized = ((fk == (raw TY_STRUCT())) || (fk == (raw TY_ENUM()))) && ((raw type_size(r.types, t)) != 0i64);
+        bool:computes = (fk == (raw TY_STRUCT())) || (fk == (raw TY_ENUM())) || (fk == (raw TY_ARRAY()))
+                        || (fk == (raw TY_OPTIONAL())) || (fk == (raw TY_RESULT()));
+        if (computes && (!sized)) {
+            drop diaglist_push(r.diags, raw diag_error(raw TYPE_GENERIC_DEPTH(),
+                "a type nests more than 64 levels deep through arrays, optionals, results and enum payloads, which is the cap (D-064): its layout is refused rather than truncated to a size of 0",
+                raw span_none()));
+        }
+        pass NIL;
+    }
     int32:k = raw type_kind(r.types, t);
 
     if (k == (raw TY_STRUCT())) {

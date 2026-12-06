@@ -1,0 +1,29 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 9:131
+// DEF-850's landing (F850t): the cell `k_arr64s` (36e94cbc3563a902), copied whole with `mod:` renamed. FOUND-1 (l.49155, l.50252): `type_drops_recorded`'s fuel end answers `true` in each recursing arm, so a string leaf at 64 levels drops: an array of string at 64 (pp_head reopens it to 61)
+// F850s cell (rulings l.50213 item 1, f850s_kcells.py): refused: 64 levels over string.
+mod:def850_f1_k_arr64s;
+error:E9;
+struct:HW = { string[1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1]:a; int64:k; };
+
+func:main = int32(cstring[]:_~argv) { wild int8->:b = calloc(64i64, 256i64); { wild HW->:ph = b =>! wild HW->; wild HW:t = move(<-ph); } exit 61i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

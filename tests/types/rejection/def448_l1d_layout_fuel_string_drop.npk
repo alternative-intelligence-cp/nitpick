@@ -1,0 +1,36 @@
+// expect-error: NITPICK-TYPE-018
+// expect-error-at: 0:0
+// DEF-850's landing (F850t): the cell `l1d_layout_fuel_string_drop` (003bd38b186e61e6), copied whole with `mod:` renamed. DEF-448 (l.49155 item 3, l.50173, l.50252 item 2): `ensure_layout` refuses at the fuel end a layout still to compute (b2r), span-less TYPE-018: its end before the fix was a run of 67, then 74 on b1r' (l.50173 item 7)
+mod:def448_l1d_layout_fuel_string_drop;
+error:E5;
+enum:E = { A(Bs[1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1]); B; };
+struct:W = { E:e; string:t; };
+struct:Bs = { string:s; };
+func:f = int32() never fails {
+    W:w = W{ e: E.A([[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[Bs{ s: string_concat("ab", "cd") }]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]), t: string_concat("wx", "yz") };
+    pass 7i32;
+};
+func:main = int32(cstring[]:_~argv) { exit ((raw f()) + 60i32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (E5)               { exit 75i32; },
+        (TbbErr)           { exit 80i32; },
+        (ShiftRange)       { exit 81i32; },
+        (CastRange)        { exit 82i32; },
+        (DivByZero)        { exit 85i32; },
+        (DivOverflow)      { exit 86i32; },
+        (BorrowOverlap)    { exit 87i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

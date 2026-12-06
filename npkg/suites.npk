@@ -234,6 +234,19 @@ pub func:findings_of = List<Finding>(string:stderr) never fails {
             if (raw text_eq(p0, "note")) { first = 1i64; is_note = true; }
             if (raw text_eq(p0, "warning")) { first = 1i64; }
         }
+        // A SPAN-LESS ERROR IS A FINDING (rulings l.50213 item 3, l.50252 item 4; the twin of the harness's
+        // `parse_findings`): `CODE <no span>: ...` is what a report made at `span_none()` prints, line 0, col 0, a
+        // position no source line has (DEF-850's layout refusal under TYPE-018 is one). It is a finding at 0:0, met by
+        // `expect-error-at: 0:0` and counted by D-332 with every other site. ERRORS ONLY: a span-less note or warning
+        // (`first` 1) is not read here, so a note keeps its channel as before.
+        if ((first == 0i64) && (parts.count >= 3i64)) {
+            if ((raw text_eq(raw strlist_view(parts, 1i64), "<no")) && (raw text_eq(raw strlist_view(parts, 2i64), "span>:"))) {
+                string:scode = raw strlist_view(parts, 0i64);
+                Finding:sf = Finding{ code: raw text_copy(scode), line: 0i64, col: 0i64, is_note: false, derived: false };
+                drop list_push(@out, move(sf));
+                continue;
+            }
+        }
         if ((parts.count - first) < 2i64) { continue; }
         string:code = raw strlist_view(parts, first);
         string:span = raw strlist_view(parts, first + 1i64);
@@ -464,7 +477,15 @@ pub async func:check_rejection = List<string>(Ctx->:c, string:binary, string:pat
         drop list_push(@fl, move(m));
         pass fl;
     }
-    List<Finding>:got = raw findings_of(run.x.err);
+    pass (raw match_findings(name, exp, run.x.err));
+};
+
+// The judgment of a rejection's stderr against its expectations, the harness's
+// `match_findings` by name: `check_rejection` and the self-check's span-less
+// cases judge on this one road (rulings l.50252 item 4).
+pub func:match_findings = List<string>(string:name, Expect:exp, string:stderr) never fails {
+    List<string>:fl = raw list_init::<string>(1i64);
+    List<Finding>:got = raw findings_of(stderr);
     // A LINE NOBODY WROTE FAILS THE UNIT (D-259, 1.5.2b step 4): a finding at
     // `<derived-1>:6:12` used to satisfy an `expect-error-at: 6:12` by
     // coincidence, the path never being read. The compiler re-homes every

@@ -1,0 +1,23 @@
+// expect-error: NITPICK-TYPE-018
+// expect-error-at: 0:0
+mod:assignment_target_runs_before_its_value_deep;
+// The cells of `assignment_target_runs_before_its_value.npk` past the type nesting cap of 64 (D-064), gk3_concrete_array_65, moved here whole by F850t's
+// f850t_split.py (rulings l.50213 item 4, l.50173 item 3): DEF-850's layout refusal (TYPE-018, span-less) refuses them, which
+// would stop the whole original file, so they are a file of their own and the original keeps its sites at their lines.
+mod:gk3_concrete_array_65 = {
+error:E5_gk3_concrete_array_65;
+struct:H = { string:s; int64:k; };
+func:mkh = H() never fails { pass H{ s: string_concat("ab", "cde"), k: 7i64 }; };
+func:eath = int64(move H:v) never fails { pass 0i64; };
+func:ok = int64() { pass 7i64; };
+func:bad = int64() { fail E5_gk3_concrete_array_65; };
+func:okn = int64(int64:n) { if (n > 90i64) { fail E5_gk3_concrete_array_65; } pass 7i64; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:first = int64->(List<int64>->:q) never fails { pass @((<-q)[0i64]); };
+func:d1 = List<int64>[1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1]->(List<int64>[1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1]->:q) never fails { pass @((<-q)[0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64]); };
+func:f = int64(int64:n) never fails {
+    List<int64>[1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1]:a = [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[raw mk()]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]];
+    <-(raw first(@((<-(raw d1(@a)))[0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64]))) = pick (n) { (*) { a = [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[raw mk()]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]; give 7i64; } };
+    pass 7i64;
+};
+};

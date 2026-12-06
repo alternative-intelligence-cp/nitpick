@@ -1,0 +1,48 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 28:363
+// DEF-850's landing (F850u): the cell `h3_p_in_wd` (fa101f38815c6bfb), copied whole with `mod:` renamed. propagation's price (l.49460, l.49469 item 3): a right program refused by propagation alone, an over-refusal on main that fails closed
+mod:aw19a3_h3_p_in_wd;
+error:E5;
+func:mks = string() never fails { pass string_concat("a", "b"); };
+struct:NE = { NE->?:nx; NE->?:ny; string:s; int64:z; };
+struct:R2 = { NE:a; NE:b; int64:z; };
+struct:HP = { R2->:p; int64:z; };
+struct:R3 = { R2->:o; int64:z; };
+struct:R3o = { R2->?:o; int64:z; };
+struct:R4 = { R3->:o3; int64:z; };
+struct:R5 = { R2->[2]:os; int64:z; };
+func:wse = int64(NE->:o) never fails { (<-o).s = string_concat("q", "r"); pass 7i64; };
+func:getx = fixed uint8[](NE->:o) never fails { NE->:p1 = (<-o).nx ??! E5; pass string_bytes((<-p1).s); };
+func:idr = R2->(R2->:x) never fails { pass x; };
+func:put = int64(NE->:d, NE->:v) never fails { (<-d).nx = v; pass 0i64; };
+func:putr = int64(R2->:d, NE->:v) never fails { (<-d).a.nx = v; pass 0i64; };
+func:lkb = int64(R2->:r) never fails { (<-r).a.nx = @((<-r).b); pass 0i64; };
+struct:P = { R2:iw; R2->:o; int64:z; };
+struct:Po = { R2:iw; R2->?:o; int64:z; };
+struct:P1 = { NE:a; NE:b; R2->:o; int64:z; };
+struct:HA = { R2->[1]:aq; int64:z; };
+impl:NE = { func:me = NE->(NE->:self) never fails { pass self; }; };
+func:adrb = NE->(R2->:x) never fails { pass @((<-x).b); };
+func:idn = NE->(NE->:x) never fails { pass x; };
+func:w = int64(P1->:p) never fails { pass (raw lkb((<-p).o)); };
+func:f = int64(int64:n) never fails { R2:r = R2{ a: NE{ nx: NIL, ny: NIL, s: raw mks(), z: 1i64 }, b: NE{ nx: NIL, ny: NIL, s: raw mks(), z: 1i64 }, z: 0i64 }; P1:x = P1{ a: NE{ nx: NIL, ny: NIL, s: raw mks(), z: 1i64 }, b: NE{ nx: NIL, ny: NIL, s: raw mks(), z: 1i64 }, o: @r, z: 0i64 }; x.a.nx = @r.b; discard(raw w(@x)); fixed uint8[]:vw = raw getx(@x.a); x.b.s = string_concat("q", "r"); pass (vw[0i64] => int64) - 90i64; };
+func:main = int32(cstring[]:argv) { exit (((raw f(argv.len)) + 60i64) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

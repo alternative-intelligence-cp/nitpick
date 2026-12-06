@@ -715,7 +715,7 @@ func:assign_decl = NIL(Assign->:x, DeclId:id, int32:scope) never fails {
     // SPELLING of this until 1.4.2c, when it retired: one keyword now, in every
     // position, which is what `fixed` was introduced to be.)
     if (d.kind == DeclKind.DeclGlobalDecl) {
-        drop check_nodrop_quals(x, raw global_quals(d), d.span, "a global", false, true);
+        drop check_nodrop_quals(x, raw global_quals(d), d.span, "a module binding", false, false);   // nothing drops one (DEF-879)
         if (((raw global_quals(d)) & (raw QUAL_FIXED())) == 0i32) { pass NIL; }
 
         ExprId:init = raw global_init(d);
@@ -1738,7 +1738,7 @@ func:assign_expr = NIL(Assign->:x, AssignState:st, ExprId:id, int32:depth) never
 
     // A CAST'S QUALIFIERS ARE ASKED AS A BINDING'S ARE (DEF-875): `nodrop` on a cast's target is refused, there being no slot for it.
     if ((n.kind == ExprKind.ExprCastExpr) || (n.kind == ExprKind.ExprUncheckedCastExpr)) {
-        drop check_nodrop_quals(x, raw expr_cast_quals(n), n.span, "a cast's target", false, false);
+        drop check_nodrop_quals(x, raw expr_cast_quals(n), n.span, "a cast's target, which makes no binding,", false, false);
     }
     if (n.kind == ExprKind.ExprIdentifierExpr) {
         drop assign_read(x, st, n);
@@ -2322,7 +2322,7 @@ func:check_nodrop_quals = NIL(Assign->:x, int32:q, Span:at,
     // `wild` or not, since no binding there holds a value for the word to keep from being dropped.
     if (!makes_slot) {
         string:mc = string_concat("`nodrop` suppresses the drop of a manual allocation's binding, and ", what);
-        drop assign_err(x, raw MOVE_NODROP_MANAGED(), string_concat(mc, " makes no binding, so it has no drop to suppress (DEF-875)"), at);
+        drop assign_err(x, raw MOVE_NODROP_MANAGED(), string_concat(mc, " is never dropped, so it has no drop to suppress (DEF-875, DEF-879)"), at);
         pass NIL;
     }
     int32:manual = (raw QUAL_WILD()) | (raw QUAL_WILDX());

@@ -1,0 +1,39 @@
+// expect-error: NITPICK-TYPE-119
+// expect-error-at: 15:32
+// DEF-850's landing (F850t): the cell `n6_i_vp` (9c8edac8c8ee732a), copied whole with `mod:` renamed. A2K2's n6 (l.49665 item 3): TYPE-119
+mod:def850_n6_i_vp;
+error:E9;
+error:E5;
+func:mk = string() never fails { pass string_concat("ab", "cde"); };
+struct:FW = { int64:a; int64:b; int64:c; int64:d; };
+struct:NDS = { nodrop wild string:w; string:s; int64:k; };
+struct:NO2 = { NDS:inn; int64:j; };
+enum:EA = { A(NDS); B; };
+func:work = int64(wild string->:pw) never fails {
+    int64:n = 0i64;
+    NDS:v = NDS{ w: move(<-pw), s: raw mk(), k: 7i64 };
+    int64:r = pick (move(v)) { (NDS { w, s, k }) { give k; } };
+    pass 0i64;
+};
+func:main = int32(cstring[]:_~argv) { wild int8->:b = calloc(4i64, 8i64); wild FW->:fw = b =>! wild FW->; <-fw = FW{ a: 4096i64, b: 1i64, c: 16i64, d: 0i64 }; wild string->:pw = b =>! wild string->; int64:r = raw work(pw); exit ((61i64 + r) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (E5)                { exit 5i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -1,0 +1,28 @@
+// DEF-850: the cell `v_dyn_coerceW_SL` (2b1e0d45dc3c8b4b), copied whole with `mod:` renamed. result arm, the silent twin (crossing at the field; since DEF-850's b5c its second site is crossed too, the old form being refused from b5a on as class (i): rulings l.48001 item 2)
+mod:def850_v_dyn_coercew_sl;
+error:E9;
+// F850c extra3 row: dyn coerceW SL, twin c.
+func:rf = wild int64->() { pass NULL; };
+struct:SR = { Result<int64->>:f; int64:k; };
+trait:TG = { func:m = int64(Self:self); };
+impl:SR:TG = { func:m = int64(SR:self) { Result<int64->>:r = self.f; if (r.is_error) { pass -1i64; } int64->:p = r.value; pass <-p; }; };
+func:main = int32(cstring[]:_~argv) { wild SR:ws = SR{ f: (rf()) =>! Result<int64->>, k: 0i64 }; dyn TG:d = ws =>! SR => dyn TG; int64:v = d.m() ?! E9; exit ((61i64 + v) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

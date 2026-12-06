@@ -1,0 +1,39 @@
+// expect-error: NITPICK-TYPE-018
+// expect-error-at: 0:0
+// expect-error: NITPICK-TYPE-024
+// expect-error-at: 13:413
+// DEF-850's landing (F850t): the cell `l1h_layout_fuel_decl_first` (abd48b69f3c9eef5), copied whole with `mod:` renamed. DEF-448 (l.49155 item 3, l.50173, l.50252 item 2): `ensure_layout` refuses at the fuel end a layout still to compute (b2r), span-less TYPE-018
+mod:def448_l1h_layout_fuel_decl_first;
+error:E5;
+struct:Bg = { int32:x; int32:y; };
+enum:E = { A(Bg[1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1]); B; };
+struct:W = { E:e; int32:c; int32:d; };
+func:f = int32() never fails {
+    W:w = W{ e: E.A([[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[Bg{ x: 7i32, y: 5i32 }]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]), c: 113i32, d: 0i32 };
+    pick (w.e) { (E.A(s)) { pass s[0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64][0i64].x; }, (E.B) { pass 2i32; } }
+    pass 3i32;
+};
+func:main = int32(cstring[]:_~argv) { exit ((raw f()) + 60i32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (E5)               { exit 75i32; },
+        (TbbErr)           { exit 80i32; },
+        (ShiftRange)       { exit 81i32; },
+        (CastRange)        { exit 82i32; },
+        (DivByZero)        { exit 85i32; },
+        (DivOverflow)      { exit 86i32; },
+        (BorrowOverlap)    { exit 87i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

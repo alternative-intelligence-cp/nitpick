@@ -631,7 +631,12 @@ pub func:tt_hasshared = int32(TypeTable->:t, int32:id) never fails {
 // SCOPE's finalizer instead, which is what moves the generation and makes
 // D-182's `StaleHandle` reachable from source at all.
 pub func:type_drops_recorded = bool(TypeTable->:t, int32:id, int32:fuel) never fails {
-    if (fuel <= 0i32) { pass false; }
+    // OUT OF FUEL, THE WALK ANSWERS "DROPS" (DEF-448, RULED 11-02; DEF-850's FOUND-1, rulings l.50213 item 1, l.50252). The
+    // fuel test stands in each arm that RECURSES deep (array, optional, result; atomic's one step needs none, l.50252
+    // item 3), so a walk out of fuel answers "drops" and every
+    // other arm answers as it does at any fuel: a leaf isn't out of fuel. Until here the head answered "doesn't drop" for
+    // anything reached at fuel 0, a `string` under 64 arrays among them (FOUND-1's `s64_st`); a head answering "drops"
+    // made a pointer under 64 `Result`s drop, and the emitter had no drop body for it (`list_ptr_through_wrapper_ok`).
     if (id <= 0i32) { pass false; }
     int32:k = raw type_kind(t, id);
     // A string owns its body unless the body is a literal's, and `cap == 0`
@@ -641,15 +646,21 @@ pub func:type_drops_recorded = bool(TypeTable->:t, int32:id, int32:fuel) never f
     // A `cstring` owns the body `to_cstring` made, at `cap > 0` (D-328).
     if (k == (raw TY_CSTRING()))  { pass true; }
     if (k == (raw TY_ARRAY()))    {
+        if (fuel <= 0i32) { pass true; }
         pass (raw type_drops_recorded(t, raw type_elem(t, id), fuel - 1i32));
     }
     if (k == (raw TY_OPTIONAL())) {
+        if (fuel <= 0i32) { pass true; }
         pass (raw type_drops_recorded(t, raw type_elem(t, id), fuel - 1i32));
     }
     if (k == (raw TY_RESULT()))   {
+        if (fuel <= 0i32) { pass true; }
         pass (raw type_drops_recorded(t, raw type_elem(t, id), fuel - 1i32));
     }
     if (k == (raw TY_ATOMIC()))   {
+        // NO FUEL TEST HERE (rulings l.50252 item 3): `atomic<T>` takes a scalar or a pointer only (TYPE-001), so this
+        // walk ends in one step, and ensure_layout has no atomic arm, so an atomic's layout is never truncated. It stays
+        // closed if `atomic<T>` ever widens: the call still passes fuel - 1, so a recursing element meets its own arm's test.
         pass (raw type_drops_recorded(t, raw type_elem(t, id), fuel - 1i32));
     }
     if (k == (raw TY_STRUCT()))   { pass ((raw tt_drops(t, id)) == 2i32); }

@@ -189,6 +189,28 @@ MX_RANGE = ('(model toy (state (n 0 2)) (init (and (= n 0))) (thread a (step inc
 MX_UNREADABLE = ('(model toy (state (n 0 2)) (init (and (= n 0))) (thread a (step inc (ir @f entry) (guard (< n 2)) (next (n (mod (+ n 1) 3))))) (bad never (= n 9)) (depth 6) (preempt 3))')
 
 
+def spanless_cases(h):
+    """A SPAN-LESS ERROR IS A FINDING (rulings l.50213 item 3, F850s): canned lines through
+    `parse_findings` and `match_findings` of the harness module `h`, no compiler involved, in both
+    directions -- expected at `0:0` and met; unexpected and failed -- and a span-less note, which
+    stays out of the findings. The parser before it fails the first two. (name, ok, why) per case."""
+    out = []
+    line = "NITPICK-TYPE-018 <no span>: a type nests more than 64 levels deep\n"
+    e = h.Expect()
+    e.errors = [("NITPICK-TYPE-018", 0, 0)]
+    out.append(("spanless-expected", h.match_findings("s.npk", e, line) == [],
+                "a span-less error expected at 0:0 must be met"))
+    e2 = h.Expect()
+    e2.errors = [("NITPICK-TYPE-024", 5, 3)]
+    out.append(("spanless-unexpected",
+                h.match_findings("s.npk", e2, "NITPICK-TYPE-024 s.npk:5:3: m\n" + line) != [],
+                "a span-less error no expectation names must fail the file"))
+    got, notes, _ = h.parse_findings("note NITPICK-DIAG-001 <no span>: m\n")
+    out.append(("spanless-note-stays-out", got == [] and notes == [],
+                "a span-less note is not a finding: notes keep their channel"))
+    return out
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="npk-selfcheck-")
     tools = shutil.which("llc") and shutil.which("ld.lld")
@@ -257,6 +279,13 @@ def main():
         bad += 1
     print("  %-26s %-4s  %s" % ("derived-path-control", "ok" if okc else "BAD",
                                 "the same finding at a real path must not be flagged"))
+
+    # A SPAN-LESS ERROR IS A FINDING (rulings l.50213 item 3), both directions, and a span-less
+    # note stays out. Unit calls on the parser and the comparator, no compiler involved.
+    for sname, sok, swhy in spanless_cases(harness):
+        if not sok:
+            bad += 1
+        print("  %-26s %-4s  %s" % (sname, "ok" if sok else "BAD", swhy))
 
     # AN EXPECTATION WRITTEN AFTER CODE IS FLAGGED, AND A FIXTURE'S PROSE IS
     # NOT (1.5.8b step 4): the expectation reader takes a `//` comment that is

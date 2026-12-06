@@ -1,0 +1,30 @@
+// expect-error: NITPICK-TYPE-119
+// expect-error-at: 9:111
+// DEF-850's b5c (F850q): the cell `q_gen_pick3` (5b77034448568a7c), copied whole with `mod:` renamed. the consuming struct pattern's binding of a `nodrop` field (DEF-874's face; l.48061's road, closed by (b), l.48418): a generic struct's instance
+mod:def874_b5c_q_gen_pick3;
+error:E9;
+// F850q census cell: a generic struct whose field is `nodrop wild T`, picked by value
+struct:FW = { int64:a; int64:b; int64:c; int64:d; };
+struct:G<T> = { nodrop wild T:v; int64:k; };
+func:work = int64(wild string->:pw) never fails { G<string>:g = G{ v: move(<-pw), k: 0i64 }; pick (move(g)) { (G { v, k }) { int64:n = k; } } pass 0i64; };
+func:main = int32(cstring[]:_~argv) { wild int8->:b = calloc(4i64, 8i64); wild FW->:fw = b =>! wild FW->; <-fw = FW{ a: 4096i64, b: 1i64, c: 16i64, d: 0i64 }; wild string->:pw = b =>! wild string->; int64:r = raw work(pw); exit ((61i64 + r) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

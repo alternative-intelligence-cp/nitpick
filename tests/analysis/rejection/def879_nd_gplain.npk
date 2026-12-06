@@ -1,0 +1,27 @@
+// expect-error: NITPICK-MOVE-003
+// expect-error-at: 6:1
+// DEF-850's b5c (F850q): the cell `nd_gplain` (393afb2044c10648), copied whole with `mod:` renamed. DEF-879's control: `nodrop` on a PLAIN module binding stays MOVE-003, as on R4
+mod:def879_nd_gplain;
+error:E9;
+fixed nodrop string:GS = "ab";
+func:main = int32(cstring[]:_~argv) { exit ((59i64 + GS.len) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

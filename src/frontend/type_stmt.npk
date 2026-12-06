@@ -477,10 +477,11 @@ func:stmt_is_release_all = bool(ExprTyper->:e, StmtId:id) never fails {
 // its address -- an arena, a lock, a guard, an atomic, a channel, a `dyn`
 // (`type_kind_stateful`) -- since a view has no address to write through;
 // `pick (move(v))` is the form for those. `_` binds nothing and views
-// nothing. The consuming form owns its bindings and is not asked.
+// nothing. The consuming form owns its bindings and is asked one thing: a
+// `nodrop` field isn't bound by value (TYPE-119, DEF-850's b5c; rulings
+// l.48061, l.48418), since its binding would drop what another owner drops.
 func:check_pick_view_binds = NIL(ExprTyper->:e, int32:selt, bool:consuming,
                                  int32:start, int32:count) never fails {
-    if (consuming) { pass NIL; }
     if (selt == 0i32) { pass NIL; }
     int32:i = 0i32;
     while (i < count) decreases count - i {
@@ -513,7 +514,10 @@ func:check_pick_view_binds = NIL(ExprTyper->:e, int32:selt, bool:consuming,
                     }
                 }
                 if (bt != 0i32) {
-                    if (raw type_kind_stateful(raw type_kind(e.types, bt))) {
+                    if (consuming && (pn3.kind == PatKind.PatStructDestructure) && (((raw struct_field_quals(e, selt, bnm)) & (raw QUAL_NODROP())) != 0i32)) {
+                        drop diaglist_push(e.diags, raw diag_error(raw TYPE_NODROP_FIELD_BOUND(), "a consuming `pick` takes this `nodrop` field by value, and its binding would drop what another owner drops (DEF-874): leave the field out of the pattern, or pick the struct by place, `pick (v)`, whose bindings are views", arm.span));
+                    }
+                    if ((!consuming) && (raw type_kind_stateful(raw type_kind(e.types, bt)))) {
                         drop diaglist_push(e.diags, raw diag_error(
                             raw TYPE_VIEW_READ_ONLY(),
                             "this arm would bind a VIEW of a payload whose every operation writes through its address -- an arena, a lock, a guard, an atomic, a channel or a `dyn` (D-266) -- and a view has no address: consume the value with `pick (move(v))`, or bind nothing and read through the selector",
@@ -1659,7 +1663,7 @@ func:check_for = NIL(ExprTyper->:e, StmtNode:s) never fails {
         discard(raw te_error(e, raw TYPE_MISMATCH(), string_concat(b3, "`"), bd.span));
     }
     // AN ELEMENT ENTERS THE BINDING AS A STORE'S VALUE DOES (D-361): `for (int64->:p in wa)` over a `wild` array held a `wild` value with no cast on the page, where `wa[0i64]` is TYPE-097.
-    if (!is_iter) { drop check_wild_into_plain(e, raw stmt_for_iter(e.ast, s), bt); }
+    if (!is_iter) { e.wip_elem = bt; drop check_wild_into_plain(e, raw stmt_for_iter(e.ast, s), bt); e.wip_elem = 0i32; }   // the element names the text (DEF-850's b5c)
     // `for (x in w.it)` LOWERS TO `next(@it)`, a receiver DEF-484 asks about with no call on the page. A `for` over the crossing is BORROW-009 (a `for` binding isn't tracked by the escape analysis, so a borrow can't be iterated over), so the road is `next` by hand.
     if (is_iter && (raw expr_is_place(e.ast, raw stmt_for_iter(e.ast, s), 300i32)) && (raw store_place_manual(e.ast, e.tab, e.interns, e.expr_types, e.types, raw stmt_for_iter(e.ast, s), raw STORE_WALK_FUEL(), false))) {
         discard(raw te_error(e, raw TYPE_WILD_INTO_PLAIN(), "a `for` over an iterator inside manual storage takes its address for `next`, and an address of a place inside manual storage enters a plain `Self->` only through the explicit crossing (D-361, DEF-484); a `for` has no spelling for it, since a `for` over the crossing is BORROW-009: call `next` by hand on `((@w.it) =>! It->)`", s.span));
@@ -3855,7 +3859,7 @@ func:check_decl = NIL(ExprTyper->:e, DeclId:id, int32:scope) never fails {
             e.const_site = true;
             int32:got = raw type_of_expr(e, init);
             e.const_site = csv;
-            drop check_wild_into_plain(e, init, want);   // D-361
+            drop check_wild_slot(e, init, want, true);   // D-361; a module binding is a constant nothing drops (D-165): Q10's gate keeps (DEF-850's b5c, m2, rulings l.47927)
             e.null_ctx = nsv;
             e.expected = saved;
             if (want != 0i32) {

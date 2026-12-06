@@ -1,0 +1,29 @@
+// expect-error: NITPICK-TYPE-018
+// expect-error-at: 0:0
+mod:for_array_owner_deep;
+// The cells of `for_array_owner.npk` past the type nesting cap of 64 (D-064), rg3_concrete_array_65, moved here whole by F850t's
+// f850t_split.py (rulings l.50213 item 4, l.50173 item 3): DEF-850's layout refusal (TYPE-018, span-less) refuses them, which
+// would stop the whole original file, so they are a file of their own and the original keeps its sites at their lines.
+error:E5;
+func:mks__b9 = string() never fails { pass string_concat("ab", "cde"); };
+// rg3_concrete_array_65: a CONCRETE element `string[1]`x64 -- `type_drops`' fuel of 64 answered NO past it on build 8 (67, as 177a; `rg3_concrete_array_64` BORROW-015);
+// `elem_may_drop` walks the array levels itself and asks `type_drops` of each; on 177a: exit=67.
+func:g__rg3_concrete_array_65 = int64(move string[1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1]:a) never fails { int64:r = 0i64; for (string[1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1]:row in a) { a[0i64] = [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[raw mks__b9()]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]; r = 7i64; break; } pass r; };
+func:c_rg3_concrete_array_65 = int64() never fails { string[1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1]:a = [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[raw mks__b9()]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]; pass raw g__rg3_concrete_array_65(move(a)); };
+func:main = int32(cstring[]:_~argv) { exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

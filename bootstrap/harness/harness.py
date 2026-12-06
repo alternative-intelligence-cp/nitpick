@@ -1478,6 +1478,266 @@ def check_fit_sites_ask():
     return fails
 
 
+# EVERY KIND IS A VALUE THE WALK READS OR A PLAIN ONE, AND EVERY SLOT A VALUE ENTERS IS ASKED, READ OR EXCUSED (DEF-850's b5,
+# DESIGN_B5 section 5 as 18b corrects it; Q7). Two tables keyed by AST kind, so a new kind or a new slot can't arrive in a default
+# arm. T1: each of `expr_shape`'s kinds is named by the value walk (`wild_into_plain_at` or `expr_wild_provenance`, by a test of
+# the node's OWN kind, `n.kind == ExprKind.X`: an operand's kind named in the body is no arm, 18b) or is on WILD_PLAIN_KINDS with
+# a reason, never both. T2, WILD_SINKS: (kind, slot, verdict, by, reason, sinks, tier rows). The slots come from the AST, not the
+# typer: `expr_shape`'s shapes, the CUSTOM kinds' hand list, the statement walkers' arms as `kindtable167.py`'s slot table reads
+# them with `stmt_carries_expr`'s kinds, and every `ExprId` accessor of a declaration, a clause, a pattern and a type. `asked`: `by`
+# names the functions whose bodies ask (`check_wild_into_plain(e,` or `check_wild_slot(e,`), and the tier rows name generated
+# rows of the raw-memory table whose sink is one of `sinks` (control 8, rulings l.47464 item 5), each a row of the tree's own
+# `tests/wild_kind/rows.tsv` (its README says where they come from; rulings l.48001 item 4). `read`: `by` is the T1 kind
+# whose arm reads the slot. `none`: the reason no address or resource enters there.
+WILD_PLAIN_KINDS = {
+    "ExprIntLiteral": "a literal: a constant the compiler writes", "ExprFloatLiteral": "a literal",
+    "ExprCharLiteral": "a literal", "ExprStringLiteral": "a literal: the string's bytes are the program's own",
+    "ExprRawStringLiteral": "a literal", "ExprBlockStringLiteral": "a literal", "ExprBoolLiteral": "a literal",
+    "ExprIterationVarExpr": "a counter, or a limited binding's value asked at its writes (a `wild` binding carries no limit)",
+    "ExprUnaryExpr": "`!`, `~` and `-` compute a scalar", "ExprPostfixExpr": "`++` and `--` are parse errors (D-174)",
+    "ExprBinaryExpr": "arithmetic, logic or a comparison computes a scalar", "ExprIsErrExpr": "a `bool`",
+    "ExprComptimeExpr": "a folded constant", "ExprRangeExpr": "a range's bounds are indices; a range of storage is the index arm's",
+    "ExprVectorCtorExpr": "a `simd` or `complex` value of numeric lanes", "ExprDropExpr": "`drop f(...)` leaves no value to store",
+    "ExprPipeExpr": "struck: the parser refuses every one (PARSE-014)", "ExprDefaultsExpr": "struck (D-167)",
+    "ExprDynCastExpr": "a fresh value: what goes into it is asked where it goes in (T2)", "ExprResultLiteralExpr": "a fresh value (T2)",
+    "ExprStructLiteralExpr": "a fresh value (T2)", "ExprTemplateLiteral": "a fresh `string` (T2)", "ExprPickExpr": "a fresh value (T2)",
+}
+WILD_CUSTOM_SLOTS = {"ExprStructLiteralExpr": ("field_value",), "ExprCallExpr": ("callee", "args"),
+                     "ExprBuiltinExpr": ("args",), "ExprPickExpr": ("selector", "arms")}
+_N, _OP = "none", "an operand of arithmetic, logic or a comparison"
+WILD_SINKS = [
+    ("ExprUnaryExpr", "a", _N, "", "an operand of `!`, `~` or `-`: a scalar", "", ()),
+    ("ExprPostfixExpr", "a", _N, "", "`++`/`--` are parse errors (D-174)", "", ()),
+    ("ExprAddressOfExpr", "a", "read", "ExprAddressOfExpr", "the address arm asks what the place is inside and what it holds (section 8)", "addr_at", ()),
+    ("ExprDerefExpr", "a", "read", "ExprDerefExpr", "the walk asks the pointer under `<-`", "", ()),
+    ("ExprBorrowExpr", "a", "read", "ExprBorrowExpr", "the address arm, as `@` (section 8)", "addr_bi addr_bm", ()),
+    ("ExprSpreadExpr", "a", "read", "ExprSpreadExpr", "a variadic tail's value is its operand's", "", ()),
+    ("ExprMoveExpr", "a", "read", "ExprMoveExpr", "`move(x)`'s value is `x`'s", "", ()),
+    ("ExprIsErrExpr", "a", _N, "", "`is_err(x)` is a `bool`", "", ()),
+    ("ExprComptimeExpr", "a", _N, "", "a constant the evaluator folds", "", ()),
+    ("ExprRawUnwrapExpr", "a", "read", "ExprRawUnwrapExpr", "`raw f()`'s value is the call's", "", ()),
+    ("ExprDropExpr", "a", _N, "", "`drop f(...)` discards the value; a spawn's arguments are the call's `args`", "", ()),
+    ("ExprRelayExpr", "a", "read", "ExprRelayExpr", "`relay f()`'s value is the call's", "", ()),
+    ("ExprAwaitExpr", "a", "read", "ExprAwaitExpr", "`await f()`'s value is the call's", "", ()),
+    ("ExprOldExpr", "a", "read", "ExprOldExpr", "`old(e)` is `e` at entry (section 9)", "", ()),
+    ("ExprCastExpr", "a", "read", "ExprCastExpr", "a checked cast keeps its operand's provenance; a `wild` target states it (R7)", "", ()),
+    ("ExprUncheckedCastExpr", "a", _N, "", "`=>!` is the crossing, the author's assertion (D-361): its operand is never walked", "", ()),
+    ("ExprDynCastExpr", "a", "asked", "type_dyn_cast", "a `dyn` from its source, the operand's own type the slot (section 5)", "to_dyn", ("R0716",)),
+    ("ExprMemberAccessExpr", "a", "read", "ExprMemberAccessExpr", "the read rule: a field is what its holder is (2c)", "", ()),
+    ("ExprSafeNavExpr", "a", "read", "ExprSafeNavExpr", "the read rule, as a field (2c)", "", ()),
+    ("ExprBinaryExpr", "a", _N, "", _OP, "", ()), ("ExprBinaryExpr", "b", _N, "", _OP, "", ()),
+    ("ExprRangeExpr", "a", _N, "", "a range's bound is an index", "", ()), ("ExprRangeExpr", "b", _N, "", "a range's bound is an index", "", ()),
+    ("ExprIndexExpr", "a", "read", "ExprIndexExpr", "the read rule: an element is what its holder is; a range over a header is 2d's", "", ()),
+    ("ExprIndexExpr", "b", _N, "", "an index, or a range of indices", "", ()),
+    ("ExprPipeExpr", "a", _N, "", "struck (PARSE-014)", "", ()), ("ExprPipeExpr", "b", _N, "", "struck (PARSE-014)", "", ()),
+    ("ExprSafeUnwrapExpr", "a", "read", "ExprSafeUnwrapExpr", "`?|`'s value is either side's", "", ()),
+    ("ExprSafeUnwrapExpr", "b", "read", "ExprSafeUnwrapExpr", "`?|`'s value is either side's", "", ()),
+    ("ExprNullCoalesceExpr", "a", "read", "ExprNullCoalesceExpr", "`??`'s value is either side's", "", ()),
+    ("ExprNullCoalesceExpr", "b", "read", "ExprNullCoalesceExpr", "`??`'s default is its value", "coalesce_default", ()),
+    ("ExprEmphaticUnwrapExpr", "a", "read", "ExprEmphaticUnwrapExpr", "`?!`'s value is its operand's", "", ()),
+    ("ExprEmphaticUnwrapExpr", "b", _N, "", "an error identity", "", ()),
+    ("ExprEmphaticCoalesceExpr", "a", "read", "ExprEmphaticCoalesceExpr", "`??!`'s value is its operand's", "", ()),
+    ("ExprEmphaticCoalesceExpr", "b", _N, "", "an error identity (D-360)", "", ()),
+    ("ExprDefaultsExpr", "a", _N, "", "struck (D-167)", "", ()), ("ExprDefaultsExpr", "b", _N, "", "struck (D-167)", "", ()),
+    ("ExprResultLiteralExpr", "a", "asked", "type_result_literal,check_leaving_value", "a `Result` from its literal's value, on the return road as `pass`'s", "result_literal", ("R0011", "R0050")),
+    ("ExprResultLiteralExpr", "b", _N, "", "the `err` field, an error code", "", ()),
+    ("ExprTernaryExpr", "a", _N, "", "the condition, a `bool`", "", ()),
+    ("ExprTernaryExpr", "b", "read", "ExprTernaryExpr", "an arm is the value", "ternary_arm", ()),
+    ("ExprTernaryExpr", "c", "read", "ExprTernaryExpr", "an arm is the value", "ternary_arm", ()),
+    ("ExprTemplateLiteral", "list", "asked", "type_template", "a part is `to_string`'s argument, its own type the slot (section 5)", "template", ("R0718",)),
+    ("ExprArrayLiteralExpr", "list", "read", "ExprArrayLiteralExpr", "an element is asked at the element's slot wherever the literal stands (1a)", "array_elem", ()),
+    ("ExprVectorCtorExpr", "list", _N, "", "a numeric lane", "", ()),
+    ("ExprMethodCallExpr", "a", "asked", "type_method_call", "a by-value `self` whatever its receiver's kind, a `Self->`'s address (section 8), a built-in kind's place", "recv_value recv_selfptr", ("R0712", "R0714")),
+    ("ExprMethodCallExpr", "list", "asked", "check_args,type_channel_method,type_atomic_method,type_arena_method,type_sarena_method", "a method's parameter, or a cell's entry", "send", ("R0892",)),
+    ("ExprStructLiteralExpr", "field_value", "asked", "type_struct_literal", "a struct from a field's value", "field generic_T_slot", ("R0002", "R0041", "R1021")),
+    ("ExprCallExpr", "callee", _N, "", "a callee is called, not stored (section 5)", "", ()),
+    ("ExprCallExpr", "args", "asked", "check_args,type_call,check_ctor_args,type_builtin_regular", "a parameter, a variant's payload, a cell's entry, a builtin's argument",
+     "param variadic_arg spawn_arg cell_entry variant_payload", ("R0003", "R0042", "R0012", "R0051", "R0013", "R0052", "R0005", "R0044", "R0010", "R0049")),
+    ("ExprBuiltinExpr", "args", _N, "", "a sigil's operand: `#ptr_add`'s and `#wild_slice`'s pointer is the manual regime's own and their result `wild`; the others take an integer, a float or a type", "", ()),
+    ("ExprPickExpr", "selector", "read", "ExprIdentifierExpr", "a pattern binding is a part of its selector, asked at the binding's use (section 6)", "", ()),
+    ("ExprPickExpr", "arms", _N, "", "a window of `StmtPickArm`s, whose guards and `give`s are rows of their own", "", ()),
+    ("StmtNone", "-", _N, "", "no statement", "", ()), ("StmtBlockStmt", "-", _N, "", "a window of statements", "", ()),
+    ("StmtVarDeclStmt", "stmt_decl_init", "asked", "check_var_decl", "a local from its initialiser; a `wild` local whose type drops (18a)",
+     "local wild_local_drops index_then_local", ("R0001", "R0340", "R0721")),
+    ("StmtAssignStmt", "stmt_target", _N, "", "the place written: what enters it is `stmt_assigned`", "", ()),
+    ("StmtAssignStmt", "stmt_assigned", "asked", "check_assign", "a place from an assignment; a whole `wild` binding whose type drops (18a); a store inside manual storage keeps",
+     "assign assign_field assign_wild_drops", ("O002", "O006", "O009", "O016")),   # F850o: control 8's missing sink (rulings l.47906 item 1); cells mutant m3 reopens
+    ("StmtExprStmt", "stmt_expr", _N, "", "the value is discarded; a call inside hands on through its own rows", "", ()),
+    ("StmtIfStmt", "stmt_cond", _N, "", "a condition", "", ()), ("StmtWhileStmt", "stmt_cond", _N, "", "a condition", "", ()),
+    ("StmtWhenStmt", "stmt_cond", _N, "", "a condition", "", ()),
+    ("StmtPickStmt", "pick_selector", "read", "ExprIdentifierExpr", "a pattern binding is a part of its selector (section 6)", "", ()),
+    ("StmtForStmt", "stmt_for_iter", "asked", "check_for", "a `for` binding from an element", "for_binding", ("R0036",)),
+    ("StmtLoopStmt", "stmt_counted_arg", _N, "", "an integer that fits the `int64` counter (TYPE-068)", "", ()),
+    ("StmtTillStmt", "stmt_counted_arg", _N, "", "an integer that fits the `int64` counter (TYPE-068)", "", ()),
+    ("StmtBreakStmt", "-", _N, "", "a label", "", ()), ("StmtContinueStmt", "-", _N, "", "a label", "", ()),
+    ("StmtFallStmt", "-", _N, "", "an arm's label", "", ()),
+    ("StmtPassStmt", "stmt_operand", "asked", "check_leaving_value", "a return value, `pass`'s", "pass", ("R0004", "R0043")),
+    ("StmtFailStmt", "stmt_operand", _N, "", "an error code", "", ()),
+    ("StmtReturnStmt", "stmt_operand", _N, "", "a `Result` literal and nothing else (`check_return`): its value is `ExprResultLiteralExpr`'s `a`", "", ()),
+    ("StmtExitStmt", "stmt_operand", _N, "", "the exit code, an `int32`", "", ()), ("StmtExitStmt", "stmt_expr", _N, "", "the exit code, slot `a` as `stmt_operand`", "", ()),
+    ("StmtTrapStmt", "stmt_expr", _N, "", "an error code", "", ()), ("StmtDeferStmt", "-", _N, "", "statements, typed where they stand", "", ()),
+    ("StmtDiscardStmt", "stmt_expr", _N, "", "the value is discarded", "", ()), ("StmtProveStmt", "stmt_expr", _N, "", "a proposition", "", ()),
+    ("StmtAssertStaticStmt", "stmt_expr", _N, "", "a compile-time `bool`", "", ()),
+    ("StmtGiveStmt", "stmt_expr", "asked", "type_give_operand", "a pick expression's value from a `give`", "give", ("R0009", "R0048")),
+    ("StmtPickArm", "arm_guard", _N, "", "a `where` guard, a `bool`", "", ()),
+    ("DeclGlobalDecl", "global_init", "asked", "check_decl", "a module binding from its initialiser, another module binding's value (`=>!` there is TYPE-035); a `wild` one keeps, since nothing drops a module binding (m2, rulings l.47927)",
+     "global_init global_init_wild", ("O101", "O103", "O105")),   # F850o: control 8's missing sink (rulings l.47906 item 1)
+    ("DeclEnumVariant", "variant_value", _N, "", "a bare integer literal (TYPE-093)", "", ()),
+    ("DeclErrorDecl", "errdecl_code", _N, "", "an error code", "", ()), ("DeclUnitDecl", "unit_rhs", _N, "", "an expression over units (D-196)", "", ()),
+    ("DeclFailsOn", "failson_predicate", _N, "", "a condition", "", ()),
+    ("DeclRuleDecl", "rule_clause", _N, "", "a proposition over `$`; a call in it hands on through its own rows", "", ()),
+    ("DeclMacroSplice", "splice_invocation", _N, "", "a macro invocation, expanded before a value is typed", "", ()),
+    ("VerifyContractNode", "contract_cond", _N, "", "a proposition; `old`, `result` and a call in it are rows of their own (section 9)", "", ()),
+    ("VerifyDecreasesNode", "measure_expr", _N, "", "a measure, an integer", "", ()),
+    ("PatValue", "pat_value", _N, "", "a constant of the selector's type", "", ()),
+    ("PatRange", "pat_range_lo", _N, "", "a constant bound", "", ()), ("PatRange", "pat_range_hi", _N, "", "a constant bound", "", ()),
+    ("TypeArrayType", "type_array_size", _N, "", "a constant length", "", ()),
+    ("TypeComptimeArg", "type_comptime_value", _N, "", "a constant type argument", "", ()),
+]
+_WKT_FN = re.compile(r"([ \t]*)(?:pub )?(?:async )?(?:comptime )?func:([A-Za-z0-9_]+) = ")
+_WKT_ASK = re.compile(r"(?<![A-Za-z0-9_])(?:check_wild_into_plain|check_wild_slot)\(e,")
+
+
+def _wkt_src(rel):
+    """A source file with its comments cut, and its functions by name: a body runs from its `func:` line to the `};` at the
+    line's own indent, and a one-line function is its line (`check_fit_sites_ask`'s pattern runs a one-liner on to the next `};`)."""
+    with open(os.path.join(ROOT, rel), encoding="utf-8") as fh:
+        lines = [_npk_code(l).rstrip() for l in fh.read().split("\n")]
+    fns, cur = {}, None
+    for l in lines:
+        m = _WKT_FN.match(l)
+        if cur is None and m and l.endswith("};"):
+            fns[m.group(2)] = l
+        elif cur is None and m:
+            cur, ind, body = m.group(2), m.group(1), [l]
+        elif cur is not None:
+            body.append(l)
+            if l == ind + "};":
+                fns[cur], cur = "\n".join(body), None
+    return "\n".join(lines), fns
+
+
+def _wild_kind_t1():
+    """T1's inputs: `expr_shape`'s kinds and shapes, its lines that don't parse, and the kinds each walk names as its node's own."""
+    kinds, shape, bad = [], {}, []
+    for l in _wkt_src("src/frontend/ast.npk")[1].get("expr_shape", "").split("\n"):
+        m = re.search(r"if \(k == ExprKind\.(Expr[A-Za-z0-9_]+)\)\s*\{ pass \(raw EXPR_SHAPE_([A-Z]+)\(\)\); \}", l)
+        if m:
+            kinds.append(m.group(1)); shape[m.group(1)] = m.group(2)
+        elif "ExprKind." in l:
+            bad.append(l.strip())
+    named = {fn: set(re.findall(r"\bn\.kind == ExprKind\.(Expr[A-Za-z0-9_]+)", _wkt_src(rel)[1].get(fn, "")))
+             for rel, fn in (("src/frontend/type_expr.npk", "wild_into_plain_at"),
+                             ("src/frontend/analysis/wild_places.npk", "expr_wild_provenance"))}
+    return kinds, shape, bad, named
+
+
+def check_wild_kind_tables():
+    """T1 and T2 (DESIGN_B5 section 5) and control 8 (section 16): see the comment above WILD_PLAIN_KINDS."""
+    fails = []
+    kinds, shape, bad, named = _wild_kind_t1()
+    walked = set().union(*named.values())
+    if not kinds:
+        fails.append("wild-kind-tables: `expr_shape` lists no kind this reader parses (ast.npk)")
+    fails += ["wild-kind-tables: an `expr_shape` line this reader can't parse: %s" % l for l in bad]
+    fails += ["wild-kind-tables: `%s` names no kind as its node's own -- the reader has gone stale" % fn for fn, ks in named.items() if not ks]
+    for k in kinds:
+        if (k in walked) == (k in WILD_PLAIN_KINDS):
+            fails.append("wild-kind-tables: T1: %s is %s the value walk's and WILD_PLAIN_KINDS -- name it in the walk, or list it as "
+                         "plain with the reason no `wild` value passes through it" % (k, "both" if k in walked else "in neither of"))
+    fails += ["wild-kind-tables: T1: WILD_PLAIN_KINDS names %s, which `expr_shape` doesn't, or gives no reason" % k
+              for k, why in WILD_PLAIN_KINDS.items() if k not in shape or not why.strip()]
+    # The slots each kind has. A statement's are the walkers' arms (kindtable167.py's slot table, one level of helpers handed `s`).
+    acc = {}
+    for name in sorted(os.listdir(os.path.join(ROOT, "src/frontend"))):
+        if name.endswith(".npk"):
+            for a, fam in re.findall(r"^pub func:([a-z_0-9]+) = ExprId\((?:Ast->:ast, )?(Stmt|Decl|Verify|Pat|Type)Node:",
+                                     _wkt_src("src/frontend/" + name)[0], re.M):
+                acc[a] = fam
+    with open(os.path.join(ROOT, "src/frontend/ast_kind.npk"), encoding="utf-8") as fh:
+        enums = {f: set(re.findall(r"\b([A-Z][A-Za-z0-9]*)\s*=\s*\d+i32;", b))
+                 for f, b in re.findall(r"enum:([A-Za-z]+)Kind = \{(.*?)\};", fh.read(), re.S)}
+    want = set()
+    slots = {"LEAF": (), "ONE": ("a",), "TWO": ("a", "b"), "THREE": ("a", "b", "c"), "LIST": ("list",), "ONELIST": ("a", "list")}
+    for k in kinds:
+        if (shape[k] == "CUSTOM") != (k in WILD_CUSTOM_SLOTS) or (shape[k] not in slots and shape[k] != "CUSTOM"):
+            fails.append("wild-kind-tables: %s is %s in `expr_shape`: WILD_CUSTOM_SLOTS must list a CUSTOM kind's slots, and only "
+                         "its" % (k, shape[k]))
+        want |= {(k, s) for s in slots.get(shape[k], WILD_CUSTOM_SLOTS.get(k, ()))}
+    fails += ["wild-kind-tables: WILD_CUSTOM_SLOTS names %s, which `expr_shape` doesn't list" % k for k in WILD_CUSTOM_SLOTS if k not in shape]
+    stmt = set()
+    for rel, walkers in (("src/frontend/analysis/escape.npk", ("escape_stmt",)),
+                         ("src/frontend/analysis/alias.npk", ("alias_stmt", "prescan_stmt"))):
+        fns = _wkt_src(rel)[1]
+        for w in walkers:
+            body, i, arms = fns.get(w, ""), 0, 0
+            for m in re.finditer(r"if \(([^{]*?StmtKind\.[^{]*?)\)\s*\{", body):
+                if m.start() < i:
+                    continue
+                depth, j = 1, m.end()
+                while j < len(body) and depth:
+                    depth += {"{": 1, "}": -1}.get(body[j], 0)
+                    j += 1
+                arm, i, arms = body[m.end():j - 1], j, arms + 1
+                arm += "".join("\n" + fns[h] for h in set(re.findall(r"\b([a-z_]+)\(x, s[,)]", arm)) if h in fns and h != w)
+                stmt |= {(k, a) for k in re.findall(r"StmtKind\.(Stmt[A-Za-z0-9_]+)", m.group(1))
+                         for a in re.findall(r"\braw ((?:stmt|pick|arm)_[a-z_]+)\s*\(", arm) if acc.get(a) == "Stmt"}
+            if not arms:
+                fails.append("wild-kind-tables: the statement walker `%s` (%s) has no arm this reader finds" % (w, rel))
+    carried = re.findall(r"StmtKind\.(Stmt[A-Za-z0-9_]+)", _wkt_src("src/frontend/parse_stmt.npk")[1].get("stmt_carries_expr", ""))
+    if not carried or not enums.get("Stmt"):
+        fails.append("wild-kind-tables: `stmt_carries_expr` or the `StmtKind` enum reads empty -- the reader has gone stale")
+    stmt |= {(k, "stmt_expr") for k in carried}
+    want |= stmt | {(k, "-") for k in enums.get("Stmt", ()) if not any(p[0] == k for p in stmt)}
+    want |= {(r[0], r[1]) for r in WILD_SINKS if acc.get(r[1], "Stmt") != "Stmt" and r[0] in enums.get(acc[r[1]], ())}
+    fails += ["wild-kind-tables: T2 has no row for the accessor `%s` (a %s node's slot)" % (a, f)
+              for a, f in sorted(acc.items()) if not any(r[1] == a for r in WILD_SINKS)]
+    # Control 8's generated rows: the `row` column of the tree's own file, which its README sources (rulings l.48001 item 4).
+    tier, paths = set(), [os.path.join(ROOT, "tests", "wild_kind", "rows.tsv")]
+    for p in paths:
+        try:
+            with open(p, encoding="utf-8") as fh:
+                lines = [l.split("\t") for l in fh.read().split("\n") if l.strip()]
+            ids = {l[lines[0].index("row")] for l in lines[1:]}
+        except (OSError, ValueError, IndexError) as ex:
+            ids = set()
+            fails.append("wild-kind-tables: control 8 can't read %s: %r" % (p, ex))
+        if not ids:
+            fails.append("wild-kind-tables: control 8: %s holds no generated row" % p)
+        tier |= ids
+    askers = set()
+    for dirpath, dirs, files in os.walk(os.path.join(ROOT, "src")):
+        dirs.sort()
+        for name in sorted(f for f in files if f.endswith(".npk")):
+            fns = _wkt_src(os.path.relpath(os.path.join(dirpath, name), ROOT))[1]
+            askers |= {fn for fn, body in fns.items() if _WKT_ASK.search(body)}
+    if not askers:
+        fails.append("wild-kind-tables: no function in src/ asks -- the reader's pattern has gone stale")
+    seen = set()
+    for k, s, verdict, by, why, sinks, rows in WILD_SINKS:
+        row = "T2 row (%s, %s)" % (k, s)
+        if (k, s) in seen or (k, s) not in want:
+            fails.append("wild-kind-tables: %s is %s" % (row, "a duplicate" if (k, s) in seen else "no slot of any kind the AST has"))
+        seen.add((k, s))
+        if verdict not in ("asked", "read", "none") or not why.strip():
+            fails.append("wild-kind-tables: %s says `%s` with %s reason" % (row, verdict, "a" if why.strip() else "no"))
+        if verdict == "read" and by not in walked:
+            fails.append("wild-kind-tables: %s is `read` by %s's arm, which the value walk doesn't name" % (row, by))
+        if verdict == "asked":
+            fails += ["wild-kind-tables: %s is asked by `%s`, which holds no ask (`check_wild_into_plain(e,`, `check_wild_slot(e,`)"
+                      % (row, f) for f in by.split(",") if f not in askers]
+            if not rows:
+                fails.append("wild-kind-tables: control 8: %s is asked and names no generated row of the raw-memory table (sinks: %s)"
+                             % (row, sinks or "none named"))
+            fails += ["wild-kind-tables: control 8: %s names %s, which no generated rows.tsv holds" % (row, r) for r in rows if r not in tier]
+    fails += ["wild-kind-tables: T2 has no row for (%s, %s): say whether a value entering there is asked, read or none, and why" % p
+              for p in sorted(want - seen)]
+    named_by = {f for r in WILD_SINKS if r[2] == "asked" for f in r[3].split(",")}
+    fails += ["wild-kind-tables: `%s` asks and no T2 row names it -- which (kind, slot) does it ask for?" % f
+              for f in sorted(askers - named_by - {"check_wild_into_plain", "check_wild_slot"})]
+    return fails
+
+
 def check_decl_flags_unique():
     """Every `DECL_*` flag in parse_decl.npk is a DISTINCT power of two (1.5.2b step 0).
 
@@ -2290,11 +2550,24 @@ def parse_findings(stderr):
     for line in stderr.splitlines():
         parts = line.split()
         into = got
+        marked = False
         if parts and parts[0] == "note":
             parts = parts[1:]
             into = notes
+            marked = True
         elif parts and parts[0] == "warning":
             parts = parts[1:]
+            marked = True
+        if not marked and len(parts) >= 3 and parts[1] == "<no" and parts[2] == "span>:":
+            # A SPAN-LESS ERROR IS A FINDING (rulings l.50213 item 3, F850s). `CODE <no span>: …` is
+            # what a report made at `span_none()` prints -- line 0, col 0, a position no source line
+            # has (DEF-850's layout refusal under TYPE-018 is one). Until then it reached nobody: no
+            # expectation could meet it, and an unexpected one passed the file. Now it is a finding at
+            # 0:0, met by `expect-error-at: 0:0` and counted by D-332 with every other site. ERRORS
+            # ONLY: a span-less note keeps its channel as before (DIAG-001's note stays out of `got`),
+            # and a span-less warning is not read here.
+            got.append((parts[0], 0, 0))
+            continue
         if len(parts) >= 2 and ":" in parts[1]:
             # `CODE path:line:col` since 0.8.0 (`CODE line:col` before a module
             # graph made bare line numbers ambiguous across sixty files). The
@@ -2312,9 +2585,8 @@ def parse_findings(stderr):
                 into.append((parts[0], int(ln), int(cl)))
             except ValueError:
                 # A line whose second token is not `path:line:col` -- the
-                # `<unknown file>` fallback -- is not a positioned finding, as
-                # `CODE <no span>: …` never was (its second token has no colon
-                # and never reached here).
+                # `<unknown file>` fallback -- is not a positioned finding.
+                # (`CODE <no span>: …` is read above, as a finding at 0:0.)
                 continue
             if fpath.startswith("<derived-"):
                 derived.append("%s at `%s`" % (parts[0], span))
@@ -5757,6 +6029,7 @@ def main(argv):
         failures += check_type_walkers_total()
         failures += check_decl_flags_unique()
         failures += check_fit_sites_ask()
+        failures += check_wild_kind_tables()
         failures += check_generated_current()
         failures += check_len_ceiling_agree()
         failures += check_one_renderer()
