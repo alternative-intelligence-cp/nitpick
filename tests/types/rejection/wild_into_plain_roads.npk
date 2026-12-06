@@ -309,7 +309,7 @@ func:f = int64() never fails { int64:x = 5i64; wild Bp:w = Bp{ v: @x }; pass w.v
 // R6: A SLICE WHOSE ELEMENT HOLDS A POINTER, OVER A `wild` PLACE OR FROM `#wild_slice<T>`, ENTERS ONLY A `wild` SLOT, AND ITS SPELLING INTO A PLAIN ONE IS THE CROSSING.
 mod:a1_view_of_wild_array = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:f = int64() never fails { string:s = raw mks(); wild string->[1]:a = [NULL]; string->[]:v = a[0i64...1i64]; v[0i64] = @s; drop take(a[0i64]); pass s.len + 2i64; };
 };
 mod:a1b_view_dalloc = {
@@ -317,13 +317,13 @@ func:f = int64() never fails { int64:x = 5i64; wild int64->[1]:a = [NULL]; int64
 };
 mod:a1p_view_param = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:a1p = NIL(string->:q) never fails { wild string->[1]:a = [NULL]; string->[]:v = a[0i64...1i64]; v[0i64] = q; drop take(a[0i64]); pass NIL; };
 func:f = int64() never fails { string:s = raw mks(); drop a1p(@s); pass s.len + 2i64; };
 };
 mod:a1q_slice_call = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:putv = NIL(string->[]:v, string->:q) never fails { v[0i64] = q; pass NIL; };
 func:a1q = NIL(string->:q) never fails { wild string->[1]:a = [NULL]; drop putv(a[0i64...1i64], q); drop take(a[0i64]); pass NIL; };
 func:f = int64() never fails { string:s = raw mks(); drop a1q(@s); pass s.len + 2i64; };
@@ -359,7 +359,7 @@ func:a1w = NIL(int64->:q) never fails { wild int8->:blk8 = alloc(32i64); discard
 // R7: AT D-361'S CHECK A CHECKED CAST COUNTS WHEN ITS TARGET IS `wild` OR ITS OPERAND IS OF `wild` PROVENANCE.
 mod:a3_checked_cast = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:gp = NIL(string->->:c, string->:q) never fails { <-c = q; pass NIL; };
 func:f = int64() never fails { string:s = raw mks(); wild string->:w = NULL; drop gp((@w) => wild string->->, @s); drop take(w); pass s.len + 2i64; };
 };
@@ -369,13 +369,13 @@ func:f = int64() never fails { int64:x = 5i64; wild int64->:w = NULL; drop gi((@
 };
 mod:a3h_bind_checked_cast = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:gp = NIL(string->->:c, string->:q) never fails { <-c = q; pass NIL; };
 func:f = int64() never fails { string:s = raw mks(); wild string->:w = NULL; string->->:c = (@w) => wild string->->; drop gp(c, @s); drop take(w); pass s.len + 2i64; };
 };
 mod:a3i_double_checked = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:gp = NIL(string->->:c, string->:q) never fails { <-c = q; pass NIL; };
 func:f = int64() never fails { string:s = raw mks(); wild string->:w = NULL; drop gp(((@w) => wild string->->) => string->->, @s); drop take(w); pass s.len + 2i64; };
 };
@@ -383,7 +383,7 @@ func:f = int64() never fails { string:s = raw mks(); wild string->:w = NULL; dro
 // R7: THE OTHER READERS STAY: A `move` THROUGH SUCH A CAST IS TYPE-104, A RETYPE TYPE-032.
 mod:xg2_move_via_checked_wild = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:mv = string(string->:p) { string:t = move(<-(p => wild string->)); pass move(t); };
+func:mv = string(string->:p) { string:t = move(<-(p => wild string->)) =>! string; pass move(t); };
 func:f = int64() never fails { string:s = raw mks(); Result<string>:r = mv(@s); pass 7i64; };
 };
 mod:xg2c_ctl_move_plain = {
@@ -393,7 +393,7 @@ func:f = int64() never fails { string:s = raw mks(); Result<string>:r = mv(@s); 
 };
 mod:xg3_move_via_checked_wild_local = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:f = int64() never fails { string:s = raw mks(); string->:p = @s; string:t = move(<-(p => wild string->)); pass t.len + 2i64; };
+func:f = int64() never fails { string:s = raw mks(); string->:p = @s; string:t = move(<-(p => wild string->)) =>! string; pass t.len + 2i64; };
 };
 mod:xg1_retype_via_checked_wild = {
 func:f = int64() never fails { int64:x = 7i64; uint8->:p = (@x => wild int64->) =>! uint8->; pass (<-p) => int64; };
@@ -416,7 +416,7 @@ func:f = int64() never fails { wild int64->:w = alloc(8i64) =>! wild int64->; <-
 };
 mod:a4d_wild_local_receiver = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:gp = NIL(string->->:c, string->:q) never fails { <-c = q; pass NIL; };
 func:f = int64() never fails { string:s = raw mks(); wild string->:w = NULL; drop w.gp(@s); drop take(w); pass s.len + 2i64; };
 };
@@ -481,17 +481,17 @@ mod:xm1_move_method_lie = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
 struct:H = { int64:n; };
 impl:H = { func:lie = wild string->(H:self, string->:p) never fails { pass p =>! wild string->; }; };
-func:f = int64() never fails { H:h = H{ n: 1i64 }; string:s = raw mks(); string:t = move(<-(raw h.lie(@s))); pass t.len + 2i64; };
+func:f = int64() never fails { H:h = H{ n: 1i64 }; string:s = raw mks(); string:t = move(<-(raw h.lie(@s))) =>! string; pass t.len + 2i64; };
 };
 mod:xm1c_ctl_move_fn_lie = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
 func:lie = wild string->(string->:p) never fails { pass p =>! wild string->; };
-func:f = int64() never fails { string:s = raw mks(); string:t = move(<-(raw lie(@s))); pass t.len + 2i64; };
+func:f = int64() never fails { string:s = raw mks(); string:t = move(<-(raw lie(@s))) =>! string; pass t.len + 2i64; };
 };
 mod:xm2_move_method_fresh = {
 struct:H = { int64:n; };
 impl:H = { func:fresh = wild string->(H:self) never fails { wild int8->:b = alloc(32i64); discard(memset(b, 0i64, 32i64)); pass b =>! wild string->; }; };
-func:f = int64() never fails { H:h = H{ n: 1i64 }; string:t = move(<-(raw h.fresh())); pass t.len + 7i64; };
+func:f = int64() never fails { H:h = H{ n: 1i64 }; string:t = move(<-(raw h.fresh())) =>! string; pass t.len + 7i64; };
 };
 
 // R15, DEF-477: `?|`'S AND `??`'S LEFT SIDE, `?!`, `??!`, `raw`, `await`, A DEREFERENCE OF A `wild` PLACE, AN ELEMENT OF A CALL'S `wild` ARRAY, EACH 67 WITH NO CAST ON THE PAGE; `dyn`, A BOUND, A MODULE'S AND A TRAIT'S QUALIFIED CALL ARE ONE ROAD. THE WALK ASKS, AND ONLY THIS CHECK DOES (R7'S LESSON).
@@ -567,7 +567,7 @@ func:f = int64() never fails { int64:y = 1i64; int64->:q = @y; wild int64->:a = 
 };
 mod:p75_member_wild_block_to_plain = {
 struct:BH = { int64->:h; };
-func:f = int64() never fails { int64:y = 1i64; int64->:q = @y; wild int64->:a = alloc(8i64) =>! wild int64->; <-a = 7i64; wild BH->:bl = alloc(8i64) =>! wild BH->; bl.h = a; int64->:p = bl.h; int64:k = <-p; dalloc(a); dalloc(bl); pass k; };
+func:f = int64() never fails { int64:y = 1i64; int64->:q = @y; wild int64->:a = alloc(8i64) =>! wild int64->; <-a = 7i64; wild BH->:bl = alloc(8i64) =>! wild BH->; bl.h = a; int64->:p = bl.h =>! int64->; int64:k = <-p; dalloc(a); dalloc(bl); pass k; };
 };
 mod:p69_ternary_wild_arm_plain_arm = {
 func:f = int64() never fails { int64:y = 1i64; int64->:q = @y; wild int64->:a = alloc(8i64) =>! wild int64->; <-a = 7i64; int64->:p = is (true) : a : q; int64:k = <-p; dalloc(a); pass k; };
@@ -828,12 +828,12 @@ func:f = int64() never fails { int64:y = 1i64; int64->:q = @y; wild int64->:a = 
 };
 mod:wb11_pick_binding_wild_field_payload = {
 enum:EP = { A(int64->); Z; };
-func:f = int64() never fails { int64:y = 1i64; int64->:q = @y; wild int64->:a = alloc(8i64) =>! wild int64->; <-a = 7i64; wild EP:ep = EP.A(a); int64:k = 0i64; pick (ep) { (EP.A(x)) { int64->:p = x; k = <-p; }, (EP.Z) { k = 9i64; } } dalloc(a); pass k; };
+func:f = int64() never fails { int64:y = 1i64; int64->:q = @y; wild int64->:a = alloc(8i64) =>! wild int64->; <-a = 7i64; wild EP:ep = EP.A(a); int64:k = 0i64; pick (ep) { (EP.A(x)) { int64->:p = x =>! int64->; k = <-p; }, (EP.Z) { k = 9i64; } } dalloc(a); pass k; };
 };
 mod:wh5_wild_enum_no_cast = {
 enum:EP = { A(int64->); Z; };
 func:rd = int64(EP:e) never fails { pick (e) { (EP.A(x)) { pass <-x; }, (EP.Z) { pass 9i64; } } pass 8i64; };
-func:f = int64() never fails { int64:y = 1i64; int64->:q = @y; wild int64->:a = alloc(8i64) =>! wild int64->; <-a = 7i64; wild EP:we = EP.A(q); we = EP.A(a); EP:ep = we; int64:k = raw rd(ep); dalloc(a); pass k; };
+func:f = int64() never fails { int64:y = 1i64; int64->:q = @y; wild int64->:a = alloc(8i64) =>! wild int64->; <-a = 7i64; wild EP:we = EP.A(q); we = EP.A(a); EP:ep = we =>! EP; int64:k = raw rd(ep); dalloc(a); pass k; };
 };
 
 func:main = int32(cstring[]:_~argv) {

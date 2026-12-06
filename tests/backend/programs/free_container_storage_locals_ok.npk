@@ -12,7 +12,7 @@ mod:free_container_storage_locals_ok;
 // `hp_pt_ok`), a `wild string->` in a generic function (`hp_gf_ok`), a `wild SS[]` slice field (`hp_sl_ok`) and a `for` binding over `HP[1]` (`hp_fe_ok`);
 // a `List`'s element's pointer field into a block (`hi_lp_ok`), `hidden` fields in a block through a `wild` slice (`hi_hd_ok`), a `wild
 // string[2]` field's element under a `wild` slice of a block (`hi_sai`, beside `hi_lai`'s twin `hi_lai_ok`); a `for` binding over a
-// `wild SS[]` view of a block (`hl_fe2_ok`), which the block never drops. Each case returns its program's exit, 67 on main and on the row.
+// `wild SS[]` view of a block (`hl_fe2_ok`), which the block never drops; since DEF-850's b5 that view is crossed at the `for`, `for (SS:e in v =>! SS[])`, the sixth named over-refusal (rulings l.47857 item 2): the kind walk asks of a view whose element drops, and a `for` binding never drops. Each case returns its program's exit, 67 on main and on the row.
 // 177d2b8 (the tests row, rulings l.12380): `r1_e_hwbd`'s two `wild` controls, a `#wild_slice` over a `wild` block's pointer, bound first (`hw_wbind`)
 // or cast in place (`hw_wcast`), its `.ptr` freed by hand; each returns `n`, so its case gives 61.
 error:E5;
@@ -552,7 +552,7 @@ func:g_hl_fe2_ok = int64(int64:n) {
     wild int8->:blk = alloc(64i64);
     wild SS_hl_fe2_ok[]:v = #wild_slice<SS_hl_fe2_ok>(blk =>! wild SS_hl_fe2_ok->, 1i64);
     v[0i64].s = string_concat("ab1", "cde");
-    for (SS_hl_fe2_ok:e in v) { dalloc(e.s.ptr =>! wild any->); }
+    for (SS_hl_fe2_ok:e in v =>! SS_hl_fe2_ok[]) { dalloc(e.s.ptr =>! wild any->); }
     dalloc(blk);
     pass 7i64;
 };
@@ -562,7 +562,7 @@ struct:SS_hi_lh_ok = { wild string:s; int64:k; };
 struct:LH_hi_lh_ok = { List<SS_hi_lh_ok>:l; int64:k; };
 func:g_hi_lh_ok = int64(int64:n) {
     wild LH_hi_lh_ok:h = LH_hi_lh_ok{ l: raw list_init::<SS_hi_lh_ok>(2i64), k: 1i64 };
-    drop list_push(@(h.l), SS_hi_lh_ok{ s: string_concat("ab1", "cde"), k: 1i64 });
+    drop list_push((@(h.l)) =>! List<SS_hi_lh_ok>->, SS_hi_lh_ok{ s: string_concat("ab1", "cde"), k: 1i64 });
     pass 7i64;
 };
 func:cell_main_hi_lh_ok = int32() never fails { pass (((g_hi_lh_ok(1i64) ?! E5) + 60i64) =>! int32); };
@@ -570,7 +570,7 @@ func:cell_main_hi_lh_ok = int32() never fails { pass (((g_hi_lh_ok(1i64) ?! E5) 
 struct:SS_hi_wl_ok = { wild string:s; int64:k; };
 func:g_hi_wl_ok = int64(int64:n) {
     wild List<SS_hi_wl_ok>:l = raw list_init::<SS_hi_wl_ok>(2i64);
-    drop list_push(@l, SS_hi_wl_ok{ s: string_concat("ab1", "cde"), k: 1i64 });
+    drop list_push((@l) =>! List<SS_hi_wl_ok>->, SS_hi_wl_ok{ s: string_concat("ab1", "cde"), k: 1i64 });
     pass 7i64;
 };
 func:cell_main_hi_wl_ok = int32() never fails { pass (((g_hi_wl_ok(1i64) ?! E5) + 60i64) =>! int32); };

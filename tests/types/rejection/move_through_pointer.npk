@@ -170,39 +170,39 @@ error:E5;
 // q1_store_after_move; on 177a: exit=70; here: TYPE-104×1.
 struct:H__q1_store_after_move = { string:s; };
 func:mk__q1_store_after_move = H__q1_store_after_move() never fails { pass H__q1_store_after_move{ s: string_concat("ab", "cde") }; };
-func:g__q1_store_after_move = int64(wild H__q1_store_after_move->:q) never fails { H__q1_store_after_move:h = raw mk__q1_store_after_move(); wild H__q1_store_after_move->:w = q; int64:r = 0i64; for (int64:i in 0i64...2i64) { string:t = move((<-w).s); r = r + t.len; w = (@h) =>! wild H__q1_store_after_move->; } pass r; };
+func:g__q1_store_after_move = int64(wild H__q1_store_after_move->:q) never fails { H__q1_store_after_move:h = raw mk__q1_store_after_move(); wild H__q1_store_after_move->:w = q; int64:r = 0i64; for (int64:i in 0i64...2i64) { string:t = move((<-w).s) =>! string; r = r + t.len; w = (@h) =>! wild H__q1_store_after_move->; } pass r; };
 func:c_q1_store_after_move = int64() never fails { wild H__q1_store_after_move->:it = alloc(24i64) =>! wild H__q1_store_after_move->; (<-it) = raw mk__q1_store_after_move(); pass raw g__q1_store_after_move(it); };
 // q2_store_before_move; on 177a: exit=65; here: TYPE-104×1.
 struct:H__q2_store_before_move = { string:s; };
 func:mk__q2_store_before_move = H__q2_store_before_move() never fails { pass H__q2_store_before_move{ s: string_concat("ab", "cde") }; };
-func:g__q2_store_before_move = int64(wild H__q2_store_before_move->:q) never fails { H__q2_store_before_move:h = raw mk__q2_store_before_move(); wild H__q2_store_before_move->:w = q; w = (@h) =>! wild H__q2_store_before_move->; string:t = move((<-w).s); pass t.len; };
+func:g__q2_store_before_move = int64(wild H__q2_store_before_move->:q) never fails { H__q2_store_before_move:h = raw mk__q2_store_before_move(); wild H__q2_store_before_move->:w = q; w = (@h) =>! wild H__q2_store_before_move->; string:t = move((<-w).s) =>! string; pass t.len; };
 func:c_q2_store_before_move = int64() never fails { wild H__q2_store_before_move->:it = alloc(24i64) =>! wild H__q2_store_before_move->; (<-it) = raw mk__q2_store_before_move(); pass raw g__q2_store_before_move(it); };
 // q3_through_ptrptr; on 177a: BORROW-002×1 BORROW-011×1 BORROW-013×1; here: TYPE-104×1.
 struct:H__q3_through_ptrptr = { string:s; };
 func:mk__q3_through_ptrptr = H__q3_through_ptrptr() never fails { pass H__q3_through_ptrptr{ s: string_concat("ab", "cde") }; };
-func:g__q3_through_ptrptr = int64(wild H__q3_through_ptrptr->:q) never fails { H__q3_through_ptrptr:h = raw mk__q3_through_ptrptr(); wild H__q3_through_ptrptr->:w = q; wild H__q3_through_ptrptr->->:pp = @w; <-pp = (@h) =>! wild H__q3_through_ptrptr->; string:t = move((<-w).s); pass t.len; };
+func:g__q3_through_ptrptr = int64(wild H__q3_through_ptrptr->:q) never fails { H__q3_through_ptrptr:h = raw mk__q3_through_ptrptr(); wild H__q3_through_ptrptr->:w = q; wild H__q3_through_ptrptr->->:pp = @w; <-pp = (@h) =>! wild H__q3_through_ptrptr->; string:t = move((<-w).s) =>! string; pass t.len; };
 func:c_q3_through_ptrptr = int64() never fails { wild H__q3_through_ptrptr->:it = alloc(24i64) =>! wild H__q3_through_ptrptr->; (<-it) = raw mk__q3_through_ptrptr(); pass raw g__q3_through_ptrptr(it); };
 // q4_by_callee; on 177a: exit=65; here: TYPE-104×1.
 struct:H__q4_by_callee = { string:s; };
 func:mk__q4_by_callee = H__q4_by_callee() never fails { pass H__q4_by_callee{ s: string_concat("ab", "cde") }; };
 func:setw__q4_by_callee = NIL(wild H__q4_by_callee->->:pp, wild H__q4_by_callee->:v) never fails { <-pp = v; pass NIL; };
-func:g__q4_by_callee = int64(wild H__q4_by_callee->:q) never fails { H__q4_by_callee:h = raw mk__q4_by_callee(); wild H__q4_by_callee->:w = q; drop setw__q4_by_callee(@w, (@h) =>! wild H__q4_by_callee->); string:t = move((<-w).s); pass t.len; };
+func:g__q4_by_callee = int64(wild H__q4_by_callee->:q) never fails { H__q4_by_callee:h = raw mk__q4_by_callee(); wild H__q4_by_callee->:w = q; drop setw__q4_by_callee(@w, (@h) =>! wild H__q4_by_callee->); string:t = move((<-w).s) =>! string; pass t.len; };
 func:c_q4_by_callee = int64() never fails { wild H__q4_by_callee->:it = alloc(24i64) =>! wild H__q4_by_callee->; (<-it) = raw mk__q4_by_callee(); pass raw g__q4_by_callee(it); };
 // q6_copy_order; on 177a: exit=65; here: TYPE-104×1.
 struct:H__q6_copy_order = { string:s; };
 func:mk__q6_copy_order = H__q6_copy_order() never fails { pass H__q6_copy_order{ s: string_concat("ab", "cde") }; };
-func:g__q6_copy_order = int64(wild H__q6_copy_order->:q) never fails { H__q6_copy_order:h = raw mk__q6_copy_order(); wild H__q6_copy_order->:a = q; wild H__q6_copy_order->:b = q; for (int64:i in 0i64...2i64) { b = a; a = (@h) =>! wild H__q6_copy_order->; } string:t = move((<-b).s); pass t.len; };
+func:g__q6_copy_order = int64(wild H__q6_copy_order->:q) never fails { H__q6_copy_order:h = raw mk__q6_copy_order(); wild H__q6_copy_order->:a = q; wild H__q6_copy_order->:b = q; for (int64:i in 0i64...2i64) { b = a; a = (@h) =>! wild H__q6_copy_order->; } string:t = move((<-b).s) =>! string; pass t.len; };
 func:c_q6_copy_order = int64() never fails { wild H__q6_copy_order->:it = alloc(24i64) =>! wild H__q6_copy_order->; (<-it) = raw mk__q6_copy_order(); pass raw g__q6_copy_order(it); };
 // q7_init_order; on 177a: exit=70; here: TYPE-104×1.
 struct:H__q7_init_order = { string:s; };
 func:mk__q7_init_order = H__q7_init_order() never fails { pass H__q7_init_order{ s: string_concat("ab", "cde") }; };
-func:g__q7_init_order = int64(wild H__q7_init_order->:q) never fails { H__q7_init_order:h = raw mk__q7_init_order(); wild H__q7_init_order->:a = q; int64:r = 0i64; for (int64:i in 0i64...2i64) { wild H__q7_init_order->:b = a; string:t = move((<-b).s); r = r + t.len; a = (@h) =>! wild H__q7_init_order->; } pass r; };
+func:g__q7_init_order = int64(wild H__q7_init_order->:q) never fails { H__q7_init_order:h = raw mk__q7_init_order(); wild H__q7_init_order->:a = q; int64:r = 0i64; for (int64:i in 0i64...2i64) { wild H__q7_init_order->:b = a; string:t = move((<-b).s) =>! string; r = r + t.len; a = (@h) =>! wild H__q7_init_order->; } pass r; };
 func:c_q7_init_order = int64() never fails { wild H__q7_init_order->:it = alloc(24i64) =>! wild H__q7_init_order->; (<-it) = raw mk__q7_init_order(); pass raw g__q7_init_order(it); };
 // q8_field_order; on 177a: BORROW-002×1; here: TYPE-104×1.
 struct:H__q8_field_order = { string:s; };
 func:mk__q8_field_order = H__q8_field_order() never fails { pass H__q8_field_order{ s: string_concat("ab", "cde") }; };
 struct:W__q8_field_order = { wild H__q8_field_order->:p; wild H__q8_field_order->:r; };
-func:g__q8_field_order = int64(W__q8_field_order->:o) never fails { H__q8_field_order:h = raw mk__q8_field_order(); for (int64:i in 0i64...2i64) { o.p = o.r; o.r = (@h) =>! wild H__q8_field_order->; } string:t = move((<-o.p).s); pass t.len; };
+func:g__q8_field_order = int64(W__q8_field_order->:o) never fails { H__q8_field_order:h = raw mk__q8_field_order(); for (int64:i in 0i64...2i64) { o.p = o.r; o.r = (@h) =>! wild H__q8_field_order->; } string:t = move((<-o.p).s) =>! string; pass t.len; };
 func:c_q8_field_order = int64() never fails { wild H__q8_field_order->:it = alloc(24i64) =>! wild H__q8_field_order->; (<-it) = raw mk__q8_field_order(); W__q8_field_order:w = W__q8_field_order{ p: it, r: it }; pass raw g__q8_field_order(@w); };
 // q9_wild_slice_repoint_param; on 177a: exit=65; here: TYPE-104×1. Re-spelled at 177d2 (2026-11-03): a plain `string[]` over a block is TYPE-097 since DEF-486, and the crossing is TYPE-104 at any `move`, re-pointed or not, so the cell stands on `T` at `int64`; what it measures is unchanged.
 struct:V__q9_wild_slice_repoint_param<T> = { wild T->:items; int64:count; };
@@ -223,30 +223,30 @@ func:c_lo_ptr_move = int64() never fails { string?:o = string_concat("ab", "cde"
 // m1_local_addr; on 177a: exit=65; here: TYPE-104×1.
 struct:V__m1_local_addr = { wild string->:items; int64:count; };
 func:mkv__m1_local_addr = V__m1_local_addr() never fails { wild string->:it = alloc(2i64 * 24i64) =>! wild string->; (<-it) = string_concat("ab", "cde"); pass V__m1_local_addr{ items: it, count: 1i64 }; };
-func:c_m1_local_addr = int64() never fails { V__m1_local_addr:x = raw mkv__m1_local_addr(); V__m1_local_addr->:p = @x; string:t = move(p.items[0i64]); int64:r = x.items[0i64].len; pass r + t.len; };
+func:c_m1_local_addr = int64() never fails { V__m1_local_addr:x = raw mkv__m1_local_addr(); V__m1_local_addr->:p = @x; string:t = move(p.items[0i64]) =>! string; int64:r = x.items[0i64].len; pass r + t.len; };
 // m2_wild_cast; on 177a: exit=65; here: TYPE-104×1.
 struct:V__m2_wild_cast = { wild string->:items; int64:count; };
 func:mkv__m2_wild_cast = V__m2_wild_cast() never fails { wild string->:it = alloc(2i64 * 24i64) =>! wild string->; (<-it) = string_concat("ab", "cde"); pass V__m2_wild_cast{ items: it, count: 1i64 }; };
-func:c_m2_wild_cast = int64() never fails { V__m2_wild_cast:x = raw mkv__m2_wild_cast(); V__m2_wild_cast->:p = @x; wild V__m2_wild_cast->:w = p =>! wild V__m2_wild_cast->; string:t = move(w.items[0i64]); int64:r = x.items[0i64].len; pass r + t.len; };
+func:c_m2_wild_cast = int64() never fails { V__m2_wild_cast:x = raw mkv__m2_wild_cast(); V__m2_wild_cast->:p = @x; wild V__m2_wild_cast->:w = p =>! wild V__m2_wild_cast->; string:t = move(w.items[0i64]) =>! string; int64:r = x.items[0i64].len; pass r + t.len; };
 // m3_field_assigned; on 177a: BORROW-002×1; here: TYPE-104×1.
 struct:X__m3_field_assigned = { string:s; int64:k; };
 struct:W__m3_field_assigned = { wild X__m3_field_assigned->:lp; };
-func:g__m3_field_assigned = int64(W__m3_field_assigned->:w) never fails { X__m3_field_assigned:x = X__m3_field_assigned{ s: string_concat("ab", "cde"), k: 1i64 }; w.lp = (@x) =>! wild X__m3_field_assigned->; string:t = move((<-w.lp).s); pass x.s.len + t.len; };
+func:g__m3_field_assigned = int64(W__m3_field_assigned->:w) never fails { X__m3_field_assigned:x = X__m3_field_assigned{ s: string_concat("ab", "cde"), k: 1i64 }; w.lp = (@x) =>! wild X__m3_field_assigned->; string:t = move((<-w.lp).s) =>! string; pass x.s.len + t.len; };
 func:c_m3_field_assigned = int64() never fails { W__m3_field_assigned:w0 = W__m3_field_assigned{ lp: NULL }; pass raw g__m3_field_assigned(@w0); };
 // m3b_field_assigned_after; on 177a: BORROW-002×1; here: TYPE-104×1.
 struct:X__m3b_field_assigned_after = { string:s; int64:k; };
 struct:W__m3b_field_assigned_after = { wild X__m3b_field_assigned_after->:lp; };
-func:g__m3b_field_assigned_after = int64(W__m3b_field_assigned_after->:w) never fails { X__m3b_field_assigned_after:x = X__m3b_field_assigned_after{ s: string_concat("ab", "cde"), k: 1i64 }; int64:r = 0i64; for (int64:i in 0i64...2i64) { if (w.lp != NULL) { string:t = move((<-w.lp).s); r = r + t.len; } w.lp = (@x) =>! wild X__m3b_field_assigned_after->; } pass r + x.s.len; };
+func:g__m3b_field_assigned_after = int64(W__m3b_field_assigned_after->:w) never fails { X__m3b_field_assigned_after:x = X__m3b_field_assigned_after{ s: string_concat("ab", "cde"), k: 1i64 }; int64:r = 0i64; for (int64:i in 0i64...2i64) { if (w.lp != NULL) { string:t = move((<-w.lp).s) =>! string; r = r + t.len; } w.lp = (@x) =>! wild X__m3b_field_assigned_after->; } pass r + x.s.len; };
 func:c_m3b_field_assigned_after = int64() never fails { W__m3b_field_assigned_after:w0 = W__m3b_field_assigned_after{ lp: NULL }; pass raw g__m3b_field_assigned_after(@w0); };
 // m4_wild_then_plain_local; on 177a: exit=65; here: TYPE-104×1.
 struct:X__m4_wild_then_plain_local = { string:s; int64:k; };
 struct:Q__m4_wild_then_plain_local = { wild X__m4_wild_then_plain_local->:wp; };
-func:c_m4_wild_then_plain_local = int64() never fails { X__m4_wild_then_plain_local:x = X__m4_wild_then_plain_local{ s: string_concat("ab", "cde"), k: 1i64 }; Q__m4_wild_then_plain_local:q0 = Q__m4_wild_then_plain_local{ wp: (@x) =>! wild X__m4_wild_then_plain_local-> }; Q__m4_wild_then_plain_local->:q = @q0; string:t = move((<-q.wp).s); pass x.s.len + t.len; };
+func:c_m4_wild_then_plain_local = int64() never fails { X__m4_wild_then_plain_local:x = X__m4_wild_then_plain_local{ s: string_concat("ab", "cde"), k: 1i64 }; Q__m4_wild_then_plain_local:q0 = Q__m4_wild_then_plain_local{ wp: (@x) =>! wild X__m4_wild_then_plain_local-> }; Q__m4_wild_then_plain_local->:q = @q0; string:t = move((<-q.wp).s) =>! string; pass x.s.len + t.len; };
 // m5_plain_wild_plain; on 177a: exit=65; here: TYPE-104×1.
 struct:X__m5_plain_wild_plain = { string:s; int64:k; };
 struct:Q__m5_plain_wild_plain = { wild X__m5_plain_wild_plain->:wp; };
 struct:R__m5_plain_wild_plain = { Q__m5_plain_wild_plain->:qp; };
-func:g__m5_plain_wild_plain = int64(R__m5_plain_wild_plain->:r) never fails { string:t = move((<-(<-r.qp).wp).s); pass t.len; };
+func:g__m5_plain_wild_plain = int64(R__m5_plain_wild_plain->:r) never fails { string:t = move((<-(<-r.qp).wp).s) =>! string; pass t.len; };
 func:c_m5_plain_wild_plain = int64() never fails { X__m5_plain_wild_plain:x = X__m5_plain_wild_plain{ s: string_concat("ab", "cde"), k: 1i64 }; Q__m5_plain_wild_plain:q0 = Q__m5_plain_wild_plain{ wp: (@x) =>! wild X__m5_plain_wild_plain-> }; R__m5_plain_wild_plain:r0 = R__m5_plain_wild_plain{ qp: @q0 }; int64:n = raw g__m5_plain_wild_plain(@r0); pass n + x.s.len; };
 // m8_generic_T_plain; on 177a: exit=65; here: TYPE-104×1.
 struct:Hd__m8_generic_T_plain<T> = { T:v; };
@@ -258,7 +258,7 @@ func:g__m10_slice_local_of_local<T> = int64() never fails { wild T->:it = alloc(
 // m13_wild_local_repointed; on 177a: exit=67; here: TYPE-104×1.
 struct:H__m13_wild_local_repointed = { string:s; int64:k; };
 fixed wild H__m13_wild_local_repointed->:P = NULL;
-func:c_m13_wild_local_repointed = int64() never fails { H__m13_wild_local_repointed:h = H__m13_wild_local_repointed{ s: string_concat("ab", "cde"), k: 1i64 }; wild H__m13_wild_local_repointed->:w = P; w = (@h) =>! wild H__m13_wild_local_repointed->; string:t = move((<-w).s); pass t.len + 2i64; };
+func:c_m13_wild_local_repointed = int64() never fails { H__m13_wild_local_repointed:h = H__m13_wild_local_repointed{ s: string_concat("ab", "cde"), k: 1i64 }; wild H__m13_wild_local_repointed->:w = P; w = (@h) =>! wild H__m13_wild_local_repointed->; string:t = move((<-w).s) =>! string; pass t.len + 2i64; };
 // p7_through_callee; on 177a: exit=60; here: TYPE-104×1.
 struct:H__p7_through_callee = { string:s; int64:k; };
 func:take__p7_through_callee = int64(move string:x) never fails { pass 0i64; };
@@ -305,7 +305,7 @@ struct:Q__i1_cast_local_addr = { H__i1_cast_local_addr->:hp; };
 struct:W__i1_cast_local_addr = { H__i1_cast_local_addr:inner; };
 func:mk__i1_cast_local_addr = H__i1_cast_local_addr() never fails { pass H__i1_cast_local_addr{ s: string_concat("ab", "cde") }; };
 func:idp__i1_cast_local_addr = H__i1_cast_local_addr->(H__i1_cast_local_addr->:p) never fails { pass p; };
-func:g__i1_cast_local_addr = int64() never fails { H__i1_cast_local_addr:h = raw mk__i1_cast_local_addr(); string:t = move((<-((@h) =>! wild H__i1_cast_local_addr->)).s); pass t.len; };
+func:g__i1_cast_local_addr = int64() never fails { H__i1_cast_local_addr:h = raw mk__i1_cast_local_addr(); string:t = move((<-((@h) =>! wild H__i1_cast_local_addr->)).s) =>! string; pass t.len; };
 func:c_i1_cast_local_addr = int64() never fails { pass (raw g__i1_cast_local_addr()); };
 // i2_cast_copy_of_addr; on 177a: exit=65; here: TYPE-104×1.
 struct:H__i2_cast_copy_of_addr = { string:s; };
@@ -313,7 +313,7 @@ struct:Q__i2_cast_copy_of_addr = { H__i2_cast_copy_of_addr->:hp; };
 struct:W__i2_cast_copy_of_addr = { H__i2_cast_copy_of_addr:inner; };
 func:mk__i2_cast_copy_of_addr = H__i2_cast_copy_of_addr() never fails { pass H__i2_cast_copy_of_addr{ s: string_concat("ab", "cde") }; };
 func:idp__i2_cast_copy_of_addr = H__i2_cast_copy_of_addr->(H__i2_cast_copy_of_addr->:p) never fails { pass p; };
-func:g__i2_cast_copy_of_addr = int64() never fails { H__i2_cast_copy_of_addr:h = raw mk__i2_cast_copy_of_addr(); H__i2_cast_copy_of_addr->:p = @h; string:t = move((<-(p =>! wild H__i2_cast_copy_of_addr->)).s); pass t.len; };
+func:g__i2_cast_copy_of_addr = int64() never fails { H__i2_cast_copy_of_addr:h = raw mk__i2_cast_copy_of_addr(); H__i2_cast_copy_of_addr->:p = @h; string:t = move((<-(p =>! wild H__i2_cast_copy_of_addr->)).s) =>! string; pass t.len; };
 func:c_i2_cast_copy_of_addr = int64() never fails { pass (raw g__i2_cast_copy_of_addr()); };
 // i3_cast_wild_local; on 177a: exit=65; here: TYPE-104×1.
 struct:H__i3_cast_wild_local = { string:s; };
@@ -321,7 +321,7 @@ struct:Q__i3_cast_wild_local = { H__i3_cast_wild_local->:hp; };
 struct:W__i3_cast_wild_local = { H__i3_cast_wild_local:inner; };
 func:mk__i3_cast_wild_local = H__i3_cast_wild_local() never fails { pass H__i3_cast_wild_local{ s: string_concat("ab", "cde") }; };
 func:idp__i3_cast_wild_local = H__i3_cast_wild_local->(H__i3_cast_wild_local->:p) never fails { pass p; };
-func:g__i3_cast_wild_local = int64() never fails { H__i3_cast_wild_local:h = raw mk__i3_cast_wild_local(); wild H__i3_cast_wild_local->:w = (@h) =>! wild H__i3_cast_wild_local->; string:t = move((<-(w =>! wild H__i3_cast_wild_local->)).s); pass t.len; };
+func:g__i3_cast_wild_local = int64() never fails { H__i3_cast_wild_local:h = raw mk__i3_cast_wild_local(); wild H__i3_cast_wild_local->:w = (@h) =>! wild H__i3_cast_wild_local->; string:t = move((<-(w =>! wild H__i3_cast_wild_local->)).s) =>! string; pass t.len; };
 func:c_i3_cast_wild_local = int64() never fails { pass (raw g__i3_cast_wild_local()); };
 // i6_cast_field_addr; on 177a: exit=65; here: TYPE-104×1.
 struct:H__i6_cast_field_addr = { string:s; };
@@ -329,7 +329,7 @@ struct:Q__i6_cast_field_addr = { H__i6_cast_field_addr->:hp; };
 struct:W__i6_cast_field_addr = { H__i6_cast_field_addr:inner; };
 func:mk__i6_cast_field_addr = H__i6_cast_field_addr() never fails { pass H__i6_cast_field_addr{ s: string_concat("ab", "cde") }; };
 func:idp__i6_cast_field_addr = H__i6_cast_field_addr->(H__i6_cast_field_addr->:p) never fails { pass p; };
-func:g__i6_cast_field_addr = int64() never fails { W__i6_cast_field_addr:w = W__i6_cast_field_addr{ inner: raw mk__i6_cast_field_addr() }; string:t = move((<-((@w.inner) =>! wild H__i6_cast_field_addr->)).s); pass t.len; };
+func:g__i6_cast_field_addr = int64() never fails { W__i6_cast_field_addr:w = W__i6_cast_field_addr{ inner: raw mk__i6_cast_field_addr() }; string:t = move((<-((@w.inner) =>! wild H__i6_cast_field_addr->)).s) =>! string; pass t.len; };
 func:c_i6_cast_field_addr = int64() never fails { pass (raw g__i6_cast_field_addr()); };
 // i7_cast_call_of_addr; on 177a: exit=65; here: TYPE-104×1.
 struct:H__i7_cast_call_of_addr = { string:s; };
@@ -337,7 +337,7 @@ struct:Q__i7_cast_call_of_addr = { H__i7_cast_call_of_addr->:hp; };
 struct:W__i7_cast_call_of_addr = { H__i7_cast_call_of_addr:inner; };
 func:mk__i7_cast_call_of_addr = H__i7_cast_call_of_addr() never fails { pass H__i7_cast_call_of_addr{ s: string_concat("ab", "cde") }; };
 func:idp__i7_cast_call_of_addr = H__i7_cast_call_of_addr->(H__i7_cast_call_of_addr->:p) never fails { pass p; };
-func:g__i7_cast_call_of_addr = int64() never fails { H__i7_cast_call_of_addr:h = raw mk__i7_cast_call_of_addr(); string:t = move((<-((raw idp__i7_cast_call_of_addr(@h)) =>! wild H__i7_cast_call_of_addr->)).s); pass t.len; };
+func:g__i7_cast_call_of_addr = int64() never fails { H__i7_cast_call_of_addr:h = raw mk__i7_cast_call_of_addr(); string:t = move((<-((raw idp__i7_cast_call_of_addr(@h)) =>! wild H__i7_cast_call_of_addr->)).s) =>! string; pass t.len; };
 func:c_i7_cast_call_of_addr = int64() never fails { pass (raw g__i7_cast_call_of_addr()); };
 // i8_cast_through_any; on 177a: exit=65; here: TYPE-104×1.
 struct:H__i8_cast_through_any = { string:s; };
@@ -345,7 +345,7 @@ struct:Q__i8_cast_through_any = { H__i8_cast_through_any->:hp; };
 struct:W__i8_cast_through_any = { H__i8_cast_through_any:inner; };
 func:mk__i8_cast_through_any = H__i8_cast_through_any() never fails { pass H__i8_cast_through_any{ s: string_concat("ab", "cde") }; };
 func:idp__i8_cast_through_any = H__i8_cast_through_any->(H__i8_cast_through_any->:p) never fails { pass p; };
-func:g__i8_cast_through_any = int64() never fails { H__i8_cast_through_any:h = raw mk__i8_cast_through_any(); string:t = move((<-(((@h) =>! any->) =>! wild H__i8_cast_through_any->)).s); pass t.len; };
+func:g__i8_cast_through_any = int64() never fails { H__i8_cast_through_any:h = raw mk__i8_cast_through_any(); string:t = move((<-(((@h) =>! any->) =>! wild H__i8_cast_through_any->)).s) =>! string; pass t.len; };
 func:c_i8_cast_through_any = int64() never fails { pass (raw g__i8_cast_through_any()); };
 // i9_cast_ternary; on 177a: exit=65; here: TYPE-104×1.
 struct:H__i9_cast_ternary = { string:s; };
@@ -353,7 +353,7 @@ struct:Q__i9_cast_ternary = { H__i9_cast_ternary->:hp; };
 struct:W__i9_cast_ternary = { H__i9_cast_ternary:inner; };
 func:mk__i9_cast_ternary = H__i9_cast_ternary() never fails { pass H__i9_cast_ternary{ s: string_concat("ab", "cde") }; };
 func:idp__i9_cast_ternary = H__i9_cast_ternary->(H__i9_cast_ternary->:p) never fails { pass p; };
-func:g__i9_cast_ternary = int64(H__i9_cast_ternary->:p, bool:c) never fails { H__i9_cast_ternary:h = raw mk__i9_cast_ternary(); string:t = move((<-((is (c) : (@h) : p) =>! wild H__i9_cast_ternary->)).s); pass t.len; };
+func:g__i9_cast_ternary = int64(H__i9_cast_ternary->:p, bool:c) never fails { H__i9_cast_ternary:h = raw mk__i9_cast_ternary(); string:t = move((<-((is (c) : (@h) : p) =>! wild H__i9_cast_ternary->)).s) =>! string; pass t.len; };
 func:c_i9_cast_ternary = int64() never fails { H__i9_cast_ternary:h = raw mk__i9_cast_ternary(); int64:n = raw g__i9_cast_ternary(@h, true); pass n; };
 // i10_cast_holder_field; on 177a: exit=65; here: TYPE-104×1.
 struct:H__i10_cast_holder_field = { string:s; };
@@ -361,7 +361,7 @@ struct:Q__i10_cast_holder_field = { H__i10_cast_holder_field->:hp; };
 struct:W__i10_cast_holder_field = { H__i10_cast_holder_field:inner; };
 func:mk__i10_cast_holder_field = H__i10_cast_holder_field() never fails { pass H__i10_cast_holder_field{ s: string_concat("ab", "cde") }; };
 func:idp__i10_cast_holder_field = H__i10_cast_holder_field->(H__i10_cast_holder_field->:p) never fails { pass p; };
-func:g__i10_cast_holder_field = int64() never fails { H__i10_cast_holder_field:h = raw mk__i10_cast_holder_field(); Q__i10_cast_holder_field:q = Q__i10_cast_holder_field{ hp: @h }; string:t = move((<-(q.hp =>! wild H__i10_cast_holder_field->)).s); pass t.len; };
+func:g__i10_cast_holder_field = int64() never fails { H__i10_cast_holder_field:h = raw mk__i10_cast_holder_field(); Q__i10_cast_holder_field:q = Q__i10_cast_holder_field{ hp: @h }; string:t = move((<-(q.hp =>! wild H__i10_cast_holder_field->)).s) =>! string; pass t.len; };
 func:c_i10_cast_holder_field = int64() never fails { pass (raw g__i10_cast_holder_field()); };
 // i11_cast_repointed_param; on 177a: exit=65; here: TYPE-104×1.
 struct:H__i11_cast_repointed_param = { string:s; };
@@ -369,7 +369,7 @@ struct:Q__i11_cast_repointed_param = { H__i11_cast_repointed_param->:hp; };
 struct:W__i11_cast_repointed_param = { H__i11_cast_repointed_param:inner; };
 func:mk__i11_cast_repointed_param = H__i11_cast_repointed_param() never fails { pass H__i11_cast_repointed_param{ s: string_concat("ab", "cde") }; };
 func:idp__i11_cast_repointed_param = H__i11_cast_repointed_param->(H__i11_cast_repointed_param->:p) never fails { pass p; };
-func:g__i11_cast_repointed_param = int64(H__i11_cast_repointed_param->:p) never fails { H__i11_cast_repointed_param:h = raw mk__i11_cast_repointed_param(); H__i11_cast_repointed_param->:q = p; q = @h; string:t = move((<-(q =>! wild H__i11_cast_repointed_param->)).s); pass t.len; };
+func:g__i11_cast_repointed_param = int64(H__i11_cast_repointed_param->:p) never fails { H__i11_cast_repointed_param:h = raw mk__i11_cast_repointed_param(); H__i11_cast_repointed_param->:q = p; q = @h; string:t = move((<-(q =>! wild H__i11_cast_repointed_param->)).s) =>! string; pass t.len; };
 func:c_i11_cast_repointed_param = int64() never fails { H__i11_cast_repointed_param:h = raw mk__i11_cast_repointed_param(); int64:n = raw g__i11_cast_repointed_param(@h); (<-(@h)).s = "x"; pass n; };
 // i12_cast_repoint_after; on 177a: exit=70; here: TYPE-104×1.
 struct:H__i12_cast_repoint_after = { string:s; };
@@ -377,7 +377,7 @@ struct:Q__i12_cast_repoint_after = { H__i12_cast_repoint_after->:hp; };
 struct:W__i12_cast_repoint_after = { H__i12_cast_repoint_after:inner; };
 func:mk__i12_cast_repoint_after = H__i12_cast_repoint_after() never fails { pass H__i12_cast_repoint_after{ s: string_concat("ab", "cde") }; };
 func:idp__i12_cast_repoint_after = H__i12_cast_repoint_after->(H__i12_cast_repoint_after->:p) never fails { pass p; };
-func:g__i12_cast_repoint_after = int64(H__i12_cast_repoint_after->:p) never fails { H__i12_cast_repoint_after:h = raw mk__i12_cast_repoint_after(); H__i12_cast_repoint_after->:q = p; int64:n = 0i64; for (int32:i in 0i32...2i32) { string:t = move((<-(q =>! wild H__i12_cast_repoint_after->)).s); n = n + t.len; q = @h; } pass n; };
+func:g__i12_cast_repoint_after = int64(H__i12_cast_repoint_after->:p) never fails { H__i12_cast_repoint_after:h = raw mk__i12_cast_repoint_after(); H__i12_cast_repoint_after->:q = p; int64:n = 0i64; for (int32:i in 0i32...2i32) { string:t = move((<-(q =>! wild H__i12_cast_repoint_after->)).s) =>! string; n = n + t.len; q = @h; } pass n; };
 func:c_i12_cast_repoint_after = int64() never fails { H__i12_cast_repoint_after:h = raw mk__i12_cast_repoint_after(); int64:n = raw g__i12_cast_repoint_after(@h); (<-(@h)).s = "x"; pass n; };
 // lk1_lock_pass_move_deref; on 177a: BORROW-001×1 REACH-002×1; here: TYPE-104×1.
 // THE LOCK'S OLD SPELLING (management_13, 2026-11-01 17:59:32 EST): spawn_lends.npk's cell 1 as it stood from landing 173 to 177a -- a spawn stored
@@ -431,7 +431,7 @@ func:same__al3 = string->(string->:q) never fails { pass q; };
 func:c_al3_laundered_through_call = int64() never fails {
     H__al3:h = raw mk__al3();
     wild string->:w = (raw same__al3(@h.s)) =>! wild string->;
-    string:s1 = move(<-w);
+    string:s1 = move(<-w) =>! string;
     pass (s1.len + h.s.len + 60i64);
 };
 // --- the grid (`r416*`): one preamble, then each cell's own declarations and its `main` as a function ---
@@ -472,14 +472,14 @@ func:c_r416_list_ptr = int64() never fails {
     List<string>:l = raw list_init::<string>(2i64); drop list_push(@l, string_concat("a", "b")); string:t = raw v__r416_list_ptr(@l); pass (l[0i64].len + 60i64);
 };
 // r416b_wild_local_root; on 177a: BORROW-001×1; here: TYPE-104×1.
-func:v__r416b_wild_local_root = string() never fails { H:h2 = raw mk(); wild H->:w = (@h2) =>! wild H->; pass move(w.s); };
+func:v__r416b_wild_local_root = string() never fails { H:h2 = raw mk(); wild H->:w = (@h2) =>! wild H->; pass move(w.s) =>! string; };
 func:c_r416b_wild_local_root = int64() never fails {
     H:h = raw mk();
     string:t = raw v__r416b_wild_local_root();
     pass ((h.s.len) + 60i64);
 };
 // r416c_wild_derived; on 177a: exit=65; here: TYPE-104×1.
-func:v__r416c_wild_derived = int64() never fails { H:h2 = raw mk(); wild H->:w = (@h2) =>! wild H->; string:t = move(w.s); pass h2.s.len + t.len; };
+func:v__r416c_wild_derived = int64() never fails { H:h2 = raw mk(); wild H->:w = (@h2) =>! wild H->; string:t = move(w.s) =>! string; pass h2.s.len + t.len; };
 func:c_r416c_wild_derived = int64() never fails {
     H:h = raw mk();
     int64:t = raw v__r416c_wild_derived(); pass (t + 60i64);
@@ -542,37 +542,37 @@ func:c_r416b_return_lit = int64() never fails {
 };
 // al5_alloc_then_repoint; on 177a: exit=65; here: TYPE-104×1.
 func:mks__al5_alloc_then_repoint = string() never fails { pass string_concat("ab", "cde"); };
-func:c_al5_alloc_then_repoint = int64() never fails { string:o = raw mks__al5_alloc_then_repoint(); wild int8->:m = alloc(32i64); m = (@o) =>! wild int8->; wild string->:ws = m =>! wild string->; string:t = move(<-ws); pass (t.len + 60i64); };
+func:c_al5_alloc_then_repoint = int64() never fails { string:o = raw mks__al5_alloc_then_repoint(); wild int8->:m = alloc(32i64); m = (@o) =>! wild int8->; wild string->:ws = m =>! wild string->; string:t = move(<-ws) =>! string; pass (t.len + 60i64); };
 // al6_repoint_after_loop; on 177a: exit=70; here: TYPE-104×1.
 func:mks__al6_repoint_after_loop = string() never fails { pass string_concat("ab", "cde"); };
 func:newcell__al6_repoint_after_loop = wild string->() never fails { wild string->:w = alloc(32i64) =>! wild string->; (<-w) = raw mks__al6_repoint_after_loop(); pass w; };
-func:c_al6_repoint_after_loop = int64() never fails { string:o = raw mks__al6_repoint_after_loop(); wild string->:ws = raw newcell__al6_repoint_after_loop(); int64:n = 0i64; for (int32:i in 0i32...2i32) { string:t = move(<-ws); n = n + t.len; ws = (@o) =>! wild string->; } pass (n + 60i64); };
+func:c_al6_repoint_after_loop = int64() never fails { string:o = raw mks__al6_repoint_after_loop(); wild string->:ws = raw newcell__al6_repoint_after_loop(); int64:n = 0i64; for (int32:i in 0i32...2i32) { string:t = move(<-ws) =>! string; n = n + t.len; ws = (@o) =>! wild string->; } pass (n + 60i64); };
 // al7_copy_repoint_after; on 177a: exit=70; here: TYPE-104×1.
 func:mks__al7_copy_repoint_after = string() never fails { pass string_concat("ab", "cde"); };
 func:newcell__al7_copy_repoint_after = wild string->() never fails { wild string->:w = alloc(32i64) =>! wild string->; (<-w) = raw mks__al7_copy_repoint_after(); pass w; };
-func:c_al7_copy_repoint_after = int64() never fails { string:o = raw mks__al7_copy_repoint_after(); wild string->:a = raw newcell__al7_copy_repoint_after(); int64:n = 0i64; for (int32:i in 0i32...2i32) { wild string->:b = a; string:t = move(<-b); n = n + t.len; a = (@o) =>! wild string->; } pass (n + 60i64); };
+func:c_al7_copy_repoint_after = int64() never fails { string:o = raw mks__al7_copy_repoint_after(); wild string->:a = raw newcell__al7_copy_repoint_after(); int64:n = 0i64; for (int32:i in 0i32...2i32) { wild string->:b = a; string:t = move(<-b) =>! string; n = n + t.len; a = (@o) =>! wild string->; } pass (n + 60i64); };
 // pa5_ptr_add_over_own; on 177a: exit=65; here: TYPE-104×1.
 func:mks__pa5_ptr_add_over_own = string() never fails { pass string_concat("ab", "cde"); };
-func:c_pa5_ptr_add_over_own = int64() never fails { string[2]:arr = [raw mks__pa5_ptr_add_over_own(), raw mks__pa5_ptr_add_over_own()]; wild string->:w = #ptr_add<string>((@arr[0i64]) =>! wild string->, 1i64); string:t = move(<-w); pass (t.len + 60i64); };
+func:c_pa5_ptr_add_over_own = int64() never fails { string[2]:arr = [raw mks__pa5_ptr_add_over_own(), raw mks__pa5_ptr_add_over_own()]; wild string->:w = #ptr_add<string>((@arr[0i64]) =>! wild string->, 1i64); string:t = move(<-w) =>! string; pass (t.len + 60i64); };
 // pa6_ptr_add_inline_own; on 177a: exit=65; here: TYPE-104×1.
 func:mks__pa6_ptr_add_inline_own = string() never fails { pass string_concat("ab", "cde"); };
-func:c_pa6_ptr_add_inline_own = int64() never fails { string[2]:arr = [raw mks__pa6_ptr_add_inline_own(), raw mks__pa6_ptr_add_inline_own()]; string:t = move(<-(#ptr_add<string>((@arr[0i64]) =>! wild string->, 1i64))); pass (t.len + 60i64); };
+func:c_pa6_ptr_add_inline_own = int64() never fails { string[2]:arr = [raw mks__pa6_ptr_add_inline_own(), raw mks__pa6_ptr_add_inline_own()]; string:t = move(<-(#ptr_add<string>((@arr[0i64]) =>! wild string->, 1i64))) =>! string; pass (t.len + 60i64); };
 // pa7_ptr_add_local_struct; on 177a: exit=65; here: TYPE-104×1.
 struct:L__pa7_ptr_add_local_struct = { wild string->:items; int64:n; };
 func:mks__pa7_ptr_add_local_struct = string() never fails { pass string_concat("ab", "cde"); };
 func:newcell__pa7_ptr_add_local_struct = wild string->() never fails { wild string->:w = alloc(32i64) =>! wild string->; (<-w) = raw mks__pa7_ptr_add_local_struct(); pass w; };
-func:c_pa7_ptr_add_local_struct = int64() never fails { wild string->:c = raw newcell__pa7_ptr_add_local_struct(); L__pa7_ptr_add_local_struct:v = L__pa7_ptr_add_local_struct{ items: c, n: 1i64 }; string:t = move(<-(#ptr_add<string>(v.items, 0i64))); dalloc(c =>! wild int8->); pass (t.len + 60i64); };
+func:c_pa7_ptr_add_local_struct = int64() never fails { wild string->:c = raw newcell__pa7_ptr_add_local_struct(); L__pa7_ptr_add_local_struct:v = L__pa7_ptr_add_local_struct{ items: c, n: 1i64 }; string:t = move(<-(#ptr_add<string>(v.items, 0i64))) =>! string; dalloc(c =>! wild int8->); pass (t.len + 60i64); };
 // pa9_ptr_add_repointed_field; on 177a: BORROW-002×1; here: TYPE-104×1.
 struct:L__pa9_ptr_add_repointed_field = { wild string->:items; int64:n; };
 func:mks__pa9_ptr_add_repointed_field = string() never fails { pass string_concat("ab", "cde"); };
 func:newcell__pa9_ptr_add_repointed_field = wild string->() never fails { wild string->:w = alloc(32i64) =>! wild string->; (<-w) = raw mks__pa9_ptr_add_repointed_field(); pass w; };
-func:h__pa9_ptr_add_repointed_field = int64(L__pa9_ptr_add_repointed_field->:v) never fails { string:o = raw mks__pa9_ptr_add_repointed_field(); v.items = (@o) =>! wild string->; string:t = move(<-(#ptr_add<string>(v.items, 0i64))); pass t.len; };
+func:h__pa9_ptr_add_repointed_field = int64(L__pa9_ptr_add_repointed_field->:v) never fails { string:o = raw mks__pa9_ptr_add_repointed_field(); v.items = (@o) =>! wild string->; string:t = move(<-(#ptr_add<string>(v.items, 0i64))) =>! string; pass t.len; };
 func:c_pa9_ptr_add_repointed_field = int64() never fails { wild string->:c = raw newcell__pa9_ptr_add_repointed_field(); L__pa9_ptr_add_repointed_field:v = L__pa9_ptr_add_repointed_field{ items: c, n: 1i64 }; pass ((raw h__pa9_ptr_add_repointed_field(@v)) + 60i64); };
 // pa10_ptr_add_repointed_after; on 177a: BORROW-002×1; here: TYPE-104×1.
 struct:L__pa10_ptr_add_repointed_after = { wild string->:items; int64:n; };
 func:mks__pa10_ptr_add_repointed_after = string() never fails { pass string_concat("ab", "cde"); };
 func:newcell__pa10_ptr_add_repointed_after = wild string->() never fails { wild string->:w = alloc(32i64) =>! wild string->; (<-w) = raw mks__pa10_ptr_add_repointed_after(); pass w; };
-func:h__pa10_ptr_add_repointed_after = int64(L__pa10_ptr_add_repointed_after->:v) never fails { string:o = raw mks__pa10_ptr_add_repointed_after(); int64:n = 0i64; for (int32:i in 0i32...2i32) { string:t = move(<-(#ptr_add<string>(v.items, 0i64))); n = n + t.len; v.items = (@o) =>! wild string->; } pass n; };
+func:h__pa10_ptr_add_repointed_after = int64(L__pa10_ptr_add_repointed_after->:v) never fails { string:o = raw mks__pa10_ptr_add_repointed_after(); int64:n = 0i64; for (int32:i in 0i32...2i32) { string:t = move(<-(#ptr_add<string>(v.items, 0i64))) =>! string; n = n + t.len; v.items = (@o) =>! wild string->; } pass n; };
 func:c_pa10_ptr_add_repointed_after = int64() never fails { wild string->:c = raw newcell__pa10_ptr_add_repointed_after(); L__pa10_ptr_add_repointed_after:v = L__pa10_ptr_add_repointed_after{ items: c, n: 1i64 }; pass ((raw h__pa10_ptr_add_repointed_after(@v)) + 60i64); };
 // pa11_pass_road_own; on 177a: BORROW-001×1; here: TYPE-047×1.
 func:mks__pa11_pass_road_own = string() never fails { pass string_concat("ab", "cde"); };
@@ -580,12 +580,12 @@ func:h__pa11_pass_road_own = string() never fails { string[2]:arr = [raw mks__pa
 func:c_pa11_pass_road_own = int64() never fails { string:t = raw h__pa11_pass_road_own(); pass (t.len + 60i64); };
 // rk7a_two_types_second_arg; on 177a: exit=60; here: TYPE-104×1.
 func:g2__rk7<T, U> = wild T->(int64:n, U->:q) never fails { pass (q =>! wild T->); };
-func:c_rk7a_two_types_second_arg = int64() never fails { H:h = raw mk(); wild H->:w = raw g2__rk7::<H, H>(1i64, @h); string:t = move((<-w).s); pass h.s.len; };
+func:c_rk7a_two_types_second_arg = int64() never fails { H:h = raw mk(); wild H->:w = raw g2__rk7::<H, H>(1i64, @h); string:t = move((<-w).s) =>! string; pass h.s.len; };
 // rk7b_two_types_first_arg; on 177a: exit=60; here: TYPE-104×1.
 func:g3__rk7<T, U> = wild T->(U->:q, int64:n) never fails { pass (q =>! wild T->); };
-func:c_rk7b_two_types_first_arg = int64() never fails { H:h = raw mk(); wild H->:w = raw g3__rk7::<H, H>(@h, 1i64); string:t = move((<-w).s); pass h.s.len; };
+func:c_rk7b_two_types_first_arg = int64() never fails { H:h = raw mk(); wild H->:w = raw g3__rk7::<H, H>(@h, 1i64); string:t = move((<-w).s) =>! string; pass h.s.len; };
 // rk7c_two_types_inline; on 177a: exit=60; here: TYPE-104×1.
-func:c_rk7c_two_types_inline = int64() never fails { H:h = raw mk(); string:t = move((<-(raw g2__rk7::<H, H>(1i64, @h))).s); pass h.s.len; };
+func:c_rk7c_two_types_inline = int64() never fails { H:h = raw mk(); string:t = move((<-(raw g2__rk7::<H, H>(1i64, @h))).s) =>! string; pass h.s.len; };
 func:main = int32(cstring[]:_~argv) { exit 0i32; };
 func:failsafe = int32(Error:e) {
     pick (e) {
@@ -605,3 +605,6 @@ func:failsafe = int32(Error:e) {
     }
     exit 9i32;
 };
+// The second report of one missing crossing (rulings l.47857 item 3): two true reports, neither misinforming; merging them is a message item after b5.
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 579:142

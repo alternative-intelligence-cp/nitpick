@@ -97,7 +97,7 @@
 // expect-error: NITPICK-BORROW-011
 // expect-error-at: 339:93
 // expect-error: NITPICK-BORROW-011
-// expect-error-at: 346:107
+// expect-error-at: 346:121
 // expect-error: NITPICK-BORROW-015
 // expect-error-at: 356:135
 // expect-error: NITPICK-BORROW-015
@@ -245,7 +245,7 @@ func:f = int64() never fails { uint8[8]:b = [1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 
 // THE CONTROLS AND THE SLOTS THAT STAY REFUSED.
 mod:a1c_ctl_direct = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:f = int64() never fails { string:s = raw mks(); wild string->[1]:a = [NULL]; a[0i64] = @s; drop take(a[0i64]); pass s.len + 2i64; };
 };
 mod:a1s_wild_view_judged = {
@@ -258,7 +258,7 @@ func:f = int64() never fails { wild int64->[2]:a = [NULL, NULL]; wild int64->[]:
 };
 mod:a2r_ctl_direct_param = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:a2r = NIL(string->:q) never fails { wild string->[1]:a = [NULL]; a[0i64] = q; drop take(a[0i64]); pass NIL; };
 func:f = int64() never fails { string:s = raw mks(); drop a2r(@s); pass s.len + 2i64; };
 };
@@ -296,31 +296,31 @@ func:f = int64() never fails { int64:x = 5i64; wild Bp[1]:w = [Bp{ v: @x }]; dal
 // R7'S CONTROLS: `@w` HANDED TO A PLAIN SLOT IN EVERY SPELLING BUT A CHECKED CAST.
 mod:a3c_ctl_plain_out = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:gp = NIL(string->->:c, string->:q) never fails { <-c = q; pass NIL; };
 func:f = int64() never fails { string:s = raw mks(); wild string->:w = NULL; drop gp(@w, @s); drop take(w); pass s.len + 2i64; };
 };
 mod:a3d_checked_cast_plain_target = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:gp = NIL(string->->:c, string->:q) never fails { <-c = q; pass NIL; };
 func:f = int64() never fails { string:s = raw mks(); wild string->:w = NULL; drop gp((@w) => string->->, @s); drop take(w); pass s.len + 2i64; };
 };
 mod:a3e_ternary_of_addr = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:gp = NIL(string->->:c, string->:q) never fails { <-c = q; pass NIL; };
 func:f = int64() never fails { string:s = raw mks(); wild string->:w = NULL; drop gp(is (true) : @w : @w, @s); drop take(w); pass s.len + 2i64; };
 };
 mod:a3f_bind_plain = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:gp = NIL(string->->:c, string->:q) never fails { <-c = q; pass NIL; };
 func:f = int64() never fails { string:s = raw mks(); wild string->:w = NULL; string->->:c = @w; drop gp(c, @s); drop take(w); pass s.len + 2i64; };
 };
 mod:a3g_paren = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:gp = NIL(string->->:c, string->:q) never fails { <-c = q; pass NIL; };
 func:f = int64() never fails { string:s = raw mks(); wild string->:w = NULL; drop gp((@w), @s); drop take(w); pass s.len + 2i64; };
 };
@@ -328,22 +328,22 @@ func:f = int64() never fails { string:s = raw mks(); wild string->:w = NULL; dro
 // R8: A RECEIVER IS AN ARGUMENT: `a.seta(@s)` AUTO-REFERENCES THE ARRAY INTO A PLAIN `T->`, AND W4 JUDGES IT WHATEVER THE PARAMETER.
 mod:a4_autoref_receiver = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:seta = NIL(string->[1]->:c, string->:q) never fails { (<-c)[0i64] = q; pass NIL; };
 func:f = int64() never fails { string:s = raw mks(); wild string->[1]:a = [NULL]; drop a.seta(@s); drop take(a[0i64]); pass s.len + 2i64; };
 };
 mod:a4c_ctl_named_call = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:seta = NIL(string->[1]->:c, string->:q) never fails { (<-c)[0i64] = q; pass NIL; };
 func:f = int64() never fails { string:s = raw mks(); wild string->[1]:a = [NULL]; drop seta(@a, @s); drop take(a[0i64]); pass s.len + 2i64; };
 };
 mod:a4e_wild_struct_receiver = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 struct:HW = { string->:p; };
 impl:HW = { func:seth = NIL(HW->:self, string->:q) never fails { self.p = q; pass NIL; }; };
-func:f = int64() never fails { string:s = raw mks(); wild HW:h = HW{ p: @s }; drop h.seth(@s); drop take(h.p); pass s.len + 2i64; };
+func:f = int64() never fails { string:s = raw mks(); wild HW:h = HW{ p: @s }; drop ((@h) =>! HW->).seth(@s); drop take(h.p); pass s.len + 2i64; };
 };
 
 // R11: DEF-426'S HOP: A HOLDER'S TARGET BEHIND A POINTER COUNTS, NESTED OR NOT. `h6`, `h7` PAST THE FUEL ARE DEF-430'S ROW.

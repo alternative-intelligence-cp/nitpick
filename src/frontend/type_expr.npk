@@ -127,6 +127,7 @@ pub struct:ExprTyper = {
     int32:fn_decl;
     bool:wip_mark;   // `wild_into_plain_at` is running quietly over a view at an unknown `T` (`z36`)
     bool:wip_param;  // ... and the slot is a type parameter's own, or a wrapper or a cell of one (DEF-850): the mark is `DECL_WILD_INTO_T`
+    int32:wip_probe; // `wild_into_plain_at` is running as a PROBE: 1 asked, 2 it found `wild` provenance. Nothing is reported and nothing marked (`wip_refuse`)
     bool:fn_terminal;
     // D-163: the enclosing function declared `never fails` — its body may not
     // `fail`, `relay`, or `return Result{…}`.
@@ -297,7 +298,7 @@ pub func:etyper_init = ExprTyper(Ast->:ast, TypeTable->:types, SymbolTable->:tab
                                  ExprTypes->:expr_types) never fails {
     ExprTyper:e = ExprTyper{ ast: ast, types: types, tab: tab, interns: interns,
                              diags: diags, expected: 0i32, expect_refused: false, null_ctx: 0i32, door_role: 0i32, door_count: raw expr_none(), give_ctx: 0i32, give_free: 0i32, ptr_ok: 0i32, scope: scope,
-                             fn_success: 0i32, fn_decl: 0i32, wip_mark: false, wip_param: false, fn_terminal: false, fn_never_fails: false, in_defer: false, fn_is_async: false, fn_gives: false, give_operand: 0i32, await_operand: 0i32, return_lit: 0i32, callee_typing: 0i32, arm_depth: 0i32, givex_depth: 0i32,
+                             fn_success: 0i32, fn_decl: 0i32, wip_mark: false, wip_param: false, wip_probe: 0i32, fn_terminal: false, fn_never_fails: false, in_defer: false, fn_is_async: false, fn_gives: false, give_operand: 0i32, await_operand: 0i32, return_lit: 0i32, callee_typing: 0i32, arm_depth: 0i32, givex_depth: 0i32,
                              counted_depth: 0i32, guard_deep_said: false, guard_writes: false,
                              contract_ctx: 0i32, rules_subject: 0i32,
                              contract_raw_operand: 0i32, in_old: false,
@@ -3379,6 +3380,20 @@ pub func:check_wild_into_plain = NIL(ExprTyper->:e, ExprId:v, int32:slot) never 
             // `slot_asks_wild` (type_layout.npk) answers for every kind by name, and a kind on no list asks.
             int32:ask = raw slot_asks_wild(@wr, st, 64i32);
             if (ask == (raw SLOT_WILD_NO())) { pass NIL; }
+            // A STRUCT'S AND AN ENUM'S MEMBERS ANSWER, AND THEY ARE READ ONLY FOR A VALUE OF `wild` PROVENANCE (DEF-850's b5, rulings l.46180).
+            // Reading the members resolves types, and this check runs at every store, argument and return (DEF-420's lesson). So the
+            // value is asked first: THE SAME WALK, `wild_into_plain_at`, run as a probe, which reports nothing and records whether it
+            // would have refused (`wip_refuse`, the walk's one road out). It is the walk and no copy of it, so an arm the walk gains
+            // is an arm the probe has. Only a value the probe finds `wild` pays for the member read.
+            if (ask == (raw SLOT_WILD_MEMBERS())) {
+                e.wip_probe = 1i32;
+                drop wild_into_plain_at(e, v, 300i32);
+                bool:found = e.wip_probe == 2i32;
+                e.wip_probe = 0i32;
+                if (!found) { pass NIL; }
+                ask = raw slot_asks_wild_whole(@wr, st, e.scope);
+                if (ask == (raw SLOT_WILD_NO())) { pass NIL; }
+            }
             // A TYPE PARAMETER ANSWERS AT ITS INSTANCE, AS A VIEW AT ONE DOES BELOW: the walk runs quietly and marks this generic, and
             // `check_wild_instance` asks `slot_asks_wild` of each type argument (TYPE-107). Only where an instance exists to answer:
             // a trait's default body has none (`zo03`'s reason below), and with no function to mark the question is asked here.
@@ -3412,6 +3427,7 @@ pub func:check_wild_into_plain = NIL(ExprTyper->:e, ExprId:v, int32:slot) never 
 
 // The one road out of `wild_into_plain_at`. Quiet, a refusal is the mark instead: this function's generic forms a plain view over manual storage at a `T` its body can't see (`z36`).
 func:wip_refuse = NIL(ExprTyper->:e, move string:m, Span:at) never fails {
+    if (e.wip_probe != 0i32) { e.wip_probe = 2i32; pass NIL; }   // a probe: the answer is that the walk got here
     if (e.wip_mark) {
         if (e.fn_decl != 0i32) {
             int32:bit = raw DECL_VIEWS_T();

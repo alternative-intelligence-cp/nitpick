@@ -218,7 +218,7 @@ pub func:diaglist_drop_inside = NIL(DiagList->:list, string:code, string:text) n
                 if (((j < w) || (j > i)) && (raw string_eq(e.code, code)) && said && (c.severity == 2i32) && !(raw string_eq(c.code, e.code)) && (c.span.file == e.span.file) && (c.span.offset <= e.span.offset) && ((c.span.offset + c.span.len) >= (e.span.offset + e.span.len))) { keep = false; }
             }
         }
-        Diagnostic:cur = move(list.items[i]);
+        Diagnostic:cur = (move(list.items[i])) =>! Diagnostic;   // THE CROSSING IS TRUE: `i` is below `count`, so `diaglist_push` moved a live `Diagnostic` into this slot, and this pass moves each slot out once
         if (keep) { list.items[w] = move(cur); w = w + 1i64; }
     }
     list.count = w;
@@ -254,7 +254,7 @@ pub func:diaglist_has_errors = bool(DiagList->:list) never fails {
 pub func:diaglist_sort = NIL(DiagList->:list) never fails {
     int64:i = 1i64;
     while (i < list.count) decreases list.count - i {
-        Diagnostic:cur = move(list.items[i]);      // the hole is at i
+        Diagnostic:cur = (move(list.items[i])) =>! Diagnostic;      // the hole is at i. THE CROSSING IS TRUE: `i` is below `count`, every slot below `count` holds a `Diagnostic` `diaglist_push` moved in, and the hole an earlier turn left was filled before this one
         int64:j = i;
         while (j > 0i64) decreases j {
             // THE VIEW ENDS BEFORE THE MOVE (D-286, 1.5.5 step 1): the pointer

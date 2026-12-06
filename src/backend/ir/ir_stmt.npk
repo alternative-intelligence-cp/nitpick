@@ -2988,7 +2988,8 @@ func:emit_pick = IrVal(ExprEmitter->:x, StmtNode:s) never fails {
     while (i < count) decreases count - i {
         StmtId:armid = raw pick_arm_at(x.ast, raw pick_arm_start(s), i);
         StmtNode:arm = raw ast_stmt(x.ast, armid);
-        drop s_start(x, labels[i => int64]);
+        string->:lp = (@labels[i => int64]) =>! string->;   // THE CROSSING IS TRUE: pass one wrote `labels[i]` for every `i` below `count` (`labels[i => int64] = string_concat(arm_l, "")` above), and this loop has the same bound
+        drop s_start(x, <-lp);
         int64:mark = raw fnem_mark(x.fe);
         // THE ARM IS A SCOPE (DEF-121, 1.6.1d step 3): its frame opens
         // BEFORE the bindings, so a consuming binding falls inside its

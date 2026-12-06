@@ -25,6 +25,7 @@ use "./parse_decl.npk".*;
 use "./parse_type.npk".*;
 use "./symbols.npk".*;
 use "./type_resolve.npk".*;
+use "./parser.npk".*;   // QUAL_WILD, QUAL_WILDX: a field's own qualifier (`slot_members_ask`)
 
 pub struct:FieldInfo = {
     bool:found;
@@ -441,24 +442,34 @@ pub func:type_may_drop = bool(TypeResolver->:r, int32:el, int32:scope, int32:fue
 // kinds of slot -- a pointer, an array's element, one `Optional`, a slice whose element holds an address -- and returned at every
 // other, so a `Result`, an atomic, a lock and an arena each took a `wild` pointer whole, and one read of the NULL inside faulted
 // (F850c's census: 490 open rows, every one entering at a `Result` slot, an atomic slot or a cell's constructor or method).
-// THREE ANSWERS: `SLOT_WILD_NO`, `SLOT_WILD_ASK`, AND `SLOT_WILD_INSTANCE` FOR A TYPE PARAMETER, WHICH NO BODY CAN ANSWER.
+// FOUR ANSWERS: `SLOT_WILD_NO`, `SLOT_WILD_ASK`, `SLOT_WILD_INSTANCE` FOR A TYPE PARAMETER, WHICH NO BODY CAN ANSWER, AND
+// `SLOT_WILD_MEMBERS` FOR A STRUCT AND AN ENUM, WHOSE FIELDS AND PAYLOADS ANSWER (`slot_asks_wild_whole` reads them, below).
 // EVERY KIND ANSWERS BY NAME (walkers-total, an empty excuse table), AND A KIND ON NO LIST ASKS: this function ends in ASK, as
 // its fuel does. A list of the kinds that ask failed open twice; a list of the kinds with a reason not to ask fails closed on the
 // kind it forgets. The reasons:
-//   - a wrapper and a cell have no declaration of their own, so the slot's qualifier is the payload's and the element answers,
-//     at any depth and in any order;
+//   - a wrapper and an atomic hold their element inline and have no declaration of their own, so the slot's qualifier is the
+//     payload's and the element answers, at any depth and in any order;
+//   - a lock, a guard, an arena, a channel, a condition variable and a barrier ask WHATEVER THEY CARRY (DEF-850's b5, rulings
+//     l.46180): the value is the address of a runtime block, an arena's two, and a forged one is read through at its first use.
+//     Until b5 each answered by its element, so a `Mutex<int64>` out of raw memory entered a plain slot unasked;
+//   - a header of bytes (`string`, `cstring`, `buffer`) carries its `.ptr` and its drop frees it, an `OwnedFd` is a resource its
+//     drop closes, and a function value is a code address a call jumps to: each asks. Until b5 each answered NO;
 //   - a view under a wrapper asks outright when its element holds an address, drops or holds a parameter: stricter than a view
 //     that is the slot itself, which marks for its instance (`check_wild_into_plain`'s own arm, R6 and DEF-486);
-//   - a struct and an enum do NOT ask at the whole: each field and payload is its own slot, asked where it is written by its own
-//     qualifier, so a value of either carries only asked pointers wherever it lives (`S:s = <-w;` out of a `wild` block is the
-//     copy `w.p` already reads plain, and asking it twice would refuse one of the two); DEF-852 is the known hole in that;
+//   - a struct and an enum answer BY THEIR MEMBERS. Until b5 they answered NO, on the claim that each field and payload is its
+//     own slot, asked where it is written. A block's bytes are written by no statement: `S:s = <-w;` out of raw memory carries
+//     every field's bits into a plain slot, and no field's slot was ever asked (rulings l.45246). This comment once named DEF-852
+//     for that hole; DEF-852 is another fault, TYPE-107 not asked of a generic type's instance made inside a function instance
+//     (rulings l.45264);
 //   - a type parameter answers AT ITS INSTANCE: the caller runs the value walk quietly and marks the generic
 //     (`DECL_WILD_INTO_T`), and `check_wild_instance` asks this same walk of each type argument (TYPE-107). `Self`, a projection
 //     and a bare trait have no instance to ask, so they ask here;
-//   - the rest hold no address a program can read out.
+//   - a `Handle` is an index the runtime checks at every use, and a kernel identifier names a resource and owns none; the rest
+//     hold no address a program can read out.
 pub func:SLOT_WILD_NO = int32() never fails       { pass 0i32; };
 pub func:SLOT_WILD_ASK = int32() never fails      { pass 1i32; };
 pub func:SLOT_WILD_INSTANCE = int32() never fails { pass 2i32; };
+pub func:SLOT_WILD_MEMBERS = int32() never fails  { pass 3i32; };
 pub func:slot_asks_wild = int32(TypeResolver->:r, int32:id, int32:fuel) never fails {
     if (fuel <= 0i32) { pass (raw SLOT_WILD_ASK()); }
     if (id <= 0i32) { pass (raw SLOT_WILD_NO()); }
@@ -476,38 +487,40 @@ pub func:slot_asks_wild = int32(TypeResolver->:r, int32:id, int32:fuel) never fa
     if (k == (raw TY_OPTIONAL())) { pass (raw slot_asks_wild(r, raw type_elem(r.types, id), fuel - 1i32)); }
     if (k == (raw TY_RESULT()))   { pass (raw slot_asks_wild(r, raw type_elem(r.types, id), fuel - 1i32)); }
     if (k == (raw TY_RANGE()))    { pass (raw slot_asks_wild(r, raw type_elem(r.types, id), fuel - 1i32)); }
-    // The cells, and the views of a lock's cell: the element is a slot with no declaration of its own.
+    // An atomic holds its element inline: the element is a slot with no declaration of its own.
     if (k == (raw TY_ATOMIC()))       { pass (raw slot_asks_wild(r, raw type_elem(r.types, id), fuel - 1i32)); }
-    if (k == (raw TY_MUTEX()))        { pass (raw slot_asks_wild(r, raw type_elem(r.types, id), fuel - 1i32)); }
-    if (k == (raw TY_RWLOCK()))       { pass (raw slot_asks_wild(r, raw type_elem(r.types, id), fuel - 1i32)); }
-    if (k == (raw TY_GUARD()))        { pass (raw slot_asks_wild(r, raw type_elem(r.types, id), fuel - 1i32)); }
-    if (k == (raw TY_RGUARD()))       { pass (raw slot_asks_wild(r, raw type_elem(r.types, id), fuel - 1i32)); }
-    if (k == (raw TY_ARENA()))        { pass (raw slot_asks_wild(r, raw type_elem(r.types, id), fuel - 1i32)); }
-    if (k == (raw TY_SHARED_ARENA())) { pass (raw slot_asks_wild(r, raw type_elem(r.types, id), fuel - 1i32)); }
-    if (k == (raw TY_CHANNEL()))      { pass (raw slot_asks_wild(r, raw type_elem(r.types, id), fuel - 1i32)); }
+    // A lock, a guard, an arena and a channel: the address of a runtime block, whatever it carries.
+    if (k == (raw TY_MUTEX()))        { pass (raw SLOT_WILD_ASK()); }
+    if (k == (raw TY_RWLOCK()))       { pass (raw SLOT_WILD_ASK()); }
+    if (k == (raw TY_GUARD()))        { pass (raw SLOT_WILD_ASK()); }
+    if (k == (raw TY_RGUARD()))       { pass (raw SLOT_WILD_ASK()); }
+    if (k == (raw TY_ARENA()))        { pass (raw SLOT_WILD_ASK()); }
+    if (k == (raw TY_SHARED_ARENA())) { pass (raw SLOT_WILD_ASK()); }
+    if (k == (raw TY_CHANNEL()))      { pass (raw SLOT_WILD_ASK()); }
     // Erased: the walk cannot see what is inside, so it asks.
     if (k == (raw TY_DYN())) { pass (raw SLOT_WILD_ASK()); }
     if (k == (raw TY_ANY())) { pass (raw SLOT_WILD_ASK()); }
-    // Each field and payload is its own slot, asked where it is written.
-    if (k == (raw TY_STRUCT())) { pass (raw SLOT_WILD_NO()); }
-    if (k == (raw TY_ENUM()))   { pass (raw SLOT_WILD_NO()); }
+    // The fields and the payloads answer. Reading them resolves types, so a caller asks for them only when it must (`slot_asks_wild_whole`).
+    if (k == (raw TY_STRUCT())) { pass (raw SLOT_WILD_MEMBERS()); }
+    if (k == (raw TY_ENUM()))   { pass (raw SLOT_WILD_MEMBERS()); }
     // A parameter is answered at the instance (TYPE-107). The three below it have no instance that names what they are.
     if (k == (raw TY_PARAM())) { pass (raw SLOT_WILD_INSTANCE()); }
     if (k == (raw TY_SELF()))  { pass (raw SLOT_WILD_ASK()); }
     if (k == (raw TY_ASSOC())) { pass (raw SLOT_WILD_ASK()); }
     if (k == (raw TY_TRAIT())) { pass (raw SLOT_WILD_ASK()); }
-    // A header of bytes: its `.ptr` has its own rules (TYPE-106).
-    if (k == (raw TY_STRING()))  { pass (raw SLOT_WILD_NO()); }
-    if (k == (raw TY_CSTRING())) { pass (raw SLOT_WILD_NO()); }
-    if (k == (raw TY_BUFFER()))  { pass (raw SLOT_WILD_NO()); }
-    // An index, a descriptor, sync words: no address a program reads out.
+    // A header of bytes carries its `.ptr`, and its drop frees it.
+    if (k == (raw TY_STRING()))  { pass (raw SLOT_WILD_ASK()); }
+    if (k == (raw TY_CSTRING())) { pass (raw SLOT_WILD_ASK()); }
+    if (k == (raw TY_BUFFER()))  { pass (raw SLOT_WILD_ASK()); }
+    // A resource its drop closes; the address of a runtime block.
+    if (k == (raw TY_OWNEDFD())) { pass (raw SLOT_WILD_ASK()); }
+    if (k == (raw TY_CONDVAR())) { pass (raw SLOT_WILD_ASK()); }
+    if (k == (raw TY_BARRIER())) { pass (raw SLOT_WILD_ASK()); }
+    // An index the runtime checks at every use: a forged one is refused there.
     if (k == (raw TY_HANDLE()))  { pass (raw SLOT_WILD_NO()); }
-    if (k == (raw TY_OWNEDFD())) { pass (raw SLOT_WILD_NO()); }
-    if (k == (raw TY_CONDVAR())) { pass (raw SLOT_WILD_NO()); }
-    if (k == (raw TY_BARRIER())) { pass (raw SLOT_WILD_NO()); }
-    // A function with a `wild` return is no value (TYPE-100), so a function value carries none.
-    if (k == (raw TY_FUNC()))          { pass (raw SLOT_WILD_NO()); }
-    if (k == (raw TY_FUNC_VARIADIC())) { pass (raw SLOT_WILD_NO()); }
+    // A function value is a code address, and a call jumps to it.
+    if (k == (raw TY_FUNC()))          { pass (raw SLOT_WILD_ASK()); }
+    if (k == (raw TY_FUNC_VARIADIC())) { pass (raw SLOT_WILD_ASK()); }
     // The scalars, the tier, a code word.
     if (k == (raw TY_NIL()))     { pass (raw SLOT_WILD_NO()); }
     if (k == (raw TY_BOOL()))    { pass (raw SLOT_WILD_NO()); }
@@ -529,6 +542,79 @@ pub func:slot_asks_wild = int32(TypeResolver->:r, int32:id, int32:fuel) never fa
     if (k == (raw TY_INVALID()))  { pass (raw SLOT_WILD_NO()); }
     // A KIND ON NO LIST ASKS.
     pass (raw SLOT_WILD_ASK());
+};
+
+// A STRUCT'S AND AN ENUM'S ANSWER, BY ITS MEMBERS (DEF-850's b5, rulings l.46180). `slot_asks_wild` answers `SLOT_WILD_MEMBERS` for the
+// two kinds that have a declaration, and this walk reads the declaration, shaped as `guard_walk` is: the instance bound, each field's
+// and payload's type resolved in the declaration's home scope, `seen` against a type walked already, and a fuel whose end ASKS.
+//   - A type that drops asks: a resource is in its bits. That answers a `List` whatever it carries.
+//   - A type argument that asks makes the type ask, and one that is a type parameter answers at the instance, as a slot of its type does.
+//   - A field or a payload that asks makes the type ask, at any depth.
+//   - A FIELD DECLARED `wild` OR `wildx` IS SKIPPED. It is a `wild` slot: D-223 judged what entered it, and a read of it gives a `wild`
+//     value (`field_named_wild`, wild_places.npk). A struct whose only addresses are `wild` fields has no plain slot for D-361 to protect.
+// Every other kind is `slot_asks_wild`'s, the one list of kinds. Where that answers MEMBERS for a kind that is neither a struct nor an
+// enum, a wrapper or an atomic forwarded its element's answer, and the element is walked here.
+// NO RECURSIVE CALL RUNS UNDER THIS INSTANCE'S WINDOW: a member's type is resolved under it, and the caller's window is put back first.
+func:slot_members_ask = int32(TypeResolver->:r, int32:id, int32:scope, List<int32>->:seen, int32:fuel) never fails {
+    if (fuel <= 0i32) { pass (raw SLOT_WILD_ASK()); }
+    if (id <= 0i32) { pass (raw SLOT_WILD_NO()); }
+    int32:k = raw type_kind(r.types, id);
+    if ((k != (raw TY_STRUCT())) && (k != (raw TY_ENUM()))) {
+        int32:shallow = raw slot_asks_wild(r, id, fuel);
+        if (shallow != (raw SLOT_WILD_MEMBERS())) { pass shallow; }
+        pass (raw slot_members_ask(r, raw type_elem(r.types, id), scope, seen, fuel - 1i32));
+    }
+    if (raw type_drops(r, id, scope, 64i32)) { pass (raw SLOT_WILD_ASK()); }
+    for (int64:q in 0i64...(<-seen).count) { if ((<-seen)[q] == id) { pass (raw SLOT_WILD_NO()); } }
+    drop list_push(seen, id);
+    int32:ans = raw SLOT_WILD_NO();
+    int32:n = raw type_args_count_of(r.types, id);
+    int32:s = raw type_args_start_of(r.types, id);
+    for (int32:i in 0i32...n) {
+        int32:ta = raw slot_members_ask(r, raw ast_id_at(r.ast, s, i), scope, seen, fuel - 1i32);
+        if (ta == (raw SLOT_WILD_ASK())) { pass ta; }
+        if (ta == (raw SLOT_WILD_INSTANCE())) { ans = ta; }
+    }
+    DeclId:did = DeclId{ index: raw type_decl(r.types, id) };
+    DeclNode:d = raw ast_decl(r.ast, did);
+    int32:home = raw symtab_home_scope(r.tab, did.index, scope);
+    GenericScope:saved = raw bind_instance(r, id);
+    GenericScope:mine = r.generics;
+    int32:nm = raw item_member_count(r.ast, d);
+    for (int32:i in 0i32...nm) {
+        DeclNode:m = raw ast_decl(r.ast, raw item_member(r.ast, d, i));
+        if ((k == (raw TY_STRUCT())) && (m.kind == DeclKind.DeclFieldDecl) && (((raw field_quals(m)) & ((raw QUAL_WILD()) | (raw QUAL_WILDX()))) == 0i32)) {
+            int32:ft = raw resolve_type(r, raw field_type(m), home);
+            r.generics = saved;
+            int32:fa = raw slot_members_ask(r, ft, home, seen, fuel - 1i32);
+            if (fa == (raw SLOT_WILD_ASK())) { pass fa; }
+            if (fa == (raw SLOT_WILD_INSTANCE())) { ans = fa; }
+            r.generics = mine;
+        }
+        if ((k == (raw TY_ENUM())) && (m.kind == DeclKind.DeclEnumVariant)) {
+            int32:pc = raw variant_payload_count(m);
+            for (int32:j in 0i32...pc) {
+                int32:pt = raw resolve_type(r, TypeId{ index: raw ast_id_at(r.ast, raw variant_payload_start(m), j) }, home);
+                r.generics = saved;
+                int32:pa = raw slot_members_ask(r, pt, home, seen, fuel - 1i32);
+                if (pa == (raw SLOT_WILD_ASK())) { pass pa; }
+                if (pa == (raw SLOT_WILD_INSTANCE())) { ans = pa; }
+                r.generics = mine;
+            }
+        }
+    }
+    r.generics = saved;
+    pass ans;
+};
+
+// THE WHOLE ANSWER, never `SLOT_WILD_MEMBERS`: `slot_asks_wild`'s, with the members read where it says they answer. The callers that
+// run at every store, argument and return ask `slot_asks_wild` first and come here only for a value of `wild` provenance
+// (`check_wild_into_plain`'s probe); the two that run once per instance or per `atomic_from_ptr` ask this outright.
+pub func:slot_asks_wild_whole = int32(TypeResolver->:r, int32:id, int32:scope) never fails {
+    int32:shallow = raw slot_asks_wild(r, id, 64i32);
+    if (shallow != (raw SLOT_WILD_MEMBERS())) { pass shallow; }
+    List<int32>:seen = raw list_init::<int32>(8i64);
+    pass (raw slot_members_ask(r, id, scope, @seen, 64i32));
 };
 
 pub func:type_contains_channel = bool(TypeResolver->:r, int32:id, int32:scope,

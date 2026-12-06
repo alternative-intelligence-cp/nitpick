@@ -101,7 +101,7 @@ func:mut_elem = int32() never fails {
 // (5) A MOVE OUT OF `(<-a)[0i64]` is a write of the pointee (DEF-119): the same freeze. Since landing 177b the callee moves through the
 //     DECLARED-UNCHECKED road, `(<-(a =>! wild string[2]->))[0i64]` -- the plain `(<-a)[0i64]` is TYPE-104 (DEF-416), a cell of
 //     tests/types/rejection/move_through_pointer.npk -- and the summary reads the move through the cast (build 8; review B's finding 4, `rb4a`).
-func:take = NIL(string[2]->:a) never fails { string:t = move((<-(a =>! wild string[2]->))[0i64]); pass NIL; };
+func:take = NIL(string[2]->:a) never fails { string:t = move((<-(a =>! wild string[2]->))[0i64]) =>! string; pass NIL; };
 func:move_elem = int32() never fails {
     string[2]:arr = [string_concat("abc", "def"), string_concat("abc", "def")];
     fixed uint8[]:v = string_bytes(arr[0i64]);

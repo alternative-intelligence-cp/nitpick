@@ -151,7 +151,7 @@ pub func:check_wild_instance = NIL(TypeResolver->:r, int32:decl, int32:start, in
             } else {
                 // DEF-850 at a `T` the body couldn't see: D-361's question, asked of the argument by the walk that asks every slot. A parameter
                 // of an enclosing generic answers at ITS instance, which the emitter's worklist reaches.
-                if (slots && ((raw slot_asks_wild(r, a, 64i32)) == (raw SLOT_WILD_ASK()))) {
+                if (slots && ((raw slot_asks_wild_whole(r, a, 0i32)) == (raw SLOT_WILD_ASK()))) {   // a struct's and an enum's members read (b5)
                     drop diaglist_push(r.diags, raw diag_error(raw TYPE_WILD_INSTANCE(),
                         "this generic hands a value of wild provenance to a slot of a type parameter's type, or aliases storage as an atomic of one (`atomic_from_ptr::<T>`), and a type argument here is or holds an address: inside it the value would enter a plain pointer slot with no `=>!` (D-361, DEF-850). Write the crossing in a function that names the concrete type, declare the slot `wild` in the generic, or instantiate it at a type that holds no address",
                         at));

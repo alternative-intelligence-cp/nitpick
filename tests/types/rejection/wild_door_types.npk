@@ -72,7 +72,7 @@ mod:wild_door_types;
 // W5: AN IMPL'S PARAMETERS AND RETURN ARE `wild` EXACTLY WHERE ITS TRAIT'S ARE, IN BOTH DIRECTIONS (TYPE-014).
 mod:h2a_impl_drops_wild_return_dyn = {
 func:mk = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:p) never fails { string:t = move(<-p); pass NIL; };
+func:take = NIL(wild string->:p) never fails { string:t = move(<-p) =>! string; pass NIL; };
 trait:G = { func:get = wild string->(Self->:self, string->:q) never fails; };
 struct:K = { int64:n; };
 impl:K:G = { func:get = string->(K->:self, string->:q) never fails { pass q; }; };
@@ -80,7 +80,7 @@ func:f = int64() never fails { string:s = raw mk(); dyn G:d = K{ n: 0i64 }; drop
 };
 mod:h2c_impl_adds_wild_return_plain_trait = {
 func:mk = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:p) never fails { string:t = move(<-p); pass NIL; };
+func:take = NIL(wild string->:p) never fails { string:t = move(<-p) =>! string; pass NIL; };
 trait:G2 = { func:get = string->(Self->:self, string->:q) never fails; };
 struct:K = { int64:n; };
 impl:K:G2 = { func:get = wild string->(K->:self, string->:q) never fails { pass q; }; };
@@ -96,16 +96,16 @@ struct:M = { int64:k; };
 trait:Tr = { func:tt = NIL(Self->:self, wild string->:x) never fails; };
 impl:M = {
     func:idm = string->(M->:self, string->:q) never fails { pass q; };
-    func:tk = NIL(M->:self, wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+    func:tk = NIL(M->:self, wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 };
-impl:M:Tr = { func:tt = NIL(M->:self, wild string->:x) never fails { string:t = move(<-x); pass NIL; }; };
+impl:M:Tr = { func:tt = NIL(M->:self, wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; }; };
 func:gp = NIL(string->->:c, string->:q) never fails { <-c = q; pass NIL; };
 func:gw = NIL(wild string->->:c, string->:q) never fails { <-c = q; pass NIL; };
 func:gpo = NIL(string->?->:c, string->:q) never fails { <-c = q; pass NIL; };
 func:gg<T> = NIL(T->:c, move T:v) never fails { <-c = move(v); pass NIL; };
 func:gt<T> = NIL(wild T->:x) never fails { T:t = move(<-x); pass NIL; };
 trait:Pt = { func:ut = NIL(Self->:self, string->:x) never fails; };
-impl:M:Pt = { func:ut = NIL(M->:self, wild string->:x) never fails { string:t = move(<-x); pass NIL; }; };
+impl:M:Pt = { func:ut = NIL(M->:self, wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; }; };
 func:f = int64() never fails { string:s = raw mks(); M:m2 = M{ k: 1i64 }; drop m2.ut(@s); pass s.len; };
 };
 mod:x_impl_adds_wild_dyn = {
@@ -118,16 +118,16 @@ struct:M = { int64:k; };
 trait:Tr = { func:tt = NIL(Self->:self, wild string->:x) never fails; };
 impl:M = {
     func:idm = string->(M->:self, string->:q) never fails { pass q; };
-    func:tk = NIL(M->:self, wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+    func:tk = NIL(M->:self, wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 };
-impl:M:Tr = { func:tt = NIL(M->:self, wild string->:x) never fails { string:t = move(<-x); pass NIL; }; };
+impl:M:Tr = { func:tt = NIL(M->:self, wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; }; };
 func:gp = NIL(string->->:c, string->:q) never fails { <-c = q; pass NIL; };
 func:gw = NIL(wild string->->:c, string->:q) never fails { <-c = q; pass NIL; };
 func:gpo = NIL(string->?->:c, string->:q) never fails { <-c = q; pass NIL; };
 func:gg<T> = NIL(T->:c, move T:v) never fails { <-c = move(v); pass NIL; };
 func:gt<T> = NIL(wild T->:x) never fails { T:t = move(<-x); pass NIL; };
 trait:Pt = { func:ut = NIL(Self->:self, string->:x) never fails; };
-impl:M:Pt = { func:ut = NIL(M->:self, wild string->:x) never fails { string:t = move(<-x); pass NIL; }; };
+impl:M:Pt = { func:ut = NIL(M->:self, wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; }; };
 func:f = int64() never fails { string:s = raw mks(); dyn Pt:d2 = M{ k: 1i64 }; drop d2.ut(@s); pass s.len; };
 };
 
@@ -208,13 +208,13 @@ func:f = int64() never fails { int64[4]:arr = [5i64, 5i64, 5i64, 5i64]; wild int
 // TYPE-107 ON THE ATTACK'S SHAPES (the shapes of `wild_generic_instance.npk` are its own). `t1_ownedfd` is DEF-454's over-refusal, kept as it stands today: `type_contains_borrow` counts an `OwnedFd`.
 mod:g1_generic_wild_store = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:putg<T> = NIL(wild T->:c, move T:v) never fails { <-c = move(v); pass NIL; };
 func:f = int64() never fails { string:s = raw mks(); wild string->->:c = alloc(8i64) =>! wild string->->; drop putg::<string->>(c, @s); drop take(c[0i64]); pass s.len; };
 };
 mod:g1b_generic_wild_store_param = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:putg<T> = NIL(wild T->:c, move T:v) never fails { <-c = move(v); pass NIL; };
 func:g = int64(string->:q) never fails { wild string->->:c = alloc(8i64) =>! wild string->->; drop putg::<string->>(c, q); drop take(c[0i64]); pass 0i64; };
 func:f = int64() never fails { string:s = raw mks(); int64:r = raw g(@s); pass s.len + r; };
@@ -231,20 +231,20 @@ func:f = int64() never fails { string:s = raw mks(); drop wp::<string->>(@s); pa
 };
 mod:g8_generic_wild_return = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:wrr<T> = wild T(move T:v) never fails { pass move(v); };
 func:g = int64(string->:q) never fails { wild string->:x = raw wrr::<string->>(q); drop take(x); pass 0i64; };
 func:f = int64() never fails { string:s = raw mks(); int64:r = raw g(@s); pass s.len + r; };
 };
 mod:g9_generic_wild_return_frame = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:wrr<T> = wild T(move T:v) never fails { pass move(v); };
 func:f = int64() never fails { string:s = raw mks(); wild string->:x = raw wrr::<string->>(@s); drop take(x); pass s.len; };
 };
 mod:g11_generic_struct_field_road = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 struct:Vw<T> = { wild T->:items; };
 impl:<T>:Vw<T> = { func:put = NIL(Vw<T>->:self, move T:v) never fails { <-self.items = move(v); pass NIL; }; };
 func:g = int64(string->:q) never fails { Vw<string->>:st = Vw{ items: alloc(8i64) =>! wild string->-> }; drop st.put(q); drop take(st.items[0i64]); pass 0i64; };

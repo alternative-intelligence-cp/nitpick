@@ -582,29 +582,29 @@ func:f = int64() never fails { int64:x = 1i64; int64:y = 2i64; int64->:p = @x; i
 // R3: I2 IS ONE PREDICATE, EVERY HEADER, `wild` OR NOT: A WRITE FORM OR AN ADDRESS OVER `x.ptr[i]` IS REFUSED; `o1` KEEPS `ps[i]` AS ITS SPELLING.
 mod:a2_wild_header_ptr0 = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:f = int64() never fails { string:s = raw mks(); wild string->[1]:a = [NULL]; a[0i64...1i64].ptr[0i64] = @s; drop take(a[0i64]); pass s.len + 2i64; };
 };
 mod:a2b_addr_of_header_ptr0 = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:gp = NIL(string->->:c, string->:q) never fails { <-c = q; pass NIL; };
 func:f = int64() never fails { string:s = raw mks(); wild string->[1]:a = [NULL]; drop gp(@a[0i64...1i64].ptr[0i64], @s); drop take(a[0i64]); pass s.len + 2i64; };
 };
 mod:a2c_deref_header_ptr_judged = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:f = int64() never fails { string:s = raw mks(); wild string->[1]:a = [NULL]; <-(a[0i64...1i64].ptr) = @s; drop take(a[0i64]); pass s.len + 2i64; };
 };
 mod:a2p_header_ptr0_param = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:a2p = NIL(string->:q) never fails { wild string->[1]:a = [NULL]; a[0i64...1i64].ptr[0i64] = q; drop take(a[0i64]); pass NIL; };
 func:f = int64() never fails { string:s = raw mks(); drop a2p(@s); pass s.len + 2i64; };
 };
 mod:a2q_gp_header_ptr0_param = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:take = NIL(wild string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:take = NIL(wild string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:gp = NIL(string->->:c, string->:q) never fails { <-c = q; pass NIL; };
 func:a2q = NIL(string->:q) never fails { wild string->[1]:a = [NULL]; drop gp(@a[0i64...1i64].ptr[0i64], q); drop take(a[0i64]); pass NIL; };
 func:f = int64() never fails { string:s = raw mks(); drop a2q(@s); pass s.len + 2i64; };
@@ -649,7 +649,7 @@ func:mks = string() never fails { pass string_concat("ab", "cde"); };
 func:f = int64() never fails { string[1]:a = [raw mks()]; string[]:v = a[0i64...1i64]; string:t = move(v[0i64]); pass t.len + 2i64; };
 };
 mod:xa1w_move_ptr_elem_wild = {
-func:f = int64() never fails { wild int8->:blk = alloc(64i64); discard(memset(blk, 0i64, 64i64)); wild string[]:v = #wild_slice<string>(blk, 1i64); string:t = move(v.ptr[0i64]); pass t.len + 7i64; };
+func:f = int64() never fails { wild int8->:blk = alloc(64i64); discard(memset(blk, 0i64, 64i64)); wild string[]:v = #wild_slice<string>(blk, 1i64); string:t = move(v.ptr[0i64]) =>! string; pass t.len + 7i64; };
 };
 mod:xa2_pass_ptr_elem = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };

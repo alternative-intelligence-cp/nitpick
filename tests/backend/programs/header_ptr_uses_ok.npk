@@ -306,7 +306,7 @@ pub func:cell_main = int32() never fails { pass (((raw f()) + 60i64) =>! int32);
 };
 mod:xm2c_ctl_move_fn_fresh = {
 func:fresh = wild string->() never fails { wild int8->:b = alloc(32i64); discard(memset(b, 0i64, 32i64)); pass b =>! wild string->; };
-func:f = int64() never fails { string:t = move(<-(raw fresh())); pass t.len + 7i64; };
+func:f = int64() never fails { string:t = move(<-(raw fresh())) =>! string; pass t.len + 7i64; };
 pub func:cell_main = int32() never fails { pass (((raw f()) + 60i64) =>! int32); };
 };
 
@@ -372,7 +372,10 @@ pub func:cell_main = int32() never fails { pass (((raw f()) + 60i64) =>! int32);
 };
 mod:wb22_list_elem_wild_call_ctl = {
 func:mkl = wild List<int64->>(int64->:q) never fails { List<int64->>:l = raw list_init::<int64->>(1i64); drop list_push(@l, q); pass move(l); };
-func:f = int64() never fails { int64:y = 7i64; int64->:p = (raw mkl(@y))[0i64]; pass (<-p); };
+// 2026-12-05 (DEF-850, rulings l.45431 and l.45432): accepted on main with no crossing (landing 177c); a `wild` function's
+// result is of `wild` provenance whatever it returns, so the header is crossed where it is bound. l.45431's spelling,
+// `(raw mkl(@y))[0i64] =>! int64->`, leaves the call's `List` for its statement to drop, which DEF-850's b5c refuses.
+func:f = int64() never fails { int64:y = 7i64; List<int64->>:l1 = (raw mkl(@y)) =>! List<int64->>; int64->:p = l1[0i64]; pass (<-p); };
 pub func:cell_main = int32() never fails { pass (((raw f()) + 60i64) =>! int32); };
 };
 mod:wn1c_coalesce_right_plain_ctl = {

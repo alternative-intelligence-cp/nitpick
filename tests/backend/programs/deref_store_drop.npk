@@ -143,14 +143,14 @@ func:case_wild = int32() never fails {
     drop plant(m =>! wild int64->);
     wild string->:ws = m =>! wild string->;
     (<-ws) = raw mk();                       // over the bogus header: no drop
-    string:s1 = move(<-ws);
+    string:s1 = move(<-ws) =>! string;
     drop plant(m =>! wild int64->);
     wild string->:e = #ptr_add<string>(ws, 0i64);
     (<-e) = raw sn();                        // through `#ptr_add`: no drop
-    string:s2 = move(<-e);
+    string:s2 = move(<-e) =>! string;
     drop plant(m =>! wild int64->);
     (<-(m =>! wild string->)) = raw nw();    // through the cast itself: no drop
-    string:s3 = move(<-ws);
+    string:s3 = move(<-ws) =>! string;
     if ((raw obs_s(s1)) != 21i32) { pass 12i32; }
     if ((raw obs_s(s2)) != 25i32) { pass 13i32; }
     if ((raw obs_s(s3)) != 22i32) { pass 14i32; }

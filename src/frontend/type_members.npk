@@ -1273,7 +1273,7 @@ pub func:type_call = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fails {
             // `::<int64->>` made a pointer of a number. So the element is no type that is or holds an address: the walk that
             // answers for every plain slot answers here, and a type parameter is answered at the instance (TYPE-107), as a slot
             // of its type is. Whether `p`'s own element must be `T` is (T)'s question, not this line's.
-            int32:afask = raw slot_asks_wild(@afr, afel, 64i32);
+            int32:afask = raw slot_asks_wild_whole(@afr, afel, e.scope);   // a struct's and an enum's members read (b5)
             if ((afask == (raw SLOT_WILD_INSTANCE())) && (e.self_trait == 0i32) && (e.fn_decl != 0i32)) {
                 drop ast_or_decl_flags(e.ast, DeclId{ index: e.fn_decl }, raw DECL_WILD_INTO_T());
                 afask = raw SLOT_WILD_NO();
@@ -2403,7 +2403,8 @@ pub func:type_method_call = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fa
 
     // DEF-484'S FOURTH FORM AT A BUILT-IN KIND (F4 of 177d2's reopen): the dispatch below returns before `check_args`' line, and these seven read through what their place holds, so `w.m.acquire(d)` handed the runtime a block's bytes as a cell (97 over a memset block, a `Channel` a failed `recv`). `atomic`, `simd`, `tfp`, `dim`, `tern` and `complex` hold their value in the place: `emit_expr` reads the bytes as bytes, as `w.x` does, and an atomic's cell is the place itself. A pointer receiver passes its value and takes `recv`'s peel, so it's asked of the receiver's own type.
     // A `wild` POINTER TO ONE AS THE RECEIVER ANSWERS AS `rd1(w)` DOES (TYPE-097): its value is what the runtime reads through. `recv` is peeled, so this asks the receiver's own type; a place of the kind isn't a pointer slot and passes here, to the next line.
-    if (raw kind_reads_through_place(raw type_kind(e.types, recv))) { drop check_wild_into_plain(e, raw expr_operand(n), raw exprtypes_get(e.expr_types, raw expr_operand(n))); }
+    // NARROWED TO THE LINE ABOVE (DEF-850's b5, rulings l.46180): it asks only when the receiver's own type is a pointer. Since b5 these kinds ask whatever they carry (`slot_asks_wild`), so without the test every `wild` lock local was refused as a receiver (`or_mtx_cross`).
+    if ((raw kind_reads_through_place(raw type_kind(e.types, recv))) && ((raw type_kind(e.types, raw exprtypes_get(e.expr_types, raw expr_operand(n)))) == (raw TY_POINTER()))) { drop check_wild_into_plain(e, raw expr_operand(n), raw exprtypes_get(e.expr_types, raw expr_operand(n))); }
     if ((raw kind_reads_through_place(raw type_kind(e.types, raw exprtypes_get(e.expr_types, raw expr_operand(n))))) && (raw expr_is_place(e.ast, raw expr_operand(n), 300i32))) {
         drop refuse_manual_address(e, raw expr_operand(n), (raw ast_expr(e.ast, raw expr_operand(n))).span);
     }

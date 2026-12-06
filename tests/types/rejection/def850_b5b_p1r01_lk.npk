@@ -1,0 +1,27 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 7:175
+// DEF-850's landing (F850u): the cell `p1r01_lk` (3ed3920160731bef), copied whole with `mod:` renamed. row 1 of F850h's table, a lock moved whole out of raw memory into a plain slot, refused: b5b's test (l.46645, l.46647)
+mod:def850_b5b_p1r01_lk;
+error:E9;
+// F850h cell: row 1: Mutex<int64, 3i32> moved whole out of a zeroed block into a plain local, its content read once
+async func:main = int32(cstring[]:_~argv) { wild int8->:b = calloc(4i64, 8i64); wild Mutex<int64, 3i32>->:pm = b =>! wild Mutex<int64, 3i32>->; Mutex<int64, 3i32>:m = move(<-pm); Guard<int64>:g = await m.acquire(raw duration_ms(100i64)) ?! E9; int64:v = g.value; exit ((61i64 + v) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -75,7 +75,7 @@ func:cell_main = int32() { pass (((raw f()) + 60i64) =>! int32); };
 // R10'S CLOSED CHOICE, A LEGAL SHAPE REFUSED: A MACRO'S `#m(...)` IN A GENERIC COUNTS AS THE WORD, BECAUSE ITS BODY ISN'T IN THE DECLARATION'S TOKENS. HERE THE MACRO NEVER TOUCHES `T` AND THE PROGRAM READ 65 BEFORE THE RULING. PINNED SO THAT RELAXING IT LATER SHOWS UP.
 mod:t18_macro_stmt_no_T = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:takex = NIL(wildx string->:x) never fails { string:t = move(<-x); pass NIL; };
+func:takex = NIL(wildx string->:x) never fails { string:t = move(<-x) =>! string; pass NIL; };
 func:idp = string->(string->:q) never fails { pass q; };
 func:rdb = int64(uint8->:p) never fails { pass (<-p) => int64; };
 struct:H = { string->:q; };
@@ -87,12 +87,12 @@ enum:En = { Aa(int64); Bb; };
 impl:M = {
     func:setk = NIL(M->:self, int64:v) never fails { self.k = v; pass NIL; };
     func:getk = int64(M->:self) never fails { pass self.k; };
-    func:byv = int64(M:self, wild string->:x) never fails { string:t = move(<-x); pass self.k; };
+    func:byv = int64(M:self, wild string->:x) never fails { string:t = move(<-x) =>! string; pass self.k; };
     func:wself = int64(wild M->:self) never fails { pass self.k; };
     func:wxself = int64(wildx M->:self) never fails { pass self.k; };
 };
 trait:Tw = { func:tm = int64(wild Self->:self) never fails; func:tb = int64(Self:self, wild string->:x) never fails; };
-impl:M:Tw = { func:tm = int64(wild M->:self) never fails { pass self.k; }; func:tb = int64(M:self, wild string->:x) never fails { string:t = move(<-x); pass self.k; }; };
+impl:M:Tw = { func:tm = int64(wild M->:self) never fails { pass self.k; }; func:tb = int64(M:self, wild string->:x) never fails { string:t = move(<-x) =>! string; pass self.k; }; };
 func:putg<T> = NIL(wild T->:c, move T:v) never fails { <-c = move(v); pass NIL; };
 struct:G<T> = { T:p; };
 func:hg<T> = G<T>(move T:v) never fails { G<T>:g = G{ p: move(v) }; pass move(g); };
