@@ -2967,13 +2967,17 @@ func:index_is_zero = bool(ExprTyper->:e, ExprId:i, int32:fuel) decreases fuel ne
 // and out-of-range answers no — a variadic's trailing arguments have no
 // declared parameter of their own.
 func:param_is_move = bool(ExprTyper->:e, int32:cdecl, int32:idx) never fails {
-    if (cdecl == 0i32) { pass false; }
+    pass ((raw param_quals_at(e, cdecl, idx)) & (raw QUAL_MOVE())) != 0i32;
+};
+// The callee's parameter's qualifiers, 0 where `param_is_move` answers no (DEF-874, DEF-850's b5b R4: `move nodrop` is read by the same lookup).
+func:param_quals_at = int32(ExprTyper->:e, int32:cdecl, int32:idx) never fails {
+    if (cdecl == 0i32) { pass 0i32; }
     DeclNode:d = raw ast_decl(e.ast, DeclId{ index: cdecl });
-    if (d.kind != DeclKind.DeclFunctionDecl) { pass false; }
-    if (idx < 0i32) { pass false; }
-    if (idx >= (raw fn_param_count(e.ast, d))) { pass false; }
+    if (d.kind != DeclKind.DeclFunctionDecl) { pass 0i32; }
+    if (idx < 0i32) { pass 0i32; }
+    if (idx >= (raw fn_param_count(e.ast, d))) { pass 0i32; }
     DeclNode:pd = raw ast_decl(e.ast, raw fn_param(e.ast, d, idx));
-    pass (((raw param_quals(pd)) & (raw QUAL_MOVE())) != 0i32);
+    pass (raw param_quals(pd));
 };
 
 // Is the callee's parameter at `idx` declared `wild`/`wildx` (D-355)? Its argument slot
@@ -3295,7 +3299,10 @@ func:check_args = int32(ExprTyper->:e, int32:ft, int32:start, int32:count,
         e.null_ctx = 0i32;
         if (raw param_is_wild(e, cdecl, skip + i)) { e.null_ctx = 1i32; }
         int32:got = raw type_of_expr(e, a);
-        drop check_wild_into_plain(e, a, pt);   // D-361: wild provenance into a plain pointer parameter
+        // A `wild` PARAMETER'S ARGUMENT IS DROPPED UNLESS IT IS A LOAN FROM A PLACE (Q10's gate, `check_wild_slot`): a `move wild` parameter is
+        // dropped by its callee (`p1r16_mv`, `p1r02_argm_e`), and a value made where it stands is a temporary its statement drops
+        // (`take(move(<-po))`, `p1r16_nomv2`). `take(<-po)` lends the block's own slot and drops nothing (`p1r16_nomv`).
+        drop check_wild_slot(e, a, pt, (e.null_ctx != 0i32) && (((!(raw param_is_move(e, cdecl, skip + i))) && (raw expr_is_place(e.ast, a, 300i32))) || (((raw param_quals_at(e, cdecl, skip + i)) & ((raw QUAL_MOVE()) | (raw QUAL_NODROP()))) == ((raw QUAL_MOVE()) | (raw QUAL_NODROP())))));   // a `move nodrop` parameter drops nothing, and its caller hands the value over (DEF-874, R4);   // D-361: wild provenance into a plain pointer parameter
         e.null_ctx = nsv;
         e.expected = saved;
 

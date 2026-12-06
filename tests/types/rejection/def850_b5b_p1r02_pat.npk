@@ -1,0 +1,30 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 10:119
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 10:174
+// DEF-850's landing (F850u): the cell `p1r02_pat` (419035e6c4e6aeb4), copied whole with `mod:` renamed. one of the six ways into a `wild Mutex<int64->, 3i32>` binding (l.46540 item 1), refused at the receiver: b5b's test (l.46567, l.46647); this way: a consuming `pick` binding
+mod:def850_b5b_p1r02_pat;
+error:E9;
+// F850h cell: row 2 (pat): a struct with a wild Mutex field read out of a zeroed block by pick; the binding used as a receiver
+struct:WM = { wild Mutex<int64->, 3i32>:m; int64:k; };
+async func:main = int32(cstring[]:_~argv) { wild int8->:b = calloc(4i64, 8i64); wild WM->:pw = b =>! wild WM->; pick (move(<-pw)) { (WM { m, k }) { Guard<int64->>:g = await m.acquire(raw duration_ms(100i64)) ?! E9; int64->:p = g.value; int64:v = <-p; exit ((61i64 + v) =>! int32); } } exit 62i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

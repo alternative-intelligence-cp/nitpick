@@ -1130,7 +1130,9 @@ func:emit_assign = IrVal(ExprEmitter->:x, StmtNode:s) never fails {
                 }
             }
             if (tgt_drops_old) {
-                if (raw store_place_manual(x.ast, x.tab, x.interns, x.et, x.fe.ctx.types, raw stmt_target(s), raw STORE_WALK_FUEL())) { tgt_drops_old = false; }
+                if (raw store_place_manual(x.ast, x.tab, x.interns, x.et, x.fe.ctx.types, raw stmt_target(s), raw STORE_WALK_FUEL(), false)) { tgt_drops_old = false; }
+                // UNDER A `nodrop` ROOT the old value is another owner's (DEF-874, rulings l.47549 item 5): no drop, as inside manual storage.
+                if (raw store_under_nodrop(x.ast, x.tab, x.et, x.fe.ctx.types, raw stmt_target(s), raw STORE_WALK_FUEL())) { tgt_drops_old = false; }
             }
             if (tgt_drops_old) {
                 drop irw_line(x.fe.w, raw cat4("call void ",

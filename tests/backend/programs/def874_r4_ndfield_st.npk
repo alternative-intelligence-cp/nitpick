@@ -1,0 +1,28 @@
+// expect-exit: 61
+// DEF-850's b5b R4: the cell `r4_ndfield_st` (d2ff820fe195e04b), copied whole with `mod:` renamed. DEF-874: a store over a `nodrop wild` field
+mod:def874_r4_ndfield_st;
+error:E9;
+// F850m: DEF-850's b5b R4 legal program (DEF-874): l.46731 item 3: a store over a `nodrop wild` field drops no old value, and the struct's drop skips the new one (61; 70 if either is dropped)
+func:dup_fd = int64() never fails { pass sys(32i64, 1i64) ?| -1i64; };
+func:is_open = bool(int64:d) never fails { int64:r = sys(72i64, d, 1i64) ?| -1i64; pass r >= 0i64; };
+struct:NF = { nodrop wild OwnedFd:f; int64:k; };
+func:main = int32(cstring[]:_~argv) { int64:d = raw dup_fd(); wild int8->:b = calloc(2i64, 8i64); wild int64->:pi = b =>! wild int64->; <-pi = d; int64:d2 = raw dup_fd(); wild int8->:b2 = calloc(2i64, 8i64); wild int64->:pi2 = b2 =>! wild int64->; <-pi2 = d2; wild OwnedFd->:po = b =>! wild OwnedFd->; wild OwnedFd->:pg = b2 =>! wild OwnedFd->; { NF:n = NF{ f: move(<-po), k: 1i64 }; n.f = move(<-pg); } if ((raw is_open(d)) && (raw is_open(d2))) { exit 61i32; } exit 70i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -1,0 +1,29 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 9:294
+// DEF-850's landing (F850u): the cell `ws_lit_d` (ec30d3976e0520b9), copied whole with `mod:` renamed. the tenth named over-refusal (l.49212, l.49227 item 4): its twin left for its statement, a real road, refused (l.49229)
+mod:def850_price_ws_lit_d;
+error:E9;
+// F850p-r1 cell: refused twin: the literal left for its statement (it would drop)
+struct:WW = { wild string:s; int64:k; };
+
+func:main = int32(cstring[]:_~argv) { string:o = string_concat("AB", "CD"); wild int8->:b = calloc(4i64, 8i64); discard(mcpy(b, (@o) =>! wild int8->, 24i64)); wild string->:ps = b =>! wild string->; { wild int8->:b3 = calloc(4i64, 8i64); wild WW->:p3 = b3 =>! wild WW->; discard(WW{ s: move(<-ps), k: 1i64 }); } fixed uint8[]:by = string_bytes(o); int64:v = by[0i64] => int64; if (v == 65i64) { exit 61i32; } exit 62i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

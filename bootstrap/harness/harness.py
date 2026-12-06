@@ -1415,7 +1415,9 @@ def check_fit_sites_ask():
     fails = []
     fit_re = re.compile(r"(?<![A-Za-z0-9_])(?:fits|te_assign_mismatch)\(e,")
     fits_re = re.compile(r"(?<![A-Za-z0-9_])fits\(e,")
-    ask_re = re.compile(r"(?<![A-Za-z0-9_])check_wild_into_plain\(e,")
+    # Q10's gate (DEF-850's b5b) gave the ask a head with a fourth argument, `check_wild_slot(e, v, slot, keeps)`: in a plain
+    # context it asks exactly as `check_wild_into_plain` does, which is now its three-argument form. Either name is the ask.
+    ask_re = re.compile(r"(?<![A-Za-z0-9_])(?:check_wild_into_plain|check_wild_slot)\(e,")
     fn_re = re.compile(r"^([ \t]*)(?:pub )?(?:async )?(?:comptime )?func:([A-Za-z0-9_]+) = .*?^\1\};",
                        re.M | re.S)
     seen = {}

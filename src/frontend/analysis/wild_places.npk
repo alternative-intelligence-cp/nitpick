@@ -232,33 +232,38 @@ pub func:door_place_step = bool(Ast->:ast, SymbolTable->:tab, InternTable->:inte
 // `expr_wild_provenance`: that reading relaxes TYPE-104 and TYPE-032, so a checked cast must not answer there (R7), and here it must. Fuel's end or an unread kind answers MANUAL, no drop,
 // a leak at worst; no arm answers "not manual" by default. `wild_table.py` holds the list of kinds. THE FUEL IS ONE NO PARSED PROGRAM REACHES, so it can't lose a drop in silence: every call
 // goes one level down a tree PARSE-012 holds to 256 levels, and a range's second question is one more at that node, 512 at most.
+// THE GATE'S MODE, `every_road` (DEF-850's b5b, R3c; rulings l.47549 item 3). The emitter asks whether the store drops the OLD value, and "manual on EITHER road" is
+// its closed answer: a store that may land in manual storage mustn't drop what is there. The `wild` gate (`check_assign`) asks who drops the NEW value, and its closed
+// answer is "manual on EVERY road": in that mode every default above answers NOT manual, so an unread form is asked, and a ternary, `??` and `?|` are manual only when
+// every arm is. `(<-(pick ...)).wf = v` and `(<-(c ? wp : p)).wf = v` were kept unasked on R3 (cells `c4_pick`, `c4_tern_wp`). Every other caller passes `false`.
 pub func:STORE_WALK_FUEL = int32() never fails { pass 1024i32; };
 pub func:store_place_manual = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, ExprTypes->:etypes, TypeTable->:types,
-                                   ExprId:id, int32:d) decreases d never fails {
-    if (d <= 0i32) { pass true; }
-    if (raw expr_is_none(id)) { pass true; }
+                                   ExprId:id, int32:d, bool:every_road) decreases d never fails {
+    if (d <= 0i32) { pass (!every_road); }
+    if (raw expr_is_none(id)) { pass (!every_road); }
     ExprNode:n = raw ast_expr(ast, id);
     ExprKind:k = n.kind;
     if (k == ExprKind.ExprIdentifierExpr) { pass false; }
-    if (k == ExprKind.ExprDerefExpr) { pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32)); }
+    if (k == ExprKind.ExprDerefExpr) { pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32, every_road)); }
     if ((k == ExprKind.ExprMemberAccessExpr) || (k == ExprKind.ExprSafeNavExpr)) {
         int32:bt = raw exprtypes_get(etypes, raw expr_operand(n));
-        if (bt == 0i32) { pass true; }
+        if (bt == 0i32) { pass (!every_road); }
         if ((raw type_kind(types, bt)) == (raw TY_OPTIONAL())) { bt = raw type_elem(types, bt); }
-        if ((raw type_kind(types, bt)) == (raw TY_POINTER())) { pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32)); }
-        pass (raw store_place_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32));
+        if ((raw type_kind(types, bt)) == (raw TY_POINTER())) { pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32, every_road)); }
+        pass (raw store_place_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32, every_road));
     }
     if (k == ExprKind.ExprIndexExpr) {
         int32:ibk = raw type_kind(types, raw exprtypes_get(etypes, raw expr_lhs(n)));
         // A `buffer` is indexed and ranged like a slice of bytes (D-341), so its value decides: `wild buffer:b` is manual, a local or a plain field in a block isn't.
-        if ((ibk == (raw TY_POINTER())) || (ibk == (raw TY_SLICE())) || (ibk == (raw TY_BUFFER()))) { pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32)); }
+        if ((ibk == (raw TY_POINTER())) || (ibk == (raw TY_SLICE())) || (ibk == (raw TY_BUFFER()))) { pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32, every_road)); }
         // A lane is inline in its `simd`, as an element is in its array (D-194).
-        if ((ibk == (raw TY_ARRAY())) || (ibk == (raw TY_SIMD()))) { pass (raw store_place_manual(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32)); }
+        if ((ibk == (raw TY_ARRAY())) || (ibk == (raw TY_SIMD()))) { pass (raw store_place_manual(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32, every_road)); }
         if (ibk == (raw TY_STRUCT())) { pass false; }
-        pass true;
+        pass (!every_road);
     }
     if (k == ExprKind.ExprTernaryExpr) {
-        pass (raw store_place_manual(ast, tab, interns, etypes, types, raw expr_rhs(n), d - 1i32)) || (raw store_place_manual(ast, tab, interns, etypes, types, raw expr_third(n), d - 1i32));
+        if (every_road) { pass (raw store_place_manual(ast, tab, interns, etypes, types, raw expr_rhs(n), d - 1i32, every_road)) && (raw store_place_manual(ast, tab, interns, etypes, types, raw expr_third(n), d - 1i32, every_road)); }
+        pass (raw store_place_manual(ast, tab, interns, etypes, types, raw expr_rhs(n), d - 1i32, every_road)) || (raw store_place_manual(ast, tab, interns, etypes, types, raw expr_third(n), d - 1i32, every_road));
     }
     // A BY-VALUE TEMPORARY HAS NO REFERENCE STEP, so it isn't manual; `raw`, `move`, a cast and the unwraps ask what they hold, so `(move(<-w)).s` is `w`'s. The typer refuses each of these as a
     // store's target today (TYPE-024, cells `y3a` to `y3j`), so these arms are defensive: a rule that opens one mustn't lose its drop to the closed answer below.
@@ -266,52 +271,55 @@ pub func:store_place_manual = bool(Ast->:ast, SymbolTable->:tab, InternTable->:i
         || (k == ExprKind.ExprBinaryExpr) || (k == ExprKind.ExprUnaryExpr)) { pass false; }
     if ((k == ExprKind.ExprMoveExpr) || (k == ExprKind.ExprRawUnwrapExpr) || (k == ExprKind.ExprRelayExpr) || (k == ExprKind.ExprEmphaticUnwrapExpr) || (k == ExprKind.ExprEmphaticCoalesceExpr)
         || (k == ExprKind.ExprAwaitExpr) || (k == ExprKind.ExprCastExpr) || (k == ExprKind.ExprUncheckedCastExpr)) {
-        pass (raw store_place_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32));
+        pass (raw store_place_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32, every_road));
     }
     if ((k == ExprKind.ExprNullCoalesceExpr) || (k == ExprKind.ExprSafeUnwrapExpr)) {
-        pass (raw store_place_manual(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32)) || (raw store_place_manual(ast, tab, interns, etypes, types, raw expr_rhs(n), d - 1i32));
+        if (every_road) { pass (raw store_place_manual(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32, every_road)) && (raw store_place_manual(ast, tab, interns, etypes, types, raw expr_rhs(n), d - 1i32, every_road)); }
+        pass (raw store_place_manual(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32, every_road)) || (raw store_place_manual(ast, tab, interns, etypes, types, raw expr_rhs(n), d - 1i32, every_road));
     }
-    pass true;
+    pass (!every_road);
 };
 
 // The value a reference step follows. A checked cast asks its operand, whatever its target says (R7); `=>! T->` asserts a live value and `=>! wild T->` says manual, over a plain pointer
 // too; any arm of a ternary, `??` or `?|`; `<-(@x)` is the place `x`'s answer and `<-e` reads what `e` reaches; a field by its declaration; a call by its declared return. A range is a view
-// of what it ranges over, so it asks as a place does (`w.a[0...2][0].s` is inside `w`). A slice `#wild_slice` made is manual, as its name says. Closed at the end, `pick` and `NULL` among it.
+// of what it ranges over, so it asks as a place does (`w.a[0...2][0].s` is inside `w`). A slice `#wild_slice` made is manual, as its name says. Closed at the end, `pick` and `NULL` among it. (In the gate's mode, not manual.)
 pub func:store_value_manual = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, ExprTypes->:etypes, TypeTable->:types,
-                                   ExprId:id, int32:d) decreases d never fails {
-    if (d <= 0i32) { pass true; }
-    if (raw expr_is_none(id)) { pass true; }
+                                   ExprId:id, int32:d, bool:every_road) decreases d never fails {
+    if (d <= 0i32) { pass (!every_road); }
+    if (raw expr_is_none(id)) { pass (!every_road); }
     ExprNode:n = raw ast_expr(ast, id);
     ExprKind:k = n.kind;
-    if (k == ExprKind.ExprCastExpr) { pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32)); }
+    if (k == ExprKind.ExprCastExpr) { pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32, every_road)); }
     if (k == ExprKind.ExprUncheckedCastExpr) { pass ((raw expr_cast_quals(n)) & ((raw QUAL_WILD()) | (raw QUAL_WILDX()))) != 0i32; }
     if (k == ExprKind.ExprTernaryExpr) {
-        pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_rhs(n), d - 1i32)) || (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_third(n), d - 1i32));
+        if (every_road) { pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_rhs(n), d - 1i32, every_road)) && (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_third(n), d - 1i32, every_road)); }
+        pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_rhs(n), d - 1i32, every_road)) || (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_third(n), d - 1i32, every_road));
     }
     if ((k == ExprKind.ExprNullCoalesceExpr) || (k == ExprKind.ExprSafeUnwrapExpr)) {
-        pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32)) || (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_rhs(n), d - 1i32));
+        if (every_road) { pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32, every_road)) && (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_rhs(n), d - 1i32, every_road)); }
+        pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32, every_road)) || (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_rhs(n), d - 1i32, every_road));
     }
     if ((k == ExprKind.ExprMoveExpr) || (k == ExprKind.ExprRawUnwrapExpr) || (k == ExprKind.ExprRelayExpr) || (k == ExprKind.ExprEmphaticUnwrapExpr)
         || (k == ExprKind.ExprEmphaticCoalesceExpr) || (k == ExprKind.ExprAwaitExpr)) {
-        pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32));
+        pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32, every_road));
     }
-    if ((k == ExprKind.ExprAddressOfExpr) || (k == ExprKind.ExprBorrowExpr)) { pass (raw store_place_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32)); }
+    if ((k == ExprKind.ExprAddressOfExpr) || (k == ExprKind.ExprBorrowExpr)) { pass (raw store_place_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32, every_road)); }
     if (k == ExprKind.ExprDerefExpr) {
         ExprNode:dn = raw ast_expr(ast, raw expr_operand(n));
-        if ((dn.kind == ExprKind.ExprAddressOfExpr) || (dn.kind == ExprKind.ExprBorrowExpr)) { pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_operand(dn), d - 1i32)); }
-        pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32));
+        if ((dn.kind == ExprKind.ExprAddressOfExpr) || (dn.kind == ExprKind.ExprBorrowExpr)) { pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_operand(dn), d - 1i32, every_road)); }
+        pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32, every_road));
     }
     if (k == ExprKind.ExprIdentifierExpr) { pass (raw place_wild(ast, tab, interns, etypes, types, id)); }
     if (k == ExprKind.ExprIndexExpr) {
-        if ((raw ast_expr(ast, raw expr_rhs(n))).kind == ExprKind.ExprRangeExpr) { pass (raw store_place_manual(ast, tab, interns, etypes, types, id, d - 1i32)); }
+        if ((raw ast_expr(ast, raw expr_rhs(n))).kind == ExprKind.ExprRangeExpr) { pass (raw store_place_manual(ast, tab, interns, etypes, types, id, d - 1i32, every_road)); }
         pass (raw place_wild(ast, tab, interns, etypes, types, id));
     }
     if ((k == ExprKind.ExprMemberAccessExpr) || (k == ExprKind.ExprSafeNavExpr)) {
-        if (raw header_ptr_read(ast, interns, etypes, types, id)) { pass true; }
+        if (raw header_ptr_read(ast, interns, etypes, types, id)) { pass (!every_road); }
         // A name before the dot with no type is a qualifier, unread; a `Result`'s `.value` has no field to declare anything, so its holder says (`wild Result<T->>:r`).
         int32:vb = raw exprtypes_get(etypes, raw expr_operand(n));
-        if (vb == 0i32) { pass true; }
-        if ((raw type_kind(types, vb)) == (raw TY_RESULT())) { pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32)); }
+        if (vb == 0i32) { pass (!every_road); }
+        if ((raw type_kind(types, vb)) == (raw TY_RESULT())) { pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32, every_road)); }
         pass (raw place_wild(ast, tab, interns, etypes, types, id));
     }
     if ((k == ExprKind.ExprCallExpr) || (k == ExprKind.ExprMethodCallExpr)) { pass (raw expr_wild_provenance(ast, tab, interns, etypes, types, id, d)); }
@@ -321,7 +329,48 @@ pub func:store_value_manual = bool(Ast->:ast, SymbolTable->:tab, InternTable->:i
     }
     // A number is no reference (TYPE-008 refuses its pointer arithmetic, so neither can be a store's base: `y4a`, `y4b`).
     if ((k == ExprKind.ExprBinaryExpr) || (k == ExprKind.ExprUnaryExpr)) { pass false; }
-    pass true;
+    pass (!every_road);
+};
+
+// A STORE UNDER A `nodrop` ROOT (DEF-874, DEF-850's b5b R4; rulings l.46731 items 2 and 3, l.47549 item 5). `nodrop` says a binding or a
+// field doesn't own what it holds INLINE, so a store there drops no old value (the emitter, `emit_assign`) and leaves the new one to nobody
+// (the gate keeps, `check_assign`). The root is a `nodrop` local or parameter, or a `nodrop` field, which its struct's drop body skips
+// (`emit_one_drop`), reached from the store by `.f` steps over a by-value struct and `[i]` steps over an inline array. The walk ENDS at the
+// first reference step, a pointer, slice, `buffer` or a `List`'s element: past one the store lands in another object, whose own regime
+// decides, so `nd.items[i] = v` keeps the `List`'s drop. A member through a pointer still reads its own field's word, a fact of the struct
+// type. Every other form answers no, today's answer for both readers (the emitter drops, the gate asks); a store's target is a place
+// (`require_place`), so no place form reaches that end, and the fuel is the store walk's.
+pub func:store_under_nodrop = bool(Ast->:ast, SymbolTable->:tab, ExprTypes->:etypes, TypeTable->:types,
+                                   ExprId:id, int32:d) decreases d never fails {
+    if ((d <= 0i32) || (raw expr_is_none(id))) { pass false; }
+    ExprNode:n = raw ast_expr(ast, id);
+    if (n.kind == ExprKind.ExprIdentifierExpr) {
+        if (n.a == 0i32) { pass false; }
+        Symbol:sy = raw symtab_get(tab, n.a);
+        int32:q = 0i32;
+        if (sy.origin_kind == (raw SYM_STMT())) {
+            StmtNode:ds = raw ast_stmt(ast, StmtId{ index: sy.origin });
+            if (ds.kind == StmtKind.StmtVarDeclStmt) { q = raw stmt_quals(ast, ds); }
+        }
+        if (sy.origin_kind == (raw SYM_DECL())) {
+            DeclNode:pd = raw ast_decl(ast, DeclId{ index: sy.origin });
+            if (pd.kind == DeclKind.DeclParamDecl) { q = raw param_quals(pd); }
+        }
+        pass (q & (raw QUAL_NODROP())) != 0i32;
+    }
+    if (n.kind == ExprKind.ExprMemberAccessExpr) {
+        int32:bt = raw exprtypes_get(etypes, raw expr_operand(n));
+        if (bt == 0i32) { pass false; }
+        bool:through = (raw type_kind(types, bt)) == (raw TY_POINTER());
+        if (through) { bt = raw type_elem(types, bt); }
+        if (((raw field_named_quals(ast, types, bt, n.payload =>! int32)) & (raw QUAL_NODROP())) != 0i32) { pass true; }
+        if (through) { pass false; }
+        pass (raw store_under_nodrop(ast, tab, etypes, types, raw expr_operand(n), d - 1i32));
+    }
+    if ((n.kind == ExprKind.ExprIndexExpr) && ((raw type_kind(types, raw exprtypes_get(etypes, raw expr_lhs(n)))) == (raw TY_ARRAY()))) {
+        pass (raw store_under_nodrop(ast, tab, etypes, types, raw expr_lhs(n), d - 1i32));
+    }
+    pass false;
 };
 
 // `x.ptr`, the compiler-known header's block pointer, `x` a `string`, `cstring`, slice or `buffer` or a pointer to one, `wild` or not. THE ONE PREDICATE of I2 and I3 (DEF-425):
@@ -427,8 +476,13 @@ pub func:place_wild = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, 
 // rather than through a place expression.
 pub func:field_named_wild = bool(Ast->:ast, TypeTable->:types, int32:sty,
                                  int32:fname) never fails {
-    if (sty == 0i32) { pass false; }
-    if ((raw type_kind(types, sty)) != (raw TY_STRUCT())) { pass false; }
+    pass ((raw field_named_quals(ast, types, sty, fname)) & ((raw QUAL_WILD()) | (raw QUAL_WILDX()))) != 0i32;
+};
+// The named field's qualifiers, 0 where the struct has no such field (DEF-874, DEF-850's b5b R4: `nodrop` is read by the same lookup).
+pub func:field_named_quals = int32(Ast->:ast, TypeTable->:types, int32:sty,
+                                   int32:fname) never fails {
+    if (sty == 0i32) { pass 0i32; }
+    if ((raw type_kind(types, sty)) != (raw TY_STRUCT())) { pass 0i32; }
     DeclId:did = DeclId{ index: raw type_decl(types, sty) };
     DeclNode:sd = raw ast_decl(ast, did);
     int32:i = 0i32;
@@ -437,10 +491,10 @@ pub func:field_named_wild = bool(Ast->:ast, TypeTable->:types, int32:sty,
         DeclNode:m = raw ast_decl(ast, raw item_member(ast, sd, i));
         if (m.kind == DeclKind.DeclFieldDecl) {
             if ((raw decl_name(m)) == fname) {
-                pass (((raw field_quals(m)) & ((raw QUAL_WILD()) | (raw QUAL_WILDX()))) != 0i32);
+                pass (raw field_quals(m));
             }
         }
         i = i + 1i32;
     }
-    pass false;
+    pass 0i32;
 };

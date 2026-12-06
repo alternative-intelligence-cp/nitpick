@@ -1,0 +1,30 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 9:86
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 10:264
+// DEF-850's landing (F850u): the cell `p1r02_argm` (b7718a786a7db20c), copied whole with `mod:` renamed. one of the six ways into a `wild Mutex<int64->, 3i32>` binding (l.46540 item 1), refused at the receiver: b5b's test (l.46567, l.46647); this way: a `move wild` parameter
+mod:def850_b5b_p1r02_argm;
+error:E9;
+// F850h cell: row 2 (argm): a value of wild provenance passed to a move wild Mutex parameter, used there as a receiver
+async func:usem = int32(move wild Mutex<int64->, 3i32>:m) { Guard<int64->>:g = await m.acquire(raw duration_ms(100i64)) ?! E9; int64->:p = g.value; int64:v = <-p; pass ((61i64 + v) =>! int32); };
+async func:main = int32(cstring[]:_~argv) { wild int8->:b = calloc(4i64, 8i64); wild Mutex<int64->, 3i32>->:pm = b =>! wild Mutex<int64->, 3i32>->; wild int8->:b0 = calloc(1i64, 8i64); wild int64->:w = b0 =>! wild int64->; <-w = 5i64; int32:r = await usem(move(<-pm)) ?! E9; exit r; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -616,7 +616,7 @@ func:assign_decl = NIL(Assign->:x, DeclId:id, int32:scope) never fails {
         int32:nparams = raw fn_param_count(x.ast, d);
         while (pi < nparams) decreases nparams - pi {
             DeclNode:pd = raw ast_decl(x.ast, raw fn_param(x.ast, d, pi));
-            drop check_nodrop_quals(x, raw param_quals(pd), pd.span, "a parameter", true);
+            drop check_nodrop_quals(x, raw param_quals(pd), pd.span, "a parameter", true, true);
             pi = pi + 1i32;
         }
         StmtId:body = raw fn_body(x.ast, d);
@@ -694,7 +694,7 @@ func:assign_decl = NIL(Assign->:x, DeclId:id, int32:scope) never fails {
         while (fi < nmembers) decreases nmembers - fi {
             DeclNode:fdec = raw ast_decl(x.ast, raw item_member(x.ast, d, fi));
             if (fdec.kind == DeclKind.DeclFieldDecl) {
-                drop check_nodrop_quals(x, raw field_quals(fdec), fdec.span, "a field", false);
+                drop check_nodrop_quals(x, raw field_quals(fdec), fdec.span, "a field", false, true);
             }
             fi = fi + 1i32;
         }
@@ -715,7 +715,7 @@ func:assign_decl = NIL(Assign->:x, DeclId:id, int32:scope) never fails {
     // SPELLING of this until 1.4.2c, when it retired: one keyword now, in every
     // position, which is what `fixed` was introduced to be.)
     if (d.kind == DeclKind.DeclGlobalDecl) {
-        drop check_nodrop_quals(x, raw global_quals(d), d.span, "a global", false);
+        drop check_nodrop_quals(x, raw global_quals(d), d.span, "a global", false, true);
         if (((raw global_quals(d)) & (raw QUAL_FIXED())) == 0i32) { pass NIL; }
 
         ExprId:init = raw global_init(d);
@@ -1736,6 +1736,10 @@ func:assign_expr = NIL(Assign->:x, AssignState:st, ExprId:id, int32:depth) never
     }
     int32:d = depth - 1i32;
 
+    // A CAST'S QUALIFIERS ARE ASKED AS A BINDING'S ARE (DEF-875): `nodrop` on a cast's target is refused, there being no slot for it.
+    if ((n.kind == ExprKind.ExprCastExpr) || (n.kind == ExprKind.ExprUncheckedCastExpr)) {
+        drop check_nodrop_quals(x, raw expr_cast_quals(n), n.span, "a cast's target", false, false);
+    }
     if (n.kind == ExprKind.ExprIdentifierExpr) {
         drop assign_read(x, st, n);
         pass NIL;
@@ -2286,7 +2290,7 @@ func:invalidate_place = NIL(Assign->:x, AssignState:st, ExprId:place, bool:freed
 // 0.5.1, `fixed` from assignment in 0.5.2, and this one had nowhere to attach until
 // there was an ownership analysis to attach it to.
 func:check_qualifiers = NIL(Assign->:x, StmtNode:s) never fails {
-    drop check_nodrop_quals(x, raw stmt_quals(x.ast, s), s.span, "a binding", false);
+    drop check_nodrop_quals(x, raw stmt_quals(x.ast, s), s.span, "a binding", false, true);
     pass NIL;
 };
 
@@ -2301,7 +2305,7 @@ func:check_qualifiers = NIL(Assign->:x, StmtNode:s) never fails {
 // `what` names the position, because "a binding that is not `wild`" sends the
 // reader looking at a local when the mistake is on a field.
 func:check_nodrop_quals = NIL(Assign->:x, int32:q, Span:at,
-                              string:what, bool:is_param) never fails {
+                              string:what, bool:is_param, bool:makes_slot) never fails {
     // `move` STATES THAT A CALLER TRANSFERRED OWNERSHIP IN (D-183), and only a
     // parameter has a caller. Everywhere else it is the same untruth `nodrop`
     // on a managed binding is.
@@ -2314,6 +2318,13 @@ func:check_nodrop_quals = NIL(Assign->:x, int32:q, Span:at,
         }
     }
     if ((q & (raw QUAL_NODROP())) == 0i32) { pass NIL; }
+    // A CAST'S TARGET MAKES NO SLOT (DEF-875, DEF-850's b5b R4; rulings l.46873): `b =>! nodrop wild T->` was accepted and meant nothing,
+    // `wild` or not, since no binding there holds a value for the word to keep from being dropped.
+    if (!makes_slot) {
+        string:mc = string_concat("`nodrop` suppresses the drop of a manual allocation's binding, and ", what);
+        drop assign_err(x, raw MOVE_NODROP_MANAGED(), string_concat(mc, " makes no binding, so it has no drop to suppress (DEF-875)"), at);
+        pass NIL;
+    }
     int32:manual = (raw QUAL_WILD()) | (raw QUAL_WILDX());
     if ((q & manual) != 0i32) { pass NIL; }
     string:m1 = string_concat("`nodrop` suppresses the drop of a manual allocation, and ", what);

@@ -1,0 +1,28 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 8:186
+// DEF-850's landing (F850t): the cell `r19_mtx` (d59cc35b684bcf8c), copied whole with `mod:` renamed. row 19's arm cell (l.49279 item 6): a `wild Mutex` local out of a block, a cell kind in a `wild` context, a ruled price
+mod:def850_r19_mtx;
+error:E9;
+// F850p-r1 cell: row 19: a wild Mutex<int64->, 3i32> local moved out of raw
+
+async func:main = int32(cstring[]:_~argv) { wild int8->:b = calloc(4i64, 8i64); wild Mutex<int64->, 3i32>->:pw = b =>! wild Mutex<int64->, 3i32>->; wild Mutex<int64->, 3i32>:m = move(<-pw); exit 61i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
