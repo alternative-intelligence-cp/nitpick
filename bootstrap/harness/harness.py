@@ -989,6 +989,8 @@ WALKER_DEFAULT_OK = {
     ("type_contains_shared_recorded", "src/frontend/types.npk"): {},
     # guard containment (D-339; a walk at query time since landing 177d2): every kind named, the same way
     ("guard_walk", "src/frontend/type_layout.npk"): {},
+    # D-361's slot question (DEF-850): every kind named, and the function ends in ASK, so the table is empty
+    ("slot_asks_wild", "src/frontend/type_layout.npk"): {},
     # whether a type carries a channel endpoint (D-183's gives/factory rules)
     ("type_contains_channel_recorded", "src/frontend/types.npk"): {
         "TY_INVALID": "resolution already failed and already said so",
@@ -1342,6 +1344,135 @@ def check_type_walkers_total():
             elif k in named:
                 fails.append("walkers-total: %s is both named by `%s` and "
                              "excused -- one of the two is stale" % (k, fn))
+    return fails
+
+
+# D-361'S ASK AT EVERY FIT SITE (DEF-850, with DEF-479 and DEF-481). A function that fits a value to a slot and never
+# asks `check_wild_into_plain` is where a `wild` value enters a plain slot unasked: `mutex(v)`, `rwlock(v)`, an
+# atomic's `store`, an arena's `put` and a shared arena's `alloc` each did, and the list of sites went stale twice.
+# A function below fits and does not ask, and says why. A reason is a claim about the code, read when it was written:
+# a new entry is read the same way, and an entry whose function has gone, fits nothing or asks is a red.
+FIT_SITE_NO_ASK = {
+    ("type_safe_unwrap", "src/frontend/type_expr.npk"):
+        "`a ?| d`: the fit is the default's against the operand's success type, and no slot is written here; the "
+        "slot that takes the expression asks, and `wild_into_plain_at` looks into both sides",
+    ("type_null_coalesce", "src/frontend/type_expr.npk"):
+        "`a ?? d`: as `?|`, the default against the operand's element; the slot that takes the expression asks "
+        "both sides",
+    ("type_vector_ctor", "src/frontend/type_expr.npk"):
+        "a `simd`'s lanes are numbers: a `simd` of pointers is no type (TYPE-001)",
+    ("type_array_literal", "src/frontend/type_expr.npk"):
+        "an element against the literal's own element type; the slot the literal stands in asks each element "
+        "(`check_wild_into_plain`'s array arm). A literal that is an ARM of a ternary, `??` or `?|` is not "
+        "the slot's own value, and `wild_into_plain_at` has no arm for it: reported with DEF-850's build, unmeasured",
+    ("type_pipe", "src/frontend/type_expr.npk"):
+        "the pipe is struck: the parser refuses every one (PARSE-014), so no accepted program reaches this fit",
+    ("builtin_arg_fits", "src/frontend/type_members.npk"):
+        "the fit rule of a builtin's argument, a helper; its one caller, `type_builtin_regular`, asks beside it",
+    ("want_handle_of", "src/frontend/type_members.npk"):
+        "the slot is a `Handle<T>`, an index: it holds no address",
+    ("check_pass", "src/frontend/type_stmt.npk"):
+        "its one fit is the bare `pass;`, `NIL` against the success type; a value goes to `check_leaving_value`, "
+        "which asks",
+    ("check_fail", "src/frontend/type_stmt.npk"):
+        "the slot is an error code",
+    ("check_trap", "src/frontend/type_stmt.npk"):
+        "the slot is an error code",
+    ("check_exit", "src/frontend/type_stmt.npk"):
+        "the slot is `int32`",
+}
+
+
+def _npk_code(line):
+    """A source line with its `//` comment cut, a `//` inside a string left alone."""
+    quoted = False
+    i = 0
+    while i < len(line):
+        c = line[i]
+        if quoted:
+            if c == "\\":
+                i += 2
+                continue
+            if c == '"':
+                quoted = False
+        elif c == '"':
+            quoted = True
+        elif c == "/" and line[i + 1:i + 2] == "/":
+            return line[:i]
+        i += 1
+    return line
+
+
+def check_fit_sites_ask():
+    """Every function that fits a value to a slot asks D-361's question, or is excused by name with a reason (DEF-850).
+
+    A fit is a call `fits(e,` or `te_assign_mismatch(e,`; the ask is a call `check_wild_into_plain(e,`. Comments
+    are cut first, so a call named in a comment neither fits nor asks. A FUNCTION ASKS AT LEAST AS OFTEN AS IT
+    CALLS `fits(e,` (once, if it only reports a mismatch): `type_call` holds `mutex(v)` and `rwlock(v)`, and one
+    ask there would have covered for the other's absence. Every fit in `src/` must stand inside a function this
+    reader found: a fit it cannot place is a FAILURE, never a silent skip.
+    """
+    fails = []
+    fit_re = re.compile(r"(?<![A-Za-z0-9_])(?:fits|te_assign_mismatch)\(e,")
+    fits_re = re.compile(r"(?<![A-Za-z0-9_])fits\(e,")
+    ask_re = re.compile(r"(?<![A-Za-z0-9_])check_wild_into_plain\(e,")
+    fn_re = re.compile(r"^([ \t]*)(?:pub )?(?:async )?(?:comptime )?func:([A-Za-z0-9_]+) = .*?^\1\};",
+                       re.M | re.S)
+    seen = {}
+    for dirpath, dirs, files in os.walk(os.path.join(ROOT, "src")):
+        dirs.sort()
+        for name in sorted(files):
+            if not name.endswith(".npk"):
+                continue
+            path = os.path.join(dirpath, name)
+            rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
+            with open(path, encoding="utf-8") as fh:
+                src = "\n".join(_npk_code(l) for l in fh.read().split("\n"))
+            total = len(fit_re.findall(src))
+            if not total:
+                continue
+            placed = 0
+            for m in fn_re.finditer(src):
+                body = m.group(0)
+                # a method's own body is counted once, under the method: cut nested functions out of an outer match
+                n = len(fit_re.findall(body))
+                if not n:
+                    continue
+                placed += n
+                key = (m.group(2), rel)
+                if key in seen:
+                    fails.append("fit-sites-ask: two functions named `%s` in %s fit a value -- the excuse "
+                                 "table could not tell them apart" % key)
+                seen[key] = (max(len(fits_re.findall(body)), 1), len(ask_re.findall(body)))
+            if placed != total:
+                fails.append("fit-sites-ask: %s holds %d fit call(s) and %d stand inside a function this "
+                             "reader found -- a fit it cannot place is a fit it is not checking"
+                             % (rel, total, placed))
+    if not seen:
+        fails.append("fit-sites-ask: no function in src/ fits a value -- the reader's patterns have gone "
+                     "stale (`fits(e,`, `te_assign_mismatch(e,`)")
+    if not any(asks for (_need, asks) in seen.values()):
+        fails.append("fit-sites-ask: no function in src/ asks -- the reader's pattern has gone stale "
+                     "(`check_wild_into_plain(e,`)")
+    for (fn, rel), (need, asks) in sorted(seen.items()):
+        excused = (fn, rel) in FIT_SITE_NO_ASK
+        if asks and asks < need and not excused:
+            fails.append("fit-sites-ask: `%s` (%s) fits %d values and asks `check_wild_into_plain` %d time(s) "
+                         "-- one of its slots takes a `wild` value with no `=>!` on the page (D-361, DEF-850). "
+                         "Ask after each value is typed" % (fn, rel, need, asks))
+        if not asks and not excused:
+            fails.append("fit-sites-ask: `%s` (%s) fits a value to a slot and never asks "
+                         "`check_wild_into_plain` -- a `wild` value enters that slot with no `=>!` on the page "
+                         "(D-361, DEF-850). Ask after the value is typed, or add the function to "
+                         "FIT_SITE_NO_ASK with the reason no address can enter there" % (fn, rel))
+        if asks and excused:
+            fails.append("fit-sites-ask: `%s` (%s) asks and is excused -- one of the two is stale" % (fn, rel))
+    for (fn, rel) in sorted(FIT_SITE_NO_ASK):
+        if (fn, rel) not in seen:
+            fails.append("fit-sites-ask: FIT_SITE_NO_ASK names `%s` (%s), which is gone or fits nothing -- a "
+                         "stale excuse" % (fn, rel))
+        elif not FIT_SITE_NO_ASK[(fn, rel)].strip():
+            fails.append("fit-sites-ask: `%s` (%s) is excused with no reason" % (fn, rel))
     return fails
 
 
@@ -5623,6 +5754,7 @@ def main(argv):
         failures += check_slot_sites_agree()
         failures += check_type_walkers_total()
         failures += check_decl_flags_unique()
+        failures += check_fit_sites_ask()
         failures += check_generated_current()
         failures += check_len_ceiling_agree()
         failures += check_one_renderer()

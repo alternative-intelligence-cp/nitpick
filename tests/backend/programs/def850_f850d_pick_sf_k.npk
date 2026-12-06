@@ -1,0 +1,37 @@
+// expect-exit: 62
+// DEF-850: the cell `f850d_pick_SF_k` (ad9fd1a44796b24a), copied whole with `mod:` renamed. pick arm
+mod:def850_f850d_pick_sf_k;
+error:E9;
+// F850d cell: item 1, control: the same pick, the binding kept in a wild local and null-tested, no read (source SF).
+func:rf = wild int64->() { pass NULL; };
+struct:SW = { wild int64->:p; int64:k; };
+func:main = int32(cstring[]:_~argv) {
+    SW:sw = SW{ p: rf() ?! E9, k: 0i64 };
+    pick (sw) {
+        (SW{ p, k }) {
+            wild int64->:q = p;
+            if (q == NULL) { exit ((62i64 + k) =>! int32); }
+            exit ((61i64 + k) =>! int32);
+        }
+    }
+    exit 60i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

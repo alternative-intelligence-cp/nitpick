@@ -1,0 +1,37 @@
+// DEF-850: the cell `f850d_pick_SL_l` (05aba8a5c5b9930e), copied whole with `mod:` renamed. pick arm
+mod:def850_f850d_pick_sl_l;
+error:E9;
+// F850d cell: item 1, legal twin: the same pick, the binding crossed (p) =>! int64-> then read once (source SL).
+func:rf = wild int64->() { pass NULL; };
+struct:SW = { wild int64->:p; int64:k; };
+func:main = int32(cstring[]:_~argv) {
+    wild int64->:w = NULL;
+    SW:sw = SW{ p: w, k: 0i64 };
+    pick (sw) {
+        (SW{ p, k }) {
+            int64->:q = (p) =>! int64->;
+            int64:v = <-q;
+            exit ((61i64 + v + k) =>! int32);
+        }
+    }
+    exit 60i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

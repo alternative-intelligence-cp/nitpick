@@ -1,0 +1,26 @@
+// DEF-850: the cell `l_sarena_alloc_SL` (433233b2ab1b3d10), copied whole with `mod:` renamed. alloc statement, legal twin
+mod:def850_l_sarena_alloc_sl;
+error:E9;
+// F850c extra3 row: sarena alloc SL, twin l.
+func:rf = wild int64->() { pass NULL; };
+func:main = int32(cstring[]:_~argv) { wild int64->:w = NULL; shared_arena<int64->>:a = shared_arena_make(2i64); Handle<int64->>:h = a.alloc((w) =>! int64->); int64->:p = a.get(h) ?! E9; int64:v = <-p; exit ((61i64 + v) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (StaleHandle)       { exit 87i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

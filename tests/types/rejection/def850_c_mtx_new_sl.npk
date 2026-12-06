@@ -1,0 +1,28 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 8:99
+// DEF-850: the cell `c_mtx_new_SL` (7566bf64a51cd486), copied whole with `mod:` renamed. mutex statement
+mod:def850_c_mtx_new_sl;
+error:E9;
+// F850c extra row: mtx new SL, twin c.
+func:rf = wild int64->() { pass NULL; };
+async func:main = int32(cstring[]:_~argv) { wild int64->:w = NULL; Mutex<int64->, 3i32>:m = mutex(w) ?! E9; Guard<int64->>:g = await m.acquire(raw duration_ms(100i64)) ?! E9; int64->:p = g.value; int64:v = <-p; exit ((61i64 + v) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (DeadlineExceeded)  { exit 88i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

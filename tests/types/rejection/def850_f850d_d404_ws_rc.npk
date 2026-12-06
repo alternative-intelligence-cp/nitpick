@@ -1,0 +1,35 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 9:39
+// DEF-850: the cell `f850d_d404_ws_rc` (cf3f3faef3cda7fd), copied whole with `mod:` renamed. DEF-404
+mod:def850_f850d_d404_ws_rc;
+error:E9;
+// F850d cell: item 2, refused twin of _c: wild taken off the slot (one token).
+func:f = int32() never fails {
+    wild int64->:w = NULL;
+    Result<int64->>:r = Result{value: w};
+    if (r.is_error) { pass 60i32; }
+    if (((r.value) =>! wild int64->) == NULL) { pass 62i32; }
+    int64->:p = (r.value) =>! int64->;
+    int64:v = <-p;
+    pass ((61i64 + v) =>! int32);
+};
+func:main = int32(cstring[]:_~argv) { exit (raw f()); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

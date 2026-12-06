@@ -1191,6 +1191,7 @@ pub func:type_call = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fails {
                     e.expected = rel;
                     int32:rvt = raw type_of_expr(e, ExprId{ index: raw ast_id_at(e.ast, start, 0i32) });
                     e.expected = rsaved;
+                    drop check_wild_into_plain(e, ExprId{ index: raw ast_id_at(e.ast, start, 0i32) }, rel);   // D-361 (DEF-481): a lock's element is a plain slot, whatever the lock's binding says
                     if (rvt != 0i32) {
                         if (!(raw type_is_invalid(e.types, rvt))) {
                             if (!(raw fits(e, rel, rvt, n.span))) {
@@ -1266,6 +1267,22 @@ pub func:type_call = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fails {
                     }
                 }
             }
+            // AN ATOMIC OVER ALIASED STORAGE HANDS ITS ELEMENT OUT PLAIN (DEF-512's face of DEF-850, rulings l.45027 item 3): `load()`
+            // reads a plain `T`, and nothing ever asked what the `wild` cell behind `p` holds. `<-pp = w` is a wild slot's write,
+            // rightly unasked, and `atomic_from_ptr::<int64->>(pp).load()` then read `w` as a plain pointer; an `int64` cell read at
+            // `::<int64->>` made a pointer of a number. So the element is no type that is or holds an address: the walk that
+            // answers for every plain slot answers here, and a type parameter is answered at the instance (TYPE-107), as a slot
+            // of its type is. Whether `p`'s own element must be `T` is (T)'s question, not this line's.
+            int32:afask = raw slot_asks_wild(@afr, afel, 64i32);
+            if ((afask == (raw SLOT_WILD_INSTANCE())) && (e.self_trait == 0i32) && (e.fn_decl != 0i32)) {
+                drop ast_or_decl_flags(e.ast, DeclId{ index: e.fn_decl }, raw DECL_WILD_INTO_T());
+                afask = raw SLOT_WILD_NO();
+            }
+            if (afask != (raw SLOT_WILD_NO())) {
+                pass (raw te_error(e, raw TYPE_WILD_INTO_PLAIN(),
+                    "`atomic_from_ptr::<T>(p)` hands the storage behind `p` out as an atomic's element, which `load()` reads as a plain `T`, and nothing asks what a `wild` cell holds (D-361): `T` here is or holds an address, so a pointer in that storage would be read as a plain one with no `=>!` on the page -- alias storage of a type that holds no address, or read the cell as the `wild` place it is and cross what you read with `v =>! T->`",
+                    n.span));
+            }
             pass (raw tt_atomic(e.types, afel,
                       raw type_size(e.types, afel), raw type_align(e.types, afel)));
         }
@@ -1283,6 +1300,7 @@ pub func:type_call = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fails {
                     e.expected = mel;
                     int32:mvt = raw type_of_expr(e, ExprId{ index: raw ast_id_at(e.ast, start, 0i32) });
                     e.expected = msaved;
+                    drop check_wild_into_plain(e, ExprId{ index: raw ast_id_at(e.ast, start, 0i32) }, mel);   // D-361 (DEF-481): a lock's element is a plain slot, whatever the lock's binding says
                     if (mvt != 0i32) {
                         if (!(raw type_is_invalid(e.types, mvt))) {
                             if (!(raw fits(e, mel, mvt, n.span))) {
@@ -2898,7 +2916,7 @@ pub func:type_method_call = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fa
         if ((raw type_kind(e.types, wrt)) == (raw TY_POINTER())) {
             drop check_wild_into_plain(e, wrv, p0);
         } else {
-            if (ptr_recv && (raw place_wild(e.ast, e.tab, e.expr_types, e.types, wrv)) && (raw door_gated(e, wrt))) { drop list_push(@e.expr_types.door, wrv.index); }
+            if (ptr_recv && (raw place_wild(e.ast, e.tab, e.interns, e.expr_types, e.types, wrv)) && (raw door_gated(e, wrt))) { drop list_push(@e.expr_types.door, wrv.index); }
             // DEF-484's fourth form: `w.t.rs()` hands `Self->` the address `@w.t`, so it answers as `rs(@w.t)` does. The spelling is `((@w.t) =>! SS->).rs()`: a pointer receiver passes its value. A receiver that isn't a place (a ternary, a cast) is a value with its own answers (TYPE-046, EMIT-002): one mistake, one report (D-240).
             if (ptr_recv && (raw expr_is_place(e.ast, wrv, 300i32))) { drop refuse_manual_address(e, wrv, (raw ast_expr(e.ast, wrv)).span); }
         }
@@ -4012,6 +4030,7 @@ func:type_channel_method = int32(ExprTyper->:e, ExprNode:n, ExprId:n_id, int32:r
         e.expected = elem;
         int32:vt = raw type_of_expr(e, ExprId{ index: raw ast_id_at(e.ast, start, 0i32) });
         e.expected = saved;
+        drop check_wild_into_plain(e, ExprId{ index: raw ast_id_at(e.ast, start, 0i32) }, elem);   // D-361: a belt, since a channel's element holds no borrow (TYPE-057)
         if (vt != 0i32) {
             if (!(raw type_is_invalid(e.types, vt))) {
                 if (!(raw fits(e, elem, vt, n.span))) {
@@ -4426,6 +4445,7 @@ func:type_atomic_method = int32(ExprTyper->:e, ExprNode:n, int32:recv,
         e.expected = elem;
         int32:at = raw type_of_expr(e, ExprId{ index: raw ast_id_at(e.ast, start, vi) });
         e.expected = saved;
+        drop check_wild_into_plain(e, ExprId{ index: raw ast_id_at(e.ast, start, vi) }, elem);   // D-361 (DEF-850): `store`, `swap` and `compare_exchange` write the cell, a plain slot
         if (at != 0i32) {
             if (!(raw type_is_invalid(e.types, at))) {
                 if (at != elem) {
@@ -4479,6 +4499,7 @@ func:type_arena_method = int32(ExprTyper->:e, ExprNode:n, int32:recv,
         e.expected = elem;
         int32:got = raw type_of_expr(e, ExprId{ index: raw ast_id_at(e.ast, start, 1i32) });
         e.expected = saved;
+        drop check_wild_into_plain(e, ExprId{ index: raw ast_id_at(e.ast, start, 1i32) }, elem);   // D-361 (DEF-481): an arena's element is a plain slot
         if (got != 0i32) {
             if (!(raw type_is_invalid(e.types, got))) {
                 if (!(raw fits(e, elem, got, n.span))) {
@@ -4619,6 +4640,7 @@ func:type_sarena_method = int32(ExprTyper->:e, ExprNode:n, int32:recv,
         e.expected = elem;
         int32:got = raw type_of_expr(e, ExprId{ index: raw ast_id_at(e.ast, start, 0i32) });
         e.expected = saved;
+        drop check_wild_into_plain(e, ExprId{ index: raw ast_id_at(e.ast, start, 0i32) }, elem);   // D-361 (DEF-481): a shared arena's element is a plain slot
         if (got != 0i32) {
             if (!(raw type_is_invalid(e.types, got))) {
                 if (!(raw fits(e, elem, got, n.span))) {

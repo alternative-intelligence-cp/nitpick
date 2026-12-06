@@ -4462,7 +4462,7 @@ func:header_wild_backed = bool(Escape->:x, ExprId:a) never fails {
     if (m.kind != ExprKind.ExprMemberAccessExpr) { pass false; }
     ExprNode:bn = raw ast_expr(x.ast, raw expr_operand(m));
     bool:loc = (bn.kind == ExprKind.ExprIdentifierExpr) && (bn.a != 0i32) && ((raw symtab_get(x.tab, bn.a)).origin_kind == (raw SYM_STMT()));
-    if ((raw place_wild(x.ast, x.tab, x.etypes, x.types, raw expr_operand(m))) && ((!loc) || ((raw type_kind(x.types, raw exprtypes_get(x.etypes, raw expr_operand(m)))) == (raw TY_SLICE())))) {
+    if ((raw place_wild(x.ast, x.tab, x.tr.interns, x.etypes, x.types, raw expr_operand(m))) && ((!loc) || ((raw type_kind(x.types, raw exprtypes_get(x.etypes, raw expr_operand(m)))) == (raw TY_SLICE())))) {
         ExprId:ri = raw root_ident_id(x, raw expr_operand(m));
         ExprNode:ob = raw ast_expr(x.ast, raw expr_operand(m));
         if ((raw expr_is_none(ri)) || (raw place_through_pointer(x, raw expr_operand(m)))
@@ -5059,7 +5059,7 @@ func:push_source_refs = NIL(Escape->:x, int32:link, int32:depth, List<ViewRef>->
 // address (`collect_base_refs`) reads at the dereference's type, or a by-value receiver's pointee, which is no expression's (DEF-618, DEF-619).
 func:mark_read_as = NIL(Escape->:x, ExprId:id, int32:bt, List<ViewRef>->:out, int64:from) never fails {
     int64:n0 = out.count;
-    drop mark_read_t(x, is (raw place_wild(x.ast, x.tab, x.etypes, x.types, id)) : (0i32 - 1i32) : (raw exprtypes_get(x.etypes, id)), bt, out, from);
+    drop mark_read_t(x, is (raw place_wild(x.ast, x.tab, x.tr.interns, x.etypes, x.types, id)) : (0i32 - 1i32) : (raw exprtypes_get(x.etypes, id)), bt, out, from);
     // DEF-714: THE READ MEMBER rides on a COPY of the PASS ref (`HO->:hp = s.oq;`: the copy's `rm` is `s.oq`), read only by alias's ptr_target_steps.
     // The ref itself stays as it was (rm 0), so the value is judged at the parameter, as it was before this row, AND at the member: a member that points back at the
     // root's own pointee (`link`'s `(<-x).p = x`) meets a write through the root under a view through the member (`ap3b_ss`), and a write through the member

@@ -1,0 +1,26 @@
+// DEF-850: the cell `l_atm_bind_SM` (10ba7f7754115a9a), copied whole with `mod:` renamed. atomic arm, legal twin
+mod:def850_l_atm_bind_sm;
+error:E9;
+// F850c extra row: atm bind SM, twin l.
+struct:C = { int32:n; };
+impl:C = { func:m = wild int64->(C:self) { pass NULL; }; };
+func:main = int32(cstring[]:_~argv) { C:c = C{ n: 1i32 }; atomic<int64->>:x = (c.m() ?! E9) =>! int64->; int64->:p = x.load(); int64:v = <-p; exit ((61i64 + v) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

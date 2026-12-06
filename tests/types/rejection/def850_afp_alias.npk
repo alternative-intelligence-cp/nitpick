@@ -1,0 +1,25 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 6:174
+// DEF-850: the cell `afp_alias` (3d3c7d2e718b4ba8), copied whole with `mod:` renamed. atomic_from_ptr at a type that holds an address
+mod:def850_afp_alias;
+error:E9;
+func:main = int32(cstring[]:_~argv) { wild int64->:w = NULL; wild int8->:rc0 = alloc(8i64); wild int64->->:pp = rc0 =>! wild int64->->; <-pp = w; int64->:p = atomic_from_ptr::<int64->>(pp).load(); int64:v = <-p; exit ((61i64 + v) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

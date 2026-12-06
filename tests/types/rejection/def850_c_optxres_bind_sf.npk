@@ -1,0 +1,28 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 9:63
+// DEF-850: the cell `c_optXres_bind_SF` (1445d0bcf9ba1509), copied whole with `mod:` renamed. optional under result
+mod:def850_c_optxres_bind_sf;
+error:E9;
+// F850c census cell: chain optXres, road bind, source SF, twin c.
+func:rf = wild int64->() { pass NULL; };
+func:rfk = wild Result<int64->>?() { pass rf(); };
+func:main = int32(cstring[]:_~argv) { Result<int64->>?:x = rfk() ?! E9; Result<int64->>:n1 = x ??! E9; if (n1.is_error) { exit 60i32; } int64->:n2 = n1.value; int64:v = <-n2; exit ((61i64 + v) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

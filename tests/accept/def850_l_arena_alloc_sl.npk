@@ -1,0 +1,26 @@
+// DEF-850: the cell `l_arena_alloc_SL` (3d5b4d9eec9e0d75), copied whole with `mod:` renamed. put statement, legal twin
+mod:def850_l_arena_alloc_sl;
+error:E9;
+// F850c extra3 row: arena alloc SL, twin l.
+func:rf = wild int64->() { pass NULL; };
+func:main = int32(cstring[]:_~argv) { wild int64->:w = NULL; arena<int64->>:a = arena_make(2i64); Handle<int64->>:h = a.alloc(); a.put(h, (w) =>! int64->) ?! E9; int64->:p = a.get(h) ?! E9; int64:v = <-p; exit ((61i64 + v) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (StaleHandle)       { exit 87i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

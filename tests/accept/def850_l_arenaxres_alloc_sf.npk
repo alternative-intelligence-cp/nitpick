@@ -1,0 +1,26 @@
+// DEF-850: the cell `l_arenaXres_alloc_SF` (d03c2ff9acf83163), copied whole with `mod:` renamed. arm and statement, legal twin
+mod:def850_l_arenaxres_alloc_sf;
+error:E9;
+// F850c extra3 row: arenaXres alloc SF, twin l.
+func:rf = wild int64->() { pass NULL; };
+func:main = int32(cstring[]:_~argv) { arena<Result<int64->>>:a = arena_make(2i64); Handle<Result<int64->>>:h = a.alloc(); a.put(h, (rf()) =>! Result<int64->>) ?! E9; Result<int64->>:x = a.get(h) ?! E9; if (x.is_error) { exit 60i32; } int64->:n1 = x.value; int64:v = <-n1; exit ((61i64 + v) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (StaleHandle)       { exit 87i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

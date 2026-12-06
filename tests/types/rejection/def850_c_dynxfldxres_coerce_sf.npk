@@ -1,0 +1,30 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 11:55
+// DEF-850: the cell `c_dynXfldXres_coerce_SF` (2d6d78dead9529c6), copied whole with `mod:` renamed. result arm
+mod:def850_c_dynxfldxres_coerce_sf;
+error:E9;
+// F850c extra3 row: dynXfldXres coerce SF, twin c.
+func:rf = wild int64->() { pass NULL; };
+struct:SR = { Result<int64->>:f; int64:k; };
+trait:TG = { func:m = int64(Self:self); };
+impl:SR:TG = { func:m = int64(SR:self) { Result<int64->>:r = self.f; if (r.is_error) { pass -1i64; } int64->:p = r.value; pass <-p; }; };
+func:main = int32(cstring[]:_~argv) { SR:s = SR{ f: rf(), k: 0i64 }; dyn TG:d = s => dyn TG; int64:v = d.m() ?! E9; exit ((61i64 + v) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

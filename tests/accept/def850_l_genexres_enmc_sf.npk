@@ -1,0 +1,26 @@
+// DEF-850: the cell `l_genEXres_enmc_SF` (96233c93c69b4359), copied whole with `mod:` renamed. result arm, legal twin
+mod:def850_l_genexres_enmc_sf;
+error:E9;
+// F850c extra3 row: genEXres enmc SF, twin l.
+func:rf = wild int64->() { pass NULL; };
+enum:GE<T> = { A(T); Z; };
+func:main = int32(cstring[]:_~argv) { GE<Result<int64->>>:x = GE.A((rf()) =>! Result<int64->>); pick (x) { (GE.A(r)) { Result<int64->>:r2 = r; if (r2.is_error) { exit 60i32; } int64->:n1 = r2.value; int64:v = <-n1; exit ((61i64 + v) =>! int32); }, (GE.Z) { exit 62i32; } } exit 63i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

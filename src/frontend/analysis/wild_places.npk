@@ -102,7 +102,7 @@ pub func:expr_wild_provenance = bool(Ast->:ast, SymbolTable->:tab, InternTable->
     }
     // A READ OF A WILD PLACE keeps its provenance: `fe.dframes` is wild
     // storage, and moving it to another wild slot moves wild storage.
-    if (n.kind == ExprKind.ExprIdentifierExpr)   { pass (raw place_wild(ast, tab, etypes, types, id)); }
+    if (n.kind == ExprKind.ExprIdentifierExpr)   { pass (raw place_wild(ast, tab, interns, etypes, types, id)); }
     if (n.kind == ExprKind.ExprMemberAccessExpr) {
         // THE COMPILER-KNOWN HEADER'S `ptr` IS THE ALLOCATOR'S BLOCK POINTER (D-355, 1.6.1e landing
         // 119): a `string`'s, `cstring`'s, slice's or `buffer`'s `.ptr` is manual storage by the floor's
@@ -118,9 +118,9 @@ pub func:expr_wild_provenance = bool(Ast->:ast, SymbolTable->:tab, InternTable->
                 if (raw string_eq(raw intern_get(interns, n.payload =>! int32), "ptr")) { pass true; }
             }
         }
-        pass (raw place_wild(ast, tab, etypes, types, id));
+        pass (raw place_wild(ast, tab, interns, etypes, types, id));
     }
-    if (n.kind == ExprKind.ExprIndexExpr)        { pass (raw place_wild(ast, tab, etypes, types, id)); }
+    if (n.kind == ExprKind.ExprIndexExpr)        { pass (raw place_wild(ast, tab, interns, etypes, types, id)); }
     // `move(p)`, `raw f()` and `relay f()` pass the operand's provenance through unchanged.
     if (n.kind == ExprKind.ExprMoveExpr) {
         pass (raw expr_wild_provenance(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32));
@@ -154,13 +154,13 @@ pub func:door_wild = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, E
         string:bn = raw intern_get(interns, raw builtin_name(n));
         pass (raw string_eq(bn, "wild_slice")) || (raw builtin_returns_wild(bn));
     }
-    if (k == ExprKind.ExprIdentifierExpr) { pass (raw place_wild(ast, tab, etypes, types, id)); }
+    if (k == ExprKind.ExprIdentifierExpr) { pass (raw place_wild(ast, tab, interns, etypes, types, id)); }
     // A range is a view of what it ranges over, so it lands as an address does: `arr[0...4]` over a frame's `wild` array is a frame address.
     if ((k == ExprKind.ExprIndexExpr) && ((raw ast_expr(ast, raw expr_rhs(n))).kind == ExprKind.ExprRangeExpr)) { pass (raw door_place_step(ast, tab, interns, etypes, types, id, d - 1i32)); }
-    if (k == ExprKind.ExprIndexExpr) { pass (raw place_wild(ast, tab, etypes, types, id)); }
+    if (k == ExprKind.ExprIndexExpr) { pass (raw place_wild(ast, tab, interns, etypes, types, id)); }
     if (k == ExprKind.ExprMemberAccessExpr) {
         if (raw header_ptr_read(ast, interns, etypes, types, id)) { pass false; }
-        pass (raw place_wild(ast, tab, etypes, types, id));
+        pass (raw place_wild(ast, tab, interns, etypes, types, id));
     }
     if (k == ExprKind.ExprAddressOfExpr) { pass (raw door_place_step(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32)); }
     if ((k == ExprKind.ExprMoveExpr) || (k == ExprKind.ExprRawUnwrapExpr) || (k == ExprKind.ExprRelayExpr) || (k == ExprKind.ExprEmphaticUnwrapExpr)
@@ -301,10 +301,10 @@ pub func:store_value_manual = bool(Ast->:ast, SymbolTable->:tab, InternTable->:i
         if ((dn.kind == ExprKind.ExprAddressOfExpr) || (dn.kind == ExprKind.ExprBorrowExpr)) { pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_operand(dn), d - 1i32)); }
         pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32));
     }
-    if (k == ExprKind.ExprIdentifierExpr) { pass (raw place_wild(ast, tab, etypes, types, id)); }
+    if (k == ExprKind.ExprIdentifierExpr) { pass (raw place_wild(ast, tab, interns, etypes, types, id)); }
     if (k == ExprKind.ExprIndexExpr) {
         if ((raw ast_expr(ast, raw expr_rhs(n))).kind == ExprKind.ExprRangeExpr) { pass (raw store_place_manual(ast, tab, interns, etypes, types, id, d - 1i32)); }
-        pass (raw place_wild(ast, tab, etypes, types, id));
+        pass (raw place_wild(ast, tab, interns, etypes, types, id));
     }
     if ((k == ExprKind.ExprMemberAccessExpr) || (k == ExprKind.ExprSafeNavExpr)) {
         if (raw header_ptr_read(ast, interns, etypes, types, id)) { pass true; }
@@ -312,7 +312,7 @@ pub func:store_value_manual = bool(Ast->:ast, SymbolTable->:tab, InternTable->:i
         int32:vb = raw exprtypes_get(etypes, raw expr_operand(n));
         if (vb == 0i32) { pass true; }
         if ((raw type_kind(types, vb)) == (raw TY_RESULT())) { pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32)); }
-        pass (raw place_wild(ast, tab, etypes, types, id));
+        pass (raw place_wild(ast, tab, interns, etypes, types, id));
     }
     if ((k == ExprKind.ExprCallExpr) || (k == ExprKind.ExprMethodCallExpr)) { pass (raw expr_wild_provenance(ast, tab, interns, etypes, types, id, d)); }
     if (k == ExprKind.ExprBuiltinExpr) {
@@ -349,14 +349,14 @@ pub func:header_kind_of = int32(TypeTable->:types, int32:t0) never fails {
 // three spellings a store site can see. An element is its array's, its slice's or its pointer's; a `List`'s,
 // or any other indexable struct's, is a plain slot of its own, whatever the struct's binding says (R5 of 177c's
 // second rulings: `wild List<int64->>:wl = move(l); dalloc(wl[0i64]);` freed a frame address).
-pub func:place_wild = bool(Ast->:ast, SymbolTable->:tab, ExprTypes->:etypes,
+pub func:place_wild = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, ExprTypes->:etypes,
                            TypeTable->:types, ExprId:id) never fails {
     if (raw expr_is_none(id)) { pass false; }
     ExprNode:n = raw ast_expr(ast, id);
     if (n.kind == ExprKind.ExprIndexExpr) {
         int32:ibk = raw type_kind(types, raw exprtypes_get(etypes, raw expr_lhs(n)));
         if ((ibk != (raw TY_ARRAY())) && (ibk != (raw TY_SLICE())) && (ibk != (raw TY_POINTER()))) { pass false; }
-        pass (raw place_wild(ast, tab, etypes, types, raw expr_lhs(n)));
+        pass (raw place_wild(ast, tab, interns, etypes, types, raw expr_lhs(n)));
     }
     if (n.kind == ExprKind.ExprIdentifierExpr) {
         if (n.a == 0i32) { pass false; }
@@ -384,6 +384,16 @@ pub func:place_wild = bool(Ast->:ast, SymbolTable->:tab, ExprTypes->:etypes,
                 pass (((raw global_quals(pd)) & ((raw QUAL_WILD()) | (raw QUAL_WILDX()))) != 0i32);
             }
         }
+        // A `pick` BINDING OVER A STRUCT'S `wild` FIELD IS THAT FIELD'S VALUE (DEF-850's read side): a struct pattern binds its field
+        // by name, and the binding read plain because it is no declaration. The selector's type says which struct; an enum's payload
+        // has no qualifier to read, and `field_named_wild` answers false for it.
+        if (sy.origin_kind == (raw SYM_PAT())) {
+            if (sy.link == 0i32) { pass false; }
+            int32:pst = raw exprtypes_get(etypes, ExprId{ index: sy.link });
+            if (pst == 0i32) { pass false; }
+            if ((raw type_kind(types, pst)) == (raw TY_POINTER())) { pst = raw type_elem(types, pst); }
+            pass (raw field_named_wild(ast, types, pst, sy.name));
+        }
         pass false;
     }
     if ((n.kind == ExprKind.ExprMemberAccessExpr) || (n.kind == ExprKind.ExprSafeNavExpr)) {
@@ -392,6 +402,19 @@ pub func:place_wild = bool(Ast->:ast, SymbolTable->:tab, ExprTypes->:etypes,
         if ((raw type_kind(types, base)) == (raw TY_OPTIONAL())) { base = raw type_elem(types, base); }
         if ((raw type_kind(types, base)) == (raw TY_POINTER())) {
             base = raw type_elem(types, base);
+        }
+        // A `Result` HAS NO FIELD TO DECLARE ANYTHING, SO ITS HOLDER SAYS (DEF-850's read side; DEF-479's ruled direction): `wild
+        // Result<int64->>:r = rf(); int64->:p = r.value;` had no cast on the page, because this arm answered only for a struct, while
+        // `store_value_manual` above already read the same place as its holder's. Through a pointer the pointer says, in both
+        // spellings, `p.value` and `(<-p).value`. ONLY `.value`, READ BY ITS NAME: `.err` and `.is_error` hold no address and keep
+        // the answer they had, because two readers of this function don't ask the member's type before they act on the answer (an
+        // assignment's target sets the value's context, type_stmt.npk; `mark_read_as` reads a `wild` place at no type, escape.npk).
+        if ((raw type_kind(types, base)) == (raw TY_RESULT())) {
+            if (!(raw string_eq(raw intern_get(interns, n.payload =>! int32), "value"))) { pass false; }
+            ExprId:ho = raw expr_operand(n);
+            ExprNode:hn = raw ast_expr(ast, ho);
+            if (hn.kind == ExprKind.ExprDerefExpr) { ho = raw expr_operand(hn); }
+            pass (raw place_wild(ast, tab, interns, etypes, types, ho));
         }
         if ((raw type_kind(types, base)) != (raw TY_STRUCT())) { pass false; }
         pass (raw field_named_wild(ast, types, base, n.payload =>! int32));

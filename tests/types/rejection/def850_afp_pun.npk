@@ -1,0 +1,25 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 6:153
+// DEF-850: the cell `afp_pun` (000e53cde4b47610), copied whole with `mod:` renamed. atomic_from_ptr at a type that holds an address
+mod:def850_afp_pun;
+error:E9;
+func:main = int32(cstring[]:_~argv) { wild int8->:rc0 = alloc(8i64); wild int64->:pi = rc0 =>! wild int64->; <-pi = 4096i64; int64->:p = atomic_from_ptr::<int64->>(pi).load(); int64:v = <-p; exit ((61i64 + v) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

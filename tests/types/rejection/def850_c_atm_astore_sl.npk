@@ -1,0 +1,27 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 8:126
+// DEF-850: the cell `c_atm_astore_SL` (ce3d7066f4f470d5), copied whole with `mod:` renamed. atomic statement
+mod:def850_c_atm_astore_sl;
+error:E9;
+// F850c census cell: chain atm, road astore, source SL, twin c.
+
+func:main = int32(cstring[]:_~argv) { int64:y = 5i64; int64->:q = @y; atomic<int64->>:x = q; wild int64->:wv = NULL; x.store(wv); int64->:n1 = x.load(); int64:v = <-n1; exit ((61i64 + v) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

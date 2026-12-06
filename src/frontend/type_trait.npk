@@ -127,13 +127,14 @@ pub func:check_wild_instance = NIL(TypeResolver->:r, int32:decl, int32:start, in
     DeclNode:d = raw ast_decl(r.ast, DeclId{ index: decl });
     bool:has_wild = raw decl_has(d, raw DECL_HAS_WILD());
     bool:views = raw decl_has(d, raw DECL_VIEWS_T());
-    if ((d.span.file == 0i32) || ((!has_wild) && (!views))) { pass NIL; }
+    bool:slots = raw decl_has(d, raw DECL_WILD_INTO_T());
+    if ((d.span.file == 0i32) || ((!has_wild) && (!views) && (!slots))) { pass NIL; }
     for (int32:i in 0i32...count) {
         int32:a = raw ast_id_at(r.ast, start, i);
         // AN UNBOUND `Self` (DEF-490's form B): a generic called at `Self` from a trait's default body is recorded once, with `Self` unbound, so no impl's type is here to ask about. `gb::<Self>` at `SS` ran a member store's drop over a block's bytes (74, `s8n`). Closed, whatever the impl: `s8nc` is the price, and so is a marked struct at `Self` in a bodyless signature or an untouched local (`w1`, `w2`, `w4`).
         if (raw type_holds_self(r.types, r.ast, a, 64i32)) {
             drop diaglist_push(r.diags, raw diag_error(raw TYPE_WILD_INSTANCE(),
-                "this generic's declaration has `wild`, a `#` form that reads storage or `=>!` in it, or forms a plain view at a type parameter, and a trait names it here with `Self` in a type argument: a trait's `Self` isn't on this page, so nothing can ask what an impl's type holds (D-223, DEF-490) -- declare the method without a body here and write it in each impl, or give each type its own method, where the type is on the page",
+                "this generic's declaration has `wild`, a `#` form that reads storage or `=>!` in it, forms a plain view at a type parameter, or hands a value of wild provenance to a slot of a type parameter's type, and a trait names it here with `Self` in a type argument: a trait's `Self` isn't on this page, so nothing can ask what an impl's type holds (D-223, DEF-490) -- declare the method without a body here and write it in each impl, or give each type its own method, where the type is on the page",
                 at));
             continue;
         }
@@ -147,6 +148,14 @@ pub func:check_wild_instance = NIL(TypeResolver->:r, int32:decl, int32:start, in
                 drop diaglist_push(r.diags, raw diag_error(raw TYPE_WILD_INSTANCE(),
                     "this generic forms a plain view over manual storage at a type parameter, and a type argument here drops: a plain `T[]` says live values are there (D-361, DEF-486). Declare the view `wild T[]` in the generic, or write the crossing `v =>! T[]` over a live block, or instantiate it at a type that doesn't drop",
                     at));
+            } else {
+                // DEF-850 at a `T` the body couldn't see: D-361's question, asked of the argument by the walk that asks every slot. A parameter
+                // of an enclosing generic answers at ITS instance, which the emitter's worklist reaches.
+                if (slots && ((raw slot_asks_wild(r, a, 64i32)) == (raw SLOT_WILD_ASK()))) {
+                    drop diaglist_push(r.diags, raw diag_error(raw TYPE_WILD_INSTANCE(),
+                        "this generic hands a value of wild provenance to a slot of a type parameter's type, or aliases storage as an atomic of one (`atomic_from_ptr::<T>`), and a type argument here is or holds an address: inside it the value would enter a plain pointer slot with no `=>!` (D-361, DEF-850). Write the crossing in a function that names the concrete type, declare the slot `wild` in the generic, or instantiate it at a type that holds no address",
+                        at));
+                }
             }
         }
     }

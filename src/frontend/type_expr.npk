@@ -126,6 +126,7 @@ pub struct:ExprTyper = {
     // parameters and nothing else, and a `for` binding is parameter-shaped.
     int32:fn_decl;
     bool:wip_mark;   // `wild_into_plain_at` is running quietly over a view at an unknown `T` (`z36`)
+    bool:wip_param;  // ... and the slot is a type parameter's own, or a wrapper or a cell of one (DEF-850): the mark is `DECL_WILD_INTO_T`
     bool:fn_terminal;
     // D-163: the enclosing function declared `never fails` — its body may not
     // `fail`, `relay`, or `return Result{…}`.
@@ -296,7 +297,7 @@ pub func:etyper_init = ExprTyper(Ast->:ast, TypeTable->:types, SymbolTable->:tab
                                  ExprTypes->:expr_types) never fails {
     ExprTyper:e = ExprTyper{ ast: ast, types: types, tab: tab, interns: interns,
                              diags: diags, expected: 0i32, expect_refused: false, null_ctx: 0i32, door_role: 0i32, door_count: raw expr_none(), give_ctx: 0i32, give_free: 0i32, ptr_ok: 0i32, scope: scope,
-                             fn_success: 0i32, fn_decl: 0i32, wip_mark: false, fn_terminal: false, fn_never_fails: false, in_defer: false, fn_is_async: false, fn_gives: false, give_operand: 0i32, await_operand: 0i32, return_lit: 0i32, callee_typing: 0i32, arm_depth: 0i32, givex_depth: 0i32,
+                             fn_success: 0i32, fn_decl: 0i32, wip_mark: false, wip_param: false, fn_terminal: false, fn_never_fails: false, in_defer: false, fn_is_async: false, fn_gives: false, give_operand: 0i32, await_operand: 0i32, return_lit: 0i32, callee_typing: 0i32, arm_depth: 0i32, givex_depth: 0i32,
                              counted_depth: 0i32, guard_deep_said: false, guard_writes: false,
                              contract_ctx: 0i32, rules_subject: 0i32,
                              contract_raw_operand: 0i32, in_old: false,
@@ -2827,11 +2828,11 @@ func:type_result_literal = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fai
         // where the return is. A literal OUTSIDE a `return` keeps `e.null_ctx` as it arrives,
         // which since DEF-388 (landing 174) is never `fn_ret_wild` -- reading that for a
         // non-return literal admitted NULL into a plain slot whenever the function's return
-        // was wild -- and is in fact always ZERO (DEF-404): the literal's node kind is absent
-        // from `null_ctx_passes`, so the slot's wild qualifier set by the initialiser,
-        // assignment, argument or field typer is cleared before this typer runs, and a
-        // non-return literal is typed plain. Over-refusal of a wild slot, fails closed; the
-        // fix (carry the slot's context) is DEF-404's, placed after landing 180.
+        // was wild. It arrives as the SLOT'S since DEF-404 closed with DEF-850's landing: the
+        // literal's node kind is in `null_ctx_passes`, so the qualifier the initialiser,
+        // assignment, argument or field typer set reaches the value, and `wild Result<T->>:r =
+        // Result{ value: w };` stands where it was refused. A plain value there is the door's
+        // (BORROW-011): the value's own node is judged with the slot's context.
         int32:nsv = e.null_ctx;
         if (leaves) {
             e.null_ctx = 0i32;
@@ -3182,6 +3183,10 @@ pub func:null_ctx_passes = bool(ExprKind:k) never fails {
     if (k == ExprKind.ExprDefaultsExpr)      { pass true; }
     if (k == ExprKind.ExprPickExpr)          { pass true; }
     if (k == ExprKind.ExprArrayLiteralExpr)  { pass true; }
+    // A `Result` LITERAL OUTSIDE A `return` IS TYPED BY ITS SLOT (DEF-388), SO THE SLOT'S CONTEXT REACHES ITS VALUE (DEF-404): without
+    // this line the context was cleared before the literal's typer ran, and `wild Result<T->>:r = Result{ value: w };` was refused.
+    // A literal that leaves sets its own from the function's return (`type_result_literal`, `check_leaving_value`).
+    if (k == ExprKind.ExprResultLiteralExpr) { pass true; }
     pass false;
 };
 
@@ -3235,7 +3240,7 @@ pub func:wild_door = NIL(ExprTyper->:e, ExprId:id, int32:t, int32:ctx, int32:rol
     }
     ExprNode:n = raw ast_expr(e.ast, id);
     if ((n.kind != ExprKind.ExprAddressOfExpr) && (n.kind != ExprKind.ExprBorrowExpr)) { pass NIL; }
-    if (!(raw place_wild(e.ast, e.tab, e.expr_types, e.types, raw expr_operand(n)))) { pass NIL; }
+    if (!(raw place_wild(e.ast, e.tab, e.interns, e.expr_types, e.types, raw expr_operand(n)))) { pass NIL; }
     if (raw door_gated(e, raw exprtypes_get(e.expr_types, raw expr_operand(n)))) { drop list_push(@e.expr_types.door, id.index); }
     pass NIL;
 };
@@ -3305,6 +3310,18 @@ pub func:door_same_spelling = bool(ExprTyper->:e, ExprId:a, ExprId:b, int32:fuel
     pass false;
 };
 
+// IS THIS SLOT AN ATOMIC, OR AN `Optional` OR AN ARRAY OF ONE? Those are the wrappers `check_wild_into_plain` itself looks
+// through to reach the values that fit an element (an `Optional` takes a bare value, an array literal's elements enter one by
+// one). A walk that runs out of fuel answers yes: the slot is asked.
+func:slot_is_atomic_cell = bool(TypeTable->:types, int32:slot, int32:fuel) never fails {
+    if (slot <= 0i32) { pass false; }
+    if (fuel <= 0i32) { pass true; }
+    int32:k = raw type_kind(types, slot);
+    if (k == (raw TY_ATOMIC())) { pass true; }
+    if ((k == (raw TY_OPTIONAL())) || (k == (raw TY_ARRAY()))) { pass (raw slot_is_atomic_cell(types, raw type_elem(types, slot), fuel - 1i32)); }
+    pass false;
+};
+
 // A VALUE OF WILD PROVENANCE ENTERS A PLAIN POINTER SLOT ONLY THROUGH `=>! T->` (D-361, 1.6.1e
 // landing 121; S-138). `wild` is a place qualifier and no part of the pointer type (`wild int32->`
 // and `int32->` are one type id, parse_type.npk's second header fact), so until this rule a `wild`
@@ -3321,7 +3338,20 @@ pub func:door_same_spelling = bool(ExprTyper->:e, ExprId:a, ExprId:b, int32:fuel
 // A `#ptr_add` result's sentence names the builtin: BUILTIN_REFERENCE's "legal only in `wild`
 // context", enforced here where the result would leave the manual regime.
 pub func:check_wild_into_plain = NIL(ExprTyper->:e, ExprId:v, int32:slot) never fails {
-    if (e.null_ctx != 0i32) { pass NIL; }
+    if (e.null_ctx != 0i32) {
+        // A CELL'S ELEMENT IS A PLAIN SLOT WHATEVER ITS CELL'S OWN QUALIFIER SAYS (DEF-850, rulings l.44918 item 3). An `atomic<T>`
+        // takes a bare `T` at every fit (D-182), and `load()` hands the element back as a plain `T`: so `wild atomic<int64->>:a = w;`,
+        // or a `wild atomic` field written from a `wild` local, took a `wild` pointer here unasked and `a.load()` read it plain,
+        // with no crossing on the page. An atomic slot is asked as a plain slot is, in any context. The other cells take their
+        // element through a constructor or a method, which ask it as plain themselves, or through a guard's `.value`, which
+        // `place_wild` never answers `wild`.
+        if (!(raw slot_is_atomic_cell(e.types, slot, 16i32))) { pass NIL; }
+        int32:cellsv = e.null_ctx;
+        e.null_ctx = 0i32;
+        drop check_wild_into_plain(e, v, slot);
+        e.null_ctx = cellsv;
+        pass NIL;
+    }
     if (slot == 0i32) { pass NIL; }
     if (raw expr_is_none(v)) { pass NIL; }
     int32:st = slot;
@@ -3343,7 +3373,26 @@ pub func:check_wild_into_plain = NIL(ExprTyper->:e, ExprId:v, int32:slot) never 
     // drop over the block's bytes, DEF-484's fault by another road, and DEF-484 can't see it: the view is plain, so its element's address answers not manual. The emitter's store asks this same `type_drops` of its target.
     TypeResolver:wr = raw etyper_resolver(e);
     if ((raw type_kind(e.types, st)) != (raw TY_POINTER())) {
-        if ((raw type_kind(e.types, st)) != (raw TY_SLICE())) { pass NIL; }
+        if ((raw type_kind(e.types, st)) != (raw TY_SLICE())) {
+            // EVERY OTHER KIND IS ASKED BY WHAT IT HOLDS (DEF-850, with DEF-479 and DEF-481): this line was `pass NIL`, so a `Result`,
+            // an atomic and every other kind took a `wild` value whole (`Result<int64->>:r = rf();`, then `r.value` read plain).
+            // `slot_asks_wild` (type_layout.npk) answers for every kind by name, and a kind on no list asks.
+            int32:ask = raw slot_asks_wild(@wr, st, 64i32);
+            if (ask == (raw SLOT_WILD_NO())) { pass NIL; }
+            // A TYPE PARAMETER ANSWERS AT ITS INSTANCE, AS A VIEW AT ONE DOES BELOW: the walk runs quietly and marks this generic, and
+            // `check_wild_instance` asks `slot_asks_wild` of each type argument (TYPE-107). Only where an instance exists to answer:
+            // a trait's default body has none (`zo03`'s reason below), and with no function to mark the question is asked here.
+            if ((ask == (raw SLOT_WILD_INSTANCE())) && (e.self_trait == 0i32) && (e.fn_decl != 0i32)) {
+                e.wip_mark = true;
+                e.wip_param = true;
+                drop wild_into_plain_at(e, v, 300i32);
+                e.wip_param = false;
+                e.wip_mark = false;
+                pass NIL;
+            }
+            drop wild_into_plain_at(e, v, 300i32);
+            pass NIL;
+        }
         int32:vel = raw type_elem(e.types, st);
         if ((!(raw type_contains_borrow(@wr, vel, 0i32, 64i32))) && (!(raw type_drops(@wr, vel, 0i32, 64i32)))) {
             if (!(raw type_holds_param(e.types, e.ast, vel, 64i32))) { pass NIL; }
@@ -3364,7 +3413,11 @@ pub func:check_wild_into_plain = NIL(ExprTyper->:e, ExprId:v, int32:slot) never 
 // The one road out of `wild_into_plain_at`. Quiet, a refusal is the mark instead: this function's generic forms a plain view over manual storage at a `T` its body can't see (`z36`).
 func:wip_refuse = NIL(ExprTyper->:e, move string:m, Span:at) never fails {
     if (e.wip_mark) {
-        if (e.fn_decl != 0i32) { drop ast_or_decl_flags(e.ast, DeclId{ index: e.fn_decl }, raw DECL_VIEWS_T()); }
+        if (e.fn_decl != 0i32) {
+            int32:bit = raw DECL_VIEWS_T();
+            if (e.wip_param) { bit = raw DECL_WILD_INTO_T(); }
+            drop ast_or_decl_flags(e.ast, DeclId{ index: e.fn_decl }, bit);
+        }
         pass NIL;
     }
     discard(raw te_error(e, raw TYPE_WILD_INTO_PLAIN(), move(m), at));
@@ -3421,7 +3474,7 @@ func:wild_into_plain_at = NIL(ExprTyper->:e, ExprId:v, int32:d) never fails {
     // AN ADDRESS OF A PLACE INSIDE MANUAL STORAGE IS OF `wild` PROVENANCE (DEF-484, landing 177d2; `MANAGEMENT/briefs/def484-ruling-2026-11-02.md`): `@p`, `$$i p`, `$$m p`, and an auto-referenced receiver at its call.
     if ((n.kind == ExprKind.ExprAddressOfExpr) || (n.kind == ExprKind.ExprBorrowExpr)) { drop refuse_manual_address(e, raw expr_operand(n), n.span); pass NIL; }
     if ((n.kind != ExprKind.ExprCastExpr) && (!(raw expr_wild_provenance(e.ast, e.tab, e.interns, e.expr_types, e.types, v, 16i32)))
-        && (!((n.kind == ExprKind.ExprSafeNavExpr) && (raw place_wild(e.ast, e.tab, e.expr_types, e.types, v))))
+        && (!((n.kind == ExprKind.ExprSafeNavExpr) && (raw place_wild(e.ast, e.tab, e.interns, e.expr_types, e.types, v))))
         && (!((n.kind == ExprKind.ExprBuiltinExpr) && (raw string_eq(raw intern_get(e.interns, n.payload =>! int32), "wild_slice"))))) { pass NIL; }
     string:m = "a value of wild provenance -- a `wild` place's, an allocator's or `#ptr_add`'s result, an `=>! wild` cast -- enters a plain pointer slot only through the explicit crossing `v =>! T->` (D-361): a plain `T->` always points at something a program may read, and that is the author's assertion to make, or the slot is declared `wild`";
     if (n.kind == ExprKind.ExprBuiltinExpr) {

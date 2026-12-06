@@ -1,0 +1,25 @@
+// expect-exit: 61
+// DEF-850: the cell `p3_wres_keep` (272afa8a0eceec54), copied whole with `mod:` renamed. P3
+mod:def850_p3_wres_keep;
+error:E9;
+func:rf = wild int64->() { pass NULL; };
+func:main = int32(cstring[]:_~argv) { wild Result<int64->>:r = rf(); if (r.is_error) { exit 60i32; } wild int64->:q = r.value; exit 61i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
