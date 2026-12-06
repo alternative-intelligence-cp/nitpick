@@ -95,6 +95,11 @@ In a lending `pick` these names are views of `event`'s fields and payload
     callee that only reads is refused too, since the checker doesn't read the callee: hand that callee
     `$$i b`, a shared claim, which reaches no writer (`NITPICK-BORROW-013`). Read the part in the guard
     (`b.len`); write in the body.
+*   **A consuming `pick` doesn't bind a `nodrop` field by value** (DEF-874's pattern face; landing 177d2m;
+    `NITPICK-TYPE-119`): a `nodrop` field holds what another owner drops, so a binding of it by value in a
+    `pick (move(v))` pattern would drop it at its arm's end, whatever the value. Leave the field out of the
+    pattern, or pick the struct by place, `pick (v)`, whose bindings are views; or, where nothing else of `v`
+    is read, move the field into a `nodrop` slot, `nodrop wild F:t = move(v.f);` (MEMORY_REFERENCE §2.2).
 *   **An arm over an enum names one of ITS variants** (DEF-142; 1.6.1d step 4; `NITPICK-RESOLVE-002`):
     `(K.C)` over a `K` that has no `C`, or `(Other.A)` — another type's name before the dot — is refused
     at the pattern, naming the enum, the missing name and the variants it has. Until that step such an

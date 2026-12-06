@@ -4792,6 +4792,16 @@ same problem, same answer.
 > (`type_nest_depth`; the one constant for both halves at last), the sentence naming the call, the requested type and
 > its nesting — which IS the chain of instances behind it: that is "the instantiation stack printed".
 
+> **Note (⟦FILL: DATE⟧, 1.6.1e landing 177d2m — DEF-448 in part, DEF-850's FOUND-1; rulings l.50173 item 2, l.50213
+> items 2 and 3, l.50252 item 2):** a type's LAYOUT kept the silent truncation this paragraph forbids. `ensure_layout`
+> passed at its fuel's end with nothing laid out, so a payload nested past the cap kept a size of 0 and the emitter
+> wrote `[0 x i32]` for bytes that exist (DEF-448's `l1d`). Since this landing, a layout still to compute at the fuel's end
+> (an array, optional or result, or a struct or enum at size 0) is `NITPICK-TYPE-018`, the cap's own code: "a type nests
+> more than 64 levels deep through arrays, optionals, results and enum payloads, which is the cap (D-064): its layout is
+> refused rather than truncated to a size of 0". Two limits are named. The report has no span, since the resolver keeps
+> none at that depth; a span is a later diagnostics row, and a rejection file expects it at `0:0`. And the layout's fuel,
+> `LAYOUT_FUEL`, is a constant of its own beside `GENERIC_DEPTH`, both 64; one constant for both is a later tidy.
+
 **Deduplication.** Instantiations are keyed by mangled name; a repeat request
 returns the existing specialization. The prototype already does this for structs
 via a `getStructType(mangledName)` lookup.
@@ -24235,6 +24245,22 @@ DEF-850's fix). (c) This decision's own check has an open fault, DEF-850 (HIGH, 
 `Result` slot, so a value of wild provenance, `NULL` included, bound whole into a plain `Result<T->>` reaches a plain pointer
 without the explicit crossing `v =>! T->`. DEF-850's fix may bring back a `wild T` function's own payload, by a ruling then.
 
+*[⟦FILL: DATE⟧, 1.6.1e landing 177d2m — a dated note (DEF-850, with DEF-479 and DEF-481; rulings l.44677 item 1,
+l.44732 items 2 and 3, l.45414 items 1 and 3, l.45209 item 1, l.45246).]* **The roads this decision left for the fuzzer's
+later family are covered, in its own direction.** Its text named four roads it didn't cover: "a field of an existing
+struct, a container element, a generic instantiation, a function value". DEF-850's landing covers each under option
+(a), provenance, refused unless crossed by `=>!`, with no change of meaning (l.45434 item 3). A container's element: an
+element read by index, iteration, slice or view out of a container value of `wild` provenance carries `wild` when it
+carries an address or a resource, and a `wild` function's result is of `wild` provenance whatever it returns (l.45428).
+A struct's field read out of raw memory: a struct or enum read whole out of `wild` memory, a plain field of a `wild`
+place, and a `pick` binding of a field or payload picked from a selector of `wild` provenance (l.45246, l.45370). A
+function value read out of `wild` storage and called (l.45209). A generic instantiation: a generic declaration whose body
+puts a `T` where D-361 asks is marked, and an instance at an address-holding type is `NITPICK-TYPE-107`. The check now
+asks every slot by its type, through one default-deny walk (`slot_asks_wild`) that names all 48 kinds; a kind on no
+list, and the walk's fuel end, ask. This closes item (c) of the note above. Item (b), the zero walk's `Result` payload,
+stays as 177d2i built it; l.44797 item 6 left a change to a ruling
+with cells, and none is made, so the token stands and fails closed (rulings l.50455).
+
 ## D-362 — THE PIPE OPERATORS ARE STRUCK: `x |> f` AND `f <| x` ARE REFUSED BY NAME, AND THE CALL `f(x)` IS THE ONE SPELLING — **SETTLED (user decision, 2026-10-18: "If we don't need them for anything i'm fine with getting rid of them.")**
 
 Settles S-139, raised 2026-10-18 by `nitpick-compiler_40` while fixing DEF-180 (the pipe was a node no analysis read as a
@@ -24709,6 +24735,19 @@ design question, with that program, if a real one needs it.
 **Why management's** (rulings l.38621 item 5). The ruling makes the promises of D-355, D-225 and D-313/D-314 true on two
 roads they missed, and it tightens D-139, which is settled but not the author's. Refusing a spelling where it would break a
 stated rule is the same kind of call as DEF-470's closed test.
+
+*[⟦FILL: DATE⟧, 1.6.1e landing 177d2m — a dated note (the author's answer of 2026-12-04, relayed by top_8 at 15:11:22;
+rulings l.46964 item 2).]* **`[]` on a `frac` array keeps ERR.** Item 3's "whether `[]` should mean 0/1 for `frac` being the
+author's question, open (rulings l.43855 item 11)" is closed: the author kept ERR, as 177d2i builds it, because ERR is
+loud and sticky where a silent 0 would look like data. No published page promises that `[]` zeroes any type
+(management_115's grep of nitpick-docs at `9abc720`, `ailp-website`, `oss-community` and `nitpick-tools`), so no page
+changes; a page that later describes `[]` on numbers says ERR for `frac`.
+
+*[⟦FILL: DATE⟧, 1.6.1e landing 177d2m — a dated note (DEF-850; rulings l.44797 item 6, l.50389, l.50403).]* **Item 8's
+reason is history.** "a whole `Result` loses wild provenance in the typer (DEF-850)" described main before this landing.
+DEF-850's landing keeps the provenance, so binding a `wild` function's whole `Result` into a plain one is refused
+(`zero_construction_wild_fn_result.npk` gains TYPE-097 at 12:61 beside its TYPE-118). The walk's token, no `wild` into a
+`Result`'s payload, stays as built: no ruling with cells has changed it (l.44797 item 6), and the test keeps its TYPE-118 at 9:35 on every row's build, so it stands and fails closed (l.50455).
 
 ## D-381 — IN A CONSUMING `pick`, A `where` GUARD DOESN'T WRITE ITS OWN ARM'S BINDINGS: NO ASSIGNMENT ROOTED AT ONE, NO `@` OR `$$m` OF ONE, NO `Self->` CALL ON ONE, WHEN THE BINDING'S TYPE MAY DROP — `NITPICK-TYPE-120` — **SETTLED (management_118's ruling, 2026-12-05 08:34:44 EST, rulings l.49014 item 2 (iii)(a), on DEF-886; its price read again by management_119, l.49137 item 2; widened to a type that may drop by management_119, l.49324 item 2; built by landing 177d2k's rows 4 and 5)**
 
