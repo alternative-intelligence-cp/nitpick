@@ -1,0 +1,29 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 9:288
+// DEF-892: the cell `b1_slx4` (057af112eecacd29), copied whole with `mod:` renamed. management_123: B-1 of rulings-read3 (a `wild` view of function values)
+mod:def892_b1_slx4;
+error:E9;
+struct:SF = { func int32() never fails:f; int64:k; };
+func:f61 = int32() never fails { pass 61i32; };
+struct:HD = { wild int8->:p; int64:n; };
+func:main = int32(cstring[]:_~argv) { wild int8->:e = calloc(4i64, 8i64); wild int64->:pe = e =>! wild int64->; <-pe = 16705i64; wild int8->:b = calloc(4i64, 8i64); HD:h = HD{ p: e, n: 1i64 }; discard(mcpy(b, (@h) =>! wild int8->, 16i64)); wild SF[]->:ps = b =>! wild SF[]->; SF[]:s = <-ps; discard(raw s[0i64].f()); exit 61i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

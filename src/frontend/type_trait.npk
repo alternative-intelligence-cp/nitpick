@@ -144,9 +144,11 @@ pub func:check_wild_instance = NIL(TypeResolver->:r, int32:decl, int32:start, in
                 at));
         } else {
             // DEF-486 at a `T` the body couldn't see (`z36`): the question R6's gate asks of a known element, asked here of the argument. An argument holding a pointer is the arm above's: the view's `wild` word stands in this declaration or in the instantiated struct's (`zr11`, `zr12`).
-            if (views && (raw type_drops(r, a, 0i32, 64i32))) {
+            // AND AT AN ARGUMENT WHOSE OWN SLOT ASKS (DEF-892): a view of function values at a `T` the body couldn't see. An argument that still holds a parameter or a
+            // projection answers at ITS instance, which the emitter's worklist reaches, as the arm below has it (`wild_view_projection_ok.npk`).
+            if (views && ((raw type_drops(r, a, 0i32, 64i32)) || ((!(raw type_holds_param(r.types, r.ast, a, 64i32))) && (!(raw type_holds_assoc(r.types, r.ast, a, 64i32))) && ((raw slot_asks_wild_whole(r, a, 0i32)) == (raw SLOT_WILD_ASK()))))) {
                 drop diaglist_push(r.diags, raw diag_error(raw TYPE_WILD_INSTANCE(),
-                    "this generic forms a plain view over manual storage at a type parameter, and a type argument here drops: a plain `T[]` says live values are there (D-361, DEF-486). Declare the view `wild T[]` in the generic, or write the crossing `v =>! T[]` over a live block, or instantiate it at a type that doesn't drop",
+                    "this generic forms a plain view over manual storage at a type parameter, and a type argument here drops, or is or holds an address a read or a call follows: a plain `T[]` says live values are there (D-361, DEF-486, DEF-892). Declare the view `wild T[]` in the generic, or write the crossing `v =>! T[]` over a live block, or instantiate it at a type that doesn't drop",
                     at));
             } else {
                 // DEF-850 at a `T` the body couldn't see: D-361's question, asked of the argument by the walk that asks every slot. A parameter

@@ -483,6 +483,12 @@ pub func:slot_asks_wild = int32(TypeResolver->:r, int32:id, int32:fuel) never fa
         // WHERE ONLY A TYPE PARAMETER DECIDES, THE INSTANCE ANSWERS (DEF-850's b5b, Q5 of rulings l.46180): a `Result<T[]>` slot asked in the
         // generic's body refused it at `int64` too (`or_resslice`). A projection has no instance to answer and asks above; a trait's default
         // body has none either, and the check asks there itself (`check_wild_into_plain`'s INSTANCE line).
+        // AND A VIEW ASKS AS ITS ELEMENT'S OWN SLOT DOES (DEF-892, rulings l.50996, l.51235 item 2): "by what it can write or drop" missed what a view can CALL. A view of function
+        // values, of a struct holding one, of a channel, or of anything else that asks and neither holds a borrow nor drops answered NO, and a call through an element of a header
+        // read out of raw memory jumped to whatever the memory held (`b1_slx4`, 97 97 97). The three tests above stay, so nothing that asked stops asking: a struct whose only
+        // addresses are `wild` pointer fields still asks as a view's element (the borrow test above, `wf_p`), where its own slot doesn't; a `wild` function field asks as neither, and a call through it is D-361's dereference in place (rulings l.48185, l.51547). MEMBERS is handed on, and `slot_members_ask` reads the element.
+        int32:ea = raw slot_asks_wild(r, el, fuel - 1i32);
+        if ((ea == (raw SLOT_WILD_ASK())) || (ea == (raw SLOT_WILD_MEMBERS()))) { pass ea; }
         if (raw type_holds_param(r.types, r.ast, el, 64i32)) { pass (raw SLOT_WILD_INSTANCE()); }
         pass (raw SLOT_WILD_NO());
     }

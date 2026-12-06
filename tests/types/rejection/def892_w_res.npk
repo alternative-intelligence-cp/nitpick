@@ -1,0 +1,30 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 10:312
+// DEF-892: the cell `w_res` (50417fa51eb1e538), copied whole with `mod:` renamed. 
+mod:def892_w_res;
+error:E9;
+// a2n1 cell: [aim 2] a Result of a view bound plain: Result<SF[]>:r = <-pr
+struct:HD = { wild int8->:p; int64:n; };
+struct:SF = { func int32() never fails:f; int64:k; };
+
+func:main = int32(cstring[]:_~argv) { wild int8->:e = calloc(8i64, 8i64); wild int64->:pe = e =>! wild int64->; <-pe = 16705i64; wild int8->:b = calloc(4i64, 8i64); HD:h = HD{ p: e, n: 1i64 }; discard(mcpy(b, (@h) =>! wild int8->, 16i64)); wild Result<SF[]>->:pr = b =>! wild Result<SF[]>->; Result<SF[]>:r = <-pr; exit 61i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

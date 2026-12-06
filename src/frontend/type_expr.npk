@@ -3448,7 +3448,19 @@ pub func:check_wild_slot = NIL(ExprTyper->:e, ExprId:v, int32:slot, bool:keeps) 
             pass NIL;
         }
         int32:vel = raw type_elem(e.types, st);
-        if ((!(raw type_contains_borrow(@wr, vel, 0i32, 64i32))) && (!(raw type_drops(@wr, vel, 0i32, 64i32)))) {
+        bool:plain_el = (!(raw type_contains_borrow(@wr, vel, 0i32, 64i32))) && (!(raw type_drops(@wr, vel, 0i32, 64i32)));
+        // AND A VIEW WHOSE ELEMENT'S OWN SLOT ASKS (DEF-892, rulings l.50996): a function value is a code address a call jumps to, and a view of them, or of a struct holding one,
+        // read whole out of raw memory was no plain slot to the two tests above (`b1_slx4`). The element answers by the kind walk, `slot_asks_wild`; a struct's and an enum's
+        // members are read only for a value the probe finds `wild` (DEF-420's lesson, as the arm above has it).
+        if (plain_el) {
+            int32:va = raw slot_asks_wild(@wr, vel, 64i32);
+            if (va == (raw SLOT_WILD_MEMBERS())) {
+                va = raw SLOT_WILD_NO();
+                if (raw wip_found(e, v, 300i32)) { va = raw slot_asks_wild_whole(@wr, vel, e.scope); }
+            }
+            if (va == (raw SLOT_WILD_ASK())) { plain_el = false; }
+        }
+        if (plain_el) {
             // A VIEW OF PLAIN ELEMENTS STAYS OUT OF THIS CHECK (R6), BUT FOR A RANGE OVER A HEADER OF `wild` PROVENANCE (DEF-850's b5b, DESIGN_B5 2d,
             // rulings l.46731): `uint8[]:v = wb[0i64...4i64]` over a `wild string` reads the header's `.ptr` and length out of bytes nothing
             // on the page calls a live header. `#wild_slice<uint8>(w, n)` and a range of raw room have no header to forge and stay R6's. The
