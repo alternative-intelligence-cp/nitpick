@@ -53,6 +53,11 @@ variant may also be wanted, under a different name.
 > lowers the statement to nothing and checks nothing. Until DEF-774 is fixed, the
 > verified build can also discharge a false `prove` on a path where a signed `+%`,
 > `-%` or `*%` gives a negative result (VERIFICATION §1.2).
+>
+> **Note (1.6.1e landing 177d2l — DEF-774 fixed):** the last sentence above held
+> until this landing. A `prove` on a path where a signed wrapping or bitwise
+> operation gives a negative result is now decided on that path, and a false one
+> is refused (VERIFICATION §1.2).
 
 ### A3. C-style `for` loops
 

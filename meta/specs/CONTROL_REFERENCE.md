@@ -558,8 +558,9 @@ Two checks that the compiler enforces aggressively:
     VERIFIED build (`npkg verify`). Path-condition aware: enclosing branch guards are
     asserted as axioms first. If the solver does not discharge it, **the verified
     build fails** (`NITPICK-VERIFY-001`); the plain build lowers it to nothing and
-    checks nothing. Until DEF-774 is fixed, the verified build can discharge a false
-    claim on a path where a signed `+%`, `-%` or `*%` gives a negative result
+    checks nothing. Until landing 177d2l (DEF-774), the verified build could discharge
+    a false claim on a path where a signed `+%`, `-%`, `*%`, `<<`, `^`, `|`, `&` with no
+    numeral mask, or `>>` by an amount that isn't a numeral, gives a negative result
     (VERIFICATION §1.2).
 *   **`assert_static(cond);`** — compile-time constant evaluation; halts
     compilation if false.
