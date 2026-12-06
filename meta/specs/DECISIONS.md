@@ -4792,7 +4792,7 @@ same problem, same answer.
 > (`type_nest_depth`; the one constant for both halves at last), the sentence naming the call, the requested type and
 > its nesting — which IS the chain of instances behind it: that is "the instantiation stack printed".
 
-> **Note (⟦FILL: DATE⟧, 1.6.1e landing 177d2m — DEF-448 in part, DEF-850's FOUND-1; rulings l.50173 item 2, l.50213
+> **Note (2026-12-06, 1.6.1e landing 177d2m — DEF-448 in part, DEF-850's FOUND-1; rulings l.50173 item 2, l.50213
 > items 2 and 3, l.50252 item 2):** a type's LAYOUT kept the silent truncation this paragraph forbids. `ensure_layout`
 > passed at its fuel's end with nothing laid out, so a payload nested past the cap kept a size of 0 and the emitter
 > wrote `[0 x i32]` for bytes that exist (DEF-448's `l1d`). Since this landing, a layout still to compute at the fuel's end
@@ -24248,7 +24248,7 @@ DEF-850's fix). (c) This decision's own check has an open fault, DEF-850 (HIGH, 
 `Result` slot, so a value of wild provenance, `NULL` included, bound whole into a plain `Result<T->>` reaches a plain pointer
 without the explicit crossing `v =>! T->`. DEF-850's fix may bring back a `wild T` function's own payload, by a ruling then.
 
-*[⟦FILL: DATE⟧, 1.6.1e landing 177d2m — a dated note (DEF-850, with DEF-479 and DEF-481; rulings l.44677 item 1,
+*[2026-12-06, 1.6.1e landing 177d2m — a dated note (DEF-850, with DEF-479 and DEF-481; rulings l.44677 item 1,
 l.44732 items 2 and 3, l.45414 items 1 and 3, l.45209 item 1, l.45246).]* **The roads this decision left for the fuzzer's
 later family are covered, in its own direction.** Its text named four roads it didn't cover: "a field of an existing
 struct, a container element, a generic instantiation, a function value". DEF-850's landing covers each under option
@@ -24743,14 +24743,14 @@ design question, with that program, if a real one needs it.
 roads they missed, and it tightens D-139, which is settled but not the author's. Refusing a spelling where it would break a
 stated rule is the same kind of call as DEF-470's closed test.
 
-*[⟦FILL: DATE⟧, 1.6.1e landing 177d2m — a dated note (the author's answer of 2026-12-04, relayed by top_8 at 15:11:22;
+*[2026-12-06, 1.6.1e landing 177d2m — a dated note (the author's answer of 2026-12-04, relayed by top_8 at 15:11:22;
 rulings l.46964 item 2).]* **`[]` on a `frac` array keeps ERR.** Item 3's "whether `[]` should mean 0/1 for `frac` being the
 author's question, open (rulings l.43855 item 11)" is closed: the author kept ERR, as 177d2i builds it, because ERR is
 loud and sticky where a silent 0 would look like data. No published page promises that `[]` zeroes any type
 (management_115's grep of nitpick-docs at `9abc720`, `ailp-website`, `oss-community` and `nitpick-tools`), so no page
 changes; a page that later describes `[]` on numbers says ERR for `frac`.
 
-*[⟦FILL: DATE⟧, 1.6.1e landing 177d2m — a dated note (DEF-850; rulings l.44797 item 6, l.50389, l.50403).]* **Item 8's
+*[2026-12-06, 1.6.1e landing 177d2m — a dated note (DEF-850; rulings l.44797 item 6, l.50389, l.50403).]* **Item 8's
 reason is history.** "a whole `Result` loses wild provenance in the typer (DEF-850)" described main before this landing.
 DEF-850's landing keeps the provenance, so binding a `wild` function's whole `Result` into a plain one is refused
 (`zero_construction_wild_fn_result.npk` gains TYPE-097 at 12:61 beside its TYPE-118). The walk's token, no `wild` into a
