@@ -24268,6 +24268,16 @@ payload,
 stays as 177d2i built it; l.44797 item 6 left a change to a ruling
 with cells, and none is made, so the token stands and fails closed (rulings l.50455).
 
+*[⟦FILL: DATE⟧, 1.6.1e landing 177d2n — a dated note (DEF-890, DEF-893, DEF-894 and DEF-891 by row 1, DEF-892 by row 2;
+rulings l.51362 items 2 and 3, l.51437 items 1, 2 and 5).]* **Item (c) of the note above is closed in full.** The two
+forms 177d2m's note left open are closed. A store through a reference read uncrossed out of raw memory is
+`NITPICK-TYPE-097` at that reference unless the store crosses it (`=>! wild T->` for manual storage, `=>! T->` for a
+live value; a `List` in raw memory is crossed at the store), and the store walk answers by what it reads on every arm,
+in both its modes (DEF-890, DEF-893, DEF-894). A view asks as its element's own slot does, `#wild_slice`'s view
+included, so a view of function values, of address-holders or of owners read out of raw memory enters a plain slot
+only through `=>!` (DEF-892); a view of bytes stays R6's page crossing (Q9, rulings l.46214). No decision moves. A
+store through a `pick`'s value stays silent, a leak: DEF-895 (rulings l.51437 item 5).
+
 ## D-362 — THE PIPE OPERATORS ARE STRUCK: `x |> f` AND `f <| x` ARE REFUSED BY NAME, AND THE CALL `f(x)` IS THE ONE SPELLING — **SETTLED (user decision, 2026-10-18: "If we don't need them for anything i'm fine with getting rid of them.")**
 
 Settles S-139, raised 2026-10-18 by `nitpick-compiler_40` while fixing DEF-180 (the pipe was a node no analysis read as a
