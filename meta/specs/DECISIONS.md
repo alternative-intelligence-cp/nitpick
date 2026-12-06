@@ -4798,7 +4798,10 @@ same problem, same answer.
 > wrote `[0 x i32]` for bytes that exist (DEF-448's `l1d`). Since this landing, a layout still to compute at the fuel's end
 > (an array, optional or result, or a struct or enum at size 0) is `NITPICK-TYPE-018`, the cap's own code: "a type nests
 > more than 64 levels deep through arrays, optionals, results and enum payloads, which is the cap (D-064): its layout is
-> refused rather than truncated to a size of 0". Two limits are named. The report has no span, since the resolver keeps
+> refused rather than truncated to a size of 0". At exactly 64 levels the layout's fuel ends too, so a legal type of 64
+> levels is refused with that message, which is then false; and past 64, a type whose leaf was laid out first is accepted,
+> so the cap isn't enforced there. Both are DEF-889 (LOW, fails closed; rulings l.50868 item 3). Two limits are named. The
+> report has no span, since the resolver keeps
 > none at that depth; a span is a later diagnostics row, and a rejection file expects it at `0:0`. And the layout's fuel,
 > `LAYOUT_FUEL`, is a constant of its own beside `GENERIC_DEPTH`, both 64; one constant for both is a later tidy.
 
@@ -24254,10 +24257,14 @@ element read by index, iteration, slice or view out of a container value of `wil
 carries an address or a resource, and a `wild` function's result is of `wild` provenance whatever it returns (l.45428).
 A struct's field read out of raw memory: a struct or enum read whole out of `wild` memory, a plain field of a `wild`
 place, and a `pick` binding of a field or payload picked from a selector of `wild` provenance (l.45246, l.45370). A
-function value read out of `wild` storage and called (l.45209). A generic instantiation: a generic declaration whose body
+function value read out of `wild` storage and called (l.45209), one at a time: a view of function values is DEF-892
+(rulings l.50996). A generic instantiation: a generic declaration whose body
 puts a `T` where D-361 asks is marked, and an instance at an address-holding type is `NITPICK-TYPE-107`. The check now
 asks every slot by its type, through one default-deny walk (`slot_asks_wild`) that names all 48 kinds; a kind on no
-list, and the walk's fuel end, ask. This closes item (c) of the note above. Item (b), the zero walk's `Result` payload,
+list, and the walk's fuel end, ask. This closes item (c) of the note above in part. Two forms stay open, on main and
+after this landing: a store through a plain pointer read out of raw memory (DEF-890, rulings l.50868), and a view of
+function values read out of raw memory and then called (DEF-892, rulings l.50996). Item (b), the zero walk's `Result`
+payload,
 stays as 177d2i built it; l.44797 item 6 left a change to a ruling
 with cells, and none is made, so the token stands and fails closed (rulings l.50455).
 
