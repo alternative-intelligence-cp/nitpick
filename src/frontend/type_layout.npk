@@ -436,6 +436,101 @@ pub func:type_may_drop = bool(TypeResolver->:r, int32:el, int32:scope, int32:fue
     pass false;
 };
 
+// DOES A VALUE ENTERING THIS SLOT WHOLE OWE D-361'S QUESTION? (DEF-850, with DEF-479 and DEF-481; `check_wild_into_plain`,
+// type_expr.npk.) A value of `wild` provenance enters a plain slot only through `=>!`. Until this landing that check asked four
+// kinds of slot -- a pointer, an array's element, one `Optional`, a slice whose element holds an address -- and returned at every
+// other, so a `Result`, an atomic, a lock and an arena each took a `wild` pointer whole, and one read of the NULL inside faulted
+// (F850c's census: 490 open rows, every one entering at a `Result` slot, an atomic slot or a cell's constructor or method).
+// THREE ANSWERS: `SLOT_WILD_NO`, `SLOT_WILD_ASK`, AND `SLOT_WILD_INSTANCE` FOR A TYPE PARAMETER, WHICH NO BODY CAN ANSWER.
+// EVERY KIND ANSWERS BY NAME (walkers-total, an empty excuse table), AND A KIND ON NO LIST ASKS: this function ends in ASK, as
+// its fuel does. A list of the kinds that ask failed open twice; a list of the kinds with a reason not to ask fails closed on the
+// kind it forgets. The reasons:
+//   - a wrapper and a cell have no declaration of their own, so the slot's qualifier is the payload's and the element answers,
+//     at any depth and in any order;
+//   - a view under a wrapper asks outright when its element holds an address, drops or holds a parameter: stricter than a view
+//     that is the slot itself, which marks for its instance (`check_wild_into_plain`'s own arm, R6 and DEF-486);
+//   - a struct and an enum do NOT ask at the whole: each field and payload is its own slot, asked where it is written by its own
+//     qualifier, so a value of either carries only asked pointers wherever it lives (`S:s = <-w;` out of a `wild` block is the
+//     copy `w.p` already reads plain, and asking it twice would refuse one of the two); DEF-852 is the known hole in that;
+//   - a type parameter answers AT ITS INSTANCE: the caller runs the value walk quietly and marks the generic
+//     (`DECL_WILD_INTO_T`), and `check_wild_instance` asks this same walk of each type argument (TYPE-107). `Self`, a projection
+//     and a bare trait have no instance to ask, so they ask here;
+//   - the rest hold no address a program can read out.
+pub func:SLOT_WILD_NO = int32() never fails       { pass 0i32; };
+pub func:SLOT_WILD_ASK = int32() never fails      { pass 1i32; };
+pub func:SLOT_WILD_INSTANCE = int32() never fails { pass 2i32; };
+pub func:slot_asks_wild = int32(TypeResolver->:r, int32:id, int32:fuel) never fails {
+    if (fuel <= 0i32) { pass (raw SLOT_WILD_ASK()); }
+    if (id <= 0i32) { pass (raw SLOT_WILD_NO()); }
+    int32:k = raw type_kind(r.types, id);
+    // The address itself.
+    if (k == (raw TY_POINTER())) { pass (raw SLOT_WILD_ASK()); }
+    // A view asks by what it can write or drop: a view of plain bytes writes no address (R6 of 177c's second rulings, DEF-486).
+    if (k == (raw TY_SLICE())) {
+        int32:el = raw type_elem(r.types, id);
+        if ((raw type_contains_borrow(r, el, 0i32, 64i32)) || (raw type_drops(r, el, 0i32, 64i32)) || (raw type_holds_param(r.types, r.ast, el, 64i32))) { pass (raw SLOT_WILD_ASK()); }
+        pass (raw SLOT_WILD_NO());
+    }
+    // Wrappers answer from what they carry.
+    if (k == (raw TY_ARRAY()))    { pass (raw slot_asks_wild(r, raw type_elem(r.types, id), fuel - 1i32)); }
+    if (k == (raw TY_OPTIONAL())) { pass (raw slot_asks_wild(r, raw type_elem(r.types, id), fuel - 1i32)); }
+    if (k == (raw TY_RESULT()))   { pass (raw slot_asks_wild(r, raw type_elem(r.types, id), fuel - 1i32)); }
+    if (k == (raw TY_RANGE()))    { pass (raw slot_asks_wild(r, raw type_elem(r.types, id), fuel - 1i32)); }
+    // The cells, and the views of a lock's cell: the element is a slot with no declaration of its own.
+    if (k == (raw TY_ATOMIC()))       { pass (raw slot_asks_wild(r, raw type_elem(r.types, id), fuel - 1i32)); }
+    if (k == (raw TY_MUTEX()))        { pass (raw slot_asks_wild(r, raw type_elem(r.types, id), fuel - 1i32)); }
+    if (k == (raw TY_RWLOCK()))       { pass (raw slot_asks_wild(r, raw type_elem(r.types, id), fuel - 1i32)); }
+    if (k == (raw TY_GUARD()))        { pass (raw slot_asks_wild(r, raw type_elem(r.types, id), fuel - 1i32)); }
+    if (k == (raw TY_RGUARD()))       { pass (raw slot_asks_wild(r, raw type_elem(r.types, id), fuel - 1i32)); }
+    if (k == (raw TY_ARENA()))        { pass (raw slot_asks_wild(r, raw type_elem(r.types, id), fuel - 1i32)); }
+    if (k == (raw TY_SHARED_ARENA())) { pass (raw slot_asks_wild(r, raw type_elem(r.types, id), fuel - 1i32)); }
+    if (k == (raw TY_CHANNEL()))      { pass (raw slot_asks_wild(r, raw type_elem(r.types, id), fuel - 1i32)); }
+    // Erased: the walk cannot see what is inside, so it asks.
+    if (k == (raw TY_DYN())) { pass (raw SLOT_WILD_ASK()); }
+    if (k == (raw TY_ANY())) { pass (raw SLOT_WILD_ASK()); }
+    // Each field and payload is its own slot, asked where it is written.
+    if (k == (raw TY_STRUCT())) { pass (raw SLOT_WILD_NO()); }
+    if (k == (raw TY_ENUM()))   { pass (raw SLOT_WILD_NO()); }
+    // A parameter is answered at the instance (TYPE-107). The three below it have no instance that names what they are.
+    if (k == (raw TY_PARAM())) { pass (raw SLOT_WILD_INSTANCE()); }
+    if (k == (raw TY_SELF()))  { pass (raw SLOT_WILD_ASK()); }
+    if (k == (raw TY_ASSOC())) { pass (raw SLOT_WILD_ASK()); }
+    if (k == (raw TY_TRAIT())) { pass (raw SLOT_WILD_ASK()); }
+    // A header of bytes: its `.ptr` has its own rules (TYPE-106).
+    if (k == (raw TY_STRING()))  { pass (raw SLOT_WILD_NO()); }
+    if (k == (raw TY_CSTRING())) { pass (raw SLOT_WILD_NO()); }
+    if (k == (raw TY_BUFFER()))  { pass (raw SLOT_WILD_NO()); }
+    // An index, a descriptor, sync words: no address a program reads out.
+    if (k == (raw TY_HANDLE()))  { pass (raw SLOT_WILD_NO()); }
+    if (k == (raw TY_OWNEDFD())) { pass (raw SLOT_WILD_NO()); }
+    if (k == (raw TY_CONDVAR())) { pass (raw SLOT_WILD_NO()); }
+    if (k == (raw TY_BARRIER())) { pass (raw SLOT_WILD_NO()); }
+    // A function with a `wild` return is no value (TYPE-100), so a function value carries none.
+    if (k == (raw TY_FUNC()))          { pass (raw SLOT_WILD_NO()); }
+    if (k == (raw TY_FUNC_VARIADIC())) { pass (raw SLOT_WILD_NO()); }
+    // The scalars, the tier, a code word.
+    if (k == (raw TY_NIL()))     { pass (raw SLOT_WILD_NO()); }
+    if (k == (raw TY_BOOL()))    { pass (raw SLOT_WILD_NO()); }
+    if (k == (raw TY_INT()))     { pass (raw SLOT_WILD_NO()); }
+    if (k == (raw TY_CHAR()))    { pass (raw SLOT_WILD_NO()); }
+    if (k == (raw TY_FLOAT()))   { pass (raw SLOT_WILD_NO()); }
+    if (k == (raw TY_TBB()))     { pass (raw SLOT_WILD_NO()); }
+    if (k == (raw TY_TFP()))     { pass (raw SLOT_WILD_NO()); }
+    if (k == (raw TY_DIM()))     { pass (raw SLOT_WILD_NO()); }
+    if (k == (raw TY_TERN()))    { pass (raw SLOT_WILD_NO()); }
+    if (k == (raw TY_FRAC()))    { pass (raw SLOT_WILD_NO()); }
+    if (k == (raw TY_COMPLEX())) { pass (raw SLOT_WILD_NO()); }
+    if (k == (raw TY_SIMD()))    { pass (raw SLOT_WILD_NO()); }
+    if (k == (raw TY_KERNEL()))  { pass (raw SLOT_WILD_NO()); }
+    if (k == (raw TY_FLAGS()))   { pass (raw SLOT_WILD_NO()); }
+    if (k == (raw TY_ERROR()))   { pass (raw SLOT_WILD_NO()); }
+    // Not a runtime value, or refused already with its own report.
+    if (k == (raw TY_COMPTIME())) { pass (raw SLOT_WILD_NO()); }
+    if (k == (raw TY_INVALID()))  { pass (raw SLOT_WILD_NO()); }
+    // A KIND ON NO LIST ASKS.
+    pass (raw SLOT_WILD_ASK());
+};
+
 pub func:type_contains_channel = bool(TypeResolver->:r, int32:id, int32:scope,
                                       int32:fuel) never fails {
     drop ensure_layout(r, id, scope, raw LAYOUT_FUEL());
