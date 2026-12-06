@@ -1,0 +1,53 @@
+// expect-exit: 36
+// expect-obligation: div-min discharged 1
+// expect-obligation: div-zero open 1
+// expect-obligation: exhaustive checker 1
+// expect-obligation: failsafe-post discharged 22
+// expect-obligation: overflow discharged 1
+//
+// A SIGNED `<<` CAN BE NEGATIVE, SO ITS CHECK STAYS IN THE VERIFIED BUILD AND FIRES (exit 36)
+// (DEF-774, landing 177d2l, rulings l.48142; Claude Duet's `b07_shl_i64_I`, exchange afb6867,
+// results/duet/2026-12-04-duet-attack-verify/). Duet's case: int64 x = 2^62 > 0, (x << 1) < 0 ->
+// divisor 0. Duet's table: plain exit 36, verified exit 36. The encoder brings a signed result into
+// its word through its unsigned residue (`(mod t 2^N)` after a wrap, `bv2nat` after a crossing) and
+// re-signs it; it captured that residue at the SIGNED type's range, so the re-sign's negative
+// branch was never taken and every row resting on the result read it as never negative. The residue
+// is captured at `0 <= _ < 2^N` now (`term_capture_residue`).
+mod:residue_b07_shl_i64;
+error:E9;
+func:main = int32(cstring[]:argv) {
+    int64:x = 4611686018427387903i64 + argv.len;
+    if (x > 0i64) {
+        int64:y = x << 1i64;
+        int64:d = is (y < 0i64) : 0i64 : 1i64;
+        exit ((100i64 / d) =>! int32);
+    }
+    exit 1i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 20i32; },
+        (RequiresViolated)  { exit 32i32; },
+        (EnsuresViolated)   { exit 33i32; },
+        (InvariantViolated) { exit 34i32; },
+        (LimitViolated)     { exit 35i32; },
+        (DivByZero)         { exit 36i32; },
+        (DivOverflow)       { exit 37i32; },
+        (BadStep)           { exit 38i32; },
+        (DecreasesViolated) { exit 39i32; },
+        (CastRange)         { exit 40i32; },
+        (ShiftRange)        { exit 41i32; },
+        (TbbErr)            { exit 42i32; },
+        (IntOverflow)       { exit 93i32; },
+        (OutOfBounds)       { exit 94i32; },
+        (HeapBadRequest)    { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (Unreachable)       { exit 95i32; },
+        (WildLeak)          { exit 96i32; },
+        (StackExhausted)    { exit 97i32; },
+        (MachineFault)      { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

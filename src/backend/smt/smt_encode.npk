@@ -2842,17 +2842,35 @@ func:int_form_shift = Term(Encoder->:e, TokenKind:op, int32:ty, Term:a, int64:k)
     pass (raw wrap_to_word(e, ty, prod));
 };
 
+// CAPTURE A WORD'S RESIDUE (DEF-774; rulings l.29409, l.48168): `(mod t 2^N)` and `bv2nat` of an
+// N-bit vector are naturals below 2^N whatever the word's sign, so the fresh symbol takes the UNSIGNED
+// range `0 <= _ < 2^N`. The signed type's axiom held the residue below 2^(N-1), so a re-sign's negative
+// branch was never taken and every path where the result is negative was vacuous. The axiom is written
+// from the width, so no type is interned; `term_capture` keeps every other capture at its value's type.
+func:term_capture_residue = Term(Encoder->:e, int32:wb, Term:t) never fails {
+    if (!(t.ok && (!t.is_bool))) { pass (raw term_none()); }
+    e.anon = e.anon + 1i32;
+    string:nm = raw smt_sym("_", e.anon => int64);
+    int32:idx = raw sym_new(e, nm, 0i32);
+    List<int32>:one = raw list_init::<int32>(1i64);
+    drop list_push(@one, idx);
+    drop hyp_push(e, raw smt_range_axiom(nm, wb, false), one);
+    drop hyp_push(e, raw smt_app2("=", nm, t.text), raw syms_union(one, t.syms));
+    pass Term{ ok: true, is_bool: false, text: move(nm), syms: move(one) };
+};
+
 // A TERM BROUGHT INTO ITS WORD, EXACTLY (D-279's `<<` form, and D-312's
 // wrapping family since 1.5.8b step 4): `(mod t 2^N)` for an unsigned word,
 // and the two's-complement reading for a signed one -- the value at or past
-// 2^(N-1) is that value less 2^N. The term is captured first, so the `ite`
-// names it twice and writes it once.
+// 2^(N-1) is that value less 2^N. The term is captured first, at the UNSIGNED
+// range (`term_capture_residue`, DEF-774), so the `ite` names it twice and
+// writes it once.
 func:wrap_to_word = Term(Encoder->:e, int32:ty, Term:t) never fails {
     if (!t.ok) { pass (raw term_none()); }
     int32:wb = raw word_bits(e, ty);
     Term:wrapped = raw term_app2("mod", t, raw term_lit(raw pow2_decimal(wb => int64), false), false);
     if (!(raw word_signed(e, ty))) { pass wrapped; }
-    Term:s = raw term_capture(e, ty, wrapped);
+    Term:s = raw term_capture_residue(e, wb, wrapped);
     if (!s.ok) { pass (raw term_none()); }
     string:half = raw pow2_decimal((wb => int64) - 1i64);
     string:full = raw pow2_decimal(wb => int64);
@@ -2945,7 +2963,8 @@ func:int_form_and = Term(Encoder->:e, int32:ty, Term:a, int64:m) never fails {
 // re-signed for a signed word -- `int2bv` of a negative Int is its
 // two's-complement pattern by SMT-LIB's definition, so the crossing is
 // exact. `term_none` above `BV_CROSS_MAX_BITS`. The result is captured in a
-// fresh symbol so the re-sign names it once.
+// fresh symbol at the UNSIGNED range (`term_capture_residue`, DEF-774) so the
+// re-sign names it once.
 func:cross_bin = Term(Encoder->:e, string:bvop, int32:ty, Term:a, Term:b) never fails {
     int32:wb = raw word_bits(e, ty);
     if (wb > (raw BV_CROSS_MAX_BITS())) { pass (raw term_none()); }
@@ -2956,7 +2975,7 @@ func:cross_bin = Term(Encoder->:e, string:bvop, int32:ty, Term:a, Term:b) never 
     Term:nat = Term{ ok: true, is_bool: false, text: raw smt_app1("bv2nat", inner),
                      syms: raw syms_union(a.syms, b.syms) };
     e.uses_bv = true;
-    Term:r = raw term_capture(e, ty, nat);
+    Term:r = raw term_capture_residue(e, wb, nat);
     if (!r.ok) { pass (raw term_none()); }
     if (!(raw word_signed(e, ty))) { pass r; }
     string:half = raw pow2_decimal((wb => int64) - 1i64);

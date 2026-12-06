@@ -1,0 +1,50 @@
+// expect-exit: 81
+// expect-obligation: exhaustive checker 1
+// expect-obligation: failsafe-post discharged 19
+// expect-obligation: overflow discharged 2
+// expect-obligation: overflow open 1
+//
+// A VERIFIED BUILD KEEPS THE GUARD A WRAP'S RESULT NEEDS (DEF-774, landing 177d2l; Claude Duet's
+// cell `elided_guard`, rulings l.29375). `c = b +% 1i8` is -4 at run time, so `c - 125i8` overflows
+// and traps IntOverflow (81). The encoder brings a signed result into its word through its unsigned
+// residue (`(mod t 2^N)` after a wrap, `bv2nat` after a crossing) and re-signs it; it captured that
+// residue at the SIGNED type's range, so the re-sign's negative branch was never taken and every
+// row resting on the result read it as never negative. The residue is captured at `0 <= _ < 2^N`
+// now (`term_capture_residue`). Before the fix the overflow row was discharged, the verified build
+// removed the guard and exited 7; now the row is `open`, the guard stays, and the verified build
+// traps as the plain build does, at -O0 and at -O2.
+mod:residue_elided_guard;
+error:E9;
+func:f = int32(int8:b) never fails {
+    int8:c = b +% 1i8;
+    int8:d = c - 125i8;
+    pass (d => int32);
+};
+func:main = int32(cstring[]:argv) {
+    int32:r = raw f((((argv.len - 1i64) - 5i64) =>! int8));
+    if (r == 127i32) { exit 7i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 80i32; },
+        (IntOverflow)       { exit 81i32; },
+        (DivByZero)         { exit 82i32; },
+        (DivOverflow)       { exit 83i32; },
+        (OutOfBounds)       { exit 84i32; },
+        (CastRange)         { exit 85i32; },
+        (Unreachable)       { exit 86i32; },
+        (RequiresViolated)  { exit 32i32; },
+        (EnsuresViolated)   { exit 33i32; },
+        (InvariantViolated) { exit 34i32; },
+        (DecreasesViolated) { exit 35i32; },
+        (HeapOom)           { exit 87i32; },
+        (HeapBadRequest)    { exit 88i32; },
+        (WildLeak)          { exit 89i32; },
+        (StackExhausted)    { exit 90i32; },
+        (MachineFault)      { exit 91i32; },
+        (ShiftRange)        { exit 93i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

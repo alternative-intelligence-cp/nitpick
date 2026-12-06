@@ -1,0 +1,53 @@
+// expect-exit: 84
+// expect-obligation: bounds open 1
+// expect-obligation: div-min discharged 1
+// expect-obligation: div-zero discharged 1
+// expect-obligation: exhaustive checker 1
+// expect-obligation: failsafe-post discharged 19
+// expect-obligation: overflow discharged 2
+//
+// AN INDEX THAT A SIGNED RESULT GIVES KEEPS ITS BOUNDS CHECK (DEF-774's bounds face, landing
+// 177d2l, rulings l.48142 item 1). The face: the index is a signed `+%`'s result (a wrap's
+// residue). `c % 4` is -3 at run time, so `a[i]` traps OutOfBounds (84). The encoder brings a signed
+// result into its word through its unsigned residue (`(mod t 2^N)` after a wrap, `bv2nat` after a
+// crossing) and re-signs it; it captured that residue at the SIGNED type's range, so the re-sign's
+// negative branch was never taken and every row resting on the result read it as never negative.
+// The residue is captured at `0 <= _ < 2^N` now (`term_capture_residue`). Before the fix the
+// `bounds` row was discharged and the verified build read `a[-3]` (exit 7); now the row is `open`,
+// and the check stays.
+mod:residue_bounds_wrap_i8;
+error:E9;
+func:f = int32(int8:b) never fails {
+    int8:c = b +% 1i8;
+    int64:i = (c => int64) % 4i64;
+    int32[4]:a = [1i32, 2i32, 3i32, 4i32];
+    if (a[i] == 9i32) { pass 9i32; }
+    pass 7i32;
+};
+func:main = int32(cstring[]:argv) {
+    int32:r = raw f((((argv.len - 1i64) - 4i64) =>! int8));
+    exit r;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 80i32; },
+        (IntOverflow)       { exit 81i32; },
+        (DivByZero)         { exit 82i32; },
+        (DivOverflow)       { exit 83i32; },
+        (OutOfBounds)       { exit 84i32; },
+        (CastRange)         { exit 85i32; },
+        (Unreachable)       { exit 86i32; },
+        (RequiresViolated)  { exit 32i32; },
+        (EnsuresViolated)   { exit 33i32; },
+        (InvariantViolated) { exit 34i32; },
+        (DecreasesViolated) { exit 35i32; },
+        (HeapOom)           { exit 87i32; },
+        (HeapBadRequest)    { exit 88i32; },
+        (WildLeak)          { exit 89i32; },
+        (StackExhausted)    { exit 90i32; },
+        (MachineFault)      { exit 91i32; },
+        (ShiftRange)        { exit 93i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

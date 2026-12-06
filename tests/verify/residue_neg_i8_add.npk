@@ -1,0 +1,47 @@
+// expect-error: NITPICK-VERIFY-001
+// expect-obligation: exhaustive checker 1
+// expect-obligation: failsafe-post discharged 19
+// expect-obligation: overflow discharged 1
+// expect-obligation: prove open 1
+//
+// A FALSE `prove` OVER A SIGNED WRAP IS NOT DISCHARGED (DEF-774, landing 177d2l; Claude Duet's cell
+// `neg_i8_add`, rulings l.29375). The encoder brings a signed result into its word through its
+// unsigned residue (`(mod t 2^N)` after a wrap, `bv2nat` after a crossing) and re-signs it; it
+// captured that residue at the SIGNED type's range, so the re-sign's negative branch was never
+// taken and every row resting on the result read it as never negative. The residue is captured at
+// `0 <= _ < 2^N` now (`term_capture_residue`). Before the fix z3 discharged this claim on the false
+// fact; now it is `open`, and the verified build refuses (NITPICK-VERIFY-001).
+mod:residue_neg_i8_add;
+error:E9;
+func:f = int32(int8:b) never fails {
+    int8:c = b +% 1i8;
+    if (b == (0i8 - 5i8)) { prove(c > 0i8); }
+    pass 0i32;
+};
+func:main = int32(cstring[]:argv) {
+    int32:r = raw f(((argv.len - 1i64) =>! int8));
+    exit r;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 80i32; },
+        (IntOverflow)       { exit 81i32; },
+        (DivByZero)         { exit 82i32; },
+        (DivOverflow)       { exit 83i32; },
+        (OutOfBounds)       { exit 84i32; },
+        (CastRange)         { exit 85i32; },
+        (Unreachable)       { exit 86i32; },
+        (RequiresViolated)  { exit 32i32; },
+        (EnsuresViolated)   { exit 33i32; },
+        (InvariantViolated) { exit 34i32; },
+        (DecreasesViolated) { exit 35i32; },
+        (HeapOom)           { exit 87i32; },
+        (HeapBadRequest)    { exit 88i32; },
+        (WildLeak)          { exit 89i32; },
+        (StackExhausted)    { exit 90i32; },
+        (MachineFault)      { exit 91i32; },
+        (ShiftRange)        { exit 93i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
