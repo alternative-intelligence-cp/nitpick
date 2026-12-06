@@ -1,0 +1,28 @@
+// expect-exit: 61
+// DEF-890: the cell `op_wl_m` (dfa2ada4d34690d1), copied whole with `mod:` renamed. 
+mod:def890_op_wl_m;
+error:E9;
+// a2n1 cell: [aim 1d] crossed twin of op_wl1
+struct:HO = { string->?:p; int64:k; };
+
+func:main = int32(cstring[]:_~argv) { string:o = string_concat("AB", "CD"); wild int8->:b = calloc(4i64, 8i64); discard(mcpy(b, (@o) =>! wild int8->, 24i64)); wild string->:ps = b =>! wild string->; { wild int8->:b2 = calloc(8i64, 8i64); wild int8->->:pp_b2 = b2 =>! wild int8->->; wild int64->:pc_b2 = b2 =>! wild int64->; pc_b2[0i64] = 1i64; pp_b2[1i64] = b; wild HO->:ph = b2 =>! wild HO->; wild HO:t = <-ph; (<-((t.p ??! E9) =>! wild string->)) = string_concat("x", "y"); } fixed uint8[]:by = string_bytes(o); int64:v = by[0i64] => int64; if (v == 65i64) { exit 61i32; } exit 62i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

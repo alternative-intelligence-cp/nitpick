@@ -3500,6 +3500,19 @@ func:wip_refuse = NIL(ExprTyper->:e, move string:m, Span:at) never fails {
 // What is still listed at the function's end is a temporary its statement drops: TYPE-097 at the producer (`wtemp_flush`).
 // `pick (move(<-pw)) { .. }` moved a struct out of a block's bytes and dropped it with its lock (`p1r02_pat_e`, 97).
 
+// THE KEEP OF A STORE WHOSE TARGET'S OWN DECLARATION ISN'T `wild` (DEF-891; rulings l.51307 item 3). Q10's first sink, "a store into manual storage", was heard only in a
+// `wild` context, D-120's word for the target itself, so `wb.s = move(<-wa);` into a plain field of a block, and `(<-(c ? w1 : w2)) = move(<-wa);`, were asked though
+// nothing drops what enters there (`mf_w`, `tern_w`), while `<-wq = move(<-wa);` over the same bytes was kept. The store's walk says manual on EVERY road, and that is the
+// sink's word at any target. Only the keep: a slot that drops nothing is asked as it was, a pointer by D-361's plain rule and `NULL` by D-355's context, which this
+// never reads or writes; an atomic cell is asked in any context. TRUE WHEN IT KEPT.
+pub func:wild_store_keeps = bool(ExprTyper->:e, ExprId:v, int32:slot) never fails {
+    if ((slot <= 0i32) || ((raw type_kind(e.types, slot)) == (raw TY_POINTER())) || (raw slot_is_atomic_cell(e.types, slot, 16i32))) { pass false; }
+    TypeResolver:kr = raw etyper_resolver(e);
+    if (!(raw type_may_drop(@kr, slot, e.scope, 64i32))) { pass false; }
+    drop wtemp_seen(e, v, 300i32);
+    pass true;
+};
+
 // IS THIS VALUE OF `wild` PROVENANCE? The walk itself answers, run as a probe: `expr_wild_provenance` reads no dereference and no
 // holder (`move(<-po)`, `move(ws.s)`), and a second reading of provenance would be a second rule.
 func:wip_found = bool(ExprTyper->:e, ExprId:v, int32:d) never fails {
@@ -3593,6 +3606,88 @@ pub func:refuse_wild_place_address = NIL(ExprTyper->:e, ExprId:place, Span:at) n
     if ((raw slot_asks_wild_whole(@wr, pt, e.scope)) == (raw SLOT_WILD_NO())) { pass NIL; }
     drop wip_refuse(e, "the address of a place that holds a value of wild provenance enters a plain pointer slot, a `Self->` receiver among them, only through the explicit crossing `(@p) =>! T->` (D-361): a plain `T->` says a live `T` is there, and what this place holds came out of manual storage with no cast on the page, so that is the author's assertion to make", at);
     pass NIL;
+};
+
+// THE UNSAID REFERENCE A STORE FOLLOWS, OR NONE (DEF-890's strict answer; rulings l.51362 items 2 and 3). Road by road, as the store's walk splits them: a ternary's arms, a
+// `??`'s and a `?|`'s sides, and what a checked cast (R7), a `move`, `raw`, `relay`, an unwrap or `await` holds. At a road's end the reference is SAID where the page calls
+// it manual (the store's walk in its gate's mode: a `wild` binding or field, `=>! wild T->`), and where nothing reads it out of manual storage at all, a live value's
+// pointer. It is UNSAID where the store's walk in its emitter's mode would withhold the drop, or the typer's read rule finds the value `wild` (the walk itself, run as a
+// probe), and the page doesn't call it manual. `list` says the reference reaches a `List`'s HEADER, whose element lies behind the header's `items` word: no declaration
+// speaks for that word, so only a crossing written at the store does, `=>! wild List<T>->` or `=>! List<T>->`. A pointer read out of a `List`'s element is the `List`'s
+// to say, its header asked as a place. Past the fuel, the reference itself: the closed direction.
+func:store_base_unsaid = ExprId(ExprTyper->:e, ExprId:b, bool:list, int32:d) decreases d never fails {
+    if (d <= 0i32) { pass b; }
+    ExprNode:n = raw ast_expr(e.ast, b);
+    ExprKind:k = n.kind;
+    if ((k == ExprKind.ExprTernaryExpr) || (k == ExprKind.ExprNullCoalesceExpr) || (k == ExprKind.ExprSafeUnwrapExpr)) {
+        ExprId:other = raw expr_lhs(n);
+        if (k == ExprKind.ExprTernaryExpr) { other = raw expr_third(n); }
+        ExprId:u = raw store_base_unsaid(e, raw expr_rhs(n), list, d - 1i32);
+        if (raw expr_is_none(u)) { u = raw store_base_unsaid(e, other, list, d - 1i32); }
+        pass u;
+    }
+    if ((k == ExprKind.ExprCastExpr) || (k == ExprKind.ExprMoveExpr) || (k == ExprKind.ExprRawUnwrapExpr) || (k == ExprKind.ExprRelayExpr) || (k == ExprKind.ExprEmphaticUnwrapExpr)
+        || (k == ExprKind.ExprEmphaticCoalesceExpr) || (k == ExprKind.ExprAwaitExpr)) { pass (raw store_base_unsaid(e, raw expr_operand(n), list, d - 1i32)); }
+    if ((k == ExprKind.ExprIndexExpr) && ((raw type_kind(e.types, raw exprtypes_get(e.expr_types, raw expr_lhs(n)))) == (raw TY_STRUCT()))) { pass (raw store_place_unsaid(e, raw expr_lhs(n), true, d - 1i32)); }
+    if (list) {
+        if (k == ExprKind.ExprUncheckedCastExpr) { pass (raw expr_none()); }
+    } else {
+        if (raw store_value_manual(e.ast, e.tab, e.interns, e.expr_types, e.types, b, raw STORE_WALK_FUEL(), true)) { pass (raw expr_none()); }
+    }
+    // [p2] THE EMITTER'S "manual" COUNTS WHERE THE WALK READS THE REFERENCE OUT OF SOMETHING, AND AT A `List`: there the holder is asked since DEF-890's fix, and a drop that ran before is
+    // withheld. A form the walk doesn't read (a `pick`'s value, its closed end) withheld the drop before too (`store_manual_storage.npk`'s `fd_pick_value_stays_open`): nothing moved, nothing asked.
+    bool:reads = list || (k == ExprKind.ExprDerefExpr) || (k == ExprKind.ExprIndexExpr) || (k == ExprKind.ExprMemberAccessExpr) || (k == ExprKind.ExprSafeNavExpr) || (k == ExprKind.ExprAddressOfExpr) || (k == ExprKind.ExprBorrowExpr);
+    if ((reads && (raw store_value_manual(e.ast, e.tab, e.interns, e.expr_types, e.types, b, raw STORE_WALK_FUEL(), false))) || (raw wip_found(e, b, 300i32))) { pass b; }
+    pass (raw expr_none());
+};
+
+// The same question of a PLACE, by the steps `store_place_manual` takes: inline steps are stepped over, and the first reference step hands its pointer to the roads above.
+// An index over a `List` asks the place that holds the header, as a `List`'s. A form this doesn't read is the store's walk's to answer whole: manual there, with no word
+// read here, is unsaid.
+func:store_place_unsaid = ExprId(ExprTyper->:e, ExprId:id, bool:list, int32:d) decreases d never fails {
+    if (d <= 0i32) { pass id; }
+    ExprNode:n = raw ast_expr(e.ast, id);
+    if (n.kind == ExprKind.ExprDerefExpr) { pass (raw store_base_unsaid(e, raw expr_operand(n), list, d - 1i32)); }
+    if ((n.kind == ExprKind.ExprMemberAccessExpr) || (n.kind == ExprKind.ExprSafeNavExpr)) {
+        int32:bt = raw exprtypes_get(e.expr_types, raw expr_operand(n));
+        if (bt == 0i32) { pass (raw expr_none()); }   // refused where it was typed (D-240)
+        if ((raw type_kind(e.types, bt)) == (raw TY_OPTIONAL())) { bt = raw type_elem(e.types, bt); }
+        if ((raw type_kind(e.types, bt)) == (raw TY_POINTER())) { pass (raw store_base_unsaid(e, raw expr_operand(n), list, d - 1i32)); }
+        pass (raw store_place_unsaid(e, raw expr_operand(n), list, d - 1i32));
+    }
+    if (n.kind == ExprKind.ExprIndexExpr) {
+        int32:ibk = raw type_kind(e.types, raw exprtypes_get(e.expr_types, raw expr_lhs(n)));
+        if ((ibk == (raw TY_POINTER())) || (ibk == (raw TY_SLICE())) || (ibk == (raw TY_BUFFER()))) { pass (raw store_base_unsaid(e, raw expr_lhs(n), list, d - 1i32)); }
+        if ((ibk == (raw TY_ARRAY())) || (ibk == (raw TY_SIMD())) || (ibk == (raw TY_STRUCT()))) { pass (raw store_place_unsaid(e, raw expr_lhs(n), list || (ibk == (raw TY_STRUCT())), d - 1i32)); }
+    }
+    if (raw store_place_manual(e.ast, e.tab, e.interns, e.expr_types, e.types, id, raw STORE_WALK_FUEL(), false)) { pass id; }
+    pass (raw expr_none());
+};
+
+// A STORE THAT COULD DROP THE OLD VALUE, THROUGH A REFERENCE READ OUT OF MANUAL STORAGE WITH NO CROSSING, IS REFUSED (DEF-890's strict answer; rulings l.51172 item 3,
+// l.51362 items 2 and 3). `(<-(ph.p)) = v`, `ph` a `wild HP->` over a block and `p` its plain `string->` field: the field's declaration says a live `string` is behind
+// it, the read rule says the pointer came out of a block's bytes, and no slot stood between the two. The store's walk reads that as UNKNOWN STORAGE and the emitter drops
+// nothing, so a store that dropped a live owner before would leak it in silence (`store_manual_storage.npk`'s descriptors; a `Guard` is a lock never released). Here
+// the author is asked which it is, where the reference is read: `=>! wild T->` says manual storage, and the store drops nothing; `=>! T->` says a live value, and the
+// store drops it. Refused only where a drop is at stake: a target the emitter drops at (a member, a dereference, an element of an array or a `List`; a pointer's or a
+// slice's element is never dropped, DEF-422), of a type that may drop, not under a `nodrop` root. The walk is asked first: nearly every store ends there, before any
+// layout is read (DEF-420's lesson). TRUE WHEN IT REFUSED: the store's value isn't asked then, one mistake one report (D-240).
+pub func:refuse_wild_store_base = bool(ExprTyper->:e, ExprId:target, ExprId:value, int32:want) never fails {
+    if (want <= 0i32) { pass false; }
+    ExprNode:tn = raw ast_expr(e.ast, target);
+    if ((tn.kind != ExprKind.ExprMemberAccessExpr) && (tn.kind != ExprKind.ExprIndexExpr) && (tn.kind != ExprKind.ExprDerefExpr)) { pass false; }
+    if (tn.kind == ExprKind.ExprIndexExpr) {
+        int32:tbk = raw type_kind(e.types, raw exprtypes_get(e.expr_types, raw expr_lhs(tn)));
+        if ((tbk != (raw TY_ARRAY())) && (tbk != (raw TY_STRUCT()))) { pass false; }
+    }
+    ExprId:u = raw store_place_unsaid(e, target, false, raw STORE_WALK_FUEL());
+    if (raw expr_is_none(u)) { pass false; }
+    TypeResolver:sr = raw etyper_resolver(e);
+    if (!(raw type_may_drop(@sr, want, e.scope, 64i32))) { pass false; }
+    if (raw store_under_nodrop(e.ast, e.tab, e.expr_types, e.types, target, raw STORE_WALK_FUEL())) { pass false; }
+    discard(raw te_error(e, raw TYPE_WILD_INTO_PLAIN(), "a store through a reference read out of manual storage with no crossing would drop the old value there, or leave a live one undropped (D-361, DEF-890): a plain `T->` read out of a block's bytes, or a `List` whose header lies in one, says a live value is behind it, and nothing on the page says so. Say which it is where the reference is read: `=>! wild T->` for manual storage, and the store drops nothing; `=>! T->` for a live value, the author's assertion, and the store drops it. At a `List`'s element cross the pointer to the `List`, `(<-((@w.l) =>! List<T>->))[i] = v`", (raw ast_expr(e.ast, u)).span));
+    drop wtemp_seen(e, value, 300i32);   // [p2] the value is this statement's, refused here: not also "left for its statement to drop"
+    pass true;
 };
 
 // A plain `T[]` says live values are there, as a plain `T->` says one is. `=>! fixed T[]` is PARSE-013 (D-348), so a `fixed` slot takes the crossed `T[]`.

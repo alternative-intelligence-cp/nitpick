@@ -1,0 +1,28 @@
+// expect-exit: 61
+// DEF-890: L890a's twin `m124_ow_lpl_xw` (7e134224a53b393b) of management_124's cell `m124_ow_lpl`, copied whole with `mod:` renamed. Plant k2's test: W's index arm in the emitter's mode reads a pointer out of a `List` the page crossed `wild` as unknown storage, so nothing drops; main dropped it and freed what `o` owns (62 62 97).
+mod:def890_ow_lpl_xw;
+error:E9;
+// L890a, the twin of management_124's cell `m124_ow_lpl` (5e03c80fb20cc09e) for plant k2: the `List` crossed `wild` at the store, as `pl_m1` crosses its own, the store through the element pointer: (<-((<-((@ph.l) =>! wild List<string->>->))[0i64])) = v. The pointer is read out of a `List` the page calls manual, so the string behind it is unknown storage and nothing drops; a drop frees what `o` owns.
+struct:HL = { List<string->>:l; int64:k; };
+
+func:main = int32(cstring[]:_~argv) { string:o = string_concat("AB", "CD"); wild int8->:b = calloc(4i64, 8i64); discard(mcpy(b, (@o) =>! wild int8->, 24i64)); wild string->:ps = b =>! wild string->; { wild int8->:b4 = calloc(4i64, 8i64); wild int8->->:p4 = b4 =>! wild int8->->; <-p4 = b; wild int8->:b3 = calloc(8i64, 8i64); wild int8->->:p3 = b3 =>! wild int8->->; <-p3 = b4; wild int64->:pc = b3 =>! wild int64->; pc[1i64] = 1i64; pc[2i64] = 1i64; wild HL->:ph = b3 =>! wild HL->; (<-((<-((@ph.l) =>! wild List<string->>->))[0i64])) = string_concat("x", "y"); } fixed uint8[]:by = string_bytes(o); int64:v = by[0i64] => int64; if (v == 65i64) { exit 61i32; } exit 62i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

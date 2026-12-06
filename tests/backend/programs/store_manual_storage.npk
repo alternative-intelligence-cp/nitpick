@@ -69,7 +69,7 @@ func:m_ptr_to_ptr = int64() never fails {
     wild SS->:w = raw blk();
     wild SS->->:pp = alloc(8i64) =>! wild SS->->;
     <-pp = w;
-    (<-pp).s = raw mks();
+    (<-((<-pp) =>! wild SS->)).s = raw mks();   // 177d2n (DEF-890): a pointer read out of a block is crossed where it's read; this one names a block, `=>! wild SS->`, and the store drops nothing
     dalloc(w);
     dalloc(pp);
     pass 5i64;
@@ -124,13 +124,13 @@ func:fd_assert_elem_closes = bool() never fails {
 func:fd_wild_assert_of_plain_stays_open = bool() never fails { int64:d = raw dup_fd(); FH:t = FH{ h: raw owned(d) }; FH->:p = @t; (<-(p =>! wild FH->)).h = raw none(); pass raw left_open(d); };
 // A whole store through `wild` drops nothing either.
 func:fd_whole_stays_open = bool() never fails { int64:d = raw dup_fd(); wild FH->:w = raw block_holding(d); <-w = FH{ h: raw none() }; bool:b = raw left_open(d); dalloc(w); pass b; };
-// A plain pointer field in a `wild` block isn't manual: its declaration decides (`m1`).
+// A plain pointer field in a `wild` block is a pointer read out of the block's bytes, and uncrossed its store is refused (TYPE-097, DEF-890, 177d2n). The author's `=>! FH->` says a live value is behind it, and the store drops it (`m1`).
 func:fd_plain_ptr_in_block_closes = bool() never fails {
     int64:d = raw dup_fd();
     wild FH->:t = raw block_holding(d);
     wild PF->:w = alloc(16i64) =>! wild PF->;
     <-w = PF{ p: t =>! FH-> };
-    w.p.h = raw none();
+    (<-((w.p) =>! FH->)).h = raw none();
     bool:b = raw closed(d);
     dalloc(w);
     dalloc(t);
@@ -140,7 +140,7 @@ func:fd_plain_ptr_in_block_closes = bool() never fails {
 func:fd_byvalue_wild_closes = bool() never fails { int64:d = raw dup_fd(); wild FH:ws = FH{ h: raw owned(d) }; ws.h = raw none(); pass raw closed(d); };
 // A checked cast with a `wild` target over a plain pointer surrenders no tracking (R7, `m16`, `xg4`).
 func:fd_checked_wild_target_closes = bool() never fails { int64:d = raw dup_fd(); OwnedFd:o = raw owned(d); OwnedFd->:p = @o; <-(p => wild OwnedFd->) = raw none(); pass raw closed(d); };
-// A `List`'s element is the `List`'s, whatever holds the `List` (R5): `m17`, `xi1`, and `m19`.
+// A `List`'s element is the `List`'s, whatever holds the `List` (R5): `m17`, `xi1`, and `m19`. A `List` whose header lies in a block is crossed where it's stored into, as where it's pushed to (DEF-890, 177d2n): `=>! List<T>->` says a live `List`, and the store drops; uncrossed it's refused (TYPE-097).
 func:fd_byvalue_wild_list_closes = bool() never fails {
     int64:d = raw dup_fd();
     List<OwnedFd>:l = raw list_init::<OwnedFd>(1i64);
@@ -154,7 +154,7 @@ func:fd_list_in_block_closes = bool() never fails {
     wild LF->:w = alloc(64i64) =>! wild LF->;
     <-w = LF{ l: raw list_init::<OwnedFd>(1i64) };
     drop list_push((@w.l) =>! List<OwnedFd>->, raw owned(d));
-    w.l[0i64] = raw none();
+    (<-((@w.l) =>! List<OwnedFd>->))[0i64] = raw none();
     bool:b = raw closed(d);
     dalloc(w);
     pass b;

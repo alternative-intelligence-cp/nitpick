@@ -258,7 +258,14 @@ pub func:store_place_manual = bool(Ast->:ast, SymbolTable->:tab, InternTable->:i
         if ((ibk == (raw TY_POINTER())) || (ibk == (raw TY_SLICE())) || (ibk == (raw TY_BUFFER()))) { pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32, every_road)); }
         // A lane is inline in its `simd`, as an element is in its array (D-194).
         if ((ibk == (raw TY_ARRAY())) || (ibk == (raw TY_SIMD()))) { pass (raw store_place_manual(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32, every_road)); }
-        if (ibk == (raw TY_STRUCT())) { pass false; }
+        // A `List`'S ELEMENT IS REACHED THROUGH ITS HEADER'S `items` WORD (DEF-890, DEF-894; rulings l.51172 items 1 and 3). The element is the `List`'s (R5), so a `List` this
+        // frame holds by value still ends the walk not manual, a `wild List` binding among them. A header that lies in manual storage is read out of a block's bytes, and
+        // `(<-pl)[0i64] = v` freed what the block's `items` word named (`pl_st`, 62 62 97): what `items` names is UNKNOWN STORAGE. Manual on some road, so the emitter drops
+        // nothing; not manual on every road, so the gate asks the value, as it did. The typer refuses the store where no crossing says which (`refuse_wild_store_base`).
+        if (ibk == (raw TY_STRUCT())) {
+            if (every_road) { pass false; }
+            pass (raw store_place_manual(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32, false));
+        }
         pass (!every_road);
     }
     if (k == ExprKind.ExprTernaryExpr) {
@@ -307,12 +314,35 @@ pub func:store_value_manual = bool(Ast->:ast, SymbolTable->:tab, InternTable->:i
     if (k == ExprKind.ExprDerefExpr) {
         ExprNode:dn = raw ast_expr(ast, raw expr_operand(n));
         if ((dn.kind == ExprKind.ExprAddressOfExpr) || (dn.kind == ExprKind.ExprBorrowExpr)) { pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_operand(dn), d - 1i32, every_road)); }
+        // A POINTER READ OUT OF A CELL IS WHAT THE CELL HOLDS, NOT WHERE THE CELL IS KEPT (DEF-894, rulings l.51172 item 3). `<-ppp` over a `wild T->->` is a plain `T->` read
+        // uncrossed out of raw memory: UNKNOWN STORAGE. This arm answered by `ppp` itself in both modes, so the gate kept `(<-(<-ppp)).ws = move(<-ps);` unasked, and the
+        // live owner the slot named dropped the value (`dd3_ws`, 62 62 97). For the emitter the answer stands, manual on some road and so no drop; for the gate it is not
+        // manual on every road, and only `=>! wild T->` over the read says otherwise (`m124_dd_ww`).
+        if (every_road) { pass false; }
         pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32, every_road));
     }
     if (k == ExprKind.ExprIdentifierExpr) { pass (raw place_wild(ast, tab, interns, etypes, types, id)); }
     if (k == ExprKind.ExprIndexExpr) {
         if ((raw ast_expr(ast, raw expr_rhs(n))).kind == ExprKind.ExprRangeExpr) { pass (raw store_place_manual(ast, tab, interns, etypes, types, id, d - 1i32, every_road)); }
-        pass (raw place_wild(ast, tab, interns, etypes, types, id));
+        // AN ELEMENT READ AS A POINTER (DEF-890, DEF-894; DESIGN_B5 2c, "a part is what its holder is"; rulings l.51172 item 3). `place_wild` reads an element by its array's,
+        // slice's or pointer's own word. THE GATE'S MODE: only an element that is a SLOT of a declared `wild` array is manual by the page's words, and its array says so;
+        // an element reached through a pointer, a slice, a `List` or anything else is a plain pointer read uncrossed out of whatever that names (`(<-(ppp[0i64])) = move(<-ps);`
+        // was kept unasked, `dd3_s3`). THE EMITTER'S MODE: `place_wild`'s answer, and then the holder's, so a plain pointer read out of a block drops nothing behind it
+        // (`pa_st`, `fa_st`, 62 62 97 before). A `List`'s element is the `List`'s, so its header's PLACE is asked, as the store's own `List` arm asks it: a `wild List`
+        // this frame holds keeps its drop. `x.ptr[i]` is the header's own checked read, what `x[i]` does, so the header is asked. The holder is asked here and never in
+        // `place_wild`, whose other readers must not hear it (R7's lesson).
+        int32:xbk = raw type_kind(types, raw exprtypes_get(etypes, raw expr_lhs(n)));
+        if (every_road) {
+            if ((xbk != (raw TY_ARRAY())) && (xbk != (raw TY_SIMD()))) { pass false; }
+            pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32, true));
+        }
+        if (raw place_wild(ast, tab, interns, etypes, types, id)) { pass true; }
+        if (xbk == (raw TY_STRUCT())) { pass (raw store_place_manual(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32, false)); }
+        // `x.ptr[i]` HAS NO TEST, AND THE LINE IS KEPT (rulings l.51437 item 8). A write through `x.ptr[i]` is TYPE-106 today (DEF-425: a header's `.ptr` is read, never
+        // written, through an index), so no program reaches this line. It stays for the day DEF-425 lifts that: without it the gate would answer "manual" for a live
+        // header's element, DEF-894's own hole. When that write becomes legal, a cell through `x.ptr[i]` joins row 1's tests first.
+        if (raw header_ptr_read(ast, interns, etypes, types, raw expr_lhs(n))) { pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_operand(raw ast_expr(ast, raw expr_lhs(n))), d - 1i32, false)); }
+        pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32, false));
     }
     if ((k == ExprKind.ExprMemberAccessExpr) || (k == ExprKind.ExprSafeNavExpr)) {
         if (raw header_ptr_read(ast, interns, etypes, types, id)) { pass (!every_road); }
@@ -320,7 +350,12 @@ pub func:store_value_manual = bool(Ast->:ast, SymbolTable->:tab, InternTable->:i
         int32:vb = raw exprtypes_get(etypes, raw expr_operand(n));
         if (vb == 0i32) { pass (!every_road); }
         if ((raw type_kind(types, vb)) == (raw TY_RESULT())) { pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32, every_road)); }
-        pass (raw place_wild(ast, tab, interns, etypes, types, id));
+        // A FIELD READ AS A POINTER: a `wild` field is manual by its own declaration, in both modes. A plain field of a holder in manual storage is a plain pointer read uncrossed
+        // out of raw memory, UNKNOWN STORAGE (DEF-890): the store through it dropped what the block's bytes named (`pf_st`, 62 62 97), while the typer's value walk read the
+        // same value as of `wild` provenance (`pf_st_r`, TYPE-097). Manual on some road, so the emitter asks the holder; not manual on every road, so the gate's answer stays.
+        if (raw place_wild(ast, tab, interns, etypes, types, id)) { pass true; }
+        if (every_road) { pass false; }
+        pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32, false));
     }
     if ((k == ExprKind.ExprCallExpr) || (k == ExprKind.ExprMethodCallExpr)) { pass (raw expr_wild_provenance(ast, tab, interns, etypes, types, id, d)); }
     if (k == ExprKind.ExprBuiltinExpr) {

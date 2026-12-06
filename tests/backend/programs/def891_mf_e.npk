@@ -1,0 +1,29 @@
+// expect-exit: 61
+// DEF-891: the cell `mf_e` (96f2d14444da9d8c), copied whole with `mod:` renamed. 
+mod:def891_mf_e;
+error:E9;
+// a2n1 cell: [aim 5] (<-wr)[1i64] = move(<-wa): an element of an array in a block
+struct:HS = { string:s; int64:k; };
+struct:HN = { HS:h; string[2]:a; };
+
+func:main = int32(cstring[]:_~argv) { wild int8->:b1 = calloc(8i64, 8i64); wild int8->:b2 = calloc(8i64, 8i64); wild string->:wa = b1 =>! wild string->; wild HS->:wb = b2 =>! wild HS->; wild HN->:wn = b2 =>! wild HN->; wild string[2]->:wr = b2 =>! wild string[2]->; <-wa = string_concat("AB", "CD"); (<-wr)[1i64] = move(<-wa); if ((<-wr)[1i64].len != 4i64) { exit 60i32; } string:t = (move((<-wr)[1i64])) =>! string; exit 61i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -60,10 +60,10 @@ func:n_through_assert_ptr_add = int64() never fails { wild SS->:w = alloc(64i64)
 func:n_list_element_receiver = int64() never fails { wild LE->:w = alloc(64i64) =>! wild LE->; <-w = LE{ l: raw list_init::<SS>(1i64) }; LE->:p = w =>! LE->; drop list_push(@p.l, SS{ s: raw mks() }); int64:n = raw (<-(w =>! LE->)).l[0i64].rs(); dalloc(w); pass n; };
 func:n_slice_element = int64() never fails { int64[2]:a = [7i64, 7i64]; int64[]:v = a[0i64...2i64]; int64->:p = @v[0i64]; pass <-p; };
 
-// A frame's `simd` lane is inline in the frame (D-194), and a plain `buffer`'s bytes are the buffer's own, the buffer in a block or not (D-341). Neither is inside manual storage.
+// A frame's `simd` lane is inline in the frame (D-194), and a plain `buffer`'s bytes are the buffer's own (D-341). A `buffer` in a block is a header read out of the block's bytes, so the address of its byte is crossed (DEF-893, 177d2n): uncrossed it's TYPE-097.
 struct:BB = { buffer:b; };
 func:n_simd_lane_frame = int64() never fails { simd<int32, 4>:v = simd(1i32, 2i32, 3i32, 7i32); int32->:p = @v[3i64]; pass ((<-p) => int64); };
-func:n_buffer_in_block = int64() never fails { wild BB->:w = alloc(64i64) =>! wild BB->; <-w = BB{ b: buffer_new(16i64) }; int64:n = 0i64; { uint8->:p = $$m w.b[7i64]; <-p = 5u8; n = ((<-p) =>! int64) + 2i64; } BB:o = move(<-w) =>! BB; dalloc(w); pass n; };
+func:n_buffer_in_block = int64() never fails { wild BB->:w = alloc(64i64) =>! wild BB->; <-w = BB{ b: buffer_new(16i64) }; int64:n = 0i64; { uint8->:p = ($$m w.b[7i64]) =>! uint8->; <-p = 5u8; n = ((<-p) =>! int64) + 2i64; } BB:o = move(<-w) =>! BB; dalloc(w); pass n; };
 func:n_buffer_local = int64() never fails { buffer:b = buffer_new(16i64); uint8->:p = $$m b[7i64]; <-p = 5u8; pass ((<-p) =>! int64) + 2i64; };
 
 // A KIND THAT READS THROUGH ITS PLACE, each by its crossing over a written block (F4 of 177d2's reopen). An `atomic`'s cell is the place itself, so it takes the block's bytes as bytes and needs no crossing; a lock of this frame is no manual storage.
