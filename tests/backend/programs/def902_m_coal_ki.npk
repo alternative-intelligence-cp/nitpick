@@ -1,0 +1,40 @@
+// expect-exit: 71
+// DEF-902 (piece F2; plants MEND, c9, plS, and plQ, F2's qualifier answer withheld: the old value not dropped, 72): the cell `m_coal_ki` (03812141ba26919f), a2r1's r5, a part of a module's `fixed` struct as a `??` default, copied whole with `mod:` renamed.
+mod:def902_m_coal_ki;
+error:E9;
+// a2r1 cell: [aim 1] ?? with a part of a module's fixed struct as default: pick (ox ?? inner.K.i)
+func:dup_fd = int64() never fails { pass sys(32i64, 1i64) ?| -1i64; };
+func:is_open = bool(int64:d) never fails { int64:r = sys(72i64, d, 1i64) ?| -1i64; pass r >= 0i64; };
+func:owned = OwnedFd(int64:d) never fails { pass own_fd((d =>! int32) =>! fd); };
+func:none = OwnedFd() never fails { pass own_fd((-1i32) =>! fd); };
+use inner.{PFo, POo, KB};
+mod:inner = {
+    pub struct:PFo = { OwnedFd->?:p; int64:k; };
+    pub struct:POo = { PFo:i; int64:k; };
+    pub fixed POo:K = POo{ i: PFo{ p: NIL, k: 0i64 }, k: 0i64 };
+    pub fixed PFo:KF = PFo{ p: NIL, k: 0i64 };
+    pub fixed POo:KB = POo{ i: PFo{ p: NIL, k: 0i64 }, k: 0i64 };
+};
+func:go = NIL(OwnedFd->:tp, bool:c) { PFo:x = PFo{ p: tp, k: 1i64 }; PFo?:ox = PFo{ p: tp, k: 1i64 }; pick (ox ?? inner.K.i) { (PFo { p, k }) { <-(p ??! E9) = raw none(); } } pass NIL; };
+
+func:main = int32(cstring[]:_~argv) { int64:d = raw dup_fd(); if (d < 0i64) { exit 39i32; } OwnedFd:t = raw owned(d); go(@t, d > 0i64) ?| NIL;  if (raw is_open(d)) { exit 72i32; } exit 71i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

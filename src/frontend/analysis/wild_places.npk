@@ -383,15 +383,18 @@ pub func:store_value_manual = bool(Ast->:ast, SymbolTable->:tab, InternTable->:i
     pass (!every_road);
 };
 
-// A `pick` BINDING'S SELECTOR IS A VALUE, THE HOLDER OF WHAT ITS PATTERN BINDS (DEF-902; rulings l.52634, l.52679 item 2, l.52728). Piece D (DEF-898) handed it
-// to `store_value_manual`, which reads a POINTER, and a struct literal, a `pick` value, or a ternary or `??` with one such side fell to that walk's closed end,
-// "manual": a store through the binding dropped nothing (`d_lit`, `d_coal`: 72 where main drops, 71), and the pointee's address or a `Self->` call on it was
-// refused (`d_adr`, `d_me`). Here a selector is asked only where the walk reads it as storage: a dereference, a binding, a field or an element, a call or a builtin
-// by its declared `wild` return, `=>!` by its word; any side of a ternary, a `??` or a `?|` (the emitter's mode); what a checked cast, `move`, `raw`, `relay`, an
-// unwrap or `await` holds. Any other selector is a value built where it stands, a literal or a `pick`'s, whose parts entered through D-361's door at their own
-// slots: not manual, `place_wild`'s answer before piece D. So is a member read whose holder has no type, a qualifier's constant (`EF.Z`, a module's `fixed`
-// binding), which the member arm would answer by its closed end (`f2_ent_A`, `f2_enq_A`). The fuel's end answers manual, the walk's closed end. The emitter's
-// mode only: the gate's answer stays.
+// A `pick` BINDING'S SELECTOR IS A VALUE, THE HOLDER OF WHAT ITS PATTERN BINDS (DEF-902; rulings l.52634, l.52679 item 2, l.52728, l.52882, l.52920, l.52953).
+// Piece D (DEF-898) handed it to `store_value_manual`, which reads a POINTER, and a value with no arm there fell to that walk's closed end, "manual": a store
+// through the binding dropped nothing (`d_lit`, `d_coal`: 72 where main drops, 71), and the pointee's address or a `Self->` call on it was refused (`d_adr`,
+// `d_me`). c7 answered the selector's TOP kind here and handed a dereference, a member or an index back to that walk, whose closed ends then answered one step
+// down: a `pick` value under `<-` (`l_dpk`; `g_dpk`, a `Guard` never released), a qualifier's constant's part or element as a `??` default (`m_coal_ki`,
+// `m_coal_ka`). So this walk is `store_value_manual`'s emitter mode AT EVERY LEVEL, and `pick_selector_place` is `store_place_manual`'s: an arm that READS
+// storage asks as theirs do (a `wild` binding, field or element by its declaration, `=>!` by its word, a call or a builtin by its declared `wild` return, a
+// header's `.ptr`, a `List`'s header as a place), and each step between asks these walks again. What those walks leave to a closed end answers here by what it
+// is: a value built where it stands (`selector_value_built`) is not manual, its parts having entered through D-361's door at their own slots (`m_f_pkv`; the
+// crossing `l_dxpk`), `place_wild`'s answer before piece D; a qualifier's member (`inner.K`, `EF.Z`) is its declaration's (`qualifier_member_wild`), as
+// `place_wild` reads the bare name (`KB`). Any other kind the walks can't read, the fuel's end and none answer manual, the closed end. The emitter's mode only:
+// the gate's answer stays, and a reader that reaches no `pick` binding never comes here.
 func:pick_selector_manual = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, ExprTypes->:etypes, TypeTable->:types,
                                  ExprId:id, int32:d) decreases d never fails {
     if (d <= 0i32) { pass true; }
@@ -408,13 +411,91 @@ func:pick_selector_manual = bool(Ast->:ast, SymbolTable->:tab, InternTable->:int
         || (k == ExprKind.ExprEmphaticCoalesceExpr) || (k == ExprKind.ExprAwaitExpr) || (k == ExprKind.ExprCastExpr)) {
         pass (raw pick_selector_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32));
     }
-    if (((k == ExprKind.ExprMemberAccessExpr) || (k == ExprKind.ExprSafeNavExpr)) && ((raw exprtypes_get(etypes, raw expr_operand(n))) == 0i32)) { pass false; }
-    if ((k == ExprKind.ExprDerefExpr) || (k == ExprKind.ExprIdentifierExpr) || (k == ExprKind.ExprMemberAccessExpr) || (k == ExprKind.ExprSafeNavExpr)
-        || (k == ExprKind.ExprIndexExpr) || (k == ExprKind.ExprUncheckedCastExpr) || (k == ExprKind.ExprCallExpr) || (k == ExprKind.ExprMethodCallExpr)
+    if ((k == ExprKind.ExprAddressOfExpr) || (k == ExprKind.ExprBorrowExpr)) { pass (raw pick_selector_place(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32)); }
+    // `<-e` reads what `e` names, and `<-(@x)` is `x`, as `store_value_manual` reads them.
+    if (k == ExprKind.ExprDerefExpr) {
+        ExprId:po = raw expr_operand(n);
+        ExprNode:dn = raw ast_expr(ast, po);
+        if ((dn.kind == ExprKind.ExprAddressOfExpr) || (dn.kind == ExprKind.ExprBorrowExpr)) { po = raw expr_operand(dn); }
+        pass (raw pick_selector_manual(ast, tab, interns, etypes, types, po, d - 1i32));
+    }
+    if (k == ExprKind.ExprIndexExpr) {
+        if ((raw ast_expr(ast, raw expr_rhs(n))).kind == ExprKind.ExprRangeExpr) { pass (raw pick_selector_place(ast, tab, interns, etypes, types, id, d - 1i32)); }
+        if (raw place_wild(ast, tab, interns, etypes, types, id)) { pass true; }
+        ExprId:xa = raw expr_lhs(n);
+        if ((raw type_kind(types, raw exprtypes_get(etypes, xa))) == (raw TY_STRUCT())) { pass (raw pick_selector_place(ast, tab, interns, etypes, types, xa, d - 1i32)); }
+        if (raw header_ptr_read(ast, interns, etypes, types, xa)) { xa = raw expr_operand(raw ast_expr(ast, xa)); }
+        pass (raw pick_selector_manual(ast, tab, interns, etypes, types, xa, d - 1i32));
+    }
+    if ((k == ExprKind.ExprMemberAccessExpr) || (k == ExprKind.ExprSafeNavExpr)) {
+        if (raw header_ptr_read(ast, interns, etypes, types, id)) { pass true; }
+        int32:vb = raw exprtypes_get(etypes, raw expr_operand(n));
+        if (vb == 0i32) { pass (raw qualifier_member_wild(ast, etypes, id)); }
+        if (((raw type_kind(types, vb)) != (raw TY_RESULT())) && (raw place_wild(ast, tab, interns, etypes, types, id))) { pass true; }
+        pass (raw pick_selector_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32));
+    }
+    if ((k == ExprKind.ExprIdentifierExpr) || (k == ExprKind.ExprUncheckedCastExpr) || (k == ExprKind.ExprCallExpr) || (k == ExprKind.ExprMethodCallExpr)
         || (k == ExprKind.ExprBuiltinExpr)) {
         pass (raw store_value_manual(ast, tab, interns, etypes, types, id, d - 1i32, false));
     }
-    pass false;
+    pass (!(raw selector_value_built(k)));
+};
+
+// A SELECTOR'S PLACE, by `store_place_manual`'s emitter-mode steps, what they leave to a closed end answered as `pick_selector_manual` answers it: a `List`'s
+// header and a range's operand are asked here (`pick ((<-(pick (c) { (*) { give lq; } }))[0i64])`). A by-value temporary has no reference step.
+func:pick_selector_place = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, ExprTypes->:etypes, TypeTable->:types,
+                                ExprId:id, int32:d) decreases d never fails {
+    if (d <= 0i32) { pass true; }
+    if (raw expr_is_none(id)) { pass true; }
+    ExprNode:n = raw ast_expr(ast, id);
+    ExprKind:k = n.kind;
+    if (k == ExprKind.ExprIdentifierExpr) { pass false; }
+    if (k == ExprKind.ExprDerefExpr) { pass (raw pick_selector_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32)); }
+    if ((k == ExprKind.ExprMemberAccessExpr) || (k == ExprKind.ExprSafeNavExpr)) {
+        int32:bt = raw exprtypes_get(etypes, raw expr_operand(n));
+        if (bt == 0i32) { pass (raw qualifier_member_wild(ast, etypes, id)); }
+        if ((raw type_kind(types, bt)) == (raw TY_OPTIONAL())) { bt = raw type_elem(types, bt); }
+        if ((raw type_kind(types, bt)) == (raw TY_POINTER())) { pass (raw pick_selector_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32)); }
+        pass (raw pick_selector_place(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32));
+    }
+    if (k == ExprKind.ExprIndexExpr) {
+        int32:ibk = raw type_kind(types, raw exprtypes_get(etypes, raw expr_lhs(n)));
+        if ((ibk == (raw TY_POINTER())) || (ibk == (raw TY_SLICE())) || (ibk == (raw TY_BUFFER()))) { pass (raw pick_selector_manual(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32)); }
+        if ((ibk == (raw TY_ARRAY())) || (ibk == (raw TY_SIMD())) || (ibk == (raw TY_STRUCT()))) { pass (raw pick_selector_place(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32)); }
+        pass true;
+    }
+    if (k == ExprKind.ExprTernaryExpr) {
+        pass (raw pick_selector_place(ast, tab, interns, etypes, types, raw expr_rhs(n), d - 1i32)) || (raw pick_selector_place(ast, tab, interns, etypes, types, raw expr_third(n), d - 1i32));
+    }
+    if ((k == ExprKind.ExprNullCoalesceExpr) || (k == ExprKind.ExprSafeUnwrapExpr)) {
+        pass (raw pick_selector_place(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32)) || (raw pick_selector_place(ast, tab, interns, etypes, types, raw expr_rhs(n), d - 1i32));
+    }
+    if ((k == ExprKind.ExprMoveExpr) || (k == ExprKind.ExprRawUnwrapExpr) || (k == ExprKind.ExprRelayExpr) || (k == ExprKind.ExprEmphaticUnwrapExpr) || (k == ExprKind.ExprEmphaticCoalesceExpr)
+        || (k == ExprKind.ExprAwaitExpr) || (k == ExprKind.ExprCastExpr) || (k == ExprKind.ExprUncheckedCastExpr)) {
+        pass (raw pick_selector_place(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32));
+    }
+    if ((k == ExprKind.ExprCallExpr) || (k == ExprKind.ExprMethodCallExpr) || (k == ExprKind.ExprBuiltinExpr)) { pass false; }
+    pass (!(raw selector_value_built(k)));
+};
+
+// A VALUE BUILT WHERE IT STANDS, whose parts entered through D-361's door at their own slots: a literal (`NULL` among them), a `pick`'s value, a number, a range,
+// `is_err`, `comptime`. A selector's walks answer it not manual; a kind not named here is one they can't read, and answers manual (DEF-54: the safe reading).
+func:selector_value_built = bool(ExprKind:k) never fails {
+    pass (k == ExprKind.ExprIntLiteral) || (k == ExprKind.ExprFloatLiteral) || (k == ExprKind.ExprCharLiteral) || (k == ExprKind.ExprStringLiteral)
+        || (k == ExprKind.ExprRawStringLiteral) || (k == ExprKind.ExprBlockStringLiteral) || (k == ExprKind.ExprBoolLiteral) || (k == ExprKind.ExprSentinelLiteral)
+        || (k == ExprKind.ExprTemplateLiteral) || (k == ExprKind.ExprResultLiteralExpr) || (k == ExprKind.ExprStructLiteralExpr) || (k == ExprKind.ExprArrayLiteralExpr)
+        || (k == ExprKind.ExprVectorCtorExpr) || (k == ExprKind.ExprPickExpr) || (k == ExprKind.ExprBinaryExpr) || (k == ExprKind.ExprUnaryExpr)
+        || (k == ExprKind.ExprRangeExpr) || (k == ExprKind.ExprIsErrExpr) || (k == ExprKind.ExprComptimeExpr);
+};
+
+// A QUALIFIER'S MEMBER, a name before the dot with no type (a module's or an enum's), by its declaration: the typer records a module member's (`ns_decl`), and a
+// `wild` module binding is manual (D-355), as `place_wild` reads the bare name. An enum's variant or any other constant is a value no block holds.
+func:qualifier_member_wild = bool(Ast->:ast, ExprTypes->:etypes, ExprId:id) never fails {
+    int32:nsd = raw exprtypes_ns_decl(etypes, id);
+    if (nsd == 0i32) { pass false; }
+    DeclNode:md = raw ast_decl(ast, DeclId{ index: nsd });
+    if (md.kind != DeclKind.DeclGlobalDecl) { pass false; }
+    pass ((raw global_quals(md)) & ((raw QUAL_WILD()) | (raw QUAL_WILDX()))) != 0i32;
 };
 
 // A STORE UNDER A `nodrop` ROOT (DEF-874, DEF-850's b5b R4; rulings l.46731 items 2 and 3, l.47549 item 5). `nodrop` says a binding or a

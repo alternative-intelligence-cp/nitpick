@@ -1,0 +1,31 @@
+// expect-exit: 71
+// DEF-902 (piece F2; plants MEND, c9, and plS: the old Guard not dropped, so `a` stays held and the 300 ms acquire fails, 72; the deadline decides only that red reading, since a free mutex is acquired at once): the cell `g_dpk` (68e0afd004ce392a), a2r1's r4, the store releases the Guard it replaces, copied whole with `mod:` renamed.
+mod:def902_g_dpk;
+error:E9;
+// a2r1 cell: [aim 3] FOUND-1's form with a Guard: pick (<-(pick (c) { (*) { give q; } }))
+struct:GH = { Guard<int32>:g; };
+struct:PG = { GH->:p; int64:k; };
+func:sel = NIL(PG->:q, GH->:hp, bool:c, move Guard<int32>:t) never fails { pick (<-(pick (c) { (*) { give q; } })) { (PG { p, k }) { (<-p).g = move(t); } } pass NIL; };
+async func:run = int32() { Mutex<int32, 1i32>:a = mutex(7i32) ?! Unreachable; Mutex<int32, 2i32>:z = mutex(1i32) ?! Unreachable; { Guard<int32>:g0 = relay await a.acquire(raw duration_ms(500i64)); GH:h = GH{ g: move(g0) }; PG:x = PG{ p: @h, k: 1i64 }; Guard<int32>:t = relay await z.acquire(raw duration_ms(500i64)); drop sel(@x, @h, true, move(t)); } Result<Guard<int32>>:r2 = await a.acquire(raw duration_ms(300i64)); if (r2.is_error) { pass 72i32; } pass 71i32; };
+
+async func:main = int32(cstring[]:_~argv) { int32:r = await run() ?! E9; exit r; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
