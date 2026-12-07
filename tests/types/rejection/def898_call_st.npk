@@ -1,0 +1,33 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 13:309
+// DEF-898: the cell `call_st` (35428dbab58c46fe), copied whole with `mod:` renamed. 
+// Guards row 3's piece D (`store_value_manual`'s identifier arm asks a `pick` binding's selector in the emitter's mode; rulings l.52050 item 2): `q = @(<-p2)` under `pick (raw gt(ph))`. Plant pl_A (D taken out) runs it 62 62 97, as main and C do.
+mod:def898_call_st;
+error:E9;
+// a2p1 cell: [aim 0] B1: pick over raw gt(ph) with (*): q = @(<-p2)
+struct:HI = { int64->:p2; int64:k; };
+func:rd = int64(int64->:x) never fails { pass <-x; };
+func:keep = int64->(int64->:x) never fails { pass x; };
+func:gt = wild HI(wild HI->:x) never fails { pass <-x; };
+
+func:main = int32(cstring[]:_~argv) { wild int64->:b3 = calloc(1i64, 8i64) =>! wild int64->; wild int8->:b2 = calloc(4i64, 8i64); wild int64->->:pp = b2 =>! wild int64->->; <-pp = b3; wild HI->:ph = b2 =>! wild HI->; int64:v = 1i64; int64:dm = 5i64; int64->:q = @dm; pick (raw gt(ph)) { (HI { p2, k }) { q = @(<-p2); }, (*) { v = 5i64; } } dalloc(b3); v = <-q; if (v == 0i64) { exit 61i32; } exit 62i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

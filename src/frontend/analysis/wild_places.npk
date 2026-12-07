@@ -321,7 +321,15 @@ pub func:store_value_manual = bool(Ast->:ast, SymbolTable->:tab, InternTable->:i
         if (every_road) { pass false; }
         pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32, every_road));
     }
-    if (k == ExprKind.ExprIdentifierExpr) { pass (raw place_wild(ast, tab, interns, etypes, types, id)); }
+    if (k == ExprKind.ExprIdentifierExpr) {
+        if (raw place_wild(ast, tab, interns, etypes, types, id)) { pass true; }
+        // A POINTER BOUND BY A `pick` PATTERN IS READ OUT OF ITS SELECTOR (DEF-898): `place_wild` answers it by its field's declaration, so the emitter's
+        // mode asks the selector, as the member arm asks a plain field's holder (`@(<-p2)` under `pick (<-ph)` is `@(<-(ph.p2))`). The gate's answer stays.
+        if (every_road || (n.a == 0i32)) { pass false; }
+        Symbol:sy = raw symtab_get(tab, n.a);
+        if ((sy.origin_kind != (raw SYM_PAT())) || (sy.link == 0i32)) { pass false; }
+        pass (raw store_value_manual(ast, tab, interns, etypes, types, ExprId{ index: sy.link }, d - 1i32, false));
+    }
     if (k == ExprKind.ExprIndexExpr) {
         if ((raw ast_expr(ast, raw expr_rhs(n))).kind == ExprKind.ExprRangeExpr) { pass (raw store_place_manual(ast, tab, interns, etypes, types, id, d - 1i32, every_road)); }
         // AN ELEMENT READ AS A POINTER (DEF-890, DEF-894; DESIGN_B5 2c, "a part is what its holder is"; rulings l.51172 item 3). `place_wild` reads an element by its array's,

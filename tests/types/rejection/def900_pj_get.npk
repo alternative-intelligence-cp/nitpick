@@ -1,0 +1,34 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 14:309
+// DEF-900: the cell `pj_get` (24abbc68bde78f9e), copied whole with `mod:` renamed. 
+// Guards row 3's piece A for DEF-900's free (rulings l.52180 item 1): `wild HS->:q = raw wget(@z)` names live storage through a projection, and `q.s = move(<-ps)` is asked. Plant pl_D (A taken out) runs it 62 62 97, as C does. The door's own gap stays open (DEF-900's row).
+mod:def900_pj_get;
+error:E9;
+// a2p1 cell: [aim 1] wild HS->:q = raw wget(@z); q.s = move(<-ps)
+struct:HS = { string:s; int64:k; };
+struct:Z = { HS:h; int64:k; };
+trait:Ta = { assoc:Item; func:get = Item(Self->:self) never fails; };
+impl:Z:Ta = { assoc:Item = HS->; func:get = HS->(Z->:self) never fails { pass @(self.h); }; };
+func:wget<T: Ta> = wild T.Item(T->:t) never fails { pass raw Ta.get(t); };
+
+func:main = int32(cstring[]:_~argv) { string:o = string_concat("AB", "CD"); wild int8->:b = calloc(4i64, 8i64); discard(mcpy(b, (@o) =>! wild int8->, 24i64)); wild string->:ps = b =>! wild string->; { Z:z = Z{ h: HS{ s: string_concat("m", "n"), k: 1i64 }, k: 1i64 }; wild HS->:q = raw wget(@z); q.s = move(<-ps); } fixed uint8[]:by = string_bytes(o); int64:v = by[0i64] => int64; if (v == 65i64) { exit 61i32; } exit 62i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

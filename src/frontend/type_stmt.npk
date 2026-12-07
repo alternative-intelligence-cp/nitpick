@@ -2976,14 +2976,13 @@ func:check_assign = NIL(ExprTyper->:e, StmtNode:s) never fails {
     // A STORE INTO MANUAL STORAGE DROPS NOTHING, AND ANY OTHER `wild` TARGET IS ITS OWNER'S TO DROP (Q10's gate, `check_wild_slot`): `m = move(<-pm);`
     // over a `wild Mutex` local is asked (`p1r02_asgn_e`), and `w[1i64] = move(w[0i64]);` over a block is the manual shuffle (`sh_own`). The store's own walk says which.
     // DEF-890: the OLD value's drop, through a reference read out of manual storage with no crossing, is asked first; refused, the value isn't asked (one report).
-    // DEF-891: the keep asks the walk at every target, a plain field or element of a block among them; the context above is D-355's and D-361's and isn't moved by it.
+    // DEF-897 (177d2n's row 3): row 1's keep at a target whose own declaration isn't `wild` (DEF-891, reopened) is gone, since a `wild` binding's declaration doesn't say what its
+    // value names; the context above decides, as before row 1. That context's own keep at a dereference rests on the same declaration (DEF-901, open on main).
     // The check below is D-361's, wild provenance into a plain pointer place, with the walk in its gate's mode, manual on every road (DEF-850's b5b R3c, rulings l.47549
     // item 3), or under a `nodrop` root, which nothing drops (DEF-874, R4).
     if (!(raw refuse_wild_store_base(e, target, value, want))) {
         bool:every = raw store_place_manual(e.ast, e.tab, e.interns, e.expr_types, e.types, target, raw STORE_WALK_FUEL(), true);
-        if (!((e.null_ctx == 0i32) && every && (raw wild_store_keeps(e, value, want)))) {
-            drop check_wild_slot(e, value, want, (e.null_ctx != 0i32) && (every || (raw store_under_nodrop(e.ast, e.tab, e.expr_types, e.types, target, raw STORE_WALK_FUEL()))));
-        }
+        drop check_wild_slot(e, value, want, (e.null_ctx != 0i32) && (every || (raw store_under_nodrop(e.ast, e.tab, e.expr_types, e.types, target, raw STORE_WALK_FUEL()))));
     }
     drop note_ptr_store(e, target, value);   // DEF-416 (3)(b): a pointer this frame points at its own storage, judged at the function's end
     e.null_ctx = nsv;

@@ -3512,19 +3512,6 @@ func:wip_refuse = NIL(ExprTyper->:e, move string:m, Span:at) never fails {
 // What is still listed at the function's end is a temporary its statement drops: TYPE-097 at the producer (`wtemp_flush`).
 // `pick (move(<-pw)) { .. }` moved a struct out of a block's bytes and dropped it with its lock (`p1r02_pat_e`, 97).
 
-// THE KEEP OF A STORE WHOSE TARGET'S OWN DECLARATION ISN'T `wild` (DEF-891; rulings l.51307 item 3). Q10's first sink, "a store into manual storage", was heard only in a
-// `wild` context, D-120's word for the target itself, so `wb.s = move(<-wa);` into a plain field of a block, and `(<-(c ? w1 : w2)) = move(<-wa);`, were asked though
-// nothing drops what enters there (`mf_w`, `tern_w`), while `<-wq = move(<-wa);` over the same bytes was kept. The store's walk says manual on EVERY road, and that is the
-// sink's word at any target. Only the keep: a slot that drops nothing is asked as it was, a pointer by D-361's plain rule and `NULL` by D-355's context, which this
-// never reads or writes; an atomic cell is asked in any context. TRUE WHEN IT KEPT.
-pub func:wild_store_keeps = bool(ExprTyper->:e, ExprId:v, int32:slot) never fails {
-    if ((slot <= 0i32) || ((raw type_kind(e.types, slot)) == (raw TY_POINTER())) || (raw slot_is_atomic_cell(e.types, slot, 16i32))) { pass false; }
-    TypeResolver:kr = raw etyper_resolver(e);
-    if (!(raw type_may_drop(@kr, slot, e.scope, 64i32))) { pass false; }
-    drop wtemp_seen(e, v, 300i32);
-    pass true;
-};
-
 // IS THIS VALUE OF `wild` PROVENANCE? The walk itself answers, run as a probe: `expr_wild_provenance` reads no dereference and no
 // holder (`move(<-po)`, `move(ws.s)`), and a second reading of provenance would be a second rule.
 func:wip_found = bool(ExprTyper->:e, ExprId:v, int32:d) never fails {
