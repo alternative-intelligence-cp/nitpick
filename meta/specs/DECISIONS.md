@@ -24269,29 +24269,32 @@ stays as 177d2i built it; l.44797 item 6 left a change to a ruling
 with cells, and none is made, so the token stands and fails closed (rulings l.50455).
 
 *[⟦FILL: DATE⟧, 1.6.1e landing 177d2n — a dated note (DEF-890, DEF-893 and DEF-894 by row 1, DEF-892 by row 2, DEF-897,
-DEF-898 and DEF-899 by row 3, DEF-891 reopened; rulings l.51362 items 2 and 3, l.51437 items 1, 2 and 5, l.51884 items 1
-and 4, l.52249, l.52383 item 3, l.52412 item 2).]* **Item (c) of the note above is closed in its named faces** (rulings
-l.51884, l.52249, l.52383, l.52412). The two forms 177d2m's note left open are closed. A store through a reference read
-uncrossed out of raw memory is `NITPICK-TYPE-097` at that reference unless the store crosses it (`=>! wild T->` for
-manual storage, `=>! T->` for a live value; a `List` in raw memory is crossed at the store). Row 1 changed four arms of
-the store walk (`store_place_manual`, `store_value_manual`) to answer by what they read: at a `List`'s index, a
-dereference, an element read as a pointer and a plain field read as a pointer, the emitter's mode asks what the
-reference was read out of (at a `List`, the place that holds its header) and drops nothing where that may be manual
-storage, and the gate's mode answers not manual, a `wild` field or an element of an array declared `wild` excepted
-(DEF-890, DEF-893, DEF-894). Row 3 changed a fifth: at an identifier bound by a `pick` pattern the emitter's mode asks
-the selector, as it asks a plain field's holder (DEF-898); and it took out row 1's keep of a `wild` value at a store
-whose target's own declaration isn't `wild` (DEF-897, DEF-899; DEF-891 reopened). The arms left answer otherwise, each
-behind a guard outside the walk: a `pick`'s pattern binding answers by its field's declaration in the gate's mode,
-behind BORROW-015 at the lending `pick`, which a2p1 found no fence at a temporary selector, an argument or a guard
-(DEF-898, closed in the emitter's mode); a `wild Result`'s `.value` asks its holder in both modes, behind BORROW-011 at
-the `wild` slot's fill, whose door doesn't judge a projection (DEF-900); and `$`, `old`, `dyn` and `comptime` fall to
-the walk's closed default, a leak at worst (DEF-895's class), with no form of theirs measured. DEF-901 is open on main:
-a store through a `wild` pointer read out of a `wild` field (road 3), or reached through DEF-900's door, is kept on the
-pointer's declaration and frees what a live owner still holds; its question is l.52249 item 6's. A view asks as its
-element's own slot does, `#wild_slice`'s view included, so a view of function values, of address-holders or of owners
-read out of raw memory enters a plain slot only through `=>!` (DEF-892); a view of bytes stays R6's page crossing (Q9,
-rulings l.46214). No decision moves. A store through a `pick`'s value stays silent, a leak: DEF-895 (rulings l.51437
-item 5).
+DEF-898 and DEF-899 by row 3, DEF-903 and DEF-902 by the mend, DEF-891 reopened; rulings l.51362 items 2 and 3, l.51437
+items 1, 2 and 5, l.51884 items 1 and 4, l.52249, l.52383 item 3, l.52412 item 2, l.52634, l.52679, l.52775 items 1 and
+2).]* **Item (c) of the note above is closed in its named faces** (rulings l.51884, l.52249, l.52383, l.52412). The two
+forms 177d2m's note left open are closed. A store through a reference read uncrossed out of raw memory is
+`NITPICK-TYPE-097` at that reference unless the store crosses it (`=>! wild T->` for manual storage, `=>! T->` for a
+live value; a `List` in raw memory is crossed at the store). Row 1 changed four arms of the store walk
+(`store_place_manual`, `store_value_manual`) to answer by what they read: at a `List`'s index, a dereference, an element
+read as a pointer and a plain field read as a pointer, the emitter's mode asks what the reference was read out of (at a
+`List`, the place that holds its header) and drops nothing where that may be manual storage, and the gate's mode answers
+not manual, a `wild` field or an element of an array declared `wild` excepted (DEF-890, DEF-893, DEF-894), that array
+reached as a place and never as a value, a call's result, a `move`, a cast, a ternary or an unwrap (the mend; DEF-903,
+made by row 1). Row 3 changed a fifth: at an identifier bound by a `pick` pattern the emitter's mode asks the selector,
+as it asks a plain field's holder (DEF-898), and the mend asks that selector, a value, by its own walk, so a value built
+where it stands answers not manual and the old value is dropped (DEF-902, made by row 3); and row 3 took out row 1's
+keep of a `wild` value at a store whose target's own declaration isn't `wild` (DEF-897, DEF-899; DEF-891 reopened). The
+arms left answer otherwise, each behind a guard outside the walk: a `pick`'s pattern binding answers by its field's
+declaration in the gate's mode, behind BORROW-015 at the lending `pick`, which a2p1 found no fence at a temporary
+selector, an argument or a guard (DEF-898, closed in the emitter's mode); a `wild Result`'s `.value` asks its holder in
+both modes, behind BORROW-011 at the `wild` slot's fill, whose door doesn't judge a projection (DEF-900); and `$`,
+`old`, `dyn` and `comptime` fall to the walk's closed default, a leak at worst (DEF-895's class), with no form of theirs
+measured. DEF-901 is open on main: a store through a `wild` pointer read out of a `wild` field (road 3), or reached
+through DEF-900's door, is kept on the pointer's declaration and frees what a live owner still holds; its question is
+l.52249 item 6's. A view asks as its element's own slot does, `#wild_slice`'s view included, so a view of function
+values, of address-holders or of owners read out of raw memory enters a plain slot only through `=>!` (DEF-892); a view
+of bytes stays R6's page crossing (Q9, rulings l.46214). No decision moves. A store through a `pick`'s value stays
+silent, a leak: DEF-895 (rulings l.51437 item 5).
 
 ## D-362 — THE PIPE OPERATORS ARE STRUCK: `x |> f` AND `f <| x` ARE REFUSED BY NAME, AND THE CALL `f(x)` IS THE ONE SPELLING — **SETTLED (user decision, 2026-10-18: "If we don't need them for anything i'm fine with getting rid of them.")**
 
