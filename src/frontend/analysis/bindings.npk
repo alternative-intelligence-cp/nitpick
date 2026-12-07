@@ -1622,6 +1622,19 @@ func:assign_assign = NIL(Assign->:x, AssignState:st, StmtNode:s, int32:depth) ne
                     "a `fixed` field is assigned once, when its aggregate is constructed, and this is a later write; drop `fixed` if the field is meant to change",
                     tn.span);
             }
+            // A QUALIFIER'S MEMBER IS THE MODULE BINDING IT NAMES (DEF-906, piece G4): `inner.K = v` is `K = v`, by the declaration the typer recorded
+            // for the member; `fb` is 0 there, a qualifier having no type, so the field question above answered nothing.
+            if (fb == 0i32) {
+                int32:nsd = raw exprtypes_ns_decl(x.etypes, tgt);
+                if (nsd != 0i32) {
+                    DeclNode:qd = raw ast_decl(x.ast, DeclId{ index: nsd });
+                    if ((qd.kind == DeclKind.DeclGlobalDecl) && (((raw global_quals(qd)) & (raw QUAL_FIXED())) != 0i32)) {
+                        drop assign_err(x, raw ASSIGN_IMMUTABLE(),
+                            "a `fixed` module binding is assigned once, where it is declared, and cannot be assigned again",
+                            tn.span);
+                    }
+                }
+            }
         }
         pass NIL;
     }

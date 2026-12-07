@@ -2356,6 +2356,10 @@ pub func:place_fixed = bool(ExprTyper->:e, ExprId:id, int32:fuel) never fails {
     }
     if (n.kind == ExprKind.ExprMemberAccessExpr) {
         int32:bt = raw exprtypes_get(e.expr_types, raw expr_operand(n));
+        // A QUALIFIER'S MEMBER IS THE MODULE BINDING IT NAMES (DEF-906, piece G4'): `inner.K` is `fixed` as `K` imported bare is, by the declaration the
+        // typer recorded for the member; the walk below would ask the qualifier, which is no binding, and answer not `fixed`. It only ever answers
+        // `fixed`: any other holder with no type (one the typer refused, `v.ptr` under TYPE-106) runs the walk as before.
+        if ((bt == 0i32) && (raw ns_member_fixed(e.ast, e.expr_types, id))) { pass true; }
         if (bt != 0i32) {
             int32:st = bt;
             int32:bk = raw type_kind(e.types, bt);
@@ -2387,6 +2391,16 @@ pub func:place_fixed = bool(ExprTyper->:e, ExprId:id, int32:fuel) never fails {
         pass (raw place_fixed(e, raw expr_lhs(n), fuel - 1i32));
     }
     pass false;
+};
+
+// A QUALIFIER'S MEMBER NAMING A `fixed` MODULE BINDING (DEF-906, piece G4'): the typer records a module member's declaration (`ns_decl`, as
+// `qualifier_member_wild` reads it), and a `DeclGlobalDecl` there is read as its bare name is. An enum's variant, a function or an unrecorded member: false.
+pub func:ns_member_fixed = bool(Ast->:ast, ExprTypes->:etypes, ExprId:id) never fails {
+    int32:nsd = raw exprtypes_ns_decl(etypes, id);
+    if (nsd == 0i32) { pass false; }
+    DeclNode:md = raw ast_decl(ast, DeclId{ index: nsd });
+    if (md.kind != DeclKind.DeclGlobalDecl) { pass false; }
+    pass ((raw global_quals(md)) & (raw QUAL_FIXED())) != 0i32;
 };
 
 // DOES THIS PLACE REACH ITS ROOT THROUGH A SLICE (D-348 (i), landing 98)? Asked
@@ -2435,6 +2449,9 @@ pub func:refuse_fixed_write = bool(ExprTyper->:e, ExprId:place, string:what, Spa
             if ((raw type_kind(e.types, bt)) == (raw TY_POINTER())) { st = raw type_elem(e.types, bt); }
             if (raw struct_field_fixed(e, st, (raw expr_name(n)) =>! int32)) { pass false; }
         }
+        // A QUALIFIER'S MEMBER NAMING A `fixed` MODULE BINDING IS THE WHOLE BINDING (DEF-906, piece G4'): the bindings analysis's (ASSIGN-002, by this
+        // same condition), as the identifier above is. Any other holder with no type is asked below as before.
+        if ((bt == 0i32) && (raw ns_member_fixed(e.ast, e.expr_types, place))) { pass false; }
     }
     if (!(raw place_fixed(e, place, 64i32))) { pass false; }
     if (raw place_through_slice(e, place, 64i32)) {

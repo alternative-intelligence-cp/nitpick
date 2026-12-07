@@ -364,7 +364,9 @@ pub func:store_value_manual = bool(Ast->:ast, SymbolTable->:tab, InternTable->:i
         if (raw header_ptr_read(ast, interns, etypes, types, id)) { pass (!every_road); }
         // A name before the dot with no type is a qualifier, unread; a `Result`'s `.value` has no field to declare anything, so its holder says (`wild Result<T->>:r`).
         int32:vb = raw exprtypes_get(etypes, raw expr_operand(n));
-        if (vb == 0i32) { pass (!every_road); }
+        // A QUALIFIER'S MEMBER IS THE MODULE BINDING IT NAMES, IN BOTH MODES (piece G): a `fixed wild` one is manual on every road, as the identifier arm answers the
+        // bare name; any other keeps the closed answer of each mode.
+        if (vb == 0i32) { pass (raw qualifier_member_wild(ast, etypes, id)) || (!every_road); }
         if ((raw type_kind(types, vb)) == (raw TY_RESULT())) { pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32, every_road)); }
         // A FIELD READ AS A POINTER: a `wild` field is manual by its own declaration, in both modes. A plain field of a holder in manual storage is a plain pointer read uncrossed
         // out of raw memory, UNKNOWN STORAGE (DEF-890): the store through it dropped what the block's bytes named (`pf_st`, 62 62 97), while the typer's value walk read the
@@ -613,7 +615,10 @@ pub func:place_wild = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, 
     }
     if ((n.kind == ExprKind.ExprMemberAccessExpr) || (n.kind == ExprKind.ExprSafeNavExpr)) {
         int32:base = raw exprtypes_get(etypes, raw expr_operand(n));
-        if (base == 0i32) { pass false; }
+        // A QUALIFIER'S MEMBER IS THE MODULE BINDING IT NAMES (DEF-890's qualified face, piece G; rulings l.52981 item 3): `inner.KW` reads as `KW` imported bare
+        // does, by the declaration the typer recorded for the member (`qualifier_member_wild`), so a `fixed wild` module binding is a wild place in either spelling
+        // (`q_w_S`, a part of one as a `??` default, read plain and stored through, where its bare twin `q_w_bare_S` was TYPE-097).
+        if (base == 0i32) { pass (raw qualifier_member_wild(ast, etypes, id)); }
         if ((raw type_kind(types, base)) == (raw TY_OPTIONAL())) { base = raw type_elem(types, base); }
         if ((raw type_kind(types, base)) == (raw TY_POINTER())) {
             base = raw type_elem(types, base);

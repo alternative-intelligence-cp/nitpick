@@ -1,0 +1,81 @@
+// expect-error: NITPICK-ASSIGN-002
+// expect-error-at: 52:20
+// expect-error: NITPICK-ASSIGN-002
+// expect-error-at: 53:20
+// expect-error: NITPICK-ASSIGN-002
+// expect-error-at: 54:17
+// expect-error: NITPICK-ASSIGN-002
+// expect-error-at: 55:20
+// expect-error: NITPICK-ASSIGN-002
+// expect-error-at: 56:20
+// expect-error: NITPICK-ASSIGN-002
+// expect-error-at: 57:20
+// DEF-906 (piece G4, parts G4b and G4c; on plant plG4b, G4b withheld, each site is TYPE-086 instead, and on plant plG4c, G4c withheld, the program is accepted and runs 72, as on c10 + G; main refuses only `inner.WP = NULL`, TYPE-096): an assignment to a whole `fixed` or `fixed wild` module binding named through its module, or its alias, plain or compound, is ASSIGN-002, as the bare twin is.
+mod:def906_q_assign;
+error:E9;
+// L890k G4 test body (DEF-906): an assignment to a qualified `fixed` module binding, the whole binding (ASSIGN-002, the bindings analysis).
+func:dup_fd = int64() never fails { pass sys(32i64, 1i64) ?| -1i64; };
+func:is_open = bool(int64:d) never fails { int64:r = sys(72i64, d, 1i64) ?| -1i64; pass r >= 0i64; };
+func:owned = OwnedFd(int64:d) never fails { pass own_fd((d =>! int32) =>! fd); };
+func:none = OwnedFd() never fails { pass own_fd((-1i32) =>! fd); };
+use inner.{PFo, POo, KB, KWB, KWAB, KWFB, WPB, KAB, OPFB, NB, NWB, SPB, SWB};
+use inner as im;
+mod:inner = {
+    pub struct:PFo = { OwnedFd->?:p; int64:k; };
+    pub struct:POo = { PFo:i; int64:k; };
+    pub fixed POo:K = POo{ i: PFo{ p: NIL, k: 0i64 }, k: 0i64 };
+    pub fixed POo:KB = POo{ i: PFo{ p: NIL, k: 0i64 }, k: 0i64 };
+    pub fixed wild POo:KW = POo{ i: PFo{ p: NIL, k: 0i64 }, k: 0i64 };
+    pub fixed wild POo:KWB = POo{ i: PFo{ p: NIL, k: 0i64 }, k: 0i64 };
+    pub fixed wild PFo[1]:KWA = [PFo{ p: NIL, k: 0i64 }];
+    pub fixed wild PFo[1]:KWAB = [PFo{ p: NIL, k: 0i64 }];
+    pub fixed wild PFo:KWF = PFo{ p: NIL, k: 0i64 };
+    pub fixed wild PFo:KWFB = PFo{ p: NIL, k: 0i64 };
+    pub fixed wild PFo->:WP = NULL;
+    pub fixed wild PFo->:WPB = NULL;
+    pub fixed PFo[1]:KA = [PFo{ p: NIL, k: 0i64 }];
+    pub fixed PFo->?:OPF = NIL;
+    pub fixed PFo[1]:KAB = [PFo{ p: NIL, k: 0i64 }];
+    pub fixed PFo->?:OPFB = NIL;
+    pub fixed int64:N = 0i64;
+    pub fixed int64:NB = 0i64;
+    pub fixed wild int64:NW = 0i64;
+    pub fixed wild int64:NWB = 0i64;
+    pub fixed string:SP = "ab";
+    pub fixed string:SPB = "ab";
+    pub fixed wild string:SW = "ab";
+    pub fixed wild string:SWB = "ab";
+};
+func:rdk = int64(POo->:p) never fails { pass p.k; };
+impl:POo = { func:rs = int64(Self->:self) never fails { pass self.k; }; };
+func:go = NIL(OwnedFd->:tp, bool:c) {
+    if (!c) { inner.K = POo{ i: PFo{ p: NIL, k: 0i64 }, k: 0i64 }; }
+    if (!c) { inner.KW = POo{ i: PFo{ p: NIL, k: 0i64 }, k: 0i64 }; }
+    if (!c) { im.OPF = NIL; }
+    if (!c) { inner.N += 1i64; }
+    if (!c) { inner.WP = NULL; }
+    if (!c) { inner.NW = 1i64; }
+    pass NIL;
+};
+
+func:main = int32(cstring[]:_~argv) { int64:d = raw dup_fd(); if (d < 0i64) { exit 39i32; } OwnedFd:t = raw owned(d); go(@t, d > 0i64) ?| NIL;  if (raw is_open(d)) { exit 72i32; } exit 71i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
