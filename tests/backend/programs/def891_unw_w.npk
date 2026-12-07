@@ -1,5 +1,6 @@
 // expect-exit: 61
 // DEF-891: the cell `unw_w` (ca815bdeeec6da2b), copied whole with `mod:` renamed. 
+// DEF-891 REOPENED (rulings l.52249 item 3, l.52383 item 2): row 3 took row 1's keep out, so this store is written by its road, the value crossed at the store, `(move(v)) =>! T`; the uncrossed form stands at row 1's commit `d68ed61b`.
 mod:def891_unw_w;
 error:E9;
 // a2n1 cell: [aim 3] (<-(po ??! E9)) = move(<-ps): an unwrap ??! of wild pointers as the dereference operand, every arm manual
@@ -8,7 +9,7 @@ struct:HW = { wild string:ws; int64:k; };
 func:fw = wild string->(wild string->:p, bool:c) { if (c) { fail E9; } pass p; };
 func:fh = wild HW->(wild HW->:p, bool:c) { if (c) { fail E9; } pass p; };
 
-func:main = int32(cstring[]:_~argv) { string:o = string_concat("AB", "CD"); wild int8->:b = calloc(4i64, 8i64); discard(mcpy(b, (@o) =>! wild int8->, 24i64)); wild string->:ps = b =>! wild string->; { wild int8->:b3 = calloc(4i64, 8i64); wild string->:pw3 = b3 =>! wild string->; wild int8->:b5 = calloc(4i64, 8i64); wild string->:pw5 = b5 =>! wild string->; wild int8->:b6 = calloc(4i64, 8i64); wild HW->:wh6 = b6 =>! wild HW->; wild int8->:b7 = calloc(4i64, 8i64); wild HW->:wh7 = b7 =>! wild HW->; bool:c = false; wild string->?:po = pw3; wild HW->?:ho = wh6; string:s2 = string_concat("m", "n"); string->:pq = @s2; (<-(po ??! E9)) = move(<-ps); } fixed uint8[]:by = string_bytes(o); int64:v = by[0i64] => int64; if (v == 65i64) { exit 61i32; } exit 62i32; };
+func:main = int32(cstring[]:_~argv) { string:o = string_concat("AB", "CD"); wild int8->:b = calloc(4i64, 8i64); discard(mcpy(b, (@o) =>! wild int8->, 24i64)); wild string->:ps = b =>! wild string->; { wild int8->:b3 = calloc(4i64, 8i64); wild string->:pw3 = b3 =>! wild string->; wild int8->:b5 = calloc(4i64, 8i64); wild string->:pw5 = b5 =>! wild string->; wild int8->:b6 = calloc(4i64, 8i64); wild HW->:wh6 = b6 =>! wild HW->; wild int8->:b7 = calloc(4i64, 8i64); wild HW->:wh7 = b7 =>! wild HW->; bool:c = false; wild string->?:po = pw3; wild HW->?:ho = wh6; string:s2 = string_concat("m", "n"); string->:pq = @s2; (<-(po ??! E9)) = (move(<-ps)) =>! string; } fixed uint8[]:by = string_bytes(o); int64:v = by[0i64] => int64; if (v == 65i64) { exit 61i32; } exit 62i32; };
 func:failsafe = int32(Error:e) {
     pick (e) {
         (E9)                { exit 9i32; },

@@ -1,12 +1,13 @@
 // expect-exit: 61
 // DEF-891: the cell `mf_d` (c2f9ae8a68916ce1), copied whole with `mod:` renamed. 
+// DEF-891 REOPENED (rulings l.52249 item 3, l.52383 item 2): row 3 took row 1's keep out, so this store is written by its road, the value crossed at the store, `(move(v)) =>! T`; the uncrossed form stands at row 1's commit `d68ed61b`.
 mod:def891_mf_d;
 error:E9;
 // a2n1 cell: [aim 5] (<-wb).s = move(<-wa)
 struct:HS = { string:s; int64:k; };
 struct:HN = { HS:h; string[2]:a; };
 
-func:main = int32(cstring[]:_~argv) { wild int8->:b1 = calloc(8i64, 8i64); wild int8->:b2 = calloc(8i64, 8i64); wild string->:wa = b1 =>! wild string->; wild HS->:wb = b2 =>! wild HS->; wild HN->:wn = b2 =>! wild HN->; wild string[2]->:wr = b2 =>! wild string[2]->; <-wa = string_concat("AB", "CD"); (<-wb).s = move(<-wa); if (wb.s.len != 4i64) { exit 60i32; } string:t = (move(wb.s)) =>! string; exit 61i32; };
+func:main = int32(cstring[]:_~argv) { wild int8->:b1 = calloc(8i64, 8i64); wild int8->:b2 = calloc(8i64, 8i64); wild string->:wa = b1 =>! wild string->; wild HS->:wb = b2 =>! wild HS->; wild HN->:wn = b2 =>! wild HN->; wild string[2]->:wr = b2 =>! wild string[2]->; <-wa = string_concat("AB", "CD"); (<-wb).s = (move(<-wa)) =>! string; if (wb.s.len != 4i64) { exit 60i32; } string:t = (move(wb.s)) =>! string; exit 61i32; };
 func:failsafe = int32(Error:e) {
     pick (e) {
         (E9)                { exit 9i32; },

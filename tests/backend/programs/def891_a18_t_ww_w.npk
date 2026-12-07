@@ -1,11 +1,12 @@
 // expect-exit: 61
 // DEF-891: the cell `t_ww_w` (5c5250b0812cbed1), copied whole with `mod:` renamed. 
+// DEF-891 REOPENED (rulings l.52249 item 3, l.52383 item 2): row 3 took row 1's keep out, so this store is written by its road, the value crossed at the store, `(move(v)) =>! T`; the uncrossed form stands at row 1's commit `d68ed61b`.
 mod:def891_a18_t_ww_w;
 error:E9;
 // a2m1 cell: (<-(is (c) : pw3 : pw5)) = move(<-ps): both arms wild pointers
 struct:HS = { string:s; int64:k; };
 
-func:main = int32(cstring[]:_~argv) { string:o = string_concat("AB", "CD"); wild int8->:b = calloc(4i64, 8i64); discard(mcpy(b, (@o) =>! wild int8->, 24i64)); wild string->:ps = b =>! wild string->; { wild int8->:b3 = calloc(4i64, 8i64); wild string->:pw3 = b3 =>! wild string->; wild int8->:b5 = calloc(4i64, 8i64); wild string->:pw5 = b5 =>! wild string->; wild int8->:b6 = calloc(4i64, 8i64); wild HS->:wh6 = b6 =>! wild HS->; wild int8->:b7 = calloc(4i64, 8i64); wild HS->:wh7 = b7 =>! wild HS->; wild HS->:ph = b =>! wild HS->; bool:c = false; (<-(is (c) : pw3 : pw5)) = move(<-ps); } fixed uint8[]:by = string_bytes(o); int64:v = by[0i64] => int64; if (v == 65i64) { exit 61i32; } exit 62i32; };
+func:main = int32(cstring[]:_~argv) { string:o = string_concat("AB", "CD"); wild int8->:b = calloc(4i64, 8i64); discard(mcpy(b, (@o) =>! wild int8->, 24i64)); wild string->:ps = b =>! wild string->; { wild int8->:b3 = calloc(4i64, 8i64); wild string->:pw3 = b3 =>! wild string->; wild int8->:b5 = calloc(4i64, 8i64); wild string->:pw5 = b5 =>! wild string->; wild int8->:b6 = calloc(4i64, 8i64); wild HS->:wh6 = b6 =>! wild HS->; wild int8->:b7 = calloc(4i64, 8i64); wild HS->:wh7 = b7 =>! wild HS->; wild HS->:ph = b =>! wild HS->; bool:c = false; (<-(is (c) : pw3 : pw5)) = (move(<-ps)) =>! string; } fixed uint8[]:by = string_bytes(o); int64:v = by[0i64] => int64; if (v == 65i64) { exit 61i32; } exit 62i32; };
 func:failsafe = int32(Error:e) {
     pick (e) {
         (E9)                { exit 9i32; },
