@@ -24282,14 +24282,18 @@ not manual, a `wild` field or an element of an array declared `wild` excepted (D
 reached as a place and never as a value, a call's result, a `move`, a cast, a ternary or an unwrap (the mend; DEF-903,
 made by row 1). Row 3 changed a fifth: at an identifier bound by a `pick` pattern the emitter's mode asks the selector,
 as it asks a plain field's holder (DEF-898), and the mend asks that selector, a value, by its own walk, so a value built
-where it stands answers not manual and the old value is dropped (DEF-902, made by row 3); and row 3 took out row 1's
+where it stands answers not manual and the old value is dropped (DEF-902, made by row 3; commit 10 asks it below its top kind, and piece G reads a
+qualifier's member, a module binding named through its module, by its declaration as the bare name, DEF-890's qualified
+face); and row 3 took out row 1's
 keep of a `wild` value at a store whose target's own declaration isn't `wild` (DEF-897, DEF-899; DEF-891 reopened). The
 arms left answer otherwise, each behind a guard outside the walk: a `pick`'s pattern binding answers by its field's
 declaration in the gate's mode, behind BORROW-015 at the lending `pick`, which a2p1 found no fence at a temporary
 selector, an argument or a guard (DEF-898, closed in the emitter's mode); a `wild Result`'s `.value` asks its holder in
-both modes, behind BORROW-011 at the `wild` slot's fill, whose door doesn't judge a projection (DEF-900); and `$`,
-`old`, `dyn` and `comptime` fall to the walk's closed default, a leak at worst (DEF-895's class), with no form of theirs
-measured. DEF-901 is open on main: a store through a `wild` pointer read out of a `wild` field (road 3), or reached
+both modes, behind BORROW-011 at the `wild` slot's fill, whose door doesn't judge a projection (DEF-900); and since commit 10
+reversed commit 7's default a selector's kind the walks can't read answers manual, a leak at worst (DEF-895's class):
+`comptime` is a value built where it stands, answered not manual, and `$`, `old` and `dyn` fall to the closed end;
+neither `old` nor `comptime` can stand there in a body (`d_old_S`, `<-(old(q))`, TYPE-060; `d_comptime_S`,
+`<-(comptime(q))`, TYPE-004; on every build, c11's among them), and no form of `$` or `dyn` is measured. DEF-901 is open on main: a store through a `wild` pointer read out of a `wild` field (road 3), or reached
 through DEF-900's door, is kept on the pointer's declaration and frees what a live owner still holds; its question is
 l.52249 item 6's. A view asks as its element's own slot does, `#wild_slice`'s view included, so a view of function
 values, of address-holders or of owners read out of raw memory enters a plain slot only through `=>!` (DEF-892); a view
