@@ -24268,7 +24268,7 @@ payload,
 stays as 177d2i built it; l.44797 item 6 left a change to a ruling
 with cells, and none is made, so the token stands and fails closed (rulings l.50455).
 
-*[⟦FILL: DATE⟧, 1.6.1e landing 177d2n — a dated note (DEF-890, DEF-893 and DEF-894 by row 1, DEF-892 by row 2, DEF-897,
+*[2026-12-07, 1.6.1e landing 177d2n — a dated note (DEF-890, DEF-893 and DEF-894 by row 1, DEF-892 by row 2, DEF-897,
 DEF-898 and DEF-899 by row 3, DEF-903 and DEF-902 by the mend, DEF-891 reopened; rulings l.51362 items 2 and 3, l.51437
 items 1, 2 and 5, l.51884 items 1 and 4, l.52249, l.52383 item 3, l.52412 item 2, l.52634, l.52679, l.52775 items 1 and
 2).]* **Item (c) of the note above is closed in its named faces** (rulings l.51884, l.52249, l.52383, l.52412). The two
