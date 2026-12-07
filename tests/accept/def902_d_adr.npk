@@ -1,0 +1,37 @@
+// DEF-902 (piece F; plant plF, piece F withheld: TYPE-097 at the address): the cell `d_adr` (5987a4a15fd68022), copied whole with `mod:` renamed.
+mod:def902_d_adr;
+error:E9;
+// a2q1 cell: [aim 5] selector a struct literal, the pointee's address as an argument: isop(@(<-p))
+struct:FH = { OwnedFd:h; };
+func:dup_fd = int64() never fails { pass sys(32i64, 1i64) ?| -1i64; };
+func:is_open = bool(int64:d) never fails { int64:r = sys(72i64, d, 1i64) ?| -1i64; pass r >= 0i64; };
+func:owned = OwnedFd(int64:d) never fails { pass own_fd((d =>! int32) =>! fd); };
+func:none = OwnedFd() never fails { pass own_fd((-1i32) =>! fd); };
+struct:PF = { FH->:p; int64:k; };
+enum:EF = { A(FH->); Z; };
+struct:PO = { PF:i; int64:k; };
+func:mk = PF(FH->:p) never fails { pass PF{ p: p, k: 1i64 }; };
+func:isop = int64(FH->:x) never fails { pass 1i64; };
+func:go = NIL(FH->:tp, bool:c) never fails { int64:v = 0i64; pick (PF{ p: tp, k: 1i64 }) { (PF { p, k }) { v = raw isop(@(<-p)); } } pass NIL; };
+
+func:main = int32(cstring[]:_~argv) { int64:d = raw dup_fd(); if (d < 0i64) { exit 39i32; } FH:t = FH{ h: raw owned(d) }; drop go(@t, d > 0i64);  if (raw is_open(d)) { exit 72i32; } exit 71i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -325,10 +325,11 @@ pub func:store_value_manual = bool(Ast->:ast, SymbolTable->:tab, InternTable->:i
         if (raw place_wild(ast, tab, interns, etypes, types, id)) { pass true; }
         // A POINTER BOUND BY A `pick` PATTERN IS READ OUT OF ITS SELECTOR (DEF-898): `place_wild` answers it by its field's declaration, so the emitter's
         // mode asks the selector, as the member arm asks a plain field's holder (`@(<-p2)` under `pick (<-ph)` is `@(<-(ph.p2))`). The gate's answer stays.
+        // The selector is a VALUE, not a pointer, so it is asked by its own walk, never by this walk's closed end (DEF-902).
         if (every_road || (n.a == 0i32)) { pass false; }
         Symbol:sy = raw symtab_get(tab, n.a);
         if ((sy.origin_kind != (raw SYM_PAT())) || (sy.link == 0i32)) { pass false; }
-        pass (raw store_value_manual(ast, tab, interns, etypes, types, ExprId{ index: sy.link }, d - 1i32, false));
+        pass (raw pick_selector_manual(ast, tab, interns, etypes, types, ExprId{ index: sy.link }, d - 1i32));
     }
     if (k == ExprKind.ExprIndexExpr) {
         if ((raw ast_expr(ast, raw expr_rhs(n))).kind == ExprKind.ExprRangeExpr) { pass (raw store_place_manual(ast, tab, interns, etypes, types, id, d - 1i32, every_road)); }
@@ -342,6 +343,13 @@ pub func:store_value_manual = bool(Ast->:ast, SymbolTable->:tab, InternTable->:i
         int32:xbk = raw type_kind(types, raw exprtypes_get(etypes, raw expr_lhs(n)));
         if (every_road) {
             if ((xbk != (raw TY_ARRAY())) && (xbk != (raw TY_SIMD()))) { pass false; }
+            // THE ARRAY IS ASKED AS A PLACE, NEVER AS A VALUE (DEF-903; rulings l.52679, l.52728). A call's or a method's `wild` array, a `move`, a cast of either
+            // kind, a ternary, a `??` or a `?|`, an unwrap or a failing call's array is no slot of a declared array, so its element is a plain pointer read uncrossed
+            // out of whatever that names, and the gate asks, as main's `place_wild` did (`z_call`, `u_coal`: 62 62 97 when kept). A binding, a field, an element and
+            // `<-(@x)` answer by their declarations. The writer's road is the crossing on the element read, `(X[i]) =>! wild T->`, or a declared `wild` local.
+            ExprKind:ak = (raw ast_expr(ast, raw expr_lhs(n))).kind;
+            if ((ak != ExprKind.ExprIdentifierExpr) && (ak != ExprKind.ExprMemberAccessExpr) && (ak != ExprKind.ExprSafeNavExpr) && (ak != ExprKind.ExprIndexExpr)
+                && (ak != ExprKind.ExprDerefExpr)) { pass false; }
             pass (raw store_value_manual(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32, true));
         }
         if (raw place_wild(ast, tab, interns, etypes, types, id)) { pass true; }
@@ -373,6 +381,40 @@ pub func:store_value_manual = bool(Ast->:ast, SymbolTable->:tab, InternTable->:i
     // A number is no reference (TYPE-008 refuses its pointer arithmetic, so neither can be a store's base: `y4a`, `y4b`).
     if ((k == ExprKind.ExprBinaryExpr) || (k == ExprKind.ExprUnaryExpr)) { pass false; }
     pass (!every_road);
+};
+
+// A `pick` BINDING'S SELECTOR IS A VALUE, THE HOLDER OF WHAT ITS PATTERN BINDS (DEF-902; rulings l.52634, l.52679 item 2, l.52728). Piece D (DEF-898) handed it
+// to `store_value_manual`, which reads a POINTER, and a struct literal, a `pick` value, or a ternary or `??` with one such side fell to that walk's closed end,
+// "manual": a store through the binding dropped nothing (`d_lit`, `d_coal`: 72 where main drops, 71), and the pointee's address or a `Self->` call on it was
+// refused (`d_adr`, `d_me`). Here a selector is asked only where the walk reads it as storage: a dereference, a binding, a field or an element, a call or a builtin
+// by its declared `wild` return, `=>!` by its word; any side of a ternary, a `??` or a `?|` (the emitter's mode); what a checked cast, `move`, `raw`, `relay`, an
+// unwrap or `await` holds. Any other selector is a value built where it stands, a literal or a `pick`'s, whose parts entered through D-361's door at their own
+// slots: not manual, `place_wild`'s answer before piece D. So is a member read whose holder has no type, a qualifier's constant (`EF.Z`, a module's `fixed`
+// binding), which the member arm would answer by its closed end (`f2_ent_A`, `f2_enq_A`). The fuel's end answers manual, the walk's closed end. The emitter's
+// mode only: the gate's answer stays.
+func:pick_selector_manual = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, ExprTypes->:etypes, TypeTable->:types,
+                                 ExprId:id, int32:d) decreases d never fails {
+    if (d <= 0i32) { pass true; }
+    if (raw expr_is_none(id)) { pass true; }
+    ExprNode:n = raw ast_expr(ast, id);
+    ExprKind:k = n.kind;
+    if (k == ExprKind.ExprTernaryExpr) {
+        pass (raw pick_selector_manual(ast, tab, interns, etypes, types, raw expr_rhs(n), d - 1i32)) || (raw pick_selector_manual(ast, tab, interns, etypes, types, raw expr_third(n), d - 1i32));
+    }
+    if ((k == ExprKind.ExprNullCoalesceExpr) || (k == ExprKind.ExprSafeUnwrapExpr)) {
+        pass (raw pick_selector_manual(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32)) || (raw pick_selector_manual(ast, tab, interns, etypes, types, raw expr_rhs(n), d - 1i32));
+    }
+    if ((k == ExprKind.ExprMoveExpr) || (k == ExprKind.ExprRawUnwrapExpr) || (k == ExprKind.ExprRelayExpr) || (k == ExprKind.ExprEmphaticUnwrapExpr)
+        || (k == ExprKind.ExprEmphaticCoalesceExpr) || (k == ExprKind.ExprAwaitExpr) || (k == ExprKind.ExprCastExpr)) {
+        pass (raw pick_selector_manual(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32));
+    }
+    if (((k == ExprKind.ExprMemberAccessExpr) || (k == ExprKind.ExprSafeNavExpr)) && ((raw exprtypes_get(etypes, raw expr_operand(n))) == 0i32)) { pass false; }
+    if ((k == ExprKind.ExprDerefExpr) || (k == ExprKind.ExprIdentifierExpr) || (k == ExprKind.ExprMemberAccessExpr) || (k == ExprKind.ExprSafeNavExpr)
+        || (k == ExprKind.ExprIndexExpr) || (k == ExprKind.ExprUncheckedCastExpr) || (k == ExprKind.ExprCallExpr) || (k == ExprKind.ExprMethodCallExpr)
+        || (k == ExprKind.ExprBuiltinExpr)) {
+        pass (raw store_value_manual(ast, tab, interns, etypes, types, id, d - 1i32, false));
+    }
+    pass false;
 };
 
 // A STORE UNDER A `nodrop` ROOT (DEF-874, DEF-850's b5b R4; rulings l.46731 items 2 and 3, l.47549 item 5). `nodrop` says a binding or a
