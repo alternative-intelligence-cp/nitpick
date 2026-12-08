@@ -385,6 +385,165 @@ pub func:store_value_manual = bool(Ast->:ast, SymbolTable->:tab, InternTable->:i
     pass (!every_road);
 };
 
+// THE KEEP'S WORD (DEF-901; rulings l.52249 item 6). The `wild` gate (`check_assign`) keeps a value of wild provenance whose type drops
+// unasked where nothing will drop it, and `store_place_manual` in its gate's mode answers that by declarations: a `wild` binding,
+// parameter or field, an element of one, a call's declared `wild` return. A declaration doesn't say what the pointer's VALUE names. Road 3
+// (a live address copied by `mcpy` into a block and read back through a `wild` field) and DEF-900's door (a generic's `wild T.Item` return)
+// put live storage in `wild` bindings, and the live owner's drop then freed what another still owned (`l890d_wd_loc`, `pj_wd`: 62 62 97 on
+// main). So the keep also needs the page's own word on the pointer the store follows: `=>! wild T->` on it, or `#wild_ptr` from an
+// integer (D-019's one door). Every other road is asked, as a plain target is, and the road is that crossing at the store,
+// `(<-(q =>! wild T->)) = v`. Steps as `store_place_manual` takes them; anything unread, and the fuel's end, isn't said.
+pub func:store_place_said = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, ExprTypes->:etypes, TypeTable->:types,
+                                 ExprId:id, int32:d) decreases d never fails {
+    if (d <= 0i32) { pass false; }
+    if (raw expr_is_none(id)) { pass false; }
+    ExprNode:n = raw ast_expr(ast, id);
+    ExprKind:k = n.kind;
+    if (k == ExprKind.ExprDerefExpr) { pass (raw store_value_said(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32)); }
+    if ((k == ExprKind.ExprMemberAccessExpr) || (k == ExprKind.ExprSafeNavExpr)) {
+        int32:bt = raw exprtypes_get(etypes, raw expr_operand(n));
+        if (bt == 0i32) { pass false; }
+        if ((raw type_kind(types, bt)) == (raw TY_OPTIONAL())) { bt = raw type_elem(types, bt); }
+        if ((raw type_kind(types, bt)) == (raw TY_POINTER())) { pass (raw store_value_said(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32)); }
+        pass (raw store_place_said(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32));
+    }
+    if (k == ExprKind.ExprIndexExpr) {
+        int32:ibk = raw type_kind(types, raw exprtypes_get(etypes, raw expr_lhs(n)));
+        if ((ibk == (raw TY_POINTER())) || (ibk == (raw TY_SLICE())) || (ibk == (raw TY_BUFFER()))) { pass (raw store_value_said(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32)); }
+        if ((ibk == (raw TY_ARRAY())) || (ibk == (raw TY_SIMD()))) { pass (raw store_place_said(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32)); }
+        pass false;
+    }
+    if (k == ExprKind.ExprTernaryExpr) {
+        pass (raw store_place_said(ast, tab, interns, etypes, types, raw expr_rhs(n), d - 1i32)) && (raw store_place_said(ast, tab, interns, etypes, types, raw expr_third(n), d - 1i32));
+    }
+    if ((k == ExprKind.ExprNullCoalesceExpr) || (k == ExprKind.ExprSafeUnwrapExpr)) {
+        pass (raw store_place_said(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32)) && (raw store_place_said(ast, tab, interns, etypes, types, raw expr_rhs(n), d - 1i32));
+    }
+    if ((k == ExprKind.ExprMoveExpr) || (k == ExprKind.ExprRawUnwrapExpr) || (k == ExprKind.ExprRelayExpr) || (k == ExprKind.ExprEmphaticUnwrapExpr) || (k == ExprKind.ExprEmphaticCoalesceExpr)
+        || (k == ExprKind.ExprAwaitExpr) || (k == ExprKind.ExprCastExpr) || (k == ExprKind.ExprUncheckedCastExpr)) {
+        pass (raw store_place_said(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32));
+    }
+    pass false;
+};
+
+// The pointer a reference step follows, said manual by the page: `=>! wild T->` or `#wild_ptr`, through the forms whose value is an
+// operand's, and `<-(@x)` as the place `x`. A `wild` LOCAL whose declaration and every assignment to it say so is said
+// too (D901a's option B), while nothing takes its address (`wild_local_addr_taken`; rulings l.53182 item 5): through an address a
+// callee, a crossing or a held pointer re-points the binding with no assignment statement (`qb_alias`, `qb_call2`).
+pub func:store_value_said = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, ExprTypes->:etypes, TypeTable->:types,
+                                 ExprId:id, int32:d) decreases d never fails {
+    if (d <= 0i32) { pass false; }
+    if (raw expr_is_none(id)) { pass false; }
+    ExprNode:n = raw ast_expr(ast, id);
+    ExprKind:k = n.kind;
+    if (k == ExprKind.ExprUncheckedCastExpr) { pass ((raw expr_cast_quals(n)) & ((raw QUAL_WILD()) | (raw QUAL_WILDX()))) != 0i32; }
+    if (k == ExprKind.ExprCastExpr) { pass (raw store_value_said(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32)); }
+    if (k == ExprKind.ExprTernaryExpr) {
+        pass (raw store_value_said(ast, tab, interns, etypes, types, raw expr_rhs(n), d - 1i32)) && (raw store_value_said(ast, tab, interns, etypes, types, raw expr_third(n), d - 1i32));
+    }
+    if ((k == ExprKind.ExprNullCoalesceExpr) || (k == ExprKind.ExprSafeUnwrapExpr)) {
+        pass (raw store_value_said(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32)) && (raw store_value_said(ast, tab, interns, etypes, types, raw expr_rhs(n), d - 1i32));
+    }
+    if ((k == ExprKind.ExprMoveExpr) || (k == ExprKind.ExprRawUnwrapExpr) || (k == ExprKind.ExprRelayExpr) || (k == ExprKind.ExprEmphaticUnwrapExpr)
+        || (k == ExprKind.ExprEmphaticCoalesceExpr) || (k == ExprKind.ExprAwaitExpr)) {
+        pass (raw store_value_said(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32));
+    }
+    if ((k == ExprKind.ExprAddressOfExpr) || (k == ExprKind.ExprBorrowExpr)) { pass (raw store_place_said(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32)); }
+    if (k == ExprKind.ExprBuiltinExpr) { pass (raw string_eq(raw intern_get(interns, raw builtin_name(n)), "wild_ptr")); }
+    if (k == ExprKind.ExprIdentifierExpr) {
+        if (n.a == 0i32) { pass false; }
+        Symbol:sy = raw symtab_get(tab, n.a);
+        if (sy.origin_kind != (raw SYM_STMT())) { pass false; }
+        StmtNode:ds = raw ast_stmt(ast, StmtId{ index: sy.origin });
+        if (ds.kind != StmtKind.StmtVarDeclStmt) { pass false; }
+        if (((raw stmt_quals(ast, ds)) & ((raw QUAL_WILD()) | (raw QUAL_WILDX()))) == 0i32) { pass false; }
+        // Half the fuel a hop, so a chain of bindings is asked a few levels deep and no further: past that, not said.
+        int32:dh = d / 2i32;
+        if (!(raw store_value_said(ast, tab, interns, etypes, types, raw stmt_decl_init(ast, ds), dh))) { pass false; }
+        // An assignment to the binding is a statement after its declaration, a macro's expansion appended after both.
+        int32:ns = raw ast_stmt_count(ast);
+        int32:si = sy.origin + 1i32;
+        while (si < ns) decreases ns - si {
+            StmtNode:st = raw ast_stmt(ast, StmtId{ index: si });
+            if (st.kind == StmtKind.StmtAssignStmt) {
+                ExprNode:tn = raw ast_expr(ast, raw stmt_target(st));
+                if ((tn.kind == ExprKind.ExprIdentifierExpr) && (tn.a == n.a)) {
+                    if (!(raw store_value_said(ast, tab, interns, etypes, types, raw stmt_assigned(st), dh))) { pass false; }
+                }
+            }
+            si = si + 1i32;
+        }
+        pass (!(raw wild_local_addr_taken(ast, etypes, types, n.a)));
+    }
+    pass false;
+};
+
+// WHETHER A `wild` LOCAL'S ADDRESS IS TAKEN (c901c; DEF-901, rulings l.53182 item 5). Read over EVERY expression of the tree, since
+// each use of the binding stands there, a macro's expansion included, and nothing is skipped by position: `@` of the binding or of a
+// place in its own storage (`wild_local_storage`), a `$$i` or `$$m` claim of one (a claim is an address, as DEF-402's set reads it),
+// and a method call whose receiver is such a place and whose callee may take the receiver's address (`wild_recv_addressed`). Its
+// answer is the closed one: an address taken anywhere, even unused, makes the binding unsaid, and the store through it is asked.
+pub func:wild_local_addr_taken = bool(Ast->:ast, ExprTypes->:etypes, TypeTable->:types, int32:sym) never fails {
+    int32:ne = raw ast_expr_count(ast);
+    int32:ei = 1i32;
+    while (ei < ne) decreases ne - ei {
+        ExprNode:en = raw ast_expr(ast, ExprId{ index: ei });
+        if ((en.kind == ExprKind.ExprAddressOfExpr) || (en.kind == ExprKind.ExprBorrowExpr)) {
+            if (raw wild_local_storage(ast, etypes, types, raw expr_operand(en), sym, raw STORE_WALK_FUEL())) { pass true; }
+        }
+        if (en.kind == ExprKind.ExprMethodCallExpr) {
+            if (raw wild_local_storage(ast, etypes, types, raw expr_operand(en), sym, raw STORE_WALK_FUEL())) {
+                if (raw wild_recv_addressed(ast, etypes, types, ExprId{ index: ei }, raw expr_operand(en))) { pass true; }
+            }
+        }
+        ei = ei + 1i32;
+    }
+    pass false;
+};
+
+// Whether a place is the binding `sym` or a part of its own storage: a member reached by value (a struct's, an Optional's, or a slice's
+// or a buffer's header field), or an element of an array or a `simd` by value. A member through a pointer, and an element through a
+// pointer, a slice or a buffer, is the pointee's, not the binding's. A base of no recorded type is read as by value, and the fuel's
+// end answers yes: both closed.
+func:wild_local_storage = bool(Ast->:ast, ExprTypes->:etypes, TypeTable->:types, ExprId:id, int32:sym, int32:d) decreases d never fails {
+    if (d <= 0i32) { pass true; }
+    if (raw expr_is_none(id)) { pass false; }
+    ExprNode:n = raw ast_expr(ast, id);
+    ExprKind:k = n.kind;
+    if (k == ExprKind.ExprIdentifierExpr) { pass (n.a == sym); }
+    if ((k == ExprKind.ExprMemberAccessExpr) || (k == ExprKind.ExprSafeNavExpr)) {
+        int32:mt = raw exprtypes_get(etypes, raw expr_operand(n));
+        if ((mt != 0i32) && ((raw type_kind(types, mt)) == (raw TY_POINTER()))) { pass false; }
+        pass (raw wild_local_storage(ast, etypes, types, raw expr_operand(n), sym, d - 1i32));
+    }
+    if (k == ExprKind.ExprIndexExpr) {
+        int32:it = raw exprtypes_get(etypes, raw expr_lhs(n));
+        if (it != 0i32) {
+            int32:ik = raw type_kind(types, it);
+            if ((ik == (raw TY_POINTER())) || (ik == (raw TY_SLICE())) || (ik == (raw TY_BUFFER()))) { pass false; }
+        }
+        pass (raw wild_local_storage(ast, etypes, types, raw expr_lhs(n), sym, d - 1i32));
+    }
+    pass false;
+};
+
+// Whether a method call may take its receiver's address. A receiver that isn't a pointer: when the callee takes a pointer first, or has
+// no type (a built-in or one unread), as DEF-402's `note_recv_taken` reads it. A pointer receiver: when the callee's first parameter
+// points at a pointer, or at a type not yet known to be no pointer (a parameter, `Self`, a projection): a method of the pointer's own
+// type by auto-ref. A built-in's pointer receiver is the pointee's address, the binding's value.
+func:wild_recv_addressed = bool(Ast->:ast, ExprTypes->:etypes, TypeTable->:types, ExprId:call, ExprId:recv) never fails {
+    int32:ft = raw exprtypes_callee_ft(etypes, call);
+    int32:rt = raw exprtypes_get(etypes, recv);
+    bool:rptr = (rt != 0i32) && ((raw type_kind(types, rt)) == (raw TY_POINTER()));
+    if (ft == 0i32) { pass (!rptr); }
+    if ((raw type_param_count_of(types, ft)) <= 0i32) { pass true; }
+    int32:p0 = raw ast_id_at(ast, raw type_param_start_of(types, ft), 0i32);
+    if ((raw type_kind(types, p0)) != (raw TY_POINTER())) { pass false; }
+    if (!rptr) { pass true; }
+    int32:pk = raw type_kind(types, raw type_elem(types, p0));
+    pass ((pk == (raw TY_POINTER())) || (pk == (raw TY_PARAM())) || (pk == (raw TY_SELF())) || (pk == (raw TY_ASSOC())));
+};
+
 // A `pick` BINDING'S SELECTOR IS A VALUE, THE HOLDER OF WHAT ITS PATTERN BINDS (DEF-902; rulings l.52634, l.52679 item 2, l.52728, l.52882, l.52920, l.52953).
 // Piece D (DEF-898) handed it to `store_value_manual`, which reads a POINTER, and a value with no arm there fell to that walk's closed end, "manual": a store
 // through the binding dropped nothing (`d_lit`, `d_coal`: 72 where main drops, 71), and the pointee's address or a `Self->` call on it was refused (`d_adr`,

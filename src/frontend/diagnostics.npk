@@ -267,7 +267,7 @@ pub func:diaglist_sort = NIL(DiagList->:list) never fails {
                 before = raw span_before(cur.span, prev.span);
             }
             if (before) {
-                list.items[j] = move(list.items[j - 1i64]);   // the hole moves to j-1
+                list.items[j] = (move(list.items[j - 1i64])) =>! Diagnostic;   // the hole moves to j-1. THE CROSSING IS TRUE, as at `cur` above; the `wild` field's declaration alone keeps nothing unasked (DEF-901)
                 j = j - 1i64;
             } else {
                 j = 0i64 - j;                                 // stop: the hole stays at j

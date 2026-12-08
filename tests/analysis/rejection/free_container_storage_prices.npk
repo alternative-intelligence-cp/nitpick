@@ -923,7 +923,7 @@ func:cell_main_hi_lm_tw_ok = int32() never fails { pass (((g_hi_lm_tw_ok(1i64) ?
 // parameter moved into an `alloc` block (l.11916 item 2, l.11959 item 3): a by-value parameter owns its storage as a local does. A header the frame owns, freed by hand
 // and then moved out: the moved header carries the freed buffer, and the rule judges at the free (l.11916 item 1).
 // hl_vm_ok
-func:fr_hl_vm_ok = int64(move wild string:s, wild string->:w) never fails { dalloc(s.ptr =>! wild any->); <-w = move(s); pass 0i64; };
+func:fr_hl_vm_ok = int64(move wild string:s, wild string->:w) never fails { dalloc(s.ptr =>! wild any->); (<-(w =>! wild string->)) = move(s); pass 0i64; };   // DEF-901: the word at the store keeps it (the bare form: types/rejection/def901_bare_store.npk)
 func:g_hl_vm_ok = int64(int64:n) {
     wild int8->:blk = alloc(64i64);
     int64:r = raw fr_hl_vm_ok(string_concat("ab1", "cde"), blk =>! wild string->);
@@ -946,7 +946,7 @@ func:cell_main_tw_vm_ok = int32() never fails { pass (((g_tw_vm_ok(1i64) ?! E5) 
 // carries the freed buffer, and the rule judges at the free (l.11916 item 1).
 // hl_vpm_ok
 struct:SS_hl_vpm_ok = { wild string:s; int64:k; };
-func:fr_hl_vpm_ok = int64(move wild SS_hl_vpm_ok:h, wild SS_hl_vpm_ok->:w) never fails { dalloc(h.s.ptr =>! wild any->); <-w = move(h); pass 0i64; };
+func:fr_hl_vpm_ok = int64(move wild SS_hl_vpm_ok:h, wild SS_hl_vpm_ok->:w) never fails { dalloc(h.s.ptr =>! wild any->); (<-(w =>! wild SS_hl_vpm_ok->)) = move(h); pass 0i64; };   // DEF-901: the word at the store keeps it (the bare form: types/rejection/def901_bare_store.npk)
 func:g_hl_vpm_ok = int64(int64:n) {
     wild int8->:blk = alloc(64i64);
     int64:r = raw fr_hl_vpm_ok(SS_hl_vpm_ok{ s: string_concat("ab1", "cde"), k: 1i64 }, blk =>! wild SS_hl_vpm_ok->);

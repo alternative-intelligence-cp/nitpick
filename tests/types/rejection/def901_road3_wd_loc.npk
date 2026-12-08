@@ -1,0 +1,39 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 19:409
+// DEF-901 road 3: the cell `l890d_wd_loc` (6f3dfa2001c8835b), copied whole with `mod:` renamed.
+// Guards the keep's word in check_assign (rulings l.52249 item 6, l.53182): a live owner's address copied by `mcpy` into a block, read back through a `wild` field into a `wild` local, and the whole pointee stored through it, is asked; the `wild` declarations don't say what the pointer names. Plant P2 (the conjunct off) runs it 62 62 97, as C10 does.
+mod:def901_road3_wd_loc;
+error:E9;
+// L890d twin of a2p1 a4/wf_loc: the wild field read into a wild local, then the whole pointee stored: wild string->:q = w.n; <-q = move(<-ps)
+struct:HS = { string:s; int64:k; };
+struct:WQ = { wild HS->:n; int64:k; };
+struct:WX = { wildx HS->:n; int64:k; };
+struct:WO = { wild HS->?:o; int64:k; };
+struct:WA = { wild HS->[1]:a; int64:k; };
+struct:WR = { wild Result<HS->>:r; int64:k; };
+struct:WV = { wild HS[]:v; int64:k; };
+struct:WI = { WQ:i; int64:k; };
+struct:WS = { wild string->:n; int64:k; };
+func:mk = HS->(HS->:p) { pass p; };
+
+func:main = int32(cstring[]:_~argv) { string:o = string_concat("AB", "CD"); wild int8->:b = calloc(4i64, 8i64); discard(mcpy(b, (@o) =>! wild int8->, 24i64)); wild string->:ps = b =>! wild string->; { string:s2 = string_concat("m", "n"); wild int8->:b2 = calloc(4i64, 8i64); string->:p = @s2; discard(mcpy(b2, (@p) =>! wild int8->, 8i64)); wild WS->:w = b2 =>! wild WS->; wild string->:q = w.n; <-q = move(<-ps); } fixed uint8[]:by = string_bytes(o); int64:v = by[0i64] => int64; if (v == 65i64) { exit 61i32; } exit 62i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

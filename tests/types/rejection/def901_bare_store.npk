@@ -1,0 +1,29 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 8:79
+// DEF-901: the bare form of analysis/rejection/free_container_storage_prices.npk's stores (`fr_hl_vm_ok`, `fr_hl_vpm_ok`), with no free: a `move wild` parameter stored whole through a `wild string->` parameter, `<-w = move(s);`. The cell `bare_store` (ca633b78268c80a3), `mod:` renamed.
+// A right program (61 on C10): the options' closed price, since a declaration isn't the page's word. The road is the word at the store, `(<-(w =>! wild string->)) = move(s);` (61 on every build). Plant P2 (the conjunct off) runs it 61, as C10 does.
+mod:def901_bare_store;
+error:E9;
+// D901b DEF-901: the bare store through a wild parameter, <-w = move(s): no word on the page
+func:st = int64(move wild string:s, wild string->:w) never fails { <-w = move(s); pass 0i64; };
+func:main = int32(cstring[]:_~argv) { wild int8->:blk = calloc(8i64, 8i64); wild string->:w = blk =>! wild string->; int64:r = raw st(string_concat("ab1", "cde"), w); exit (61i64 + r) =>! int32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
