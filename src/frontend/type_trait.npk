@@ -115,6 +115,41 @@ func:impl_push = NIL(ImplTable->:t, int32:target, int32:trait_id, int32:decl,
 
 // --- building ----------------------------------------------------------------------------
 
+// DEF-900 (rulings l.52180 item 1, l.52249 item 7): A PROJECTION THE ARGUMENT BINDS. The door judges a value by its type, and inside a
+// generic a `T.Item` is no pointer (`door_gated`), so `pass raw Ta.get(t)` entered a `wild T.Item` return unjudged; the arm below asked the
+// argument `Z`, which holds nothing, and not `Z.Item`, which is `HS->` (`pj_get_r`: a `wild` pointer naming a live `HS`, no crossing and no
+// bytes). So an instance is asked of every associated type its argument's impls bind, as the argument itself is: a function type, or a
+// type that is or holds a plain pointer or slice. A blanket impl binds at no one argument and isn't read here. No table, no question.
+func:assoc_holds_address = bool(TypeResolver->:r, ImplTable->?:t0, int32:a) never fails {
+    if (t0 == NIL) { pass false; }
+    if (a == 0i32) { pass false; }
+    // The default is never taken, the `NIL` test above says so (as `assoc_binding_of` spells it).
+    ImplTable->:t = t0 ?? ((NULL =>! wild ImplTable->) =>! ImplTable->);
+    int32:i = 0i32;
+    while ((i => int64) < t.v.count) decreases t.v.count - (i => int64) {
+        ImplEntry:e = raw impl_at(t, i);
+        int32:td = raw type_decl_of(r.types, e.trait_id);
+        if ((!e.blanket) && (e.target == a) && (td != 0i32)) {
+            DeclNode:tn = raw ast_decl(r.ast, DeclId{ index: td });
+            int32:nm = raw item_member_count(r.ast, tn);
+            int32:k = 0i32;
+            while (k < nm) decreases nm - k {
+                DeclNode:m = raw ast_decl(r.ast, raw item_member(r.ast, tn, k));
+                if (m.kind == DeclKind.DeclAssocTypeDecl) {
+                    SigCtx:sc = SigCtx{ target: a, impl_decl: e.decl, scope: e.scope };
+                    int32:b = raw assoc_binding(r, sc, td, raw decl_name(m));
+                    if (b != 0i32) {
+                        if (((raw type_kind(r.types, b)) == (raw TY_FUNC())) || (raw type_contains_borrow(r, b, 0i32, 64i32))) { pass true; }
+                    }
+                }
+                k = k + 1i32;
+            }
+        }
+        i = i + 1i32;
+    }
+    pass false;
+};
+
 // A GENERIC INSTANCE WHOSE ARGUMENT CARRIES AN ADDRESS, INTO A DECLARATION THAT SAYS `wild` (TYPE-107; DEF-423's generic
 // road, ruled 2026-11-02 10:32 and 10:40). Inside a generic body the door reads a `T`, and a `T` is no pointer, so
 // `v` enters `wild T->` unasked; the concrete frame may never name `wild`. The one question every instance can be asked,
@@ -123,7 +158,7 @@ func:impl_push = NIL(ImplTable->:t, int32:target, int32:trait_id, int32:decl,
 // The prelude's own declarations are exempt: `List` hands out no `wild T`. An impl's method has no symbol and so no
 // home scope, and its span's file answers for it as for anything: `graph_load_prelude` adds file 0 before anything else
 // is read, and were that to move, `List<string->>` would be refused everywhere.
-pub func:check_wild_instance = NIL(TypeResolver->:r, int32:decl, int32:start, int32:count, Span:at) never fails {
+pub func:check_wild_instance = NIL(TypeResolver->:r, ImplTable->?:impls, int32:decl, int32:start, int32:count, Span:at) never fails {
     DeclNode:d = raw ast_decl(r.ast, DeclId{ index: decl });
     bool:has_wild = raw decl_has(d, raw DECL_HAS_WILD());
     bool:views = raw decl_has(d, raw DECL_VIEWS_T());
@@ -135,6 +170,13 @@ pub func:check_wild_instance = NIL(TypeResolver->:r, int32:decl, int32:start, in
         if (raw type_holds_self(r.types, r.ast, a, 64i32)) {
             drop diaglist_push(r.diags, raw diag_error(raw TYPE_WILD_INSTANCE(),
                 "this generic's declaration has `wild`, a `#` form that reads storage or `=>!` in it, forms a plain view at a type parameter, or hands a value of wild provenance to a slot of a type parameter's type, and a trait names it here with `Self` in a type argument: a trait's `Self` isn't on this page, so nothing can ask what an impl's type holds (D-223, DEF-490) -- declare the method without a body here and write it in each impl, or give each type its own method, where the type is on the page",
+                at));
+            continue;
+        }
+        // DEF-900: the argument's projections are asked as the argument is (`assoc_holds_address` above).
+        if (has_wild && (raw assoc_holds_address(r, impls, a))) {
+            drop diaglist_push(r.diags, raw diag_error(raw TYPE_WILD_INSTANCE(),
+                "this generic's declaration has `wild`, a `#` form that reads storage, or `=>!` in it, and a type argument here binds an associated type (`T.Item`) that is a function or is or holds a plain pointer or slice: inside it a value of that projection would enter a `wild` slot with no `=>!` (D-223, DEF-900). Instantiate it at a type whose associated types hold no address, or write the crossing where the value is formed",
                 at));
             continue;
         }
