@@ -475,9 +475,10 @@ pub func:store_value_said = bool(Ast->:ast, SymbolTable->:tab, InternTable->:int
 
 // THE STORE'S PLACE, SAID (DEF-901's keep with its mend (c); rulings l.54110 item 2, l.54244 item 2, l.54358 item 3). The place's walk
 // answers for the expression and lists the locals its pointer comes through, and each must be said (`said_local`). `x` is the typer's said
-// index (`ExprTyper.said`).
+// index (`ExprTyper.said`), extended first to every node the tree holds now (`said_ix_extend`).
 pub func:store_said = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, ExprTypes->:etypes, TypeTable->:types, SaidIx->:x,
                            ExprId:target) never fails {
+    drop said_ix_extend(ast, x);
     List<int32>:refs = raw list_init::<int32>(8i64);
     if (!(raw store_place_said(ast, tab, interns, etypes, types, @refs, target, raw STORE_WALK_FUEL()))) { pass false; }
     int64:nr = refs.count;
@@ -487,12 +488,36 @@ pub func:store_said = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, 
     pass true;
 };
 
-// THE SAID MEMO (c; rulings l.54244 item 2, l.54358 item 3): a local's answer, 1 said and 2 not, kept while its stamp is the function's
-// (`said_ix_function` moves the stamp at each function's start, where the list was emptied), and the reached list's places by binding
-// under one `said_local` call's stamp: a look-up is one index, and nothing is cleared. It lives in the typer (`ExprTyper.said`). A kept
-// answer is the one `said_local` gave at an earlier store. The typer's later work only makes a local MORE said (an expression typed since
-// reads a pointer step where an untyped one gave the closed answer), so a kept "said" stays true; a kept "not said" is the closed answer.
+// THE SAID INDEX (rulings l.54358 item 3): the tree's assignments and address candidates by binding, made by ONE reading of the tree
+// and extended from its high-water marks, so no local's read scans the tree. `said_ix_extend` is its only builder: `store_said` calls it
+// first, and it reads every statement and expression added since its last call, so when a store is asked the index holds every node the
+// tree holds, a statement macro's expansion and any node gained after the reading started included. (Only the parser and the macro
+// expander append nodes, `ast_add_stmt`/`ast_add_expr`, and both run before typing; after resolution nothing rewrites a statement or an
+// expression in place: `ast_set_expr_a` is the resolver's, `ast_replace_expr` and `ast_replace_stmt` the expander's.)
+//   - An ASSIGNMENT entry: each `StmtAssignStmt` whose target is an identifier, under that identifier's binding. `said_node` reads the
+//     binding's entries after its declaration, in statement order, as its scan read them.
+//   - An ADDRESS CANDIDATE: each `@`, borrow (`$$i`, `$$m`) and method call, under the binding its operand's place walk ends at, walked as
+//     `wild_local_storage` walks it with no type read (`said_place_root`; a type only turns that walk's answer to no), so the index holds a
+//     superset of the expressions that walk can answer yes for. Where the walk ends at the fuel it answers yes for EVERY binding, so such an
+//     expression goes on the list every binding reads (`ad_any`). At the query each candidate is judged by the unchanged test
+//     (`wild_addr_takes`): the type-dependent parts are read then, so no answer moves.
+// THE MEMO (c) is here too: a local's answer, 1 said and 2 not, kept while its stamp is the function's (`said_ix_function` moves the
+// stamp at each function's start, where the list was emptied), and the reached list's places by binding under one `said_local` call's
+// stamp: a look-up is one index, and nothing is cleared.
 pub struct:SaidIx = {
+    int32:st_hw;           // the statements read: [0, st_hw)
+    int32:ex_hw;           // the expressions read: [1, ex_hw)
+    List<int64>:ag_head;   // by binding: 1 + its first assignment entry, or 0
+    List<int64>:ag_tail;   // by binding: 1 + its last assignment entry, or 0
+    List<int32>:ag_stmt;   // an assignment entry's statement
+    List<int64>:ag_next;   // 1 + the same binding's next assignment entry, or 0
+    List<int64>:ad_head;   // by binding: 1 + its first address candidate, or 0
+    List<int64>:ad_tail;   // by binding: 1 + its last address candidate, or 0
+    List<int32>:ad_expr;   // an address candidate's expression
+    List<int64>:ad_next;   // 1 + the same binding's next candidate, or 0
+    // `ad_any` keeps the old walk's answer at the fuel's end, yes for every binding (rulings l.54544 item 4). No tree nests past 256
+    // levels (PARSE-012) against a fuel of 1,024 (STORE_WALK_FUEL), so no cell or plant reaches it; it is kept as the closed side.
+    List<int32>:ad_any;    // the candidates of every binding: walks that end at the fuel
     int32:gen;             // the function's stamp
     List<int32>:m_gen;     // by binding: the stamp its kept answer was given under
     List<int32>:m_val;     // by binding: 1 said, 2 not
@@ -502,7 +527,11 @@ pub struct:SaidIx = {
 };
 
 pub func:said_ix_init = SaidIx() never fails {
-    pass SaidIx{ gen: 1i32, m_gen: raw list_init::<int32>(8i64), m_val: raw list_init::<int32>(8i64),
+    pass SaidIx{ st_hw: 0i32, ex_hw: 1i32,
+                 ag_head: raw list_init::<int64>(8i64), ag_tail: raw list_init::<int64>(8i64), ag_stmt: raw list_init::<int32>(8i64),
+                 ag_next: raw list_init::<int64>(8i64), ad_head: raw list_init::<int64>(8i64), ad_tail: raw list_init::<int64>(8i64),
+                 ad_expr: raw list_init::<int32>(8i64), ad_next: raw list_init::<int64>(8i64), ad_any: raw list_init::<int32>(8i64),
+                 gen: 1i32, m_gen: raw list_init::<int32>(8i64), m_val: raw list_init::<int32>(8i64),
                  rgen: 0i32, r_gen: raw list_init::<int32>(8i64), r_pos: raw list_init::<int64>(8i64) };
 };
 
@@ -529,6 +558,86 @@ func:said_grow32 = NIL(List<int32>->:l, int32:s) never fails {
         drop list_push(l, 0i32);
         have = have + 1i64;
     }
+    pass NIL;
+};
+
+// One assignment entry onto binding s's list, in the order read.
+func:said_ix_add_ag = NIL(SaidIx->:x, int32:s, int32:si) never fails {
+    drop said_grow64(@x.ag_head, s);
+    drop said_grow64(@x.ag_tail, s);
+    drop list_push(@x.ag_stmt, si);
+    drop list_push(@x.ag_next, 0i64);
+    int64:e = x.ag_stmt.count;
+    int64:sx = s => int64;
+    int64:t = x.ag_tail[sx];
+    if (t == 0i64) { x.ag_head[sx] = e; } else { x.ag_next[t - 1i64] = e; }
+    x.ag_tail[sx] = e;
+    pass NIL;
+};
+
+// One address candidate onto binding s's list, in the order read.
+func:said_ix_add_ad = NIL(SaidIx->:x, int32:s, int32:ei) never fails {
+    drop said_grow64(@x.ad_head, s);
+    drop said_grow64(@x.ad_tail, s);
+    drop list_push(@x.ad_expr, ei);
+    drop list_push(@x.ad_next, 0i64);
+    int64:e = x.ad_expr.count;
+    int64:sx = s => int64;
+    int64:t = x.ad_tail[sx];
+    if (t == 0i64) { x.ad_head[sx] = e; } else { x.ad_next[t - 1i64] = e; }
+    x.ad_tail[sx] = e;
+    pass NIL;
+};
+
+// The binding a place's walk ends at, walked as `wild_local_storage` walks it but with no type read: the symbol (an identifier's own,
+// whatever it is), 0 where the walk ends at no binding, and -1 at the fuel's end, where `wild_local_storage` answers yes for every binding.
+func:said_place_root = int32(Ast->:ast, ExprId:id, int32:d) decreases d never fails {
+    if (d <= 0i32) { pass (0i32 - 1i32); }
+    if (raw expr_is_none(id)) { pass 0i32; }
+    ExprNode:n = raw ast_expr(ast, id);
+    ExprKind:k = n.kind;
+    if (k == ExprKind.ExprIdentifierExpr) {
+        if (n.a < 0i32) { pass (0i32 - 1i32); }
+        pass n.a;
+    }
+    if ((k == ExprKind.ExprMemberAccessExpr) || (k == ExprKind.ExprSafeNavExpr)) { pass (raw said_place_root(ast, raw expr_operand(n), d - 1i32)); }
+    if (k == ExprKind.ExprIndexExpr) { pass (raw said_place_root(ast, raw expr_lhs(n), d - 1i32)); }
+    pass 0i32;
+};
+
+// The index's only builder: every statement and expression past the high-water marks, once each.
+// Its late extension (the marks read again at every `store_said`) is kept as the closed side (rulings l.54544 item 4): no pass
+// appends a node after typing starts (THE SAID INDEX above), so a build that read the tree once and never extended answers as this
+// one on every input this compiler takes, and no plant can reach it.
+func:said_ix_extend = NIL(Ast->:ast, SaidIx->:x) never fails {
+    int32:ns = raw ast_stmt_count(ast);
+    int32:si = x.st_hw;
+    while (si < ns) decreases ns - si {
+        StmtNode:st = raw ast_stmt(ast, StmtId{ index: si });
+        if (st.kind == StmtKind.StmtAssignStmt) {
+            ExprNode:tn = raw ast_expr(ast, raw stmt_target(st));
+            if ((tn.kind == ExprKind.ExprIdentifierExpr) && (tn.a > 0i32)) { drop said_ix_add_ag(x, tn.a, si); }
+        }
+        si = si + 1i32;
+    }
+    if (ns > x.st_hw) { x.st_hw = ns; }
+    int32:ne = raw ast_expr_count(ast);
+    int32:ei = x.ex_hw;
+    while (ei < ne) decreases ne - ei {
+        ExprNode:en = raw ast_expr(ast, ExprId{ index: ei });
+        if ((en.kind == ExprKind.ExprAddressOfExpr) || (en.kind == ExprKind.ExprBorrowExpr)) {
+            int32:ra = raw said_place_root(ast, raw expr_operand(en), raw STORE_WALK_FUEL());
+            if (ra > 0i32) { drop said_ix_add_ad(x, ra, ei); }
+            if (ra < 0i32) { drop list_push(@x.ad_any, ei); }
+        }
+        if (en.kind == ExprKind.ExprMethodCallExpr) {
+            int32:rm = raw said_place_root(ast, raw expr_operand(en), raw STORE_WALK_FUEL());
+            if (rm > 0i32) { drop said_ix_add_ad(x, rm, ei); }
+            if (rm < 0i32) { drop list_push(@x.ad_any, ei); }
+        }
+        ei = ei + 1i32;
+    }
+    if (ne > x.ex_hw) { x.ex_hw = ne; }
     pass NIL;
 };
 
@@ -575,10 +684,12 @@ func:said_pos_put = NIL(SaidIx->:x, int32:s, int64:p) never fails {
 // read, one whose own declaration, value or address fails (`said_node`); a local met again on its own chain adds nothing (`q = q`, a
 // swap, a `move` out and back), where the fuel-halving walk ran out and answered "not said".
 // THE BOUND (rulings l.54244 item 2, l.54358 item 3). Each local this call reaches that the memo doesn't hold is read ONCE (`said_node`):
-// one pass over the statements after its declaration, one walk of each of its values (STORE_WALK_FUEL bounds each), one pass over the
-// tree's expressions (`wild_local_addr_taken`). Its answer then goes into the memo, so in one function no local is read twice. A look-up
-// in the memo or the reached list is one index. The answers settle in one pass over the edges, from each failed local back along what
-// reads it (`head`, `prev`: each edge once). The reached list holds distinct bindings, so it is never longer than the symbol table.
+// its own assignment entries off the index (one walk of each value, STORE_WALK_FUEL bounds each) and its own address candidates (and
+// `ad_any`); its answer then goes into the memo, so in one function no local is read twice. A look-up in the memo or the reached list is
+// one index. The answers settle in one pass over the edges, from each failed local back along what reads it (`head`, `prev`: each edge
+// once). The reached list holds distinct bindings, so it is never longer than the symbol table. The index itself reads each node of the
+// tree once (`said_ix_extend`). So over a file the said test costs the tree's nodes plus each reached local's own entries: no local's read
+// scans the tree.
 func:said_local = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, ExprTypes->:etypes, TypeTable->:types, SaidIx->:x,
                        int32:root) never fails {
     int32:hit = raw said_memo_get(x, root);
@@ -653,29 +764,38 @@ func:said_local = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, Expr
 // One local's own facts and values, read once (c): its declaration is a `wild` local's, its initializer (`said_decl_init`, (b)) and every
 // assignment to it are said as far as the walk reads them (the locals they read go into `refs` for `said_local`), and nothing takes its
 // address (`wild_local_addr_taken`, its own answer, last). An assignment to the binding is a statement after its declaration, a macro's
-// expansion appended after both.
+// expansion appended after both; the index lists every one (`said_ix_extend`), and this reads only the binding's own.
 func:said_node = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, ExprTypes->:etypes, TypeTable->:types, SaidIx->:x,
                       List<int32>->:refs, int32:s) never fails {
-    if (s == 0i32) { pass false; }
+    if (s <= 0i32) { pass false; }
     Symbol:sy = raw symtab_get(tab, s);
     if (sy.origin_kind != (raw SYM_STMT())) { pass false; }
     StmtNode:ds = raw ast_stmt(ast, StmtId{ index: sy.origin });
     if (ds.kind != StmtKind.StmtVarDeclStmt) { pass false; }
     if (((raw stmt_quals(ast, ds)) & ((raw QUAL_WILD()) | (raw QUAL_WILDX()))) == 0i32) { pass false; }
     if (!(raw said_decl_init(ast, tab, interns, etypes, types, refs, raw stmt_decl_init(ast, ds)))) { pass false; }
-    int32:ns = raw ast_stmt_count(ast);
-    int32:si = sy.origin + 1i32;
-    while (si < ns) decreases ns - si {
-        StmtNode:st = raw ast_stmt(ast, StmtId{ index: si });
-        if (st.kind == StmtKind.StmtAssignStmt) {
-            ExprNode:tn = raw ast_expr(ast, raw stmt_target(st));
-            if ((tn.kind == ExprKind.ExprIdentifierExpr) && (tn.a == s)) {
-                if (!(raw store_value_said(ast, tab, interns, etypes, types, refs, raw stmt_assigned(st), raw STORE_WALK_FUEL()))) { pass false; }
+    int64:sx = s => int64;
+    int64:e = 0i64;
+    if (sx < x.ag_head.count) { e = x.ag_head[sx]; }
+    int64:n = x.ag_stmt.count;
+    int64:k = 0i64;
+    while ((e > 0i64) && (k < n)) decreases n - k {
+        int32:si = x.ag_stmt[e - 1i64];
+        if (si > sy.origin) {
+            StmtNode:st = raw ast_stmt(ast, StmtId{ index: si });
+            if (st.kind == StmtKind.StmtAssignStmt) {
+                ExprNode:tn = raw ast_expr(ast, raw stmt_target(st));
+                if ((tn.kind == ExprKind.ExprIdentifierExpr) && (tn.a == s)) {
+                    if (!(raw store_value_said(ast, tab, interns, etypes, types, refs, raw stmt_assigned(st), raw STORE_WALK_FUEL()))) { pass false; }
+                }
             }
         }
-        si = si + 1i32;
+        e = x.ag_next[e - 1i64];
+        k = k + 1i64;
     }
-    pass (!(raw wild_local_addr_taken(ast, etypes, types, s)));
+    // A list longer than its entries is unread: the closed answer.
+    if (e > 0i64) { pass false; }
+    pass (!(raw wild_local_addr_taken(ast, etypes, types, x, s)));
 };
 
 // WHETHER A `wild` LOCAL'S ADDRESS IS TAKEN (c901c; DEF-901, rulings l.53182 item 5). Read over EVERY expression of the tree, since
@@ -683,20 +803,38 @@ func:said_node = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, ExprT
 // place in its own storage (`wild_local_storage`), a `$$i` or `$$m` claim of one (a claim is an address, as DEF-402's set reads it),
 // and a method call whose receiver is such a place and whose callee may take the receiver's address (`wild_recv_addressed`). Its
 // answer is the closed one: an address taken anywhere, even unused, makes the binding unsaid, and the store through it is asked.
-pub func:wild_local_addr_taken = bool(Ast->:ast, ExprTypes->:etypes, TypeTable->:types, int32:sym) never fails {
-    int32:ne = raw ast_expr_count(ast);
-    int32:ei = 1i32;
-    while (ei < ne) decreases ne - ei {
-        ExprNode:en = raw ast_expr(ast, ExprId{ index: ei });
-        if ((en.kind == ExprKind.ExprAddressOfExpr) || (en.kind == ExprKind.ExprBorrowExpr)) {
-            if (raw wild_local_storage(ast, etypes, types, raw expr_operand(en), sym, raw STORE_WALK_FUEL())) { pass true; }
+pub func:wild_local_addr_taken = bool(Ast->:ast, ExprTypes->:etypes, TypeTable->:types, SaidIx->:x, int32:sym) never fails {
+    // The index (`said_ix_extend`) lists every expression of the tree that may take the binding's address; each is judged here.
+    if (sym <= 0i32) { pass true; }
+    int64:sx = sym => int64;
+    int64:e = 0i64;
+    if (sx < x.ad_head.count) { e = x.ad_head[sx]; }
+    int64:n = x.ad_expr.count;
+    int64:k = 0i64;
+    while ((e > 0i64) && (k < n)) decreases n - k {
+        if (raw wild_addr_takes(ast, etypes, types, x.ad_expr[e - 1i64], sym)) { pass true; }
+        e = x.ad_next[e - 1i64];
+        k = k + 1i64;
+    }
+    if (e > 0i64) { pass true; }
+    int64:na = x.ad_any.count;
+    for (int64:i in 0i64...na) {
+        if (raw wild_addr_takes(ast, etypes, types, x.ad_any[i], sym)) { pass true; }
+    }
+    pass false;
+};
+
+// One expression's test, c901c's scan's body unchanged: `@` or a claim of the binding's own storage, or a method call on it whose callee
+// may take the receiver's address.
+func:wild_addr_takes = bool(Ast->:ast, ExprTypes->:etypes, TypeTable->:types, int32:ei, int32:sym) never fails {
+    ExprNode:en = raw ast_expr(ast, ExprId{ index: ei });
+    if ((en.kind == ExprKind.ExprAddressOfExpr) || (en.kind == ExprKind.ExprBorrowExpr)) {
+        if (raw wild_local_storage(ast, etypes, types, raw expr_operand(en), sym, raw STORE_WALK_FUEL())) { pass true; }
+    }
+    if (en.kind == ExprKind.ExprMethodCallExpr) {
+        if (raw wild_local_storage(ast, etypes, types, raw expr_operand(en), sym, raw STORE_WALK_FUEL())) {
+            if (raw wild_recv_addressed(ast, etypes, types, ExprId{ index: ei }, raw expr_operand(en))) { pass true; }
         }
-        if (en.kind == ExprKind.ExprMethodCallExpr) {
-            if (raw wild_local_storage(ast, etypes, types, raw expr_operand(en), sym, raw STORE_WALK_FUEL())) {
-                if (raw wild_recv_addressed(ast, etypes, types, ExprId{ index: ei }, raw expr_operand(en))) { pass true; }
-            }
-        }
-        ei = ei + 1i32;
     }
     pass false;
 };
