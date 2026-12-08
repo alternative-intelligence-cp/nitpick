@@ -473,39 +473,100 @@ pub func:store_value_said = bool(Ast->:ast, SymbolTable->:tab, InternTable->:int
 };
 
 
-// THE STORE'S PLACE, SAID (DEF-901's keep with its mend (c); rulings l.54110 item 2, l.54244 item 2). The place's walk answers for the
-// expression and lists the locals its pointer comes through, and each must be said (`said_local`). `m` is the typer's memo (`ExprTyper.said`).
-pub func:store_said = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, ExprTypes->:etypes, TypeTable->:types, List<SaidEntry>->:m,
+// THE STORE'S PLACE, SAID (DEF-901's keep with its mend (c); rulings l.54110 item 2, l.54244 item 2, l.54358 item 3). The place's walk
+// answers for the expression and lists the locals its pointer comes through, and each must be said (`said_local`). `x` is the typer's said
+// index (`ExprTyper.said`).
+pub func:store_said = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, ExprTypes->:etypes, TypeTable->:types, SaidIx->:x,
                            ExprId:target) never fails {
     List<int32>:refs = raw list_init::<int32>(8i64);
     if (!(raw store_place_said(ast, tab, interns, etypes, types, @refs, target, raw STORE_WALK_FUEL()))) { pass false; }
     int64:nr = refs.count;
     for (int64:i in 0i64...nr) {
-        if (!(raw said_local(ast, tab, interns, etypes, types, m, refs[i]))) { pass false; }
+        if (!(raw said_local(ast, tab, interns, etypes, types, x, refs[i]))) { pass false; }
     }
     pass true;
 };
 
-// THE SAID MEMO (c): a local's answer, kept for the rest of its function, 1 said and 2 not. It lives in the typer (`ExprTyper.said`), and
-// `check_function` empties it at each function's start. A kept answer is the one `said_local` gave at an earlier store. The typer's later
-// work only makes a local MORE said (an expression typed since reads a pointer step where an untyped one gave the closed answer), so a
-// kept "said" stays true; a kept "not said" is the closed answer.
-pub struct:SaidEntry = { int32:sym; int32:val; };
-
-func:said_memo_get = int32(List<SaidEntry>->:m, int32:sym) never fails {
-    int64:n = m.count;
-    for (int64:i in 0i64...n) {
-        if (((<-m)[i]).sym == sym) { pass ((<-m)[i]).val; }
-    }
-    pass 0i32;
+// THE SAID MEMO (c; rulings l.54244 item 2, l.54358 item 3): a local's answer, 1 said and 2 not, kept while its stamp is the function's
+// (`said_ix_function` moves the stamp at each function's start, where the list was emptied), and the reached list's places by binding
+// under one `said_local` call's stamp: a look-up is one index, and nothing is cleared. It lives in the typer (`ExprTyper.said`). A kept
+// answer is the one `said_local` gave at an earlier store. The typer's later work only makes a local MORE said (an expression typed since
+// reads a pointer step where an untyped one gave the closed answer), so a kept "said" stays true; a kept "not said" is the closed answer.
+pub struct:SaidIx = {
+    int32:gen;             // the function's stamp
+    List<int32>:m_gen;     // by binding: the stamp its kept answer was given under
+    List<int32>:m_val;     // by binding: 1 said, 2 not
+    int32:rgen;            // one `said_local` call's stamp
+    List<int32>:r_gen;     // by binding: the call that reached it
+    List<int64>:r_pos;     // by binding: its place in that call's reached list
 };
 
-func:said_find = int64(List<int32>->:l, int32:v) never fails {
-    int64:n = l.count;
-    for (int64:i in 0i64...n) {
-        if ((<-l)[i] == v) { pass i; }
+pub func:said_ix_init = SaidIx() never fails {
+    pass SaidIx{ gen: 1i32, m_gen: raw list_init::<int32>(8i64), m_val: raw list_init::<int32>(8i64),
+                 rgen: 0i32, r_gen: raw list_init::<int32>(8i64), r_pos: raw list_init::<int64>(8i64) };
+};
+
+// A function's start: the memo's answers so far are another function's.
+pub func:said_ix_function = NIL(SaidIx->:x) never fails {
+    x.gen = x.gen + 1i32;
+    pass NIL;
+};
+
+func:said_grow64 = NIL(List<int64>->:l, int32:s) never fails {
+    int64:n = (s => int64) + 1i64;
+    int64:have = l.count;
+    while (have < n) decreases n - have {
+        drop list_push(l, 0i64);
+        have = have + 1i64;
     }
-    pass (0i64 - 1i64);
+    pass NIL;
+};
+
+func:said_grow32 = NIL(List<int32>->:l, int32:s) never fails {
+    int64:n = (s => int64) + 1i64;
+    int64:have = l.count;
+    while (have < n) decreases n - have {
+        drop list_push(l, 0i32);
+        have = have + 1i64;
+    }
+    pass NIL;
+};
+
+func:said_memo_get = int32(SaidIx->:x, int32:s) never fails {
+    if (s <= 0i32) { pass 0i32; }
+    int64:sx = s => int64;
+    if (sx >= x.m_gen.count) { pass 0i32; }
+    if (x.m_gen[sx] != x.gen) { pass 0i32; }
+    pass x.m_val[sx];
+};
+
+func:said_memo_put = NIL(SaidIx->:x, int32:s, int32:v) never fails {
+    if (s <= 0i32) { pass NIL; }
+    drop said_grow32(@x.m_gen, s);
+    drop said_grow32(@x.m_val, s);
+    int64:sx = s => int64;
+    x.m_gen[sx] = x.gen;
+    x.m_val[sx] = v;
+    pass NIL;
+};
+
+// Where the current `said_local` call reached binding s: its place in the reached list, or -1.
+func:said_pos_get = int64(SaidIx->:x, int32:s) never fails {
+    if (s <= 0i32) { pass (0i64 - 1i64); }
+    int64:sx = s => int64;
+    if (sx >= x.r_gen.count) { pass (0i64 - 1i64); }
+    if (x.r_gen[sx] != x.rgen) { pass (0i64 - 1i64); }
+    pass x.r_pos[sx];
+};
+
+func:said_pos_put = NIL(SaidIx->:x, int32:s, int64:p) never fails {
+    if (s <= 0i32) { pass NIL; }
+    drop said_grow32(@x.r_gen, s);
+    drop said_grow64(@x.r_pos, s);
+    int64:sx = s => int64;
+    x.r_gen[sx] = x.rgen;
+    x.r_pos[sx] = p;
+    pass NIL;
 };
 
 // (c) A `wild` LOCAL IS SAID WHEN ITS DECLARATION AND EVERY ASSIGNMENT TO IT SAY SO AND NOTHING TAKES ITS ADDRESS (D901a's option B,
@@ -513,15 +574,16 @@ func:said_find = int64(List<int32>->:l, int32:v) never fails {
 // item 2). Every arm of the said test is a conjunction, so a local is not said exactly when it reaches, through the locals its values
 // read, one whose own declaration, value or address fails (`said_node`); a local met again on its own chain adds nothing (`q = q`, a
 // swap, a `move` out and back), where the fuel-halving walk ran out and answered "not said".
-// THE BOUND. Each local this call reaches that the memo doesn't hold is read ONCE (`said_node`): one pass over the statements after its
-// declaration, one walk of each of its values (STORE_WALK_FUEL bounds each), one pass over the tree's expressions
-// (`wild_local_addr_taken`). Its answer then goes into the memo, so in one function no local is read twice. Each local it reads costs a
-// look-up in the reached list. The answers settle in one pass over the edges, from each failed local back along what reads it (`head`,
-// `prev`: each edge once). The reached list holds distinct symbols, so it is never longer than the symbol table.
-func:said_local = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, ExprTypes->:etypes, TypeTable->:types, List<SaidEntry>->:m,
+// THE BOUND (rulings l.54244 item 2, l.54358 item 3). Each local this call reaches that the memo doesn't hold is read ONCE (`said_node`):
+// one pass over the statements after its declaration, one walk of each of its values (STORE_WALK_FUEL bounds each), one pass over the
+// tree's expressions (`wild_local_addr_taken`). Its answer then goes into the memo, so in one function no local is read twice. A look-up
+// in the memo or the reached list is one index. The answers settle in one pass over the edges, from each failed local back along what
+// reads it (`head`, `prev`: each edge once). The reached list holds distinct bindings, so it is never longer than the symbol table.
+func:said_local = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, ExprTypes->:etypes, TypeTable->:types, SaidIx->:x,
                        int32:root) never fails {
-    int32:hit = raw said_memo_get(m, root);
+    int32:hit = raw said_memo_get(x, root);
     if (hit != 0i32) { pass (hit == 1i32); }
+    x.rgen = x.rgen + 1i32;
     int64:nsym = (raw symtab_count(tab)) => int64;
     List<int32>:work = raw list_init::<int32>(8i64);   // the locals reached, in order
     List<int32>:bad = raw list_init::<int32>(8i64);    // 1 where that local is not said
@@ -530,21 +592,23 @@ func:said_local = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, Expr
     List<int32>:refs = raw list_init::<int32>(8i64);
     drop list_push(@work, root);
     drop list_push(@bad, 0i32);
+    drop said_pos_put(x, root, 0i64);
     int64:wi = 0i64;
     while ((wi < work.count) && (wi < nsym)) decreases nsym - wi {
         drop list_truncate(@refs, 0i64);
-        if (!(raw said_node(ast, tab, interns, etypes, types, @refs, work[wi]))) { bad[wi] = 1i32; }
+        if (!(raw said_node(ast, tab, interns, etypes, types, x, @refs, work[wi]))) { bad[wi] = 1i32; }
         int64:nr = refs.count;
         for (int64:j in 0i64...nr) {
             int32:r = refs[j];
-            int32:mr = raw said_memo_get(m, r);
+            int32:mr = raw said_memo_get(x, r);
             if (mr == 2i32) { bad[wi] = 1i32; }
             if (mr == 0i32) {
-                int64:at = raw said_find(@work, r);
+                int64:at = raw said_pos_get(x, r);
                 if (at < 0i64) {
                     at = work.count;
                     drop list_push(@work, r);
                     drop list_push(@bad, 0i32);
+                    drop said_pos_put(x, r, at);
                 }
                 drop list_push(@ea, wi);
                 drop list_push(@eb, at);
@@ -581,7 +645,7 @@ func:said_local = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, Expr
         qi = qi + 1i64;
     }
     for (int64:j in 0i64...nw) {
-        drop list_push(m, SaidEntry{ sym: work[j], val: is (bad[j] == 1i32) : 2i32 : 1i32 });
+        drop said_memo_put(x, work[j], is (bad[j] == 1i32) : 2i32 : 1i32);
     }
     pass (bad[0i64] == 0i32);
 };
@@ -590,8 +654,8 @@ func:said_local = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, Expr
 // assignment to it are said as far as the walk reads them (the locals they read go into `refs` for `said_local`), and nothing takes its
 // address (`wild_local_addr_taken`, its own answer, last). An assignment to the binding is a statement after its declaration, a macro's
 // expansion appended after both.
-func:said_node = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, ExprTypes->:etypes, TypeTable->:types, List<int32>->:refs,
-                      int32:s) never fails {
+func:said_node = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, ExprTypes->:etypes, TypeTable->:types, SaidIx->:x,
+                      List<int32>->:refs, int32:s) never fails {
     if (s == 0i32) { pass false; }
     Symbol:sy = raw symtab_get(tab, s);
     if (sy.origin_kind != (raw SYM_STMT())) { pass false; }
