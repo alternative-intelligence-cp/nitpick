@@ -1,0 +1,35 @@
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 15:551
+// DEF-901, the said index (rulings l.54358 item 3, l.54544 items 1 and 2): the cell `mc_loop` (L901a's, 2ebd2b256565c9a6), copied whole with `mod:` renamed.
+// The store on a loop's second trip, with `#put(q, w.n);` after it in the body: every assignment to `q` is read, wherever it
+// stands after the declaration. 62 62 97 on main.
+// Refused at the store on K1n and on this landing's build; red on plant P7, the index's part withdrawn (PLAN_L901a2 section 5).
+mod:def901_said_mc_loop;
+error:E9;
+// L901a completeness cell: the store on a loop's second trip, a statement macro assigning road 3 to q AFTER it in the body
+struct:HS = { string:s; int64:k; };
+struct:WS = { wild string->:n; int64:k; };
+struct:PS = { string->:n; int64:k; };
+macro:put = (L, V) { L = V; };
+macro:adr = (L, V) { (<-((@L) =>! wild string->->)) = V; };
+func:main = int32(cstring[]:_~argv) { string:o = string_concat("AB", "CD"); wild int8->:b = calloc(4i64, 8i64); discard(mcpy(b, (@o) =>! wild int8->, 24i64)); wild string->:ps = b =>! wild string->; { string:s2 = string_concat("m", "n"); string->:p = @s2; wild int8->:b2 = calloc(4i64, 8i64); discard(mcpy(b2, (@p) =>! wild int8->, 8i64)); wild WS->:w = b2 =>! wild WS->; wild int8->:b3 = calloc(8i64, 8i64); int64:kk = 0i64; wild string->:q = b3 =>! wild string->; int64:i = 0i64; while (i < 2i64) decreases 2i64 - i { if (i == 1i64) { <-q = move(<-ps); } #put(q, w.n); i = i + 1i64; } } fixed uint8[]:by = string_bytes(o); int64:v = by[0i64] => int64; if (v == 65i64) { exit 61i32; } exit 62i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -1,0 +1,39 @@
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 19:456
+// expect-error: NITPICK-TYPE-097
+// expect-error-at: 19:477
+// DEF-901, the said index (rulings l.54358 item 3, l.54544 items 1 and 2): the cell `r_impl` (a2t1's, 08c2404b24e3eadd), copied whole with `mod:` renamed.
+// `q.rp(w)`, a method whose receiver is `wild string->->`, called on the said local `q` (`b3 =>! wild string->`), then `<-q = move(<-ps)`.
+// The typer doesn't auto-ref a pointer receiver to `T->->`, so the call is TYPE-007 on every build; the store is TYPE-097, since a method call on
+// `q` is one of `q`'s address candidates in the said index and may re-point it. Plant P9 (the index's method-call candidates withdrawn) drops the
+// store's TYPE-097 and keeps the TYPE-007. If the typer ever auto-refs a pointer receiver, this road would open with nothing else to say so.
+// Refused at the store on K1n and on this landing's build; red on plant P9, the index's part withdrawn (PLAN_L901a2 section 5).
+mod:def901_said_recv;
+error:E9;
+// a2t1 cell: [aim 1] receiver: impl:string method rp(wild string->->:self, w), q.rp(w)
+struct:HS = { string:s; int64:k; };
+struct:WS = { wild string->:n; int64:k; };
+struct:PS = { string->:n; int64:k; };
+trait:Rp = { func:rp = NIL(wild Self->->:self, wild WS->:w) never fails; };
+impl:string:Rp = { func:rp = NIL(wild string->->:self, wild WS->:w) never fails { <-self = w.n; pass NIL; }; };
+func:main = int32(cstring[]:_~argv) { string:o = string_concat("AB", "CD"); wild int8->:b = calloc(4i64, 8i64); discard(mcpy(b, (@o) =>! wild int8->, 24i64)); wild string->:ps = b =>! wild string->; { string:s2 = string_concat("m", "n"); string->:p = @s2; wild int8->:b2 = calloc(4i64, 8i64); discard(mcpy(b2, (@p) =>! wild int8->, 8i64)); wild WS->:w = b2 =>! wild WS->; wild int8->:b3 = calloc(1i64, 8i64); wild string->:q = b3 =>! wild string->; drop q.rp(w); <-q = move(<-ps); } fixed uint8[]:by = string_bytes(o); int64:v = by[0i64] => int64; if (v == 65i64) { exit 61i32; } exit 62i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
