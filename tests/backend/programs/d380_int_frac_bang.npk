@@ -1,0 +1,112 @@
+// expect-exit: 0
+//
+// D-380 (1.6.1e; DEF-855): THE `=>!` ROAD OF A SAME-WIDTH `intN => fracN`, RUN.
+// The checked spelling of a non-constant is NITPICK-TYPE-009 since this landing
+// (tests/types/rejection/d380_int_frac_same_width.npk, the same four pairs): a
+// `frac`'s whole is balanced, so the source's most negative value has no image
+// (D-198). `=>!` is the explicit road, and it is D-198's narrowing form: every
+// value with an image converts to {v, 0, 1}, the balanced bounds included, and
+// the one value without an image ABSORBS AS ERR -- it does not trap. Until
+// this landing `=>` was accepted here and that value trapped `TbbErr` (exit 34
+// with no failsafe arm; this file's arm would have answered 90).
+//
+// The widening entries under `=>` are the other half of the rule: a narrower
+// integer has a whole for every value, its most negative one included. A
+// constant whose value fits converts with `=>` too (D-380's constant arm,
+// tests/backend/programs/d380_frac_const.npk).
+mod:d380_int_frac_bang;
+
+func:b8 = frac8(int8:x) never fails { pass (x =>! frac8); };
+func:b16 = frac16(int16:x) never fails { pass (x =>! frac16); };
+func:b32 = frac32(int32:x) never fails { pass (x =>! frac32); };
+func:b64 = frac64(int64:x) never fails { pass (x =>! frac64); };
+
+func:w8 = frac16(int8:x) never fails { pass (x => frac16); };
+func:w16 = frac32(int16:x) never fails { pass (x => frac32); };
+func:w32 = frac64(int32:x) never fails { pass (x => frac64); };
+
+func:main = int32(cstring[]:_~argv) {
+    // frac8: an ordinary value, both balanced bounds, then the value with no image.
+    frac8:a8 = raw b8(5i8);
+    if (is_err(a8))                               { exit 10i32; }
+    if (a8.whole != 5i8)                          { exit 11i32; }
+    if (a8.num != 0i8)                            { exit 12i32; }
+    if (a8.denom != 1u8)                          { exit 13i32; }
+    frac8:h8 = raw b8(127i8);
+    if (h8.whole != 127i8)                        { exit 14i32; }
+    frac8:l8 = raw b8(-127i8);
+    if (l8.whole != (-127i8))                     { exit 15i32; }
+    frac8:m8 = raw b8(-127i8 - 1i8);
+    if (!(is_err(m8)))                            { exit 16i32; }
+
+    // frac16.
+    frac16:a16 = raw b16(5i16);
+    if (is_err(a16))                              { exit 20i32; }
+    if (a16.whole != 5i16)                        { exit 21i32; }
+    if (a16.num != 0i16)                          { exit 22i32; }
+    if (a16.denom != 1u16)                        { exit 23i32; }
+    frac16:h16 = raw b16(32767i16);
+    if (h16.whole != 32767i16)                    { exit 24i32; }
+    frac16:l16 = raw b16(-32767i16);
+    if (l16.whole != (-32767i16))                 { exit 25i32; }
+    frac16:m16 = raw b16(-32767i16 - 1i16);
+    if (!(is_err(m16)))                           { exit 26i32; }
+
+    // frac32.
+    frac32:a32 = raw b32(5i32);
+    if (is_err(a32))                              { exit 30i32; }
+    if (a32.whole != 5i32)                        { exit 31i32; }
+    if (a32.num != 0i32)                          { exit 32i32; }
+    if (a32.denom != 1u32)                        { exit 33i32; }
+    frac32:h32 = raw b32(2147483647i32);
+    if (h32.whole != 2147483647i32)               { exit 34i32; }
+    frac32:l32 = raw b32(-2147483647i32);
+    if (l32.whole != (-2147483647i32))            { exit 35i32; }
+    frac32:m32 = raw b32(-2147483647i32 - 1i32);
+    if (!(is_err(m32)))                           { exit 36i32; }
+
+    // frac64.
+    frac64:a64 = raw b64(5i64);
+    if (is_err(a64))                              { exit 40i32; }
+    if (a64.whole != 5i64)                        { exit 41i32; }
+    if (a64.num != 0i64)                          { exit 42i32; }
+    if (a64.denom != 1u64)                        { exit 43i32; }
+    frac64:h64 = raw b64(9223372036854775807i64);
+    if (h64.whole != 9223372036854775807i64)      { exit 44i32; }
+    frac64:l64 = raw b64(-9223372036854775807i64);
+    if (l64.whole != (-9223372036854775807i64))   { exit 45i32; }
+    frac64:m64 = raw b64(-9223372036854775807i64 - 1i64);
+    if (!(is_err(m64)))                           { exit 46i32; }
+
+    // The absorbed value is the family's ERR and nothing less: it is sticky.
+    if (!(is_err(m8 + a8)))                       { exit 50i32; }
+
+    // Widening under `=>`: the narrower integer's most negative value has a whole.
+    frac16:w1 = raw w8(-127i8 - 1i8);
+    if (is_err(w1))                               { exit 60i32; }
+    if (w1.whole != (-128i16))                    { exit 61i32; }
+    frac32:w2 = raw w16(-32767i16 - 1i16);
+    if (is_err(w2))                               { exit 62i32; }
+    if (w2.whole != (-32768i32))                  { exit 63i32; }
+    frac64:w3 = raw w32(-2147483647i32 - 1i32);
+    if (is_err(w3))                               { exit 64i32; }
+    if (w3.whole != (-2147483648i64))             { exit 65i32; }
+
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow) { exit 97i32; },
+        (TbbErr) { exit 90i32; },
+        (HeapBadRequest) { exit 95i32; },
+        (HeapOom) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 99i32; },
+        (MachineFault) { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

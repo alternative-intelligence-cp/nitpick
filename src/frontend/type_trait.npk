@@ -2176,9 +2176,9 @@ pub func:assoc_binding = int32(TypeResolver->:r, SigCtx:sc,
                 if ((raw decl_name(m2)) == name) {
                     TypeId:d2 = raw assoc_default(m2);
                     if (!(raw type_is_none(d2))) {
-                        // ITS RIGHT SIDE READS AS ON MAIN (rulings l.40358 item 1, l.44501 item 2): in the trait's enclosing scope,
-                        // with no generic window (none of the trait's own parameters, DEF-863), no `Self` and none of the
-                        // trait's assoc names, its own or a sibling's, in its lookup.
+                        // ITS RIGHT SIDE READS AT THE TRAIT'S HOME (DEF-847; rulings l.40244, l.40381, l.45161 item 7), not in main's
+                        // scope: in the trait's enclosing scope, with no generic window (none of the trait's own parameters, DEF-863),
+                        // no `Self` and none of the trait's assoc names, its own or a sibling's, in its lookup (l.44501 item 2).
                         pass (raw resolve_written(r, d2, raw symtab_home_scope(r.tab, trait_decl, sc.scope), raw generic_scope_none(),
                                                   0i32, 0i32));
                     }
@@ -3164,15 +3164,29 @@ func:zero_path = string(TypeResolver->:r, List<int32>->:steps) never fails {
     pass s;
 };
 
-// WHAT THE KIND AT THE END OF THE PATH IS, AND WHY ITS ZERO IS NO VALUE OF IT.
+// TYPE-118'S ARTICLE (S12; rulings l.52101 item 7): "an" before a display whose first letter is a, e, i or o, in either
+// case, and "a" otherwise, so `int64->` takes "an" and `uint64` keeps "a". ONE helper for the message's five sites:
+// `zero_why_text`, the instance reports' two heads (`zero_judge_all`, `zero_judge_one`) and the `[]` and `Result{}`
+// heads, which `check_zero_construction` (type_expr.npk) completes when it reports. It gives the article, a space and
+// the opening backtick.
+pub func:zero_article = string(string:ks) never fails {
+    if (ks.len == 0i64) { pass "a `"; }
+    uint8:c = ks.ptr[0i64] => uint8;
+    if ((c == 97u8) || (c == 101u8) || (c == 105u8) || (c == 111u8)) { pass "an `"; }   // a e i o
+    if ((c == 65u8) || (c == 69u8) || (c == 73u8) || (c == 79u8)) { pass "an `"; }      // A E I O
+    pass "a `";
+};
+
+// WHAT THE KIND AT THE END OF THE PATH IS, AND WHY ITS ZERO IS NO VALUE OF IT. The reason's own decision is cited in
+// `zero_report`'s tail, joined with D-379's (S12; l.52101 item 8).
 func:zero_why_text = string(TypeResolver->:r, ZeroWhy->:w) never fails {
     string:ks = raw type_display(r.types, r.interns, w.ty);
-    string:a = string_concat("a `", ks);
-    if (w.reason == (raw ZR_PTR()))  { pass string_concat(a, "`, a plain pointer, which is never null (D-355)"); }
+    string:a = string_concat(raw zero_article(ks), ks);
+    if (w.reason == (raw ZR_PTR()))  { pass string_concat(a, "`, a plain pointer, which is never null"); }
     if (w.reason == (raw ZR_FUNC())) { pass string_concat(a, "`, a function value, which is never null"); }
     if (w.reason == (raw ZR_DYN()))  { pass string_concat(a, "`, whose zero has no table to call through"); }
-    if (w.reason == (raw ZR_FD()))   { pass string_concat(a, "`, whose vacant value is -1, not zero: a zero is descriptor 0, which its drop closes (D-225)"); }
-    if (w.reason == (raw ZR_ERROR())) { pass string_concat(a, "`, and no `Error` identity is zero (D-179)"); }
+    if (w.reason == (raw ZR_FD()))   { pass string_concat(a, "`, whose vacant value is -1, not zero: a zero is descriptor 0, which its drop closes"); }
+    if (w.reason == (raw ZR_ERROR())) { pass string_concat(a, "`, and no `Error` identity is zero"); }
     if (w.reason == (raw ZR_NOTAG0())) { pass string_concat(a, "`, an enum none of whose variants has the tag 0, so its zero is no variant"); }
     if (w.reason == (raw ZR_FUEL())) { pass string_concat(a, "` where the walk's fuel ended, which is refused (the closed direction)"); }
     if (w.reason == (raw ZR_SELF())) { pass string_concat(a, "` in a trait's default body, where no impl's type is on the page"); }
@@ -3255,8 +3269,13 @@ pub func:zero_report = NIL(TypeResolver->:r, string:head, int32:root, ZeroWhy->:
         m3 = string_concat(p2, "` is ");
     }
     string:m4 = string_concat(m3, raw zero_why_text(r, w));
-    string:tail = " (D-379) -- write a literal with every element, or use a `T?` element";
-    if (w.reason == (raw ZR_PTR())) { tail = " (D-379) -- write a literal with every element, or use a `T->?` element"; }
+    // ONE CITATION: the reason's decision joined with D-379's, as the tree writes a pair (S12; l.52101 item 8).
+    string:cite = " (D-379)";
+    if (w.reason == (raw ZR_PTR()))   { cite = " (D-355, D-379)"; }
+    if (w.reason == (raw ZR_FD()))    { cite = " (D-225, D-379)"; }
+    if (w.reason == (raw ZR_ERROR())) { cite = " (D-179, D-379)"; }
+    string:tail = string_concat(cite, " -- write a literal with every element, or use a `T?` element");
+    if (w.reason == (raw ZR_PTR())) { tail = string_concat(cite, " -- write a literal with every element, or use a `T->?` element"); }
     if (w.reason == (raw ZR_SEALED())) { tail = string_concat(tail, ", or call the declaring module's own constructor"); }
     drop diaglist_push(r.diags, raw diag_error(raw TYPE_ZERO_CONSTRUCTION(), string_concat(m4, tail), at));
     pass NIL;
@@ -3714,7 +3733,7 @@ func:zero_judge_all = NIL(TypeResolver->:r, ImplTable->?:impls, FnInstance:fi, G
             List<int32>:steps = raw list_init::<int32>(8i64);
             int32:home = r.tab.zero_home[i + 1i64];
             int32:root = r.tab.zero_home[i + 2i64];
-            string:h3 = ", a `";
+            string:h3 = string_concat(", ", raw zero_article(raw type_display(r.types, r.interns, root)));   // S12: the article by the root's display
             int64:a0 = raw diaglist_attempts(r.diags);
             int32:v = raw zero_judge(r, root, home, raw ZL_D379(), false, g, impls, @w, @steps, 1i32, fi.decl);
             int32:pty = w.ty;   // the parameter a PARAM names, kept past the arguments' walks for its report
@@ -3846,7 +3865,7 @@ func:zero_judge_one = int32(TypeResolver->:r, ImplTable->?:impls, FnInstance:fi,
     List<int32>:steps = raw list_init::<int32>(8i64);
     int32:home = r.tab.zero_home[i + 1i64];
     int32:root = r.tab.zero_home[i + 2i64];
-    string:h3 = ", a `";
+    string:h3 = string_concat(", ", raw zero_article(raw type_display(r.types, r.interns, root)));   // S12: the article by the root's display
     int32:v = raw zero_judge(r, root, home, raw ZL_D379(), false, g, impls, @w, @steps, 1i32, fi.decl);
     for (int32:j in 0i32...g.args_count) {
         int32:a = raw ast_id_at(r.ast, g.args_start, j);

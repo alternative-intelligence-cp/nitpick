@@ -2391,6 +2391,36 @@ func:type_cast_expr = int32(ExprTyper->:e, ExprNode:n, bool:unchecked) never fai
             pass (raw te_error(e, raw TYPE_NO_CAST(), string_concat(string_concat(pc, raw type_display(e.types, e.interns, to)), "` in safe code (DEF-332): a plain pointer is not retyped to an unrelated pointee -- the bytes would be read under another type's names, and no analysis sees through that; the pointee's own type, `any->`, or the `wild` regime's crossings (`=>! wild T->`, a wild operand) are the casts there are. `=>!` does not help -- it opts out of a check, not of a meaning"), n.span));
         }
     }
+    // D-380'S CONSTANT ARM (DEF-855; the author's ruling, rulings l.46964 item 1; placed here by l.52101 item 2). A checked
+    // cast from a signed `intN` into the `fracN` of the same N is judged by its operand's VALUE when that is a constant:
+    // what `fold_node_constant` folds (D-310's one question, so what is judged is what the emitter writes). A `frac`'s
+    // whole is balanced, so every value but the width's most negative has one, `{v, 0, 1}` (D-198): it converts with
+    // `=>`, and the most negative is refused here with its own sentence, `=>!` making it ERR. An operand that doesn't
+    // fold -- a local, a `=>!` operand, a fold that failed (which keeps its own report too, l.52101 item 6) -- is
+    // `cast_class`'s (type_cast.npk), which judges the type pair alone and refuses the pair (D-380's arm there).
+    if (!unchecked) {
+        if (((raw type_kind(e.types, from)) == (raw TY_INT())) && (raw type_is_signed(e.types, from))) {
+            if ((raw type_kind(e.types, to)) == (raw TY_FRAC())) {
+                int32:cb = raw type_int_bits(e.types, from);
+                if (cb == (raw type_int_bits(e.types, to))) {
+                    TypeResolver:cr = raw etyper_resolver(e);
+                    ConstVal:cv = raw fold_node_constant(@cr, raw expr_operand(n), e.scope, from);
+                    if (cv.kind == (raw CV_INT())) {
+                        int64:least = (0i64 - 9223372036854775807i64) - 1i64;
+                        if (cb < 64i32) { least = 0i64 - (1i64 << ((cb - 1i32) => int64)); }
+                        if (cv.num != least) { pass to; }
+                        string:mn1 = string_concat("this constant is `", raw type_display(e.types, e.interns, from));
+                        string:mn2 = string_concat(mn1, "`'s most negative value, which has no value in `");
+                        string:mn3 = string_concat(mn2, raw type_display(e.types, e.interns, to));
+                        drop diaglist_push(e.diags, raw diag_error(raw TYPE_LOSSY_CAST(),
+                            string_concat(mn3, "`: a `frac`'s whole is balanced (D-198). Write `=>!` to accept that, and the value becomes ERR (D-380)."),
+                            n.span));
+                        pass to;
+                    }
+                }
+            }
+        }
+    }
     pass (raw check_cast(e.types, e.interns, e.diags, from, to, unchecked, n.span));
 };
 
@@ -2890,7 +2920,7 @@ func:type_result_literal = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fai
     // `Result{}` LEAVES BOTH FIELDS OUT, so it is OK carrying `T`'s zero: a zero construction (D-379). `Result{err: e}` is
     // not one: its value half is neither read nor dropped on any road, and a zero `e` traps where it is taken.
     if ((raw expr_is_none(vid)) && (raw expr_is_none(raw expr_rhs(n)))) {
-        drop check_zero_construction(e, rt, leaves && (raw fn_ret_wild(e)), "`Result{}` builds a `", n.span);
+        drop check_zero_construction(e, rt, leaves && (raw fn_ret_wild(e)), "`Result{}` builds ", n.span);
     }
     pass rt;
 };
@@ -4598,7 +4628,9 @@ pub func:check_zero_construction = NIL(ExprTyper->:e, int32:t, bool:wq, string:h
         }
         w.reason = raw ZR_KIND();
     }
-    drop zero_report(@r, head, t, @w, @steps, at);
+    // THE HEAD ENDS BEFORE ITS ARTICLE (S12; rulings l.52101 item 7): `zero_article` gives it by `t`'s display, only
+    // when a report is made.
+    drop zero_report(@r, string_concat(head, raw zero_article(raw type_display(e.types, e.interns, t))), t, @w, @steps, at);
     pass NIL;
 };
 
@@ -4628,7 +4660,7 @@ func:type_array_literal = int32(ExprTyper->:e, ExprNode:n) never fails {
             // initialisation stays unspellable, deliberately, because "the
             // first three, then zeros" is a meaning the reader must guess.
             if (cnt == 0i32) {
-                drop check_zero_construction(e, want, e.null_ctx == 1i32, "`[]` builds a `", n.span);   // D-379
+                drop check_zero_construction(e, want, e.null_ctx == 1i32, "`[]` builds ", n.span);   // D-379
                 pass want;
             }
             if ((raw type_array_count(e.types, want)) != cnt) {

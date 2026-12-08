@@ -1,0 +1,39 @@
+// expect-error: NITPICK-TYPE-009
+// expect-error-at: 28:54
+// expect-error: NITPICK-TYPE-009
+// expect-error-at: 29:60
+// expect-error: NITPICK-TYPE-009
+// expect-error-at: 30:65
+// expect-error: NITPICK-TYPE-009
+// expect-error-at: 31:74
+// expect-error: NITPICK-TYPE-009
+// expect-error-at: 32:42
+// expect-error: NITPICK-TYPE-009
+// expect-error-at: 34:59
+// expect-error: NITPICK-TYPE-009
+// expect-error-at: 35:66
+// expect-error: NITPICK-TYPE-009
+// expect-error-at: 36:59
+//
+// D-380'S CONSTANT ARM, ITS REFUSALS (1.6.1e; DEF-855; rulings l.46964 item 1, l.52101 items 1 to 5). The width's
+// most negative constant has no whole in the `frac` of its width (D-198), so it is refused with its own sentence
+// naming `=>!`, which makes it ERR: folded at each width (no literal spells it: TYPE-031, LEX-004), and through a
+// module `fixed` binding. Then three operands that are no constant, refused by the type pair as row (A) builds it:
+// a local, a `fixed` local, and a `=>!` operand (the evaluator folds `=>!` only into a flags type). The accepted
+// constants are tests/backend/programs/d380_frac_const.npk.
+mod:d380_frac_const_refused;
+
+fixed int8:M8 = -127i8 - 1i8;
+
+func:m8 = frac8() never fails { pass ((-127i8 - 1i8) => frac8); };
+func:m16 = frac16() never fails { pass ((-32767i16 - 1i16) => frac16); };
+func:m32 = frac32() never fails { pass ((-2147483647i32 - 1i32) => frac32); };
+func:m64 = frac64() never fails { pass ((-9223372036854775807i64 - 1i64) => frac64); };
+func:mk = frac8() never fails { pass (M8 => frac8); };
+
+func:loc = frac32() never fails { int32:x = 5i32; pass (x => frac32); };
+func:floc = frac32() never fails { fixed int32:x = 5i32; pass (x => frac32); };
+func:bang = frac32() never fails { pass ((5i64 =>! int32) => frac32); };
+
+func:main = int32(cstring[]:_~argv) { pass 0i32; };
+func:failsafe = int32(Error:_~e) { exit 1i32; };

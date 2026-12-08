@@ -1,0 +1,92 @@
+// expect-exit: 0
+//
+// D-380'S CONSTANT ARM (1.6.1e; DEF-855; the author's ruling, rulings l.46964 item 1, l.52101 items 1 to 3): a
+// CONSTANT signed `intN` whose value fits converts with `=>` into the `fracN` of its own width. A constant is what the
+// compiler's evaluator folds (`fold_node_constant`, D-310): a literal, a negated literal, a module `fixed` binding (a
+// derived one too), a folded expression, a checked `=>` into an integer type the value fits, `comptime(...)`, and any
+// of them parenthesised. "Fits" is every value but the width's most negative, which has no whole: a `frac`'s whole is
+// balanced (D-198). Every conversion here runs and its parts are checked. The refusals are
+// tests/types/rejection/d380_frac_const_refused.npk (the most negative constant, and operands that are no constant)
+// and d380_int_frac_same_width.npk (a non-constant, by the type pair).
+mod:d380_frac_const;
+
+fixed int32:K = 5i32;
+fixed int32:B = 2i32;
+fixed int32:KD = B + 3i32;
+
+func:main = int32(cstring[]:_~argv) {
+    // Every constant form, at frac32; `5i32 => frac32` is `frac_basic`'s lossless entry.
+    frac32:c1 = 5i32 => frac32;
+    if (is_err(c1))           { exit 10i32; }
+    if (c1.whole != 5i32)     { exit 11i32; }
+    if (c1.num != 0i32)       { exit 12i32; }
+    if (c1.denom != 1u32)     { exit 13i32; }
+    frac32:c2 = -5i32 => frac32;
+    if (c2.whole != (-5i32))  { exit 14i32; }
+    frac32:c3 = K => frac32;
+    if (c3.whole != 5i32)     { exit 15i32; }
+    frac32:c4 = KD => frac32;
+    if (c4.whole != 5i32)     { exit 16i32; }
+    frac32:c5 = (2i32 + 3i32) => frac32;
+    if (c5.whole != 5i32)     { exit 17i32; }
+    frac32:c6 = (5i16 => int32) => frac32;
+    if (c6.whole != 5i32)     { exit 18i32; }
+    frac32:c7 = comptime(2i32 + 3i32) => frac32;
+    if (c7.whole != 5i32)     { exit 19i32; }
+    frac32:c8 = (5i32) => frac32;
+    if (c8.whole != 5i32)     { exit 20i32; }
+    // ...and it is a frac like any other: 5 / 2 is 2 1/2.
+    frac32:h = c1 / (2i32 => frac32);
+    if ((h.whole != 2i32) || (h.num != 1i32) || (h.denom != 2u32)) { exit 21i32; }
+
+    // frac8 from an int8 constant, and the three edges that have a whole at each width: one above the most negative,
+    // the most positive, and 0.
+    frac8:f8 = 5i8 => frac8;
+    if (f8.whole != 5i8)                          { exit 30i32; }
+    frac8:l8 = -127i8 => frac8;
+    if (l8.whole != (-127i8))                     { exit 31i32; }
+    frac8:h8 = 127i8 => frac8;
+    if (h8.whole != 127i8)                        { exit 32i32; }
+    frac8:z8 = 0i8 => frac8;
+    if (is_err(z8))                               { exit 33i32; }
+    if (z8.whole != 0i8)                          { exit 34i32; }
+
+    frac16:l16 = -32767i16 => frac16;
+    if (l16.whole != (-32767i16))                 { exit 40i32; }
+    frac16:h16 = 32767i16 => frac16;
+    if (h16.whole != 32767i16)                    { exit 41i32; }
+    frac16:z16 = 0i16 => frac16;
+    if (z16.whole != 0i16)                        { exit 42i32; }
+
+    frac32:l32 = -2147483647i32 => frac32;
+    if (l32.whole != (-2147483647i32))            { exit 50i32; }
+    frac32:h32 = 2147483647i32 => frac32;
+    if (h32.whole != 2147483647i32)               { exit 51i32; }
+    frac32:z32 = 0i32 => frac32;
+    if (z32.whole != 0i32)                        { exit 52i32; }
+
+    frac64:l64 = -9223372036854775807i64 => frac64;
+    if (l64.whole != (-9223372036854775807i64))   { exit 60i32; }
+    frac64:h64 = 9223372036854775807i64 => frac64;
+    if (h64.whole != 9223372036854775807i64)      { exit 61i32; }
+    frac64:z64 = 0i64 => frac64;
+    if (z64.whole != 0i64)                        { exit 62i32; }
+
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow) { exit 97i32; },
+        (TbbErr) { exit 90i32; },
+        (HeapBadRequest) { exit 95i32; },
+        (HeapOom) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 99i32; },
+        (MachineFault) { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

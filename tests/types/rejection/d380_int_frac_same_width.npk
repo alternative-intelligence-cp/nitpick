@@ -1,0 +1,61 @@
+// expect-error: NITPICK-TYPE-009
+// expect-error-at: 39:47
+// expect-error: NITPICK-TYPE-009
+// expect-error-at: 40:50
+// expect-error: NITPICK-TYPE-009
+// expect-error-at: 41:50
+// expect-error: NITPICK-TYPE-009
+// expect-error-at: 42:50
+// expect-error: NITPICK-TYPE-009
+// expect-error-at: 44:65
+// expect-error: NITPICK-TYPE-009
+// expect-error-at: 46:48
+// expect-error: NITPICK-TYPE-009
+// expect-error-at: 47:51
+// expect-error: NITPICK-TYPE-009
+// expect-error-at: 48:51
+// expect-error: NITPICK-TYPE-009
+// expect-error-at: 49:51
+//
+// D-380 (1.6.1e; DEF-855): A SAME-WIDTH `intN => fracN` OF A NON-CONSTANT IS NITPICK-TYPE-009.
+// A `frac`'s whole is balanced -- the width's most negative value is the ERR
+// triple's component (D-198) -- so the source's most negative value has no
+// image, and D-198 calls `int => frac` lossless. Until this landing the cast
+// was accepted and that one value trapped `TbbErr` at run time. `=>!` is the
+// explicit road (it absorbs the value as ERR), and its twin that runs is
+// tests/backend/programs/d380_int_frac_bang.npk.
+//
+// The sites, in order:
+//   - one per pair the language has (the four `frac` widths of
+//     LEXICAL_REFERENCE's keyword table);
+//   - a `fixed` LOCAL, refused as a parameter is: it is not a constant (a constant
+//     whose value fits converts with `=>`: d380_frac_const.npk);
+//   - the four UNSIGNED same-width pairs, refused before D-380 and still (the
+//     rule is "fewer bits than the target", for either signedness).
+// The widening entries below them are silent: a narrower integer has a whole
+// for every value. A report there fails this file's site count.
+mod:d380_int_frac_same_width;
+
+func:s8 = frac8(int8:x) never fails { pass (x => frac8); };
+func:s16 = frac16(int16:x) never fails { pass (x => frac16); };
+func:s32 = frac32(int32:x) never fails { pass (x => frac32); };
+func:s64 = frac64(int64:x) never fails { pass (x => frac64); };
+
+func:lit = frac32() never fails { fixed int32:k = 5i32; pass (k => frac32); };
+
+func:u8 = frac8(uint8:x) never fails { pass (x => frac8); };
+func:u16 = frac16(uint16:x) never fails { pass (x => frac16); };
+func:u32 = frac32(uint32:x) never fails { pass (x => frac32); };
+func:u64 = frac64(uint64:x) never fails { pass (x => frac64); };
+
+func:w8_16 = frac16(int8:x) never fails { pass (x => frac16); };
+func:w8_64 = frac64(int8:x) never fails { pass (x => frac64); };
+func:w16_32 = frac32(int16:x) never fails { pass (x => frac32); };
+func:w32_64 = frac64(int32:x) never fails { pass (x => frac64); };
+func:wu8_16 = frac16(uint8:x) never fails { pass (x => frac16); };
+func:wu16_32 = frac32(uint16:x) never fails { pass (x => frac32); };
+func:wu32_64 = frac64(uint32:x) never fails { pass (x => frac64); };
+func:wlit = frac32() never fails { pass (5i16 => frac32); };
+
+func:main = int32(cstring[]:_~argv) { pass 0i32; };
+func:failsafe = int32(Error:_~e) { exit 1i32; };

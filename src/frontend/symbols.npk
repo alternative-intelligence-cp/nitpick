@@ -880,8 +880,8 @@ pub func:symtab_zero_ip_built = NIL(SymbolTable->:t, int32:st) never fails {
     pass NIL;
 };
 
-// W70i (i): membership by the mark, O(1): the mark is set by the same call that pushes, and neither is changed after
-// `zero_ipb` is set, so it answers as a scan of the list would.
+// W70i (i): membership by the mark, O(1): the mark is the only record (the list it was set beside is gone: rulings l.44563
+// item 3(b)), set by `symtab_zero_ip_add` and not changed after `zero_ipb` is set.
 pub func:symtab_zero_ip_has = bool(SymbolTable->:t, int32:d) never fails {
     if ((d < 0i32) || ((d => int64) >= t.zero_ipm.count)) { pass false; }
     pass (t.zero_ipm[d => int64] != 0i32);

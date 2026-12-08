@@ -114,8 +114,10 @@ pub func:type_range = ValueRange(TypeTable->:tyt, int32:t) never fails {
     }
     // A frac's VALUE spans its whole's balanced range plus a proper fraction
     // (D-198) — the row is the whole's magnitude, overclaiming by the one
-    // excluded most-negative and the fractional tail; the safe direction, and
-    // the family's own cast arms never consult it.
+    // excluded most-negative and the fractional tail; the safe direction for
+    // a LEAVING cast and for the diagnostic, which are its only readers: the
+    // family's own cast arms do not consult it (the entering arm did until
+    // D-380, and the overclaim is why `intN => fracN` was accepted).
     if (k == (raw TY_FRAC()))  { pass (raw vr(true, bits - 1i32)); }
     if (k == (raw TY_FLOAT())) { pass (raw vr(true, raw float_significand_bits(bits))); }
     if (k == (raw TY_BOOL()))  { pass (raw vr(false, 1i32)); }
@@ -329,8 +331,8 @@ pub func:cast_class = int32(TypeTable->:tyt, int32:from, int32:to) never fails {
     // wider width; components extend, the sentinel maps — and narrow `=>!`
     // only, absorbing as ERR when the reduced form does not fit (the
     // family's own discipline). ENTERING, `int => frac` is the lossless
-    // entry where the whole holds the range (the most-negative forge-edge is
-    // the runtime check); a float does NOT enter — a float is not exact, and
+    // entry where the whole's BALANCED range holds every value of the source
+    // (D-380, below); a float does NOT enter — a float is not exact, and
     // the exact family will not launder one. LEAVING, `frac =>! flt64`
     // rounds — the acknowledged form, correcting §20's `=>` — and
     // `frac =>! intN` truncates toward zero; ERR traps under BOTH spellings
@@ -352,9 +354,25 @@ pub func:cast_class = int32(TypeTable->:tyt, int32:from, int32:to) never fails {
     }
     if (tk == (raw TY_FRAC())) {
         if (fk == (raw TY_INT())) {
-            ValueRange:ffr = raw type_range(tyt, from);
-            ValueRange:ftr = raw type_range(tyt, to);
-            if (raw range_fits(ffr, ftr)) { pass (raw CAST_OK()); }
+            // D-380 (DEF-855): THE WHOLE IS BALANCED, so the bits decide and
+            // the range row does not. `fracN`'s whole holds |v| <= 2^(N-1) - 1:
+            // the width's most negative value is the ERR triple's component
+            // (D-198). A signed `intB` reaches -2^(B-1) and an unsigned one
+            // 2^B - 1, so every value of the source has a whole exactly when
+            // B < N, for either signedness -- `tfp`'s `B < I` above, for the
+            // same reason. Until this landing the arm asked `range_fits` over
+            // `type_range`'s frac row, which overclaims by that one value (the
+            // safe direction for a LEAVING cast and the unsafe one here), so a
+            // same-width `intN => fracN` was accepted and its most negative
+            // value trapped `TbbErr` at run time, under a decision that calls
+            // the cast lossless. `=>!` is the road: it absorbs a miss as ERR.
+            // A CONSTANT operand is judged before this, by its value: D-380's
+            // constant arm in `type_cast_expr` (type_expr.npk) accepts one that
+            // fits and refuses the width's most negative with its own sentence,
+            // since this function sees the type pair only (l.52101 item 2).
+            if ((raw type_int_bits(tyt, from)) < (raw type_int_bits(tyt, to))) {
+                pass (raw CAST_OK());
+            }
             pass (raw CAST_LOSSY());
         }
         pass (raw CAST_IMPOSSIBLE());
@@ -609,6 +627,19 @@ pub func:why_lossy = string(TypeTable->:tyt, int32:from, int32:to) never fails {
             pass "a float rounds, and a frac is exact — the acknowledged form is how the loss is owned (D-198)";
         }
         pass "the fractional part is dropped — truncation toward zero (D-198)";
+    }
+    // A SIGNED INTEGER INTO A `frac` OF ITS OWN WIDTH (D-380). The range
+    // sentence below would say "the target is narrower than the source", and
+    // it is not: one value has no image. Every other integer entry `cast_class`
+    // marks lossy keeps the sentence it had.
+    if (tk == (raw TY_FRAC())) {
+        if (fk == (raw TY_INT())) {
+            if (raw type_is_signed(tyt, from)) {
+                if ((raw type_int_bits(tyt, from)) == (raw type_int_bits(tyt, to))) {
+                    pass "a `frac`'s whole is balanced, so the source's most negative value has no value there and becomes ERR (D-198, D-380); a narrower integer or a wider `frac` converts with `=>`, and so does a constant whose value fits";
+                }
+            }
+        }
     }
     if (tk == (raw TY_POINTER())) {
         if ((raw type_kind(tyt, raw type_elem(tyt, from))) == (raw TY_ANY())) {
