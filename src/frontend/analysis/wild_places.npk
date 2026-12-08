@@ -394,34 +394,34 @@ pub func:store_value_manual = bool(Ast->:ast, SymbolTable->:tab, InternTable->:i
 // integer (D-019's one door). Every other road is asked, as a plain target is, and the road is that crossing at the store,
 // `(<-(q =>! wild T->)) = v`. Steps as `store_place_manual` takes them; anything unread, and the fuel's end, isn't said.
 pub func:store_place_said = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, ExprTypes->:etypes, TypeTable->:types,
-                                 ExprId:id, int32:d) decreases d never fails {
+                                 List<int32>->:refs, ExprId:id, int32:d) decreases d never fails {
     if (d <= 0i32) { pass false; }
     if (raw expr_is_none(id)) { pass false; }
     ExprNode:n = raw ast_expr(ast, id);
     ExprKind:k = n.kind;
-    if (k == ExprKind.ExprDerefExpr) { pass (raw store_value_said(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32)); }
+    if (k == ExprKind.ExprDerefExpr) { pass (raw store_value_said(ast, tab, interns, etypes, types, refs, raw expr_operand(n), d - 1i32)); }
     if ((k == ExprKind.ExprMemberAccessExpr) || (k == ExprKind.ExprSafeNavExpr)) {
         int32:bt = raw exprtypes_get(etypes, raw expr_operand(n));
         if (bt == 0i32) { pass false; }
         if ((raw type_kind(types, bt)) == (raw TY_OPTIONAL())) { bt = raw type_elem(types, bt); }
-        if ((raw type_kind(types, bt)) == (raw TY_POINTER())) { pass (raw store_value_said(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32)); }
-        pass (raw store_place_said(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32));
+        if ((raw type_kind(types, bt)) == (raw TY_POINTER())) { pass (raw store_value_said(ast, tab, interns, etypes, types, refs, raw expr_operand(n), d - 1i32)); }
+        pass (raw store_place_said(ast, tab, interns, etypes, types, refs, raw expr_operand(n), d - 1i32));
     }
     if (k == ExprKind.ExprIndexExpr) {
         int32:ibk = raw type_kind(types, raw exprtypes_get(etypes, raw expr_lhs(n)));
-        if ((ibk == (raw TY_POINTER())) || (ibk == (raw TY_SLICE())) || (ibk == (raw TY_BUFFER()))) { pass (raw store_value_said(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32)); }
-        if ((ibk == (raw TY_ARRAY())) || (ibk == (raw TY_SIMD()))) { pass (raw store_place_said(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32)); }
+        if ((ibk == (raw TY_POINTER())) || (ibk == (raw TY_SLICE())) || (ibk == (raw TY_BUFFER()))) { pass (raw store_value_said(ast, tab, interns, etypes, types, refs, raw expr_lhs(n), d - 1i32)); }
+        if ((ibk == (raw TY_ARRAY())) || (ibk == (raw TY_SIMD()))) { pass (raw store_place_said(ast, tab, interns, etypes, types, refs, raw expr_lhs(n), d - 1i32)); }
         pass false;
     }
     if (k == ExprKind.ExprTernaryExpr) {
-        pass (raw store_place_said(ast, tab, interns, etypes, types, raw expr_rhs(n), d - 1i32)) && (raw store_place_said(ast, tab, interns, etypes, types, raw expr_third(n), d - 1i32));
+        pass (raw store_place_said(ast, tab, interns, etypes, types, refs, raw expr_rhs(n), d - 1i32)) && (raw store_place_said(ast, tab, interns, etypes, types, refs, raw expr_third(n), d - 1i32));
     }
     if ((k == ExprKind.ExprNullCoalesceExpr) || (k == ExprKind.ExprSafeUnwrapExpr)) {
-        pass (raw store_place_said(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32)) && (raw store_place_said(ast, tab, interns, etypes, types, raw expr_rhs(n), d - 1i32));
+        pass (raw store_place_said(ast, tab, interns, etypes, types, refs, raw expr_lhs(n), d - 1i32)) && (raw store_place_said(ast, tab, interns, etypes, types, refs, raw expr_rhs(n), d - 1i32));
     }
     if ((k == ExprKind.ExprMoveExpr) || (k == ExprKind.ExprRawUnwrapExpr) || (k == ExprKind.ExprRelayExpr) || (k == ExprKind.ExprEmphaticUnwrapExpr) || (k == ExprKind.ExprEmphaticCoalesceExpr)
         || (k == ExprKind.ExprAwaitExpr) || (k == ExprKind.ExprCastExpr) || (k == ExprKind.ExprUncheckedCastExpr)) {
-        pass (raw store_place_said(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32));
+        pass (raw store_place_said(ast, tab, interns, etypes, types, refs, raw expr_operand(n), d - 1i32));
     }
     pass false;
 };
@@ -429,53 +429,189 @@ pub func:store_place_said = bool(Ast->:ast, SymbolTable->:tab, InternTable->:int
 // The pointer a reference step follows, said manual by the page: `=>! wild T->` or `#wild_ptr`, through the forms whose value is an
 // operand's, and `<-(@x)` as the place `x`. A `wild` LOCAL whose declaration and every assignment to it say so is said
 // too (D901a's option B), while nothing takes its address (`wild_local_addr_taken`; rulings l.53182 item 5): through an address a
-// callee, a crossing or a held pointer re-points the binding with no assignment statement (`qb_alias`, `qb_call2`).
+// callee, a crossing or a held pointer re-points the binding with no assignment statement (`qb_alias`, `qb_call2`). The walk LISTS
+// such a local in `refs` and answers for the rest of the expression; `store_said` asks `said_local` of each listed local (c).
 pub func:store_value_said = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, ExprTypes->:etypes, TypeTable->:types,
-                                 ExprId:id, int32:d) decreases d never fails {
+                                 List<int32>->:refs, ExprId:id, int32:d) decreases d never fails {
     if (d <= 0i32) { pass false; }
     if (raw expr_is_none(id)) { pass false; }
     ExprNode:n = raw ast_expr(ast, id);
     ExprKind:k = n.kind;
     if (k == ExprKind.ExprUncheckedCastExpr) { pass ((raw expr_cast_quals(n)) & ((raw QUAL_WILD()) | (raw QUAL_WILDX()))) != 0i32; }
-    if (k == ExprKind.ExprCastExpr) { pass (raw store_value_said(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32)); }
+    if (k == ExprKind.ExprCastExpr) { pass (raw store_value_said(ast, tab, interns, etypes, types, refs, raw expr_operand(n), d - 1i32)); }
     if (k == ExprKind.ExprTernaryExpr) {
-        pass (raw store_value_said(ast, tab, interns, etypes, types, raw expr_rhs(n), d - 1i32)) && (raw store_value_said(ast, tab, interns, etypes, types, raw expr_third(n), d - 1i32));
+        pass (raw store_value_said(ast, tab, interns, etypes, types, refs, raw expr_rhs(n), d - 1i32)) && (raw store_value_said(ast, tab, interns, etypes, types, refs, raw expr_third(n), d - 1i32));
     }
     if ((k == ExprKind.ExprNullCoalesceExpr) || (k == ExprKind.ExprSafeUnwrapExpr)) {
-        pass (raw store_value_said(ast, tab, interns, etypes, types, raw expr_lhs(n), d - 1i32)) && (raw store_value_said(ast, tab, interns, etypes, types, raw expr_rhs(n), d - 1i32));
+        pass (raw store_value_said(ast, tab, interns, etypes, types, refs, raw expr_lhs(n), d - 1i32)) && (raw store_value_said(ast, tab, interns, etypes, types, refs, raw expr_rhs(n), d - 1i32));
     }
     if ((k == ExprKind.ExprMoveExpr) || (k == ExprKind.ExprRawUnwrapExpr) || (k == ExprKind.ExprRelayExpr) || (k == ExprKind.ExprEmphaticUnwrapExpr)
         || (k == ExprKind.ExprEmphaticCoalesceExpr) || (k == ExprKind.ExprAwaitExpr)) {
-        pass (raw store_value_said(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32));
+        pass (raw store_value_said(ast, tab, interns, etypes, types, refs, raw expr_operand(n), d - 1i32));
     }
-    if ((k == ExprKind.ExprAddressOfExpr) || (k == ExprKind.ExprBorrowExpr)) { pass (raw store_place_said(ast, tab, interns, etypes, types, raw expr_operand(n), d - 1i32)); }
-    if (k == ExprKind.ExprBuiltinExpr) { pass (raw string_eq(raw intern_get(interns, raw builtin_name(n)), "wild_ptr")); }
-    if (k == ExprKind.ExprIdentifierExpr) {
-        if (n.a == 0i32) { pass false; }
-        Symbol:sy = raw symtab_get(tab, n.a);
-        if (sy.origin_kind != (raw SYM_STMT())) { pass false; }
-        StmtNode:ds = raw ast_stmt(ast, StmtId{ index: sy.origin });
-        if (ds.kind != StmtKind.StmtVarDeclStmt) { pass false; }
-        if (((raw stmt_quals(ast, ds)) & ((raw QUAL_WILD()) | (raw QUAL_WILDX()))) == 0i32) { pass false; }
-        // Half the fuel a hop, so a chain of bindings is asked a few levels deep and no further: past that, not said.
-        int32:dh = d / 2i32;
-        if (!(raw store_value_said(ast, tab, interns, etypes, types, raw stmt_decl_init(ast, ds), dh))) { pass false; }
-        // An assignment to the binding is a statement after its declaration, a macro's expansion appended after both.
-        int32:ns = raw ast_stmt_count(ast);
-        int32:si = sy.origin + 1i32;
-        while (si < ns) decreases ns - si {
-            StmtNode:st = raw ast_stmt(ast, StmtId{ index: si });
-            if (st.kind == StmtKind.StmtAssignStmt) {
-                ExprNode:tn = raw ast_expr(ast, raw stmt_target(st));
-                if ((tn.kind == ExprKind.ExprIdentifierExpr) && (tn.a == n.a)) {
-                    if (!(raw store_value_said(ast, tab, interns, etypes, types, raw stmt_assigned(st), dh))) { pass false; }
-                }
-            }
-            si = si + 1i32;
+    if ((k == ExprKind.ExprAddressOfExpr) || (k == ExprKind.ExprBorrowExpr)) { pass (raw store_place_said(ast, tab, interns, etypes, types, refs, raw expr_operand(n), d - 1i32)); }
+    if (k == ExprKind.ExprBuiltinExpr) {
+        string:bn = raw intern_get(interns, raw builtin_name(n));
+        if (raw string_eq(bn, "wild_ptr")) { pass true; }
+        // (a) POINTER ARITHMETIC OVER A SAID POINTER IS SAID, by its base, as the index arm answers `q[k]` by `q` (rulings l.54110 item 2 (a),
+        // l.54286 item 2): `#ptr_add<T>(p, k)` and `#wild_slice<T>(p, n)` name storage `p` names, the manual regime's arithmetic (D-033, D-314).
+        if ((raw string_eq(bn, "ptr_add")) || (raw string_eq(bn, "wild_slice"))) {
+            int32:bgc = raw builtin_generic_count(n);
+            if (((raw expr_list_count(n)) - bgc) <= 0i32) { pass false; }
+            pass (raw store_value_said(ast, tab, interns, etypes, types, refs, ExprId{ index: raw ast_id_at(ast, (raw expr_list_start(n)) + bgc, 0i32) }, d - 1i32));
         }
-        pass (!(raw wild_local_addr_taken(ast, etypes, types, n.a)));
+        pass false;
+    }
+    if (k == ExprKind.ExprIdentifierExpr) {
+        // (c) A LOCAL IS LISTED, NOT WALKED (rulings l.54244 item 2): `said_local` answers it once per function, over its declaration and
+        // every assignment to it, where a fuel-halving walk here asked each binding again on every road to it (FOUND-4: K^L walks).
+        if (n.a == 0i32) { pass false; }
+        drop list_push(refs, n.a);
+        pass true;
     }
     pass false;
+};
+
+
+// THE STORE'S PLACE, SAID (DEF-901's keep with its mend (c); rulings l.54110 item 2, l.54244 item 2). The place's walk answers for the
+// expression and lists the locals its pointer comes through, and each must be said (`said_local`). `m` is the typer's memo (`ExprTyper.said`).
+pub func:store_said = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, ExprTypes->:etypes, TypeTable->:types, List<SaidEntry>->:m,
+                           ExprId:target) never fails {
+    List<int32>:refs = raw list_init::<int32>(8i64);
+    if (!(raw store_place_said(ast, tab, interns, etypes, types, @refs, target, raw STORE_WALK_FUEL()))) { pass false; }
+    int64:nr = refs.count;
+    for (int64:i in 0i64...nr) {
+        if (!(raw said_local(ast, tab, interns, etypes, types, m, refs[i]))) { pass false; }
+    }
+    pass true;
+};
+
+// THE SAID MEMO (c): a local's answer, kept for the rest of its function, 1 said and 2 not. It lives in the typer (`ExprTyper.said`), and
+// `check_function` empties it at each function's start. A kept answer is the one `said_local` gave at an earlier store. The typer's later
+// work only makes a local MORE said (an expression typed since reads a pointer step where an untyped one gave the closed answer), so a
+// kept "said" stays true; a kept "not said" is the closed answer.
+pub struct:SaidEntry = { int32:sym; int32:val; };
+
+func:said_memo_get = int32(List<SaidEntry>->:m, int32:sym) never fails {
+    int64:n = m.count;
+    for (int64:i in 0i64...n) {
+        if (((<-m)[i]).sym == sym) { pass ((<-m)[i]).val; }
+    }
+    pass 0i32;
+};
+
+func:said_find = int64(List<int32>->:l, int32:v) never fails {
+    int64:n = l.count;
+    for (int64:i in 0i64...n) {
+        if ((<-l)[i] == v) { pass i; }
+    }
+    pass (0i64 - 1i64);
+};
+
+// (c) A `wild` LOCAL IS SAID WHEN ITS DECLARATION AND EVERY ASSIGNMENT TO IT SAY SO AND NOTHING TAKES ITS ADDRESS (D901a's option B,
+// c901c; rulings l.53182 item 5), read as the GREATEST FIXPOINT over the locals those values read (rulings l.54110 item 2 (c), l.54244
+// item 2). Every arm of the said test is a conjunction, so a local is not said exactly when it reaches, through the locals its values
+// read, one whose own declaration, value or address fails (`said_node`); a local met again on its own chain adds nothing (`q = q`, a
+// swap, a `move` out and back), where the fuel-halving walk ran out and answered "not said".
+// THE BOUND. Each local this call reaches that the memo doesn't hold is read ONCE (`said_node`): one pass over the statements after its
+// declaration, one walk of each of its values (STORE_WALK_FUEL bounds each), one pass over the tree's expressions
+// (`wild_local_addr_taken`). Its answer then goes into the memo, so in one function no local is read twice. Each local it reads costs a
+// look-up in the reached list. The answers settle in one pass over the edges, from each failed local back along what reads it (`head`,
+// `prev`: each edge once). The reached list holds distinct symbols, so it is never longer than the symbol table.
+func:said_local = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, ExprTypes->:etypes, TypeTable->:types, List<SaidEntry>->:m,
+                       int32:root) never fails {
+    int32:hit = raw said_memo_get(m, root);
+    if (hit != 0i32) { pass (hit == 1i32); }
+    int64:nsym = (raw symtab_count(tab)) => int64;
+    List<int32>:work = raw list_init::<int32>(8i64);   // the locals reached, in order
+    List<int32>:bad = raw list_init::<int32>(8i64);    // 1 where that local is not said
+    List<int64>:ea = raw list_init::<int64>(8i64);     // an edge: the local at work[ea[x]] reads the one at work[eb[x]]
+    List<int64>:eb = raw list_init::<int64>(8i64);
+    List<int32>:refs = raw list_init::<int32>(8i64);
+    drop list_push(@work, root);
+    drop list_push(@bad, 0i32);
+    int64:wi = 0i64;
+    while ((wi < work.count) && (wi < nsym)) decreases nsym - wi {
+        drop list_truncate(@refs, 0i64);
+        if (!(raw said_node(ast, tab, interns, etypes, types, @refs, work[wi]))) { bad[wi] = 1i32; }
+        int64:nr = refs.count;
+        for (int64:j in 0i64...nr) {
+            int32:r = refs[j];
+            int32:mr = raw said_memo_get(m, r);
+            if (mr == 2i32) { bad[wi] = 1i32; }
+            if (mr == 0i32) {
+                int64:at = raw said_find(@work, r);
+                if (at < 0i64) {
+                    at = work.count;
+                    drop list_push(@work, r);
+                    drop list_push(@bad, 0i32);
+                }
+                drop list_push(@ea, wi);
+                drop list_push(@eb, at);
+            }
+        }
+        wi = wi + 1i64;
+    }
+    // Past the table's size the reach is unread: the closed answer, and nothing kept.
+    if (wi < work.count) { pass false; }
+    int64:nw = work.count;
+    int64:ne = ea.count;
+    List<int64>:head = raw list_init::<int64>(8i64);   // the last edge into the local at j, or -1
+    for (int64:j in 0i64...nw) { drop list_push(@head, (0i64 - 1i64)); }
+    List<int64>:prev = raw list_init::<int64>(8i64);   // the edge into the same local before edge x, or -1
+    for (int64:x in 0i64...ne) {
+        drop list_push(@prev, head[eb[x]]);
+        head[eb[x]] = x;
+    }
+    List<int64>:queue = raw list_init::<int64>(8i64);
+    for (int64:j in 0i64...nw) {
+        if (bad[j] == 1i32) { drop list_push(@queue, j); }
+    }
+    int64:qi = 0i64;
+    while (qi < queue.count) decreases (nw + 1i64) - qi {
+        int64:x = head[queue[qi]];
+        while (x >= 0i64) decreases x + 1i64 {
+            int64:a = ea[x];
+            if (bad[a] == 0i32) {
+                bad[a] = 1i32;
+                drop list_push(@queue, a);
+            }
+            x = prev[x];
+        }
+        qi = qi + 1i64;
+    }
+    for (int64:j in 0i64...nw) {
+        drop list_push(m, SaidEntry{ sym: work[j], val: is (bad[j] == 1i32) : 2i32 : 1i32 });
+    }
+    pass (bad[0i64] == 0i32);
+};
+
+// One local's own facts and values, read once (c): its declaration is a `wild` local's, its initializer (`said_decl_init`, (b)) and every
+// assignment to it are said as far as the walk reads them (the locals they read go into `refs` for `said_local`), and nothing takes its
+// address (`wild_local_addr_taken`, its own answer, last). An assignment to the binding is a statement after its declaration, a macro's
+// expansion appended after both.
+func:said_node = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, ExprTypes->:etypes, TypeTable->:types, List<int32>->:refs,
+                      int32:s) never fails {
+    if (s == 0i32) { pass false; }
+    Symbol:sy = raw symtab_get(tab, s);
+    if (sy.origin_kind != (raw SYM_STMT())) { pass false; }
+    StmtNode:ds = raw ast_stmt(ast, StmtId{ index: sy.origin });
+    if (ds.kind != StmtKind.StmtVarDeclStmt) { pass false; }
+    if (((raw stmt_quals(ast, ds)) & ((raw QUAL_WILD()) | (raw QUAL_WILDX()))) == 0i32) { pass false; }
+    if (!(raw said_decl_init(ast, tab, interns, etypes, types, refs, raw stmt_decl_init(ast, ds)))) { pass false; }
+    int32:ns = raw ast_stmt_count(ast);
+    int32:si = sy.origin + 1i32;
+    while (si < ns) decreases ns - si {
+        StmtNode:st = raw ast_stmt(ast, StmtId{ index: si });
+        if (st.kind == StmtKind.StmtAssignStmt) {
+            ExprNode:tn = raw ast_expr(ast, raw stmt_target(st));
+            if ((tn.kind == ExprKind.ExprIdentifierExpr) && (tn.a == s)) {
+                if (!(raw store_value_said(ast, tab, interns, etypes, types, refs, raw stmt_assigned(st), raw STORE_WALK_FUEL()))) { pass false; }
+            }
+        }
+        si = si + 1i32;
+    }
+    pass (!(raw wild_local_addr_taken(ast, etypes, types, s)));
 };
 
 // WHETHER A `wild` LOCAL'S ADDRESS IS TAKEN (c901c; DEF-901, rulings l.53182 item 5). Read over EVERY expression of the tree, since
@@ -542,6 +678,15 @@ func:wild_recv_addressed = bool(Ast->:ast, ExprTypes->:etypes, TypeTable->:types
     if (!rptr) { pass true; }
     int32:pk = raw type_kind(types, raw type_elem(types, p0));
     pass ((pk == (raw TY_POINTER())) || (pk == (raw TY_PARAM())) || (pk == (raw TY_SELF())) || (pk == (raw TY_ASSOC())));
+};
+
+// (b) A DECLARATION WITH NO INITIALIZER, OR WITH `NULL`, NAMES NO STORAGE (rulings l.54110 item 2 (b)): what the local names after it
+// comes from its assignments, and `said_node` asks every one. Any other initializer is asked as a value.
+func:said_decl_init = bool(Ast->:ast, SymbolTable->:tab, InternTable->:interns, ExprTypes->:etypes, TypeTable->:types, List<int32>->:refs,
+                           ExprId:init) never fails {
+    if (raw expr_is_none(init)) { pass true; }
+    if (((raw ast_expr(ast, init)).kind == ExprKind.ExprSentinelLiteral) && ((raw ast_expr(ast, init)).payload == 1i64)) { pass true; }
+    pass (raw store_value_said(ast, tab, interns, etypes, types, refs, init, raw STORE_WALK_FUEL()));
 };
 
 // A `pick` BINDING'S SELECTOR IS A VALUE, THE HOLDER OF WHAT ITS PATTERN BINDS (DEF-902; rulings l.52634, l.52679 item 2, l.52728, l.52882, l.52920, l.52953).

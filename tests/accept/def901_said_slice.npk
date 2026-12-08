@@ -1,0 +1,29 @@
+// DEF-901, the said test's mend (a) (rulings l.54110 item 2, l.54244 item 2): the cell `o_slice` (a2t1, 8f30c324ae8188d3), copied whole with `mod:` renamed.
+// `#wild_slice<string>(b3 =>! wild string->, 1i64)`, then `q[0i64] = move(<-ps)`: a view of what its base names. Accepted in silence on K1m; refused at its store (TYPE-097) on K1' and on plant P4, the arm withheld.
+mod:def901_said_slice;
+error:E9;
+// a2t1 cell: [aim 4] slice local by #wild_slice (no crossing), element store
+struct:HS = { string:s; int64:k; };
+struct:WS = { wild string->:n; int64:k; };
+struct:PS = { string->:n; int64:k; };
+func:main = int32(cstring[]:_~argv) { string:o = string_concat("AB", "CD"); wild int8->:b = calloc(4i64, 8i64); discard(mcpy(b, (@o) =>! wild int8->, 24i64)); wild string->:ps = b =>! wild string->; { string:s2 = string_concat("m", "n"); string->:p = @s2; wild int8->:b2 = calloc(4i64, 8i64); discard(mcpy(b2, (@p) =>! wild int8->, 8i64)); wild WS->:w = b2 =>! wild WS->; wild int8->:b3 = calloc(1i64, 8i64); wild string[]:q = #wild_slice<string>(b3 =>! wild string->, 1i64); q[0i64] = move(<-ps); } fixed uint8[]:by = string_bytes(o); int64:v = by[0i64] => int64; if (v == 65i64) { exit 61i32; } exit 62i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -2998,8 +2998,8 @@ func:check_assign = NIL(ExprTyper->:e, StmtNode:s) never fails {
     // The check below is D-361's, wild provenance into a plain pointer place, with the walk in its gate's mode, manual on every road (DEF-850's b5b R3c, rulings l.47549
     // item 3), or under a `nodrop` root, which nothing drops (DEF-874, R4).
     if (!(raw refuse_wild_store_base(e, target, value, want))) {
-        // DEF-901: and only where the page says the pointer names manual storage (`store_place_said`), since a `wild` declaration doesn't.
-        bool:every = (raw store_place_manual(e.ast, e.tab, e.interns, e.expr_types, e.types, target, raw STORE_WALK_FUEL(), true)) && (raw store_place_said(e.ast, e.tab, e.interns, e.expr_types, e.types, target, raw STORE_WALK_FUEL()));
+        // DEF-901: and only where the page says the pointer names manual storage (`store_said`), since a `wild` declaration doesn't.
+        bool:every = (raw store_place_manual(e.ast, e.tab, e.interns, e.expr_types, e.types, target, raw STORE_WALK_FUEL(), true)) && (raw store_said(e.ast, e.tab, e.interns, e.expr_types, e.types, @e.said, target));
         drop check_wild_slot(e, value, want, (e.null_ctx != 0i32) && (every || (raw store_under_nodrop(e.ast, e.tab, e.expr_types, e.types, target, raw STORE_WALK_FUEL()))));
     }
     drop note_ptr_store(e, target, value);   // DEF-416 (3)(b): a pointer this frame points at its own storage, judged at the function's end
@@ -4128,6 +4128,7 @@ func:check_function = NIL(ExprTyper->:e, DeclId:fid, int32:scope) never fails {
     drop list_truncate(@e.ptr_keys, 0i64);
     drop list_truncate(@e.ptr_vals, 0i64);
     drop list_truncate(@e.pass_sites, 0i64);
+    drop list_truncate(@e.said, 0i64);   // DEF-901's said memo (`said_local`): a local's answer is kept for its own function only
     // `pure` (1.5.1, D-221, S-15): a function of its arguments and nothing
     // else. Its header rules: not `async` or `thread` (an executor deciding
     // when a body runs is an effect, and so is a suspension inside it), not
