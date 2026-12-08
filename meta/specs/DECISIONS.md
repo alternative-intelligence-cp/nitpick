@@ -24788,6 +24788,40 @@ DEF-850's landing keeps the provenance, so binding a `wild` function's whole `Re
 (`zero_construction_wild_fn_result.npk` gains TYPE-097 at 12:61 beside its TYPE-118). The walk's token, no `wild` into a
 `Result`'s payload, stays as built: no ruling with cells has changed it (l.44797 item 6), and the test keeps its TYPE-118 at 9:35 on every row's build, so it stands and fails closed (l.50455).
 
+## D-380 — A SAME-WIDTH `intN => fracN` IS `NITPICK-TYPE-009`, AND `=>!` IS THE ROAD; A CONSTANT WHOSE VALUE FITS CONVERTS WITH `=>` — **SETTLED (the author's ruling, "for def855 go with a", relayed by top_7 and recorded by management_107, 2026-12-02 22:36:11 EST, rulings l.41479 item 1; its constant arm the author's answer of 2026-12-04, relayed by top_8 at 15:11:22 and recorded by management_115, 15:14:35 EST, rulings l.46964 item 1; built by landing 177d2o)**
+
+**The question.** D-198 calls `intN => fracN` lossless, and docs page 04 says the same. But a `frac`'s whole is balanced:
+`fracN`'s whole holds |v| <= 2^(N-1) - 1, and the width's most negative value is the ERR triple's component (D-198). So the
+source's most negative value has no value in a `frac` of its own width, and `-128i8 => frac8` was accepted and trapped
+`TbbErr` at run time (DEF-855): the cast's arm asked `range_fits` over `type_range`'s frac row, which overclaims by that one
+value.
+
+**The decision.**
+
+1. **A cast from an integer into a `frac` converts with `=>` exactly when every value of the source has a whole:** when the
+   integer is narrower than the `frac` (`type_int_bits(from) < type_int_bits(to)`, `cast_class` in
+   `src/frontend/type_cast.npk`), for either signedness. A same-width cast is refused, `NITPICK-TYPE-009`, and `=>!` is the
+   explicit road: it absorbs a miss as ERR. Refusing keeps D-198 true, and the trap never ships (rulings l.41479 item 1).
+2. **A constant whose value fits converts with `=>`** (the constant arm, rulings l.46964 item 1). A checked cast from a signed
+   `intN` into `fracN` of the same N asks the folder (`fold_node_constant`, D-310's question, in `type_cast_expr`,
+   `src/frontend/type_expr.npk`, before `check_cast`). An integer value other than the width's most negative converts; the
+   most negative is `NITPICK-TYPE-009` with its own sentence; no integer value falls through to the type pair's rule. A
+   non-constant same-width cast stays TYPE-009. So `=>` keeps meaning "this value fits", `=>!` doesn't become the everyday
+   way to write plain numbers, and page 04's seven `Ni32 => frac32` casts stay accepted.
+3. **The two sentences** (rulings l.52493 item 4), as the compiler prints them for the two rejection tests below, the
+   constant arm's for `int8` and the type pair's for `int32`:
+
+   ```
+   NITPICK-TYPE-009 tests/types/rejection/d380_frac_const_refused.npk:28:54: this constant is `int8`'s most negative value, which has no value in `frac8`: a `frac`'s whole is balanced (D-198). Write `=>!` to accept that, and the value becomes ERR (D-380).
+   NITPICK-TYPE-009 tests/types/rejection/d380_int_frac_same_width.npk:41:50: `int32` does not fit in `frac32`, so this conversion can lose information: a `frac`'s whole is balanced, so the source's most negative value has no value there and becomes ERR (D-198, D-380); a narrower integer or a wider `frac` converts with `=>`, and so does a constant whose value fits. Write `=>!` to accept that.
+   ```
+
+4. **Its tests:** `tests/types/rejection/d380_int_frac_same_width.npk` and `d380_frac_const_refused.npk`;
+   `tests/backend/programs/d380_int_frac_bang.npk` and `d380_frac_const.npk`.
+
+**Why the author's.** `frac` is the author's own design element, so both rulings are the author's, relayed (rulings l.41479,
+l.46964).
+
 ## D-381 — IN A CONSUMING `pick`, A `where` GUARD DOESN'T WRITE ITS OWN ARM'S BINDINGS: NO ASSIGNMENT ROOTED AT ONE, NO `@` OR `$$m` OF ONE, NO `Self->` CALL ON ONE, WHEN THE BINDING'S TYPE MAY DROP — `NITPICK-TYPE-120` — **SETTLED (management_118's ruling, 2026-12-05 08:34:44 EST, rulings l.49014 item 2 (iii)(a), on DEF-886; its price read again by management_119, l.49137 item 2; widened to a type that may drop by management_119, l.49324 item 2; built by landing 177d2k's rows 4 and 5)**
 
 **The question.** A consuming `pick`'s arm binds a copy of the payload before its `where` guard runs. When the guard fails,
