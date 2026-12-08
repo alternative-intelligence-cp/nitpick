@@ -118,9 +118,9 @@ missing from the numbers and from the rows that reach them.
 | `@_start` | asm | trusted (module asm) |
 | `@fmod` | pure | specified (7 discharged, 0 residue); residue (the reduction's result is not decided under the profile: |result| < |b| on the finite path is unknown with the loops unwound 2 and 8 times (z3's floating-point theory bit-blasts every fmul and fsub of the chain; measured 2026-09-11); the special values are rows) |
 | `@fmodf` | pure | specified (7 discharged, 0 residue); residue (as fmod's: the reduction's result is not decided under the profile (unknown with the loops unwound 2 and 8 times, measured 2026-09-11); the special values are rows) |
-| `@memcpy` | pure | specified (5 discharged, 0 residue) |
-| `@memmove` | pure | specified (7 discharged, 0 residue) |
-| `@memset` | pure | specified (5 discharged, 0 residue) |
+| `@memcpy` | pure | specified (7 discharged, 0 residue) |
+| `@memmove` | pure | specified (11 discharged, 0 residue) |
+| `@memset` | pure | specified (7 discharged, 0 residue) |
 | `@npk_aalloc` | syscall | boundary (the aligned entry: a request above 2^47 bytes (D-308's ceiling, checked here as well because the over-aligned path reaches npk_large_new without passing npk_alloc_impl's compare -- 1.5.8b step 6c) or a non-power-of-two alignment is HeapBadRequest; at or below sixteen the ordinary path, above it a mapping through npk_large_new at that alignment under the heap mutex (initialised there, locked -- D-290); during a failsafe the region at the alignment (D-292)) |
 | `@npk_alloc_impl` | syscall | boundary (the allocator's core: during a failsafe a bump from the region with no mutex and no tables (D-292); otherwise, under the heap mutex, a slot of a small chunk for n <= the largest class or a fresh mapping through npk_large_new, the header stamped live, the stats counters noted; a request above 2^47 bytes -- D-308's CEILING, the x86-64 user address space, one unsigned compare that reads a negative size as a huge one (1.5.8b step 6c) -- is HeapBadRequest and a refused mapping HeapOom; alloc(0) is a real block (D-150)); modelled (trap-route) |
 | `@npk_alloc_internal` | syscall | boundary (the managed heap's untracked entry: a block of n bytes, 16-aligned, disjoint from every live allocation, its header stamped live, or the heap trap on exhaustion; D-150's header/payload disjointness and validate-before-dereference are the invariants leg A (D-233) carries) |
@@ -240,8 +240,8 @@ missing from the numbers and from the rows that reach them.
 | `@npk_pipe_handler` | pure | pure IR: Z3-specified at 1.5.6 where feasible |
 | `@npk_raise` | syscall | specified (2 discharged, 0 residue) |
 | `@npk_ralloc` | syscall | boundary (a block of n bytes holding the old block's bytes up to the smaller size, the old block's role (wild or managed) kept and the old block freed; ralloc(p, 0) is HeapBadRequest (D-150); during a failsafe a fresh region block with the old bytes copied by the header's size and the old block left (D-292)) |
-| `@npk_read_file` | syscall | specified (9 discharged, 0 residue); residue (the bytes the kernel wrote are opaque (the kernel-effect table says only where), so the buffer's contents are not claimed; the growth's copy is memcpy's row in its own file) |
-| `@npk_read_stdin` | syscall | specified (7 discharged, 0 residue); residue (as npk_read_file's: the kernel's bytes are opaque) |
+| `@npk_read_file` | syscall | specified (11 discharged, 0 residue); residue (the bytes the kernel wrote are opaque (the kernel-effect table says only where), so the buffer's contents are not claimed; the growth's copy is memcpy's row in its own file) |
+| `@npk_read_stdin` | syscall | specified (9 discharged, 0 residue); residue (as npk_read_file's: the kernel's bytes are opaque) |
 | `@npk_read` | syscall | specified (5 discharged, 0 residue) |
 | `@npk_reg_claim` | pure | pure IR: Z3-specified at 1.5.6 where feasible |
 | `@npk_reg_publish` | atomic | a modelled primitive (1.5.6, the r6 verdict: model the primitive, never the whole executor) |
@@ -264,7 +264,7 @@ missing from the numbers and from the rows that reach them.
 | `@npk_sl_wake_due` | atomic | modelled (park-unpark, reactor-io) |
 | `@npk_small_alloc` | syscall | boundary (a slot of a small chunk of class ci under the heap mutex: the first clear bit of a partial chunk from the hint word on (a partial chunk with no clear bit is a bookkeeping violation and traps), a chunk moved to the full list when its last slot goes, a new chunk mapped when no partial one exists; the slot's header stamped by the wild role) |
 | `@npk_small_check` | syscall | specified (14 discharged, 0 residue) |
-| `@npk_small_free` | syscall | specified (7 discharged, 6 residue); residue (the five ensures and the frame are not decided under the profile (unknown at the budget; at ten times it two answer unknown and four do not answer within forty minutes): each claim over the state after the poison loop must separate its address from the tail's stores -- the stamp, the counter, the bitmap word, the chunk's counters and the list words -- through the class table's geometry, a fourteen-way case over the class index the solver does not finish; the validation's four preconditions, the poison loop's two rows and the no-trap row discharge) |
+| `@npk_small_free` | syscall | specified (9 discharged, 6 residue); residue (the five ensures and the frame are not decided under the profile (unknown at the budget; at ten times it two answer unknown and four do not answer within forty minutes): each claim over the state after the poison loop must separate its address from the tail's stores -- the stamp, the counter, the bitmap word, the chunk's counters and the list words -- through the class table's geometry, a fourteen-way case over the class index the solver does not finish; the validation's four preconditions, the poison loops' four rows and the no-trap row discharge) |
 | `@npk_stack_exhausted` | syscall | specified (2 discharged, 0 residue) |
 | `@npk_stack_foreign` | syscall | specified (2 discharged, 0 residue) |
 | `@npk_stack_map` | syscall | boundary (one stack of the floor's shape (D-305, 1.5.8 step 2): `usable` bytes behind a PROT_NONE guard page -- with a signal stack and a second guard when `sig` is not 0 -- and the 64 KiB reserve below the limit word, one anonymous mapping through npk_hmap, each guard by mprotect (a guard that cannot be set traps -4102); the five words { base, length, signal stack, limit, top } written to `out`) |
@@ -274,7 +274,7 @@ missing from the numbers and from the rows that reach them.
 | `@npk_step` | atomic | modelled (park-unpark, reactor-io, trap-route) |
 | `@npk_stop_handler` | atomic | modelled (trap-route) |
 | `@npk_stop_others` | atomic | boundary (signals every other registered thread (tgkill) and waits, under the executor's join deadline, for each to park in the stop handler; a thread the kernel did not interrupt in time is proceeded past (TCB.md SS5 item 6); it writes no memory of its own -- the count it waits on is the handlers' atomic word); modelled (trap-route) |
-| `@npk_string_concat` | syscall | specified (12 discharged, 0 residue) |
+| `@npk_string_concat` | syscall | specified (16 discharged, 0 residue) |
 | `@npk_string_equals` | pure | specified (6 discharged, 0 residue) |
 | `@npk_string_from_bytes` | pure | specified (4 discharged, 0 residue) |
 | `@npk_string_slice` | syscall | specified (10 discharged, 0 residue) |
@@ -287,7 +287,7 @@ missing from the numbers and from the rows that reach them.
 | `@npk_thread_start` | asm | trusted (inline asm) |
 | `@npk_tls_boot` | syscall | boundary (the main thread's TLS block and executor from raw anonymous mappings -- INTERNAL, not npk_alloc, so the runtime's own storage is never a leak at a clean exit (D-151) -- and %fs set by arch_prctl to the block) |
 | `@npk_tls_self` | asm | trusted (inline asm) |
-| `@npk_to_cstring` | syscall | specified (9 discharged, 0 residue) |
+| `@npk_to_cstring` | syscall | specified (11 discharged, 0 residue) |
 | `@npk_trap` | atomic | specified (2 discharged, 0 residue); residue (the call of npk_failsafe is opaque -- the program's handler is not the floor's (D-014); its result decides the exit status through npk_exit, whose promise is the boundary's); modelled (trap-route) |
 | `@npk_udivmod128` | pure | specified (4 discharged, 0 residue); residue (the division identity a = q*b + r is not decided under the profile: it needs 2^i, which the IR does not compute, and this writer invents no ghost variable (D-288); the b = 0 answer (q all ones, r = a) and the b = 1 answer (q = a, r = 0) are not decided either -- with the loop unwound 127 times (its bound proven exact in 0.03 s) every row over the whole computation exhausts the rlimit (q all ones unknown after 54 s, b = 1 after 149 s, r = a after 643 s, and even r < b after 652 s, which the invariant's step decides at 3,093), and the multiplier's equivalence is unknown in QF_BV at every width (measured 2026-09-11)) |
 | `@npk_wild_live_count` | atomic | residue (the count of live wild blocks walks every chunk's watermarked slots and the large table -- three nested loops over the heap's structure, whose invariant would restate D-150's whole shape; the properties it rests on (header/payload disjointness, validate-before-dereference over the heap) are leg A's (D-233)) |
@@ -465,7 +465,7 @@ residue, never as a proof). 7 of them:
 - `@fmodf` -- as fmod's: the reduction's result is not decided under the profile (unknown with the loops unwound 2 and 8 times, measured 2026-09-11); the special values are rows
 - `@npk_ch_wait_unlink` -- an unlink from deeper in the waiter list than the head is not decided: the walk is bounded at eight links and the list's reachability is no first-order clause; the head case is a row
 - `@npk_hs_arm` -- which environment entry arms the flag is not decided: a match is an existential over the entries, and the scan is bounded at 64 entries (its rows read [<=64])
-- `@npk_small_free` -- the five ensures and the frame are not decided under the profile (unknown at the budget; at ten times it two answer unknown and four do not answer within forty minutes): each claim over the state after the poison loop must separate its address from the tail's stores -- the stamp, the counter, the bitmap word, the chunk's counters and the list words -- through the class table's geometry, a fourteen-way case over the class index the solver does not finish; the validation's four preconditions, the poison loop's two rows and the no-trap row discharge
+- `@npk_small_free` -- the five ensures and the frame are not decided under the profile (unknown at the budget; at ten times it two answer unknown and four do not answer within forty minutes): each claim over the state after the poison loop must separate its address from the tail's stores -- the stamp, the counter, the bitmap word, the chunk's counters and the list words -- through the class table's geometry, a fourteen-way case over the class index the solver does not finish; the validation's four preconditions, the poison loops' four rows and the no-trap row discharge
 - `@npk_trap` -- the call of npk_failsafe is opaque -- the program's handler is not the floor's (D-014); its result decides the exit status through npk_exit, whose promise is the boundary's
 - `@npk_wild_live_count` -- the count of live wild blocks walks every chunk's watermarked slots and the large table -- three nested loops over the heap's structure, whose invariant would restate D-150's whole shape; the properties it rests on (header/payload disjointness, validate-before-dereference over the heap) are leg A's (D-233)
 - `@npk_read_file` -- the bytes the kernel wrote are opaque (the kernel-effect table says only where), so the buffer's contents are not claimed; the growth's copy is memcpy's row in its own file

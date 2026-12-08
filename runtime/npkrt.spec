@@ -263,6 +263,14 @@
   (requires (or (<= dst src) (<= (+ src n) dst)))
   (requires (<= (+ dst n) 18446744073709551616))
   (requires (<= (+ src n) 18446744073709551616))
+  ; BYTE-UNROLLED (DEF-858 road (b)): the loop `uhead` (8 bytes a pass) and the
+  ; byte loop `head` carry one invariant, each over its own counter; a pass's
+  ; bytes come from the source at `src + j` itself
+  (loop uhead
+    (invariant (and (<= 0 ui) (<= ui n)
+                    (=> (and (<= 0 j) (< j ui)) (= (load8 mem2 (+ dst j)) (load8 mem (+ src j))))
+                    (=> (or (< x dst) (>= x (+ dst ui))) (= (load8 mem2 x) (load8 mem x)))))
+    (inst x (+ src j)))
   (loop head
     (invariant (and (<= 0 i) (<= i n)
                     (=> (and (<= 0 j) (< j i)) (= (load8 mem2 (+ dst j)) (load8 mem (+ src j))))
@@ -275,6 +283,12 @@
 (symbol @memset
   (free j Int) (free x Addr)
   (requires (<= (+ dst n) 18446744073709551616))
+  ; BYTE-UNROLLED (DEF-858 road (b)): `uhead` (8 bytes a pass) and `head`,
+  ; one invariant over each counter
+  (loop uhead
+    (invariant (and (<= 0 ui) (<= ui n)
+                    (=> (and (<= 0 j) (< j ui)) (= (load8 mem2 (+ dst j)) (mod c 256)))
+                    (=> (or (< x dst) (>= x (+ dst ui))) (= (load8 mem2 x) (load8 mem x))))))
   (loop head
     (invariant (and (<= 0 i) (<= i n)
                     (=> (and (<= 0 j) (< j i)) (= (load8 mem2 (+ dst j)) (mod c 256)))
@@ -336,8 +350,15 @@
   (free j Int) (free x Addr)
   (requires (<= (+ dst n) 18446744073709551616))
   (requires (<= (+ src n) 18446744073709551616))
-  ; the forward path is memcpy's body inlined (its loop `head` under its own
-  ; invariant); the backward loop copies from the top down
+  ; the forward path is memcpy's body inlined (its loops `uhead` and `head`
+  ; under their own invariants); the backward path copies from the top down
+  ; (DEF-858 road (b): `ubhead`, 8 bytes a pass, then the byte loop `bhead`
+  ; to 0), one invariant over each counter
+  (loop ubhead
+    (invariant (and (<= 0 ui) (<= ui n)
+                    (=> (and (<= ui j) (< j n)) (= (load8 mem2 (+ dst j)) (load8 mem (+ src j))))
+                    (=> (or (< x (+ dst ui)) (>= x (+ dst n))) (= (load8 mem2 x) (load8 mem x)))))
+    (inst x (+ src j)))
   (loop bhead
     (invariant (and (<= 0 i) (<= i n)
                     (=> (and (<= i j) (< j n)) (= (load8 mem2 (+ dst j)) (load8 mem (+ src j))))
@@ -775,6 +796,12 @@
            ((load64 mem (+ (- ip (mod ip 65536)) 48)) 65536 apart-when (= (load64 mem (+ (- ip (mod ip 65536)) 24)) 0))
            ((load64 mem (+ npk_cls_part (* 8 (load64 mem (+ (- ip (mod ip 65536)) 8))))) 65536 apart-when (= (load64 mem (+ (- ip (mod ip 65536)) 24)) 0))
            (npk_cls_part 112) (npk_cls_full 112) (npk_hs_live 8) (npk_quarantine 8) (npk_hsec 8) (npk_cls_size 112) (npk_cls_data 112))
+  ; WORD-WISE (DEF-858): the word loop `pwhead` (two words of 0xAA a pass) and then the byte loop
+  ; `poison` carry one invariant, over `pw` and `pi`: every byte below the counter is 170
+  (loop pwhead (invariant (and (<= 0 pw) (<= pw cls)
+                    (= (load64 mem2 npk_hs_live) (mod (- (load64 mem npk_hs_live) hsn) 18446744073709551616))
+                    (=> (and (<= 0 j) (< j pw)) (= (load8 mem2 (+ ip j)) 170))
+                    (=> (and (or (< x ip) (>= x (+ ip pw))) (or (< x npk_hs_live) (>= x (+ npk_hs_live 8)))) (= (load8 mem2 x) (load8 mem x))))))
   (loop poison (invariant (and (<= 0 pi) (<= pi cls)
                     (= (load64 mem2 npk_hs_live) (mod (- (load64 mem npk_hs_live) hsn) 18446744073709551616))
                     (=> (and (<= 0 j) (< j pi)) (= (load8 mem2 (+ ip j)) 170))
@@ -795,7 +822,7 @@
          ((+ npk_cls_full (* 8 ci)) 8) ((+ npk_cls_part (* 8 ci)) 8)
          ((+ (load64 mem (+ ch 40)) 48) 8) ((+ (load64 mem (+ ch 48)) 40) 8)
          ((+ (load64 mem (+ npk_cls_part (* 8 ci))) 48) 8))
-  (residue "the five ensures and the frame are not decided under the profile (unknown at the budget; at ten times it two answer unknown and four do not answer within forty minutes): each claim over the state after the poison loop must separate its address from the tail's stores -- the stamp, the counter, the bitmap word, the chunk's counters and the list words -- through the class table's geometry, a fourteen-way case over the class index the solver does not finish; the validation's four preconditions, the poison loop's two rows and the no-trap row discharge"))
+  (residue "the five ensures and the frame are not decided under the profile (unknown at the budget; at ten times it two answer unknown and four do not answer within forty minutes): each claim over the state after the poison loop must separate its address from the tail's stores -- the stamp, the counter, the bitmap word, the chunk's counters and the list words -- through the class table's geometry, a fourteen-way case over the class index the solver does not finish; the validation's four preconditions, the poison loops' four rows and the no-trap row discharge"))
 
 (symbol @npk_hs_put_dec
   ; the digits of v, most significant first, at line[pos..pos+K) with K its decimal

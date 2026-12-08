@@ -5676,9 +5676,25 @@ entry:
   ; lines corruption becomes visible at every site, every run. Cost: a short
   ; store loop per free, on the free path only.
   %pz = inttoptr i64 %ip to ptr
-  br label %poison
+  br label %pwhead
+pwhead:
+  ; WORD-WISE (DEF-858): two 8-byte words of 0xAA a pass while 16 or more
+  ; bytes remain -- every class size is a multiple of 16, so they cover the
+  ; payload -- then the byte loop below for any remainder. Every freed byte
+  ; still ends 0xAA. `align 1`: the floor's proof shows no alignment.
+  %pw = phi i64 [ 0, %entry ], [ %pw2, %pwbody ]
+  %prem = sub i64 %cls, %pw
+  %pwmore = icmp uge i64 %prem, 16
+  br i1 %pwmore, label %pwbody, label %poison
+pwbody:
+  %pwp = getelementptr i8, ptr %pz, i64 %pw
+  %pwp1 = getelementptr i8, ptr %pwp, i64 8
+  store i64 -6148914691236517206, ptr %pwp, align 1
+  store i64 -6148914691236517206, ptr %pwp1, align 1
+  %pw2 = add i64 %pw, 16
+  br label %pwhead
 poison:
-  %pi = phi i64 [ 0, %entry ], [ %pin, %poison_step ]
+  %pi = phi i64 [ %pw, %pwhead ], [ %pin, %poison_step ]
   %pdone = icmp uge i64 %pi, %cls
   br i1 %pdone, label %poisoned, label %poison_step
 poison_step:
@@ -7530,9 +7546,50 @@ zero:
 
 define ptr @memcpy(ptr %dst, ptr %src, i64 %n) {
 entry:
-  br label %head
+  br label %uhead
+uhead:
+  ; BYTE-UNROLLED x8 (DEF-858 road (b)): byte loads and stores only, 8 a pass, loads first
+  %ui = phi i64 [ 0, %entry ], [ %ui2, %ubody ]
+  %urem = sub i64 %n, %ui
+  %umore = icmp uge i64 %urem, 8
+  br i1 %umore, label %ubody, label %head
+ubody:
+  %us0 = getelementptr i8, ptr %src, i64 %ui
+  %ud0 = getelementptr i8, ptr %dst, i64 %ui
+  %us1 = getelementptr i8, ptr %us0, i64 1
+  %ud1 = getelementptr i8, ptr %ud0, i64 1
+  %us2 = getelementptr i8, ptr %us0, i64 2
+  %ud2 = getelementptr i8, ptr %ud0, i64 2
+  %us3 = getelementptr i8, ptr %us0, i64 3
+  %ud3 = getelementptr i8, ptr %ud0, i64 3
+  %us4 = getelementptr i8, ptr %us0, i64 4
+  %ud4 = getelementptr i8, ptr %ud0, i64 4
+  %us5 = getelementptr i8, ptr %us0, i64 5
+  %ud5 = getelementptr i8, ptr %ud0, i64 5
+  %us6 = getelementptr i8, ptr %us0, i64 6
+  %ud6 = getelementptr i8, ptr %ud0, i64 6
+  %us7 = getelementptr i8, ptr %us0, i64 7
+  %ud7 = getelementptr i8, ptr %ud0, i64 7
+  %ub0 = load i8, ptr %us0
+  %ub1 = load i8, ptr %us1
+  %ub2 = load i8, ptr %us2
+  %ub3 = load i8, ptr %us3
+  %ub4 = load i8, ptr %us4
+  %ub5 = load i8, ptr %us5
+  %ub6 = load i8, ptr %us6
+  %ub7 = load i8, ptr %us7
+  store i8 %ub0, ptr %ud0
+  store i8 %ub1, ptr %ud1
+  store i8 %ub2, ptr %ud2
+  store i8 %ub3, ptr %ud3
+  store i8 %ub4, ptr %ud4
+  store i8 %ub5, ptr %ud5
+  store i8 %ub6, ptr %ud6
+  store i8 %ub7, ptr %ud7
+  %ui2 = add i64 %ui, 8
+  br label %uhead
 head:
-  %i = phi i64 [ 0, %entry ], [ %i2, %body ]
+  %i = phi i64 [ %ui, %uhead ], [ %i2, %body ]
   %more = icmp ult i64 %i, %n
   br i1 %more, label %body, label %done
 body:
@@ -7549,9 +7606,34 @@ done:
 define ptr @memset(ptr %dst, i32 %c, i64 %n) {
 entry:
   %b = trunc i32 %c to i8
-  br label %head
+  br label %uhead
+uhead:
+  ; BYTE-UNROLLED x8 (DEF-858 road (b)): 8 byte stores a pass
+  %ui = phi i64 [ 0, %entry ], [ %ui2, %ubody ]
+  %urem = sub i64 %n, %ui
+  %umore = icmp uge i64 %urem, 8
+  br i1 %umore, label %ubody, label %head
+ubody:
+  %ud0 = getelementptr i8, ptr %dst, i64 %ui
+  %ud1 = getelementptr i8, ptr %ud0, i64 1
+  %ud2 = getelementptr i8, ptr %ud0, i64 2
+  %ud3 = getelementptr i8, ptr %ud0, i64 3
+  %ud4 = getelementptr i8, ptr %ud0, i64 4
+  %ud5 = getelementptr i8, ptr %ud0, i64 5
+  %ud6 = getelementptr i8, ptr %ud0, i64 6
+  %ud7 = getelementptr i8, ptr %ud0, i64 7
+  store i8 %b, ptr %ud0
+  store i8 %b, ptr %ud1
+  store i8 %b, ptr %ud2
+  store i8 %b, ptr %ud3
+  store i8 %b, ptr %ud4
+  store i8 %b, ptr %ud5
+  store i8 %b, ptr %ud6
+  store i8 %b, ptr %ud7
+  %ui2 = add i64 %ui, 8
+  br label %uhead
 head:
-  %i = phi i64 [ 0, %entry ], [ %i2, %body ]
+  %i = phi i64 [ %ui, %uhead ], [ %i2, %body ]
   %more = icmp ult i64 %i, %n
   br i1 %more, label %body, label %done
 body:
@@ -7575,9 +7657,49 @@ fwd:
   %r = call ptr @memcpy(ptr %dst, ptr %src, i64 %n)
   ret ptr %r
 bwd:
-  br label %bhead
+  br label %ubhead
+ubhead:
+  ; BYTE-UNROLLED x8 (DEF-858 road (b)): from the top down, 8 bytes a pass, loads first
+  %ui = phi i64 [ %n, %bwd ], [ %ui2, %ubbody ]
+  %umore = icmp uge i64 %ui, 8
+  br i1 %umore, label %ubbody, label %bhead
+ubbody:
+  %ui2 = sub i64 %ui, 8
+  %us0 = getelementptr i8, ptr %src, i64 %ui2
+  %ud0 = getelementptr i8, ptr %dst, i64 %ui2
+  %us1 = getelementptr i8, ptr %us0, i64 1
+  %ud1 = getelementptr i8, ptr %ud0, i64 1
+  %us2 = getelementptr i8, ptr %us0, i64 2
+  %ud2 = getelementptr i8, ptr %ud0, i64 2
+  %us3 = getelementptr i8, ptr %us0, i64 3
+  %ud3 = getelementptr i8, ptr %ud0, i64 3
+  %us4 = getelementptr i8, ptr %us0, i64 4
+  %ud4 = getelementptr i8, ptr %ud0, i64 4
+  %us5 = getelementptr i8, ptr %us0, i64 5
+  %ud5 = getelementptr i8, ptr %ud0, i64 5
+  %us6 = getelementptr i8, ptr %us0, i64 6
+  %ud6 = getelementptr i8, ptr %ud0, i64 6
+  %us7 = getelementptr i8, ptr %us0, i64 7
+  %ud7 = getelementptr i8, ptr %ud0, i64 7
+  %ub0 = load i8, ptr %us0
+  %ub1 = load i8, ptr %us1
+  %ub2 = load i8, ptr %us2
+  %ub3 = load i8, ptr %us3
+  %ub4 = load i8, ptr %us4
+  %ub5 = load i8, ptr %us5
+  %ub6 = load i8, ptr %us6
+  %ub7 = load i8, ptr %us7
+  store i8 %ub0, ptr %ud0
+  store i8 %ub1, ptr %ud1
+  store i8 %ub2, ptr %ud2
+  store i8 %ub3, ptr %ud3
+  store i8 %ub4, ptr %ud4
+  store i8 %ub5, ptr %ud5
+  store i8 %ub6, ptr %ud6
+  store i8 %ub7, ptr %ud7
+  br label %ubhead
 bhead:
-  %i = phi i64 [ %n, %bwd ], [ %i2, %bbody ]
+  %i = phi i64 [ %ui, %ubhead ], [ %i2, %bbody ]
   %more = icmp ugt i64 %i, 0
   br i1 %more, label %bbody, label %bdone
 bbody:
