@@ -1,0 +1,48 @@
+// expect-exit: 94
+// DEF-920 (177d2p, c10; rulings l.56123 item 1): a2w1's FOUND-2 to 4 cell `d8_param_ctl` (50ebf03111a47ced), the declared-first control of def920_d8_param.
+// main (c75c6e22): exit 94 94 94 94; c9 (9dfe6d0c): exit 94 94 94 94.
+mod:def920_d8_param_ctl;
+// a2w1 d8 CONTROL (Late first): a by-value parameter of type int8[64i64 - #size_of<Late>()] fed by mk(): callee sums p[0..p.len) and writes p[ix(60)] with guards around; exit 60/61 guard, else len
+error:E9;
+func:ix = int64(int64:x) never fails { pass x; };
+struct:Late = { int64:a; int64:b; };
+func:mk = int8[64i64 - #size_of<Late>()]() never fails { pass []; };
+func:f = int64(int64:u, int8[64i64 - #size_of<Late>()]:p, int64:w) never fails {
+    int64:g1 = 7i64;
+    int64:g2 = 9i64;
+    p[raw ix(60i64)] = 1i8;
+    int64:s = 0i64;
+    for (int64:i in 0i64...p.len) { s = s + (p[i] => int64); }
+    if (g1 != 7i64) { pass 60i64; }
+    if (g2 != 9i64) { pass 61i64; }
+    if ((u != 3i64) || (w != 4i64)) { pass 62i64; }
+    pass p.len + s - 1i64;
+};
+func:main = int32(cstring[]:_~argv) {
+    exit ((raw f(3i64, raw mk(), 4i64)) =>! int32);
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow) { exit 97i32; },
+        (TbbErr) { exit 90i32; },
+        (E9) { exit 89i32; },
+        (ShiftRange) { exit 87i32; },
+        (LimitViolated) { exit 93i32; },
+        (StaleHandle) { exit 92i32; },
+        (ChannelClosed) { exit 92i32; },
+        (DeadlineExceeded) { exit 91i32; },
+        (OutOfBounds) { exit 94i32; },
+        (DivByZero) { exit 96i32; },
+        (DivOverflow) { exit 96i32; },
+        (HeapBadRequest) { exit 95i32; },
+        (HeapOom) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 99i32; },
+        (MachineFault) { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

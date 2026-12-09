@@ -1,0 +1,36 @@
+// expect-exit: 24
+// DEF-920 (177d2p, c10; rulings l.56123): management_136's control `m_list_rt` (6aa1d7b2fb16114d), a control (a right size on main too).
+// main (c75c6e22): exit 24 24 24 24; c9 (9dfe6d0c): exit 24 24 24 24.
+mod:def920_m_list_rt;
+// management_136 control
+error:E9;
+func:ix = int64(int64:x) never fails { pass x; };
+func:main = int32(cstring[]:_~argv) {
+    int64:s = #size_of<List<int64>>();
+    exit (s =>! int32);
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow) { exit 97i32; },
+        (TbbErr) { exit 90i32; },
+        (E9) { exit 89i32; },
+        (ShiftRange) { exit 87i32; },
+        (LimitViolated) { exit 93i32; },
+        (StaleHandle) { exit 92i32; },
+        (ChannelClosed) { exit 92i32; },
+        (DeadlineExceeded) { exit 91i32; },
+        (OutOfBounds) { exit 94i32; },
+        (DivByZero) { exit 96i32; },
+        (DivOverflow) { exit 96i32; },
+        (HeapBadRequest) { exit 95i32; },
+        (HeapOom) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 99i32; },
+        (MachineFault) { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

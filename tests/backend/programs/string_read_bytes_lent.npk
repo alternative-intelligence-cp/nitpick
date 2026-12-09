@@ -1,0 +1,28 @@
+// expect-exit: 65
+// TYPE-071/TYPE-085 hint (177d2p, c10; rulings l.56300 item 4, l.56842 item 9): a lent string parameter, read `string_bytes(x)[0i64]`; the roads named by the hint (L852c's cell h_s_ln_bytes, 976d2db942071ea6).
+// main (c75c6e22): not run; c9 (9dfe6d0c): exit 65 65 65 65.
+mod:string_read_bytes_lent;
+error:E9;
+// L852c (letter 4 C.1): h_s_ln_bytes
+func:f = int64(string:x) never fails { pass (string_bytes(x)[0i64] => int64); };
+func:main = int32(cstring[]:_~argv) { int64:z = raw f("AB"); exit (z =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

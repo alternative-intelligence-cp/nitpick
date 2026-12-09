@@ -1,0 +1,42 @@
+// expect-exit: 94
+// DEF-920 (177d2p, c10; rulings l.56123 item 1): a2w1's FOUND-2 to 4 cell `d13_leak_ctl` (d3c45ffccadd7c0a), the declared-first control of def920_d13_leak.
+// main (c75c6e22): exit 94 94 94 94; c9 (9dfe6d0c): exit 94 94 94 94.
+mod:def920_d13_leak_ctl;
+// a2w1 d13 CONTROL (One first) of d13_leak: meant 94
+error:E9;
+func:ix = int64(int64:x) never fails { pass x; };
+struct:One = { int8:a; };
+struct:HP = { int64[4i64 - (#size_of<One>() * 3i64)]:n; string:t; };
+func:main = int32(cstring[]:_~argv) {
+    HP[1]:z = [];
+    z[0i64].t = string_concat("abcdefgh", "ijklmnop");
+    int64:w0 = z[0i64].n[raw ix(1i64)];
+    int64:w1 = z[0i64].n[raw ix(2i64)];
+    if (w1 == 16i64) { if (w0 != 0i64) { exit 76i32; } exit 77i32; }
+    exit 50i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow) { exit 97i32; },
+        (TbbErr) { exit 90i32; },
+        (E9) { exit 89i32; },
+        (ShiftRange) { exit 87i32; },
+        (LimitViolated) { exit 93i32; },
+        (StaleHandle) { exit 92i32; },
+        (ChannelClosed) { exit 92i32; },
+        (DeadlineExceeded) { exit 91i32; },
+        (OutOfBounds) { exit 94i32; },
+        (DivByZero) { exit 96i32; },
+        (DivOverflow) { exit 96i32; },
+        (HeapBadRequest) { exit 95i32; },
+        (HeapOom) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 99i32; },
+        (MachineFault) { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

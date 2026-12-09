@@ -1,0 +1,47 @@
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 14:16
+// expect-error: NITPICK-TYPE-022
+// expect-error-at: 14:37
+// DEF-856 (177d2p, c10; rulings l.56123 item 3): a2w1's FOUND-4 cell (generic: DEF-856's, refused by R2p) `d10_gen_T` (331bdadf4ed13bcb), a cell; main (c75c6e22): exit 60 60 60 60.
+mod:def856_d10_gen_T;
+// a2w1 d10 (item 4, generic; DEF-856 known face): in g<T> at int64: int8[64 - size_of<T>]:a = []; 60/61 guard; else a.len (56 right)
+error:E9;
+func:ix = int64(int64:x) never fails { pass x; };
+#[derive(Copy)]
+struct:Two<T> = { T:a; T:b; };
+func:g<T: Copy> = int32(T:x) never fails {
+    int64:g1 = 7i64;
+    int8[64i64 - #size_of<T>()]:a = [];
+    int64:g2 = 9i64;
+    if (g1 != 7i64) { pass 60i32; }
+    if (g2 != 9i64) { pass 61i32; }
+    pass (a.len =>! int32);
+};
+func:main = int32(cstring[]:_~argv) {
+    exit (raw g::<int64>(1i64));
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow) { exit 97i32; },
+        (TbbErr) { exit 90i32; },
+        (E9) { exit 89i32; },
+        (ShiftRange) { exit 87i32; },
+        (LimitViolated) { exit 93i32; },
+        (StaleHandle) { exit 92i32; },
+        (ChannelClosed) { exit 92i32; },
+        (DeadlineExceeded) { exit 91i32; },
+        (OutOfBounds) { exit 94i32; },
+        (DivByZero) { exit 96i32; },
+        (DivOverflow) { exit 96i32; },
+        (HeapBadRequest) { exit 95i32; },
+        (HeapOom) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 99i32; },
+        (MachineFault) { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

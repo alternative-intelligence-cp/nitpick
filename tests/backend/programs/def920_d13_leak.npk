@@ -1,0 +1,42 @@
+// expect-exit: 94
+// DEF-920 (177d2p, c10; rulings l.56123 item 1): a2w1's FOUND-2 to 4 cell `d13_leak` (583e8ab328344e03), a face; its control is def920_d13_leak_ctl.
+// main (c75c6e22): exit 76 76 76 76; c9 (9dfe6d0c): exit 94 94 94 94.
+mod:def920_d13_leak;
+// a2w1 d13 TYPE CONFUSION (One last): HP = { int64[4 - size_of<One>*3]:n; string:t; } (folded 4, real 1): n[1], n[2] lie over t: 76 = n[2] is the string length 16 and n[1] its non-zero pointer word read as an int64 (an address in an integer); 50 nothing
+error:E9;
+func:ix = int64(int64:x) never fails { pass x; };
+struct:HP = { int64[4i64 - (#size_of<One>() * 3i64)]:n; string:t; };
+func:main = int32(cstring[]:_~argv) {
+    HP[1]:z = [];
+    z[0i64].t = string_concat("abcdefgh", "ijklmnop");
+    int64:w0 = z[0i64].n[raw ix(1i64)];
+    int64:w1 = z[0i64].n[raw ix(2i64)];
+    if (w1 == 16i64) { if (w0 != 0i64) { exit 76i32; } exit 77i32; }
+    exit 50i32;
+};
+struct:One = { int8:a; };
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow) { exit 97i32; },
+        (TbbErr) { exit 90i32; },
+        (E9) { exit 89i32; },
+        (ShiftRange) { exit 87i32; },
+        (LimitViolated) { exit 93i32; },
+        (StaleHandle) { exit 92i32; },
+        (ChannelClosed) { exit 92i32; },
+        (DeadlineExceeded) { exit 91i32; },
+        (OutOfBounds) { exit 94i32; },
+        (DivByZero) { exit 96i32; },
+        (DivOverflow) { exit 96i32; },
+        (HeapBadRequest) { exit 95i32; },
+        (HeapOom) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 99i32; },
+        (MachineFault) { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

@@ -1,0 +1,39 @@
+// expect-exit: 94
+// DEF-920 (177d2p, c10; rulings l.56123 item 1): a2w1's FOUND-2 to 4 cell `d13_conf` (14cd75cb9bcd3e4a), a face; its control is def920_d13_conf_ctl.
+// main (c75c6e22): exit 75 75 75 75; c9 (9dfe6d0c): exit 94 94 94 94.
+mod:def920_d13_conf;
+// a2w1 d13 TYPE CONFUSION (One last): the same: 75 = the integer field b is read as the length word of a string header (s[1] lies over a, b, c); no forged pointer is followed
+error:E9;
+func:ix = int64(int64:x) never fails { pass x; };
+struct:HC = { string[2i64 - #size_of<One>()]:s; int64:a; int64:b; int64:c; };
+func:main = int32(cstring[]:_~argv) {
+    HC[1]:z = [];
+    z[0i64].b = 5i64;
+    exit ((z[0i64].s[raw ix(1i64)].len + 70i64) =>! int32);
+};
+struct:One = { int8:a; };
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow) { exit 97i32; },
+        (TbbErr) { exit 90i32; },
+        (E9) { exit 89i32; },
+        (ShiftRange) { exit 87i32; },
+        (LimitViolated) { exit 93i32; },
+        (StaleHandle) { exit 92i32; },
+        (ChannelClosed) { exit 92i32; },
+        (DeadlineExceeded) { exit 91i32; },
+        (OutOfBounds) { exit 94i32; },
+        (DivByZero) { exit 96i32; },
+        (DivOverflow) { exit 96i32; },
+        (HeapBadRequest) { exit 95i32; },
+        (HeapOom) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 99i32; },
+        (MachineFault) { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

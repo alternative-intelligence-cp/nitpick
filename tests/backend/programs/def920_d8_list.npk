@@ -1,0 +1,40 @@
+// expect-exit: 0
+// DEF-920 (177d2p, c10; rulings l.56123 item 1): a2w1's FOUND-4 cell (no ruling hash: the latest pull's, pull3) `d8_list` (4a4b6ad8ab19a5e5), a face (a `List` of such arrays); its comment says 0 is right.
+// main (c75c6e22): exit 124 124 124 124; c9 (9dfe6d0c): exit 0 0 0 0.
+mod:def920_d8_list;
+// a2w1 d8 (aim 2, List element): List<int8[64 - size_of<Late>]>, Late last: push 20 arrays, write every byte l[i][j] for j in 0...64, read back. 0 right; a detector fault / differing exits = heap road
+error:E9;
+func:ix = int64(int64:x) never fails { pass x; };
+func:main = int32(cstring[]:_~argv) {
+    List<int8[64i64 - #size_of<Late>()]>:l = raw list_init::<int8[64i64 - #size_of<Late>()]>(1i64);
+    for (int64:i in 0i64...20i64) { int8[64i64 - #size_of<Late>()]:e = []; drop list_push(@l, e); }
+    for (int64:i in 0i64...20i64) { for (int64:j in 0i64...l[i].len) { l[i][j] = (i + 1i64) =>! int8; } }
+    for (int64:i in 0i64...20i64) { for (int64:j in 0i64...l[i].len) { if (l[i][j] != ((i + 1i64) =>! int8)) { exit 20i32; } } }
+    exit ((l[0i64].len - 48i64) =>! int32);
+};
+struct:Late = { int64:a; int64:b; };
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow) { exit 97i32; },
+        (TbbErr) { exit 90i32; },
+        (E9) { exit 89i32; },
+        (ShiftRange) { exit 87i32; },
+        (LimitViolated) { exit 93i32; },
+        (StaleHandle) { exit 92i32; },
+        (ChannelClosed) { exit 92i32; },
+        (DeadlineExceeded) { exit 91i32; },
+        (OutOfBounds) { exit 94i32; },
+        (DivByZero) { exit 96i32; },
+        (DivOverflow) { exit 96i32; },
+        (HeapBadRequest) { exit 95i32; },
+        (HeapOom) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 99i32; },
+        (MachineFault) { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

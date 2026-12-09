@@ -1,0 +1,39 @@
+// expect-exit: 72
+// DEF-920 (177d2p, c10; rulings l.56123 item 1): a2w1's FOUND-2 to 4 cell `d9_size_ctl` (14303b96346a6be5), the declared-first control of def920_d9_size.
+// main (c75c6e22): exit 72 72 72 72; c9 (9dfe6d0c): exit 72 72 72 72.
+mod:def920_d9_size_ctl;
+// a2w1 d9 CONTROL (Late first, meant 94): size_of<Holder> at run time and buf.len: exit = size*4 + len... (16*4+24 = 88 road; 16*4+8 = 72 control)
+error:E9;
+func:ix = int64(int64:x) never fails { pass x; };
+struct:Late = { int64:a; int64:b; };
+#[derive(Copy)]
+struct:Holder = { int8[24i64 - #size_of<Late>()]:buf; int64:guard; };
+func:main = int32(cstring[]:_~argv) {
+    Holder[1]:z = [];
+    exit ((#size_of<Holder>() * 4i64 + z[0i64].buf.len) =>! int32);
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow) { exit 97i32; },
+        (TbbErr) { exit 90i32; },
+        (E9) { exit 89i32; },
+        (ShiftRange) { exit 87i32; },
+        (LimitViolated) { exit 93i32; },
+        (StaleHandle) { exit 92i32; },
+        (ChannelClosed) { exit 92i32; },
+        (DeadlineExceeded) { exit 91i32; },
+        (OutOfBounds) { exit 94i32; },
+        (DivByZero) { exit 96i32; },
+        (DivOverflow) { exit 96i32; },
+        (HeapBadRequest) { exit 95i32; },
+        (HeapOom) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 99i32; },
+        (MachineFault) { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};
