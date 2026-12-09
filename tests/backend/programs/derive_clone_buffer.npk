@@ -1,0 +1,79 @@
+// expect-exit: 0
+//
+// A DERIVED `Clone` COPIES A `buffer` MEMBER BY THE PRELUDE'S IMPL (D-258 as
+// amended by the author's decision of 2026-12-08, DEF-921): member-wise, as a
+// `string` field -- `pass SB{ b: relay self.b.clone(), n: raw self.n.clone() }`
+// for a struct, a `pick (self)` rebuilding `EB.Data(relay dv0_0.clone())` for an
+// enum, `T: Clone` on a generic subject at `buffer` -- so each clone owns its
+// own body. The checks run in `run`, whose exit drops every value, so a clone
+// that shared a body would free it twice. Until this row the struct and the
+// enum were DERIVE-006 and `Bx<buffer>` was TYPE-017. `Mixed` is the `string`
+// control beside it.
+
+mod:derive_clone_buffer;
+error:E9;
+
+#[derive(Clone)]
+struct:SB = { buffer:b; int32:n; };
+#[derive(Clone)]
+enum:EB = { Data(buffer); Quit; };
+#[derive(Clone)]
+struct:Bx<T> = { T:v; };
+#[derive(Clone)]
+struct:Mixed = { string:s; buffer:b; };
+
+func:run = int32() {
+    SB:a = SB{ b: buffer_new(16i64), n: 1i32 };
+    a.b[3] = 5u8;
+    SB:c = relay a.clone();
+    c.b[3] = 7u8;
+    if (c.n != 1i32) { pass 2i32; }
+    if (a.b[3] != 5u8) { pass 3i32; }
+    if (c.b[3] != 7u8) { pass 4i32; }
+    if (c.b.len != 16i64) { pass 5i32; }
+    buffer:b0 = buffer_new(8i64);
+    b0[2] = 6u8;
+    EB:e = EB.Data(move(b0));
+    EB:ec = relay e.clone();
+    pick (ec) { (EB.Data(x)) { if (x.len != 8i64) { pass 10i32; } if (x[2] != 6u8) { pass 11i32; } }, (EB.Quit) { pass 12i32; } }
+    EB:q = EB.Quit;
+    EB:qc = relay q.clone();
+    pick (qc) { (EB.Data(y)) { pass 13i32; }, (EB.Quit) { } }
+    Bx<buffer>:g = Bx{ v: buffer_new(4i64) };
+    Bx<buffer>:gc = relay g.clone();
+    gc.v[1] = 9u8;
+    if (g.v[1] != 0u8) { pass 20i32; }
+    if (gc.v[1] != 9u8) { pass 21i32; }
+    Mixed:m = Mixed{ s: "hi", b: buffer_new(2i64) };
+    Mixed:mc = relay m.clone();
+    mc.b[0] = 1u8;
+    mc.s = string_concat(mc.s, "!");
+    if (m.b[0] != 0u8) { pass 30i32; }
+    if (m.s.len != 2i64) { pass 31i32; }
+    if (mc.s.len != 3i64) { pass 32i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:r = run() ?! E9;
+    exit r;
+};
+
+// `TbbErr`: a derived `Clone` over a generic subject (`Bx<T>`) reaches it, as it
+// does at `int32` or `string` (D-179 asks every reachable error be named).
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9) { exit 90i32; },
+        (HeapBadRequest) { exit 91i32; },
+        (HeapOom) { exit 92i32; },
+        (OutOfBounds) { exit 93i32; },
+        (Unreachable) { exit 95i32; },
+        (WildLeak) { exit 96i32; },
+        (TbbErr) { exit 97i32; },
+        (StackExhausted) { exit 99i32; },
+        (MachineFault) { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

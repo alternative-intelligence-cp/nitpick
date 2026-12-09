@@ -1,0 +1,74 @@
+// expect-exit: 0
+//
+// A `buffer` CLONES (DEF-921; the author's decision of 2026-12-08, amending
+// D-258): the prelude's `impl:buffer:Clone` makes a fresh `buffer_new(self.len)`
+// and copies the `len` bytes by one `mcpy` held to both blocks, so the copy is a
+// second owner with its own body -- setting the copy's byte leaves the
+// original's, both ways -- and an empty buffer clones to the empty buffer.
+// The checks run in `run`, whose exit drops every buffer, so a clone that
+// shared its original's body would free it twice. Until this row `.clone()`
+// on a `buffer` was TYPE-019. The `string` control clones as it always has.
+
+mod:buffer_clone;
+error:E9;
+
+func:dup = buffer(buffer:b) {
+    buffer:c = relay b.clone();
+    pass c;
+};
+
+func:run = int32() {
+    buffer:a = buffer_new(16i64);
+    a[0] = 1u8; a[7] = 9u8; a[15] = 200u8;
+    buffer:c = relay a.clone();
+    if (c.len != 16i64) { pass 2i32; }
+    if (c.cap != 16i64) { pass 3i32; }
+    int64:i = 0i64;
+    while (i < a.len) decreases a.len - i { if (c[i] != a[i]) { pass 4i32; } i = i + 1i64; }
+    c[7] = 70u8;
+    if (a[7] != 9u8) { pass 5i32; }
+    a[8] = 8u8;
+    if (c[8] != 0u8) { pass 6i32; }
+    buffer:d = relay dup(a);
+    d[0] = 10u8;
+    if (a[0] != 1u8) { pass 7i32; }
+    if (d.len != 16i64) { pass 8i32; }
+    buffer:e = buffer_new(0i64);
+    buffer:ec = relay e.clone();
+    if (ec.len != 0i64) { pass 10i32; }
+    if (ec.cap != 0i64) { pass 11i32; }
+    buffer:n = buffer_new(0i64 - 5i64);
+    buffer:nc = relay n.clone();
+    if (nc.len != 0i64) { pass 12i32; }
+    fixed buffer:f = buffer_new(4i64);
+    buffer:fc = relay f.clone();
+    fc[0] = 1u8;
+    if (f[0] != 0u8) { pass 13i32; }
+    if (fc[0] != 1u8) { pass 14i32; }
+    string:s = "abc";
+    string:sc = relay s.clone();
+    if (sc.len != 3i64) { pass 20i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:r = run() ?! E9;
+    exit r;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9) { exit 90i32; },
+        (HeapBadRequest) { exit 91i32; },
+        (HeapOom) { exit 92i32; },
+        (OutOfBounds) { exit 93i32; },
+        (IntOverflow) { exit 94i32; },
+        (Unreachable) { exit 95i32; },
+        (WildLeak) { exit 96i32; },
+        (StackExhausted) { exit 99i32; },
+        (MachineFault) { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

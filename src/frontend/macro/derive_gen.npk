@@ -308,7 +308,9 @@ func:dv_at_none = NIL(DvSink->:out) never fails {
 // `raw`, the region's bodies being `never fails`), a NAMED type or a PARAMETER
 // of the subject through its own (`relay`, the trait declaring may-fail), a
 // `string` FIELD through the prelude's four (`raw` but for `clone`, which
-// allocates), a `simd` by `.any()` under `Eq` and by copy under `Clone`
+// allocates), a `buffer` member through the prelude's one, `Clone` (`relay`;
+// DEF-921, D-258 as amended 2026-12-08), a `simd` by `.any()` under `Eq` and
+// by copy under `Clone`
 // (D-194), a POINTER by `!=` under `Eq` (address identity) and by copy under
 // `Clone`, an array of scalars by copy under `Clone` -- and a member no
 // derived body can be written for refuses at the USER's declaration by name
@@ -336,6 +338,7 @@ func:DVC_SIMD = int32() never fails    { pass 5i32; };
 func:DVC_POINTER = int32() never fails { pass 6i32; };
 func:DVC_ARRAY = int32() never fails   { pass 7i32; };
 func:DVC_REFUSED = int32() never fails { pass 8i32; };
+func:DVC_BUFFER = int32() never fails  { pass 9i32; };
 
 func:dv_kw = TokenKind(TypeNode:tn) never fails {
     pass (((raw type_name_index(tn)) =>! int32) =>! TokenKind);
@@ -372,6 +375,7 @@ func:dv_class = int32(Ast->:ast, InternTable->:interns, DeclNode:subject,
         TokenKind:k = raw dv_kw(tn);
         if (k == TokenKind.KwString) { pass (raw DVC_STRING()); }
         if (k == TokenKind.KwSimd)   { pass (raw DVC_SIMD()); }
+        if (k == TokenKind.KwBuffer) { pass (raw DVC_BUFFER()); }
         if (raw dv_is_scalar_node(ast, tn)) { pass (raw DVC_SCALAR()); }
         pass (raw DVC_REFUSED());
     }
@@ -389,7 +393,7 @@ func:dv_class = int32(Ast->:ast, InternTable->:interns, DeclNode:subject,
 // THE LICENCE WORD a member's method call carries (D-163): the prelude's
 // scalar rows and `string`'s comparisons and hash are `never fails` (`raw`); a
 // named type's or a parameter's method is the trait's may-fail declaration,
-// and `string:Clone` allocates (`relay`).
+// and `string:Clone` and `buffer:Clone` allocate (`relay`).
 func:dv_lic = string(int32:cls, bool:is_clone) never fails {
     if (cls == (raw DVC_SCALAR())) { pass "raw "; }
     if (cls == (raw DVC_STRING())) {
@@ -434,6 +438,11 @@ func:dv_reaches_members = bool(bool:is_enum, int32:which) never fails {
     pass true;
 };
 
+// The reason a spelling no derived body can be written for is refused.
+func:dv_no_body = string() never fails {
+    pass "no derived body can be written for that spelling -- an owning or erased type is compared, hashed, rendered or copied by a rule only its author can choose";
+};
+
 // WHY A DERIVE CANNOT BE WRITTEN OVER A MEMBER, by class and by derive -- or
 // "" when it can. The classes the checker decides (a scalar, a named type, a
 // parameter) are never refused here: what they lack is the checker's "no
@@ -446,8 +455,23 @@ func:dv_refusal = string(Ast->:ast, int32:cls, TypeId:t, int32:which,
     if (which == (raw DERIVE_PARTIAL_ORD())) { comparison = true; }
     bool:is_clone = (which == (raw DERIVE_CLONE()));
     bool:is_copy = (which == (raw DERIVE_COPY()));
+    // AN OWNING BUILTIN UNDER `Clone` (D-258 as amended by the author's decision
+    // of 2026-12-08, DEF-921): a derived `Clone` copies an owning builtin only
+    // through the prelude's `Clone` of a `string` or a `buffer`.
     if (cls == (raw DVC_REFUSED())) {
-        pass "no derived body can be written for that spelling -- an owning or erased type is compared, hashed, rendered or copied by a rule only its author can choose";
+        if (is_clone) {
+            pass "no derived copy can be written for that spelling -- a derived `Clone` copies an owning builtin only through the prelude's `Clone` of a `string` or a `buffer`, and any other owning or erased type is copied by a rule only its author can choose";
+        }
+        pass (raw dv_no_body());
+    }
+    // A `buffer` MEMBER (DEF-921, D-258 as amended 2026-12-08): under `Clone` the
+    // prelude's `impl:buffer:Clone` is the copy -- a fresh body, the bytes
+    // copied -- reached as a `string`'s is; under every other derive a `buffer`
+    // has nothing to reach (no `==`, order, hash or rendering; it owns, so it is
+    // no `Copy`) and refuses as before.
+    if (cls == (raw DVC_BUFFER())) {
+        if (is_clone) { pass ""; }
+        pass (raw dv_no_body());
     }
     // A `string` PAYLOAD AND A BARE-`T` PAYLOAD BIND AS VIEWS (D-266, 1.5.2h):
     // the generated lending `pick` reads each in place, and `eq`, `cmp`,

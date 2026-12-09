@@ -1004,6 +1004,26 @@ impl:cstring:Clone = { func:clone = cstring(cstring:self) {
     pass (relay to_cstring(string_from_bytes(self.ptr, self.len)));
 }; };
 
+// A `buffer` CLONES AS A STRING DOES (DEF-921; the author's decision of
+// 2026-12-08, amending D-258): a fresh body, the bytes copied. `buffer_new`
+// makes it with `len == cap == self.len` (the empty buffer for an empty one;
+// an allocation failure traps, D-150), and one `mcpy` copies the bytes, held
+// to both blocks. Its destination is the fresh header's own `.ptr` with that
+// header's own `.len` as the count -- the uncast form (DEF-423), so it writes
+// nothing past the fresh body. That count is checked equal to `self.len`
+// first, a disagreement trapping (`#unreachable()`, D-142), so it reads
+// nothing past the original's, whose `.ptr` crosses only into `mcpy`'s
+// reading slot (DEF-916). Both headers are sealed (D-313). An empty buffer
+// copies nothing. No failure reaches a caller beyond `buffer_new`'s and the
+// trap, so a program that clones names no new arm (D-179). A derived `Clone`
+// copies a `buffer` member by this impl, as it does a `string`'s.
+impl:buffer:Clone = { func:clone = buffer(buffer:self) {
+    buffer:nb = buffer_new(self.len);
+    if (nb.len != self.len) { #unreachable(); }
+    if (nb.len > 0i64) { discard(mcpy(nb.ptr, self.ptr =>! wild uint8->, nb.len)); }
+    pass nb;
+}; };
+
 // A string HASHES ITS BYTES (D-123) -- FNV-1a is over bytes, and self.ptr[i] walks
 // them.
 impl:string:Hash = { func:hash = uint64(string:self) never fails {

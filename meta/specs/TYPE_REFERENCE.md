@@ -2100,6 +2100,18 @@ The surface, exactly (1.3.7 landed this MINIMALLY):
   header's `.len` can't bound it); a view over the cast stays rooted at the header.
 - `==` refuses as the string's does (D-169): the trio would compare the
   address, not the bytes.
+- **`.clone()` is the explicit second owner** (DEF-921; the author's decision
+  of 2026-12-08, amending D-258): the prelude's `impl:buffer:Clone`, beside the
+  string's (D-183), makes a fresh `buffer_new(self.len)` and copies the `len`
+  bytes by one `mcpy` into the fresh header's own `.ptr` with its own `.len` as
+  the count, checked equal to `self.len` first (a disagreement traps), so it
+  writes nothing past the fresh body and reads nothing past the original's.
+  The copy owns its own body (setting its byte leaves the original's); the
+  empty buffer clones to the empty buffer, and an allocation failure traps as
+  `buffer_new`'s does (D-150). No failure reaches the caller beyond those
+  traps, so a program that clones names no new `failsafe` arm. A derived
+  `Clone` copies a `buffer` field or payload member-wise by it, as it does a
+  `string`'s; no other trait derives over a `buffer` (DERIVE-006).
 
 **Deliberately NOT landed** (the earlier draft rows, superseded by decision):
 the per-width `buffer_write_i8/…/read_i64` verb family (a second copy of

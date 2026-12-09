@@ -1,0 +1,29 @@
+// A `Clone` DERIVED OVER AN OWNING BUILTIN OTHER THAN `string` AND `buffer`
+// refuses at the user's declaration, by name (D-258 as amended by the author's decision of
+// 2026-12-08, DEF-921): a `List` owns its storage and the prelude gives it no
+// `Clone`; a `dyn` is erased. A `buffer` derives `Clone` now
+// (`derive_clone_buffer.npk`) and nothing else: it has no `==`, order, hash or
+// rendering, and it owns, so it is no `Copy`.
+mod:clone_owning;
+
+trait:Speaks = { func:say = int32(Self:self); };
+
+// expect-error: NITPICK-DERIVE-006
+// expect-error-at: 13:1
+#[derive(Clone)]
+struct:Bag = { List<int32>:items; };
+
+// expect-error: NITPICK-DERIVE-006
+// expect-error-at: 18:1
+#[derive(Clone)]
+struct:Holder = { dyn Speaks:s; int32:n; };
+
+// expect-error: NITPICK-DERIVE-006
+// expect-error-at: 23:1
+#[derive(Eq)]
+struct:Bytes = { buffer:b; };
+
+// expect-error: NITPICK-DERIVE-006
+// expect-error-at: 28:1
+#[derive(Copy)]
+struct:Owned = { buffer:b; };
