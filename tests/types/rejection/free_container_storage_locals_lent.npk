@@ -1,0 +1,81 @@
+// expect-error: NITPICK-TYPE-085
+// expect-error-at: 20:69
+// expect-error: NITPICK-TYPE-085
+// expect-error-at: 26:65
+// expect-error: NITPICK-TYPE-085
+// expect-error-at: 34:73
+// expect-error: NITPICK-TYPE-085
+// expect-error-at: 42:73
+// expect-error: NITPICK-TYPE-085
+// expect-error-at: 50:72
+// expect-error: NITPICK-TYPE-085
+// expect-error-at: 57:74
+// DEF-916's row (the lent arm; rulings l.55511, l.55919 items 3 and 5): the six cells of tests/analysis/rejection/free_container_storage_locals.npk whose
+// free hands `dalloc` the `.ptr` of a by-value `wild` parameter's header (a loan, D-004) crossed by `=>!`, moved here as written. There each was BORROW-011
+// (DEF-660's free of storage a container owns); the lent arm refuses the crossing first, TYPE-085, and a typer refusal stops a file's analysis whole.
+mod:free_container_storage_locals_lent;
+error:E5;
+// hl_vp
+struct:SS_hl_vp = { wild string:s; int64:k; };
+func:fr_hl_vp = int64(wild SS_hl_vp:h) never fails { dalloc(h.s.ptr =>! wild any->); pass 0i64; }; //F
+func:g_hl_vp = int64(int64:n) {
+    pass (raw fr_hl_vp(SS_hl_vp{ s: string_concat("ab1", "cde"), k: 1i64 })) + 7i64;
+};
+func:cell_main_hl_vp = int32() never fails { pass (((g_hl_vp(1i64) ?! E5) + 60i64) =>! int32); };
+// hl_vs
+func:fr_hl_vs = int64(wild string:s) never fails { dalloc(s.ptr =>! wild any->); pass 0i64; }; //F
+func:g_hl_vs = int64(int64:n) {
+    pass (raw fr_hl_vs(string_concat("ab1", "cde"))) + 7i64;
+};
+func:cell_main_hl_vs = int32() never fails { pass (((g_hl_vs(1i64) ?! E5) + 60i64) =>! int32); };
+// hp_g
+struct:SS_hp_g = { wild string:s; int64:k; };
+struct:WG_hp_g<T> = { wild string:s; T:v; };
+func:fr_hp_g<T> = int64(wild WG_hp_g<T>:h) never fails { dalloc(h.s.ptr =>! wild any->); pass 0i64; }; //F
+func:g_hp_g = int64(int64:n) {
+    wild WG_hp_g<int64>:w = WG_hp_g{ s: string_concat("ab1", "cde"), v: 1i64 };
+    pass (raw fr_hp_g::<int64>(move(w) =>! WG_hp_g<int64>)) + 7i64;
+};
+func:cell_main_hp_g = int32() never fails { pass (((g_hp_g(1i64) ?! E5) + 60i64) =>! int32); };
+// hp_gf
+struct:SS_hp_gf = { wild string:s; int64:k; };
+func:fr_hp_gf<T> = int64(wild string:s, T:v) never fails { dalloc(s.ptr =>! wild any->); pass 0i64; }; //F
+func:g_hp_gf = int64(int64:n) {
+    pass (raw fr_hp_gf::<int64>(string_concat("ab1", "cde"), 1i64)) + 7i64;
+};
+func:cell_main_hp_gf = int32() never fails { pass (((g_hp_gf(1i64) ?! E5) + 60i64) =>! int32); };
+// hp_sa
+struct:SS_hp_sa = { wild string:s; int64:k; };
+struct:HA_hp_sa = { wild SS_hp_sa[1]:a; int64:k; };
+func:fr_hp_sa = int64(HA_hp_sa:h) never fails { dalloc(h.a[0i64].s.ptr =>! wild any->); pass 0i64; }; //F
+func:g_hp_sa = int64(int64:n) {
+    pass (raw fr_hp_sa(HA_hp_sa{ a: [SS_hp_sa{ s: string_concat("ab1", "cde"), k: 1i64 }], k: 1i64 })) + 7i64;
+};
+func:cell_main_hp_sa = int32() never fails { pass (((g_hp_sa(1i64) ?! E5) + 60i64) =>! int32); };
+// hp_ar
+struct:SS_hp_ar = { wild string:s; int64:k; };
+func:fr_hp_ar = int64(wild string[2]:a) never fails { dalloc(a[0i64].ptr =>! wild any->); pass 0i64; }; //F
+func:g_hp_ar = int64(int64:n) {
+    pass (raw fr_hp_ar([string_concat("ab1", "cde"), string_concat("fg1", "hij")])) + 7i64;
+};
+func:cell_main_hp_ar = int32() never fails { pass (((g_hp_ar(1i64) ?! E5) + 60i64) =>! int32); };
+func:main = int32(cstring[]:argv) { exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

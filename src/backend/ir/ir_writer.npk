@@ -200,8 +200,8 @@ func:trim_token = TrimTok(InternTable->:syms, string:text, int64:p) never fails 
         while (q < text.len) decreases text.len - q {
             if (text.ptr[q] == 34u8) {
                 if (q == (p + 2i64)) { pass none; }
-                string:name = string_from_bytes(#ptr_add<uint8>(text.ptr =>! wild uint8->, p + 2i64), q - (p + 2i64));
-                pass (TrimTok{ sym: raw intern_add(syms, string_concat(name, "")), next: q + 1i64 });
+                string:name = string_slice(text, p + 2i64, q) ?| "";   // an owned copy of the bytes: a lent `text`'s `.ptr` crosses nowhere (DEF-916)
+                pass (TrimTok{ sym: raw intern_add(syms, move(name)), next: q + 1i64 });
             }
             q = q + 1i64;
         }
@@ -213,8 +213,8 @@ func:trim_token = TrimTok(InternTable->:syms, string:text, int64:p) never fails 
         e = e + 1i64;
     }
     if (e == (p + 1i64)) { pass none; }
-    string:bare = string_from_bytes(#ptr_add<uint8>(text.ptr =>! wild uint8->, p + 1i64), e - (p + 1i64));
-    pass (TrimTok{ sym: raw intern_add(syms, string_concat(bare, "")), next: e });
+    string:bare = string_slice(text, p + 1i64, e) ?| "";
+    pass (TrimTok{ sym: raw intern_add(syms, move(bare)), next: e });
 };
 
 // Every symbol token in `text[lo, hi)`, pushed on `into`.

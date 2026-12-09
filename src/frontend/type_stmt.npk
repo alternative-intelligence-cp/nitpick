@@ -2713,6 +2713,10 @@ pub func:refuse_header_ptr_place = bool(ExprTyper->:e, ExprId:place, string:what
                 discard(raw te_error(e, raw TYPE_FIXED_ADDRESS(), string_concat(what, " through a `fixed` header's `.ptr` crossed by `=>!` (D-287, DEF-912): the crossing vouches for a type, not for mutability, and `fixed` promises nothing writes -- declare the binding plain, or write a plain copy"), at));
                 pass true;
             }
+            if (raw lent_ptr_crossing(e, b)) {   // DEF-916: a write form through a lent owning parameter's crossed `.ptr` (D-004)
+                discard(raw te_error(e, raw TYPE_LOAN_READ_ONLY(), string_concat(what, " through a lent parameter's header `.ptr` crossed by `=>!` (D-004, DEF-916): the crossing vouches for a type, not for a write, and the loan gives this function no write to the caller's storage -- take the parameter by pointer (`buffer->`) and write through that, or write a `.clone()`"), at));
+                pass true;
+            }
             p = b;
             continue;
         }

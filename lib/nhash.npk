@@ -155,7 +155,12 @@ pub func:sha256_bytes = string(wild int8->:src, int64:n) never fails {
 
 // The digest of a string's bytes as 64 lowercase hex characters, owned.
 pub func:sha256_hex = string(string:data) never fails {
-    string:d = raw sha256_bytes(data.ptr =>! wild int8->, data.len);
+    // The bytes reach `sha256_bytes` by a copy read from the uncast `.ptr` (a `mcpy` source): a lent string's `.ptr` crosses into no
+    // user function, which could write through it (DEF-916).
+    wild int8->:db = alloc(data.len + 1i64);
+    discard(mcpy(db, data.ptr, data.len));
+    string:d = raw sha256_bytes(db, data.len);
+    dalloc(db);
     wild int8->:xb = alloc(64i64);
     wild uint8->:x = xb =>! wild uint8->;
     for (int64:i in 0i64...32i64) {

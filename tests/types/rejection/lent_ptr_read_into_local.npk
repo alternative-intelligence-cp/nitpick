@@ -1,0 +1,30 @@
+// expect-error: NITPICK-TYPE-085
+// expect-error-at: 9:63
+// A READ-ONLY CROSSING OF A LENT `.ptr` INTO A LOCAL (DEF-916's row; rulings l.55919 item 3): the price the lent arm pays. `f` only reads, but its
+// crossing `s.ptr =>! wild uint8->` leaves the expression it's read in, into a local, and a by-value `string` parameter is a loan (D-004): TYPE-085, as
+// for a write. The road reads in place: `(s.ptr =>! wild uint8->)[i]`, `s.ptr[i]` or `string_bytes(s)[i]` (each runs 65 on this row's build); `s[i]`
+// is the road for an array or a slice, since a `string` isn't indexed (TYPE-007). This is D912b's `n_lit_ctl`, whose "must run" this row refuses.
+mod:lent_ptr_read_into_local;
+error:E9;
+func:f = int64(string:s) never fails { wild uint8->:w = s.ptr =>! wild uint8->; pass (w[0i64] => int64); };
+func:main = int32(cstring[]:_~argv) { int64:z = raw f("AB"); exit (z =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

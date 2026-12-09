@@ -78,7 +78,7 @@ func:kind_of_name = int32(string:s) never fails {
 
 // The bytes of `s` from `lo` up to (not including) `hi`, owned.
 func:piece = string(string:s, int64:lo, int64:hi) never fails {
-    pass (string_concat(string_from_bytes(#ptr_add<uint8>(s.ptr =>! wild uint8->, lo), hi - lo), ""));
+    pass (string_slice(s, lo, hi) ?| "");   // an owned copy: a lent `s`'s `.ptr` crosses nowhere (DEF-916)
 };
 
 func:starts_with = bool(string:s, string:p) never fails {

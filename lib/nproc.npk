@@ -47,7 +47,8 @@ pub func:args_init = ProcArgs() never fails {
 // A NUL-terminated OWNED copy of `n` bytes at `src`, refusing an interior NUL:
 // the poison-NUL bypass (D-049) — the bytes checked and the bytes the kernel
 // reads must be the same bytes.
-func:nul_copy = wild int8->(wild uint8->:src, int64:n) {
+func:nul_copy = wild int8->(fixed uint8[]:src) {   // a read-only view of the caller's bytes: a lent string's `.ptr` crosses nowhere (DEF-916)
+    int64:n = src.len;
     for (int64:i in 0i64...n) {
         if (src[i] == 0u8) { fail EProcArgs; }
     }
@@ -67,7 +68,7 @@ func:args_grow = NIL(ProcArgs->:a) never fails {
 };
 
 pub func:args_push = NIL(ProcArgs->:a, string:s) {
-    wild int8->:c = relay nul_copy(s.ptr =>! wild uint8->, s.len);
+    wild int8->:c = relay nul_copy(string_bytes(s));
     drop args_grow(a);
     wild int8->->:slots = a.ptrs =>! wild int8->->;
     slots[a.count] = c;
@@ -158,7 +159,7 @@ pub func:proc_spawn = Proc(Path:exe, ProcArgs->:argv, ProcArgs->:env) {
     // The path: an owned NUL-terminated copy, freed after the clone. The
     // child reads it through its copy-on-write copy of this memory, so the
     // parent's copy is free to go the moment the clone has returned.
-    wild int8->:pathz = relay nul_copy(exe.text.ptr =>! wild uint8->, exe.text.len);
+    wild int8->:pathz = relay nul_copy(string_bytes(exe.text));
     defer { dalloc(pathz); }
 
     // 1. /dev/null for stdin, then the two capture pipes; every child-bound

@@ -15,8 +15,11 @@ use "../../../lib/nio.npk".*;
 use "../../../lib/nsys.npk".*;   // `sys_cwd`
 error:E9;
 
-func:put = NIL(fd:to, string:s) {
-    pass (relay nio_write_all(to, s.ptr =>! wild int8->, s.len));
+func:put = NIL(fd:to, string:s) {   // the bytes reach `nio_write_all` by a copy read from the uncast `.ptr` (DEF-916)
+    wild int8->:c = alloc(s.len + 1i64);
+    defer { dalloc(c); }
+    discard(mcpy(c, s.ptr, s.len));
+    pass (relay nio_write_all(to, c, s.len));
 };
 
 func:main = int32(cstring[]:_~argv) {

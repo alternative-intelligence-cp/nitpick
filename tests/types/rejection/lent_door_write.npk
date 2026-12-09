@@ -1,0 +1,39 @@
+// expect-error: NITPICK-TYPE-085
+// expect-error-at: 14:69
+// expect-error: NITPICK-TYPE-085
+// expect-error-at: 15:66
+// expect-error: NITPICK-TYPE-085
+// expect-error-at: 16:83
+// expect-error: NITPICK-TYPE-085
+// expect-error-at: 17:83
+mod:lent_door_write;
+
+// W3'S WRITING SLOTS OVER A LENT OWNING PARAMETER'S HEADER (DEF-916 widened, rulings l.55511 item 3): `read`, `memset` and a `mcpy` or `mmov`
+// destination write the header's bytes, and a by-value `buffer` parameter is a loan (TYPE-085, D-004): the slot refuses it uncast as the
+// crossing would be refused. The legal twins take the `buffer` by pointer and write `(<-h).ptr`, or take the slice the caller makes.
+func:read_buffer = int64(fd:f, buffer:h) { int64:n = relay read(f, h.ptr, h.len); pass n; };
+func:memset_buffer = NIL(buffer:h) never fails { discard(memset(h.ptr, 0i64, h.len)); pass NIL; };
+func:mcpy_into_buffer = NIL(buffer:h, wild uint8->:s) never fails { discard(mcpy(h.ptr, s, h.len)); pass NIL; };
+func:mmov_into_buffer = NIL(buffer:h, wild uint8->:s) never fails { discard(mmov(h.ptr, s, h.len)); pass NIL; };
+func:read_buffer_ptr_ok = int64(fd:f, buffer->:h) { int64:n = relay read(f, (<-h).ptr, (<-h).len); pass n; };
+func:memset_slice_ok = NIL(uint8[]:h) never fails { discard(memset(h.ptr, 0i64, h.len)); pass NIL; };
+
+func:main = int32(cstring[]:_~argv) { exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -66,8 +66,8 @@ func:copy_of_view = string() never fails {
 
 // a view over POINTER ARITHMETIC on a parameter's bytes -- the tree's
 // substring idiom -- aliases what the pointer reaches, not a temporary
-func:inner = string(string:s) never fails {
-    pass (string_from_bytes(#ptr_add<uint8>(s.ptr =>! wild uint8->, 1i64), 2i64));
+func:inner = string(string->:s) never fails {   // by pointer: a lent string's `.ptr` leaves no expression (DEF-916)
+    pass (string_from_bytes(#ptr_add<uint8>((<-s).ptr =>! wild uint8->, 1i64), 2i64));
 };
 
 // a `for` whose range bound reads a view-holding local's `.len`: the loop
@@ -102,7 +102,7 @@ func:main = int32(cstring[]:_~argv) {
     if ((raw in_frame()) != 6i64) { exit 7i32; }
     if ((raw copy_of_view()).len != 4i64) { exit 8i32; }
     string:w = string_concat("ab", "cd");
-    if ((raw inner(w)).len != 2i64) { exit 10i32; }
+    if ((raw inner(@w)).len != 2i64) { exit 10i32; }
     if ((raw count_lower(w)) != 4i64) { exit 11i32; }
     if ((raw cursor(w)).text.len != 4i64) { exit 12i32; }
     exit 0i32;
