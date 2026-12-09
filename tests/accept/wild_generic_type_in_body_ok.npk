@@ -1,0 +1,55 @@
+// THE INSTANCES TYPE-107 LEAVES ALONE WHEN A GENERIC BODY FORMS THEM (DEF-852): the shapes of `tests/backend/rejection/wild_generic_type_in_body.npk` at `int64`, which holds no address.
+mod:wild_generic_type_in_body_ok;
+error:E9;
+struct:W1<T> = { wild T[1]:a; int32:k; };
+func:g1<T> = int32(move T:x) never fails { W1<T>:w = W1{ a: [move(x)], k: 61i32 }; pass w.k; };
+func:c1_local = int32(int64:q) never fails { pass raw g1::<int64>(q); };
+struct:W2<T> = { wild T[1]:a; int32:k; };
+func:g2<T> = int32() never fails { W2<T>->?:w = NIL; pass 61i32; };
+func:c2_named = int32(int64:q) never fails { pass raw g2::<int64>(); };
+struct:W3<T> = { wild T[1]:a; int32:k; };
+struct:O3<T> = { W3<T>:w; int32:j; };
+func:g3<T> = int32() never fails { O3<T>->?:o = NIL; pass 61i32; };
+func:c3_field = int32(int64:q) never fails { pass raw g3::<int64>(); };
+struct:W4<T> = { wild T[1]:a; int32:k; };
+func:g4<T> = int32() never fails { W4<T>?:w = NIL; pass 61i32; };
+func:c4_optional = int32(int64:q) never fails { pass raw g4::<int64>(); };
+struct:W5<T> = { wild T[1]:a; int32:k; };
+func:g5<T> = int32(move T:x) never fails { W5<T>[1]:w = [W5{ a: [move(x)], k: 61i32 }]; pass w[0i64].k; };
+func:c5_array = int32(int64:q) never fails { pass raw g5::<int64>(q); };
+struct:W6<T> = { wild T[1]:a; int32:k; };
+func:h6<T> = int32(W6<T>->?:w) never fails { pass 61i32; };
+func:g6<U> = int32() never fails { pass raw h6::<U>(NIL); };
+func:c6_parameter = int32(int64:q) never fails { pass raw g6::<int64>(); };
+struct:W7<T> = { wild T[1]:a; int32:k; };
+func:h7<T> = W7<T>->?() never fails { pass NIL; };
+func:g7<U> = int32() never fails { discard(raw h7::<U>()); pass 61i32; };
+func:c7_return = int32(int64:q) never fails { pass raw g7::<int64>(); };
+struct:W8<T> = { wild T[1]:a; int32:k; };
+func:h8<T> = int32() never fails { W8<T>->?:w = NIL; pass 61i32; };
+func:g8<U> = int32() never fails { pass raw h8::<U>(); };
+func:c8_two_deep = int32(int64:q) never fails { pass raw g8::<int64>(); };
+struct:W9<T> = { wild T[1]:a; int32:k; };
+struct:B9<T> = { T:v; };
+impl:<T>:B9<T> = { func:m = int32(B9<T>->:self) never fails { W9<T>->?:w = NIL; pass 61i32; }; };
+func:c9_method = int32(int64:q) never fails { B9<int64>:b = B9{ v: q }; pass raw b.m(); };
+func:main = int32(cstring[]:_~argv) { int32:n = 0i32; n = n + raw c1_local(5i64); n = n + raw c2_named(5i64); n = n + raw c3_field(5i64); n = n + raw c4_optional(5i64); n = n + raw c5_array(5i64); n = n + raw c6_parameter(5i64); n = n + raw c7_return(5i64); n = n + raw c8_two_deep(5i64); n = n + raw c9_method(5i64); if (n != 549i32) { exit 1i32; } exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

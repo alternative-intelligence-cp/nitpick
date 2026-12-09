@@ -1,0 +1,29 @@
+// WHAT DEF-852's SWEEP LEAVES ALONE AT AN ASSOCIATED TYPE: `tests/backend/rejection/wild_generic_assoc_in_body.npk` with `Item = int64`, which holds no address.
+mod:wild_generic_assoc_in_body_ok;
+error:E9;
+struct:HS = { string:s; int64:k; };
+struct:Z = { HS:h; int64:k; };
+trait:Ta = { assoc:Item; func:get = Item(Self->:self) never fails; };
+impl:Z:Ta = { assoc:Item = int64; func:get = int64(Z->:self) never fails { pass self.k; }; };
+struct:Vz<T> = { wild T->:items; };
+func:hold<U> = int64() never fails { Vz<U>:w = Vz{ items: NULL }; pass 61i64; };
+func:main = int32(cstring[]:_~argv) { int64:n = raw hold::<Z>(); if (n != 61i64) { exit 1i32; } exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -1,0 +1,14 @@
+// expect-error: NITPICK-TYPE-107
+// expect-error-at: 13:38
+// TYPE-107 ON A GENERIC TYPE'S INSTANCE THAT ONLY A GENERIC BODY FORMS, AT AN ARGUMENT WHOSE IMPL BINDS AN ASSOCIATED TYPE THAT HOLDS AN ADDRESS
+// (DEF-852 with DEF-900's arm; rulings l.55054 item 3). `Z` holds no address, but `impl:Z:Ta` binds `Item = HS->`. `Vz<Z>` is formed only where
+// `hold<Z>` is emitted, so it is asked by DEF-852's sweep, which must hand `check_wild_instance` the impl table: with none, DEF-900's arm answers
+// false (plant pa5). Written out, `Vz<Z>` is refused where it is written; the legal twin, `Item = int64`, is `tests/accept/wild_generic_assoc_in_body_ok.npk`.
+mod:wild_generic_assoc_in_body;
+struct:HS = { string:s; int64:k; };
+struct:Z = { HS:h; int64:k; };
+trait:Ta = { assoc:Item; func:get = Item(Self->:self) never fails; };
+impl:Z:Ta = { assoc:Item = HS->; func:get = HS->(Z->:self) never fails { pass @(self.h); }; };
+struct:Vz<T> = { wild T->:items; };
+func:hold<U> = int64() never fails { Vz<U>:w = Vz{ items: NULL }; pass 61i64; };
+func:c1_assoc = int64() never fails { pass raw hold::<Z>(); };

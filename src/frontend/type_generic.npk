@@ -60,8 +60,12 @@ func:SUBST_FUEL = int32() never fails { pass 64i32; };
 // must agree — the shape this compiler's own notes call out as having cost it
 // defects repeatedly (`expr_types.npk`'s header lists four).
 //
-// `impls` MAY BE `NIL`, and the backend passes `NIL` deliberately: see
-// `assoc_binding_of`.
+// `impls` MAY BE `NIL` (`impls_opt` of a `NULL` table), and a `NIL` table binds
+// no associated type (`assoc_binding_of` answers 0) and asks DEF-900's arm
+// nothing. The backend passes no `NIL` on purpose since DEF-852's row: its roads
+// pass its context's table (`llctx_set_impls`, at `emit_all`'s start), and so
+// does `emit_all`'s instance sweep, where `NIL` would leave DEF-900's arm unasked
+// on every instance only a generic body forms (rulings l.55054 item 2).
 pub func:impls_opt = ImplTable->?(wild ImplTable->:t) never fails {
     if (t == NULL) { pass NIL; }
     pass (t =>! ImplTable->);
@@ -415,6 +419,26 @@ func:check_one_instance = NIL(ImplTable->:impls, BoundTable->:bounds,
                                   raw ast_id_at(r.ast, astart, i),
                                   gpid, dnode, e.at);
         }
+    }
+    pass NIL;
+};
+
+// THE INSTANCES THE EMISSION FORMED, ASKED (DEF-852; rulings l.40906 item 2). A generic body's types are formed at the bound `T` only where the emitter
+// resolves or substitutes them, into the emitter's OWN table (`npkc.npk` hands `emit_all` a resolver over a fresh one), which nothing read: `W<int64->>`,
+// formed by `zg<int64->>`'s body, was never asked what `W<int64->>` written out is asked by `check_one_instance` (`d223_main`). Every creator of a type
+// instance records it (`resolve_aggregate`, `make_instance`), so this table holds each one the emission formed, by a local, a parameter, a field of another
+// generic, a `List`, a `Result`, an array, an `Optional`, a late header or a drop body, with the span of the annotation that formed it. D-223's question
+// alone: the bounds were decided where the generic was written (D-064). The table is re-read each trip: an instance this sweep's own reads record is asked
+// too; it ends because `inst_record` keeps one of each and a program's instances are finite (D-316).
+pub func:check_wild_instances_from = NIL(TypeResolver->:r, ImplTable->?:impls, int32:from) never fails {
+    int32:i = from;
+    while (i < (raw inst_count(r.instances))) unbounded {
+        Instance:e = raw inst_at(r.instances, i);
+        int32:decl = raw type_decl_of(r.types, e.type_id);
+        if (decl != 0i32) {
+            drop check_wild_instance(r, impls, decl, raw type_args_start_of(r.types, e.type_id), raw type_args_count_of(r.types, e.type_id), e.at);
+        }
+        i = i + 1i32;
     }
     pass NIL;
 };

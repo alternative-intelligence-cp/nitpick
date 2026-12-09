@@ -53,15 +53,6 @@ func:buffer_not_null = bool(buffer:h) never fails { pass h.ptr != NULL; };
 func:written_cast_count = string(string:h, int64:n) never fails { pass string_from_bytes((h.ptr) =>! wild uint8->, n); };
 func:written_cast_ptr_add = wild uint8->(string:h) never fails { pass #ptr_add<uint8>((h.ptr) =>! wild uint8->, 1i64); };
 
-// AN INSTANCE ONLY A GENERIC BODY FORMS, OF A STRUCT WITH `wild` IN IT, ISN'T JUDGED (accepted, 2026-11-02, DEF-454's row): TYPE-107 reads the instances a generic function's emission forms,
-// and the struct instance `Vw<string->>` here is formed by no function with the word in it. The direct spelling is refused (`wild_door_types.npk`'s `t3_no_word_returns_vw`).
-struct:Vw<T> = { wild T->:items; };
-func:hold<U> = int64() never fails { Vw<U>:w = Vw{ items: NULL }; pass 5i64; };
-func:mkvw<U> = Vw<U>() never fails { pass Vw{ items: NULL }; };
-func:hold2<U> = int64() never fails { Vw<U>:w = raw mkvw::<U>(); pass 5i64; };
-func:through_hold = int64() never fails { pass raw hold::<string->>(); };
-func:through_hold2 = int64() never fails { pass raw hold2::<string->>(); };
-
 func:main = int32(cstring[]:_~argv) {
     exit 0i32;
 };

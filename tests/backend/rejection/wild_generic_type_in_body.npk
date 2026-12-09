@@ -1,0 +1,65 @@
+// expect-error: NITPICK-TYPE-107
+// expect-error-at: 29:44
+// expect-error: NITPICK-TYPE-107
+// expect-error-at: 32:36
+// expect-error: NITPICK-TYPE-107
+// expect-error-at: 35:18
+// expect-error: NITPICK-TYPE-107
+// expect-error-at: 39:36
+// expect-error: NITPICK-TYPE-107
+// expect-error-at: 42:44
+// expect-error: NITPICK-TYPE-107
+// expect-error-at: 46:47
+// expect-error: NITPICK-TYPE-107
+// expect-error-at: 50:50
+// expect-error: NITPICK-TYPE-107
+// expect-error-at: 53:36
+// expect-error: NITPICK-TYPE-107
+// expect-error-at: 58:63
+// expect-error: NITPICK-TYPE-107
+// expect-error-at: 61:38
+// TYPE-107 ON A GENERIC TYPE'S INSTANCE THAT ONLY A GENERIC BODY FORMS (DEF-852; rulings l.40906 item 2). Each `Wn<T>` has `wild` in its declaration; no function here
+// has the word, and each `Wn<int64->>` is named by no concrete frame: it is formed where `gn<int64->>` is emitted, by a local, a type the body only names, a field
+// of another generic, an Optional, an array, a parameter and a return of a callee under another generic, a callee two deep, and a generic impl's method. Written
+// out, each is refused where it is written (`tests/types/rejection/wild_generic_instance.npk`); until this row the emitter's own instance table was read by nothing.
+// One struct per site: an instance is recorded once. `tools/check` reads this file silently (D-223's known gap); the legal twins are `tests/accept/wild_generic_type_in_body_ok.npk`.
+// The tenth site, `Vw<string->>` formed where `hold` and `hold2` (through `mkvw`) are emitted, is the case `tests/accept/wild_door_ok.npk` held as accepted, moved here by DEF-852's row (rulings l.53955 item 3, l.55054 item 5).
+mod:wild_generic_type_in_body;
+struct:W1<T> = { wild T[1]:a; int32:k; };
+func:g1<T> = int32(move T:x) never fails { W1<T>:w = W1{ a: [move(x)], k: 61i32 }; pass w.k; };
+func:c1_local = int32(int64->:q) never fails { pass raw g1::<int64->>(q); };
+struct:W2<T> = { wild T[1]:a; int32:k; };
+func:g2<T> = int32() never fails { W2<T>->?:w = NIL; pass 61i32; };
+func:c2_named = int32(int64->:q) never fails { pass raw g2::<int64->>(); };
+struct:W3<T> = { wild T[1]:a; int32:k; };
+struct:O3<T> = { W3<T>:w; int32:j; };
+func:g3<T> = int32() never fails { O3<T>->?:o = NIL; pass 61i32; };
+func:c3_field = int32(int64->:q) never fails { pass raw g3::<int64->>(); };
+struct:W4<T> = { wild T[1]:a; int32:k; };
+func:g4<T> = int32() never fails { W4<T>?:w = NIL; pass 61i32; };
+func:c4_optional = int32(int64->:q) never fails { pass raw g4::<int64->>(); };
+struct:W5<T> = { wild T[1]:a; int32:k; };
+func:g5<T> = int32(move T:x) never fails { W5<T>[1]:w = [W5{ a: [move(x)], k: 61i32 }]; pass w[0i64].k; };
+func:c5_array = int32(int64->:q) never fails { pass raw g5::<int64->>(q); };
+struct:W6<T> = { wild T[1]:a; int32:k; };
+func:h6<T> = int32(W6<T>->?:w) never fails { pass 61i32; };
+func:g6<U> = int32() never fails { pass raw h6::<U>(NIL); };
+func:c6_parameter = int32(int64->:q) never fails { pass raw g6::<int64->>(); };
+struct:W7<T> = { wild T[1]:a; int32:k; };
+func:h7<T> = W7<T>->?() never fails { pass NIL; };
+func:g7<U> = int32() never fails { discard(raw h7::<U>()); pass 61i32; };
+func:c7_return = int32(int64->:q) never fails { pass raw g7::<int64->>(); };
+struct:W8<T> = { wild T[1]:a; int32:k; };
+func:h8<T> = int32() never fails { W8<T>->?:w = NIL; pass 61i32; };
+func:g8<U> = int32() never fails { pass raw h8::<U>(); };
+func:c8_two_deep = int32(int64->:q) never fails { pass raw g8::<int64->>(); };
+struct:W9<T> = { wild T[1]:a; int32:k; };
+struct:B9<T> = { T:v; };
+impl:<T>:B9<T> = { func:m = int32(B9<T>->:self) never fails { W9<T>->?:w = NIL; pass 61i32; }; };
+func:c9_method = int32(int64->:q) never fails { B9<int64->>:b = B9{ v: q }; pass raw b.m(); };
+struct:Vw<T> = { wild T->:items; };
+func:hold<U> = int64() never fails { Vw<U>:w = Vw{ items: NULL }; pass 5i64; };
+func:mkvw<U> = Vw<U>() never fails { pass Vw{ items: NULL }; };
+func:hold2<U> = int64() never fails { Vw<U>:w = raw mkvw::<U>(); pass 5i64; };
+func:through_hold = int64() never fails { pass raw hold::<string->>(); };
+func:through_hold2 = int64() never fails { pass raw hold2::<string->>(); };
