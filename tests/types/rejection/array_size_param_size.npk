@@ -1,0 +1,35 @@
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 25:28
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 27:23
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 28:25
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 29:19
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 30:41
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 32:68
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 33:103
+// expect-error: NITPICK-TYPE-069
+// expect-error-at: 34:36
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 35:41
+// A SIZE THAT A TYPE PARAMETER DECIDES IS NOT A CONSTANT WHERE THE GENERIC IS WRITTEN (DEF-856; rulings l.41449 item 1). `#size_of<T>()` read 0 while `T` was unbound, and
+// that 0 was an array's length in every expression of a generic's body while the instance's storage had the real one: a write through `int8[4i64 - #size_of<T>()]` at
+// `int32` landed in the neighbour field. Refused where it is written, TYPE-004 at the size: a generic struct's field, the size of a generic struct at the parameter, a
+// parameter, a return, a local, a generic impl's method, a trait's default body at `Self`; a static assertion over it is TYPE-069, and `comptime(...)` of it TYPE-004.
+// What stays legal is `tests/accept/array_size_param_size_ok.npk`.
+mod:array_size_param_size;
+struct:G1<T> = { int8[4i64 - #size_of<T>()]:p; int64:k; };
+struct:B2<T> = { T:v; };
+struct:G2<T> = { int8[#size_of<B2<T>>()]:p; int64:k; };
+func:f3<T> = int64(int8[#size_of<T>()]->:a) never fails { pass 0i64; };
+func:f4<T> = int8[#size_of<T>()]->?() never fails { pass NIL; };
+func:f5<T> = int64() never fails { int8[#size_of<T>()]->?:a = NIL; pass 0i64; };
+struct:B6<T> = { T:v; };
+impl:<T>:B6<T> = { func:m = int64(B6<T>->:self) never fails { int8[#size_of<T>()]->?:a = NIL; pass 0i64; }; };
+trait:T7 = { func:id = int64(Self->:self) never fails; func:d = int64(Self->:self) never fails { int8[#size_of<Self>()]->?:a = NIL; pass 0i64; }; };
+func:f8<T> = int64() never fails { assert_static(#size_of<T>() == 0i64); pass 0i64; };
+func:f9<T> = int64() never fails { pass comptime(#size_of<T>()); };

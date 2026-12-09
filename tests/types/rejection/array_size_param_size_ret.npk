@@ -1,0 +1,29 @@
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 8:39
+// l.41449 item 1's cell `sz_ret` (A2Z7's probe p2), a whole program (DEF-856; rulings l.53955 item 6, l.55326 item 4): `mk<int16>` returns `G<int16>[1]`
+// built where the field's length read 0, and the caller's read of `p[0]` faulted (it ran 97). Refused at the size, TYPE-004 (D-383), not TYPE-118.
+mod:array_size_param_size_ret;
+error:E9;
+// A2Z7 probe p2 (gen/gen_p2.py): sz_ret
+struct:G<T> = { int64->[#size_of<T>() / 2i64]:p; int64:k; };
+func:mk<T> = G<T>[1]() never fails { G<T>[1]:a = []; pass a; };
+func:main = int32(cstring[]:_~argv) { G<int16>[1]:x = raw mk::<int16>(); int64:v = <-(x[0i64].p[0i64]); exit ((60i64 + v) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

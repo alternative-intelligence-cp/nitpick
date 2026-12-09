@@ -1,0 +1,29 @@
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 8:27
+// l.41449 item 1's cell `m107_lenup` (management_107), a whole program (DEF-856; rulings l.53955 item 6, l.55326 item 4): at `int32`, `G`'s field
+// `int8[4i64 - #size_of<T>()]` has 0 elements, and its `.len` read 4 in the generic body (it ran 65). Refused at the size, TYPE-004 (D-383).
+mod:array_size_param_size_lenup;
+error:E9;
+// management_107: direction of the fold, length only, no element access
+struct:G<T> = { int8[4i64 - #size_of<T>()]:p; int64:k; };
+func:ln<T> = int64() never fails { G<T>[1]:a = []; pass a[0i64].p.len; };
+func:main = int32(cstring[]:_~argv) { int64:n = raw ln::<int32>(); exit ((61i64 + n) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

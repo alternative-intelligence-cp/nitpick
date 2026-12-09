@@ -2198,6 +2198,14 @@ func:fold_builtin = ConstVal(TypeResolver->:r, ExprNode:e, int32:scope,
     TypeId:arg = TypeId{ index: raw ast_id_at(r.ast, raw expr_list_start(e), 0i32) };
     int32:t = raw resolve_type(r, arg, scope);
     if (t == 0i32) { pass (raw cv_none()); }
+    // A SIZE THAT A TYPE PARAMETER DECIDES IS NOT A CONSTANT HERE (DEF-856; rulings l.41449 item 1). While `T` is unbound its size reads 0 (`type_size` of a
+    // parameter), and that 0 was folded into whatever asked. An array's length: the typer types a generic's body once, with `T` unbound, and the emitter
+    // resolves the same annotation again with `T` bound, so `int8[4i64 - #size_of<T>()]` was an array of 4 in every expression and an array of 0 in the
+    // instance's storage, and a write through the 4 landed in the neighbour field (`fw_var`). A static assertion: `assert_static(#size_of<T>() == 0i64)` held,
+    // false of every instance (`as_true`). The value is the INSTANCE's: the emitter folds this same call with `T` bound and reads the real size (`sz_run`).
+    // So the fold says of it what it says of any run-time value, and each reader takes the road it already has for one: an array size is TYPE-004 where it is
+    // written. A pointer or a slice of `T` has its own size and is no such type; past the walk's fuel the answer is the closed one (DEF-54).
+    if (raw type_holds_param(r.types, r.ast, t, 64i32)) { pass (raw cv_none()); }
 
     // NO `ensure_layout` CALL HERE, and that is a layering fact rather than an
     // oversight: `type_layout.npk` uses this module, so this module cannot use it.

@@ -1,0 +1,32 @@
+// WHAT DEF-856's REFUSAL LEAVES ALONE: a pointer's and a slice's size don't depend on `T`, the size is an ordinary value of the instance, a `comptime func:` called
+// with its type argument written folds it, and a concrete type's size is a constant in a generic's body too.
+mod:array_size_param_size_ok;
+error:E9;
+struct:Big = { int64:a; int64:b; };
+struct:G<T> = { int8[#size_of<T->>()]:p; int64:k; };
+func:a_ptr<T> = int64() never fails { G<T>[1]:a = []; pass a[0i64].p.len; };
+func:b_slice<T> = int64() never fails { int8[#size_of<T[]>()]:b = []; pass b.len; };
+func:c_run<T> = int64(int64:x) never fails { pass x * #size_of<T>(); };
+comptime func:w<T> = int64() never fails { pass #size_of<T>(); };
+func:d_ctfn = int64() never fails { int8[comptime(w::<int32>())]:b = []; pass b.len; };
+func:e_conc<T> = int64() never fails { int8[#size_of<Big>()]:b = []; pass b.len; };
+func:main = int32(cstring[]:_~argv) { int64:n = (raw a_ptr::<int32>()) + (raw b_slice::<int32>()) + (raw c_run::<int32>(2i64)) + (raw d_ctfn()) + (raw e_conc::<int32>()); if (n != 52i64) { exit 1i32; } exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
