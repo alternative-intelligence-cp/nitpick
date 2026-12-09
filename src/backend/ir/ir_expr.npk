@@ -2391,6 +2391,66 @@ func:emit_len_ceiling_guard = NIL(ExprEmitter->:x, string:len64, int32:site,
     pass NIL;
 };
 
+// THE COUNT AND OVERLAP GUARD OF THE THREE BYTE BUILTINS (DEF-919): `mcpy`,
+// `mmov` and `memset` are "never fails (traps on misuse)" in their reference
+// rows, and a misuse the arguments alone show is trapped HERE, at the call's
+// own site, before any byte moves -- not in the runtime's `@memcpy`,
+// `@memmove` or `@memset`, which LLVM's own copies reach.
+// - A NEGATIVE COUNT (face (b)): the runtime reads `n` unsigned, so `n < 0`
+//   is a copy of at least 2^63 bytes that writes past the block until the
+//   machine faults. `n == 0` runs and does nothing.
+// - OVERLAP, `mcpy` only (face (a)): its row says "NO overlap allowed", and
+//   LLVM leaves an overlapping copy undefined, so the bytes would be the
+//   build's choice. For `n > 0`, `[dst, dst+n)` meets `[src, src+n)` exactly
+//   when the UNSIGNED distance between the addresses is below `n`: the larger
+//   minus the smaller, which never wraps. Equal addresses overlap; adjacent
+//   ranges (`dst == src + n`) do not, and run. `mmov` is the overlap-safe one.
+// Both are `HeapBadRequest` (-4104), D-150's request rules: a request the
+// arguments alone show malformed is a trap, never UB, and a negative size is
+// that rule's own first case.
+func:emit_mem_count_guard = NIL(ExprEmitter->:x, string:stem, bool:overlap,
+                                string:dst, string:src, string:n64,
+                                Span:at) never fails {
+    string:neg = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat4(neg, " = icmp slt i64 ", n64, ", 0"));
+    string:bad = string_concat(neg, "");
+    if (overlap) {
+        string:di = raw irw_temp(x.fe.w);
+        drop irw_line(x.fe.w, raw cat4(di, " = ptrtoint ptr ", dst, " to i64"));
+        string:si = raw irw_temp(x.fe.w);
+        drop irw_line(x.fe.w, raw cat4(si, " = ptrtoint ptr ", src, " to i64"));
+        string:up = raw irw_temp(x.fe.w);
+        drop irw_line(x.fe.w, raw cat5(up, " = icmp uge i64 ", di, ", ", si));
+        string:du = raw irw_temp(x.fe.w);
+        drop irw_line(x.fe.w, raw cat5(du, " = sub i64 ", di, ", ", si));
+        string:dd = raw irw_temp(x.fe.w);
+        drop irw_line(x.fe.w, raw cat5(dd, " = sub i64 ", si, ", ", di));
+        string:dist = raw irw_temp(x.fe.w);
+        drop irw_line(x.fe.w, raw cat5(dist, " = select i1 ", up, ", i64 ",
+                          raw cat3(du, ", i64 ", dd)));
+        string:near = raw irw_temp(x.fe.w);
+        drop irw_line(x.fe.w, raw cat5(near, " = icmp ult i64 ", dist, ", ", n64));
+        string:pos = raw irw_temp(x.fe.w);
+        drop irw_line(x.fe.w, raw cat4(pos, " = icmp sgt i64 ", n64, ", 0"));
+        string:ovl = raw irw_temp(x.fe.w);
+        drop irw_line(x.fe.w, raw cat5(ovl, " = and i1 ", pos, ", ", near));
+        string:either = raw irw_temp(x.fe.w);
+        drop irw_line(x.fe.w, raw cat5(either, " = or i1 ", neg, ", ", ovl));
+        bad = move(either);
+    }
+    string:trap_l = raw irw_new_label(x.fe.w, string_concat(stem, ".bad"));
+    string:ok_l = raw irw_new_label(x.fe.w, string_concat(stem, ".ok"));
+    drop irw_line(x.fe.w, raw cat5("br i1 ", bad, ", label %", trap_l,
+                      string_concat(", label %", ok_l)));
+    drop irw_label(x.fe.w, trap_l);
+    drop irw_line(x.fe.w, raw cat3("call void @npk_chain_reset(i32 ",
+                      int_to_string((raw x_site(x, at)) => int64), ")"));
+    drop irw_line(x.fe.w, "call void @npk_trap(i32 -4104)");
+    drop irw_line(x.fe.w, "unreachable");
+    drop irw_label(x.fe.w, ok_l);
+    pass NIL;
+};
+
 // A length narrower than `i64`, widened BY ITS SIGN before the compare and the
 // header alike: a signed count sign-extends (so a negative `int32` count is a
 // negative length, refused), an unsigned one zero-extends. `#wild_slice`'s
@@ -8900,6 +8960,14 @@ func:call_builtin = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n,
     // to the ceiling before the call, at the call's own site.
     bool:has_len = false;
     string:len_ref = "";
+    // DEF-919: the three byte builtins' operands, as the call passes them, for
+    // their count and overlap guard below.
+    bool:is_mcpy = raw string_eq(name, "mcpy");
+    bool:is_mem = is_mcpy || (raw string_eq(name, "mmov"))
+                  || (raw string_eq(name, "memset"));
+    string:mem_a0 = "";
+    string:mem_a1 = "";
+    string:mem_n = "";
     for (int32:i in 0i32...count) {
         ExprId:aid = ExprId{ index: raw ast_id_at(x.ast, start, i) };
         IrVal:av = raw emit_expr(x, aid);
@@ -8946,10 +9014,19 @@ func:call_builtin = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n,
             len_ref = raw widen_len_i64(x, ref, ll, atid);
             has_len = true;
         }
+        if (is_mem) {
+            if (i == 0i32) { mem_a0 = string_concat(ref, ""); }
+            if (i == 1i32) { mem_a1 = string_concat(ref, ""); }
+            if (i == 2i32) { mem_n = string_concat(ref, ""); }
+        }
         if (i > 0i32) { args = string_concat(args, ", "); }
         args = raw cat3(args, ll, string_concat(" ", ref));
     }
     if (has_len) { drop emit_len_ceiling_guard(x, len_ref, id.index, cnode.span); }
+    if (is_mem) {
+        drop emit_mem_count_guard(x, name, is_mcpy, mem_a0, mem_a1, mem_n,
+                                  cnode.span);
+    }
 
     if (raw string_eq(sig.ret, "void")) {
         drop irw_line(x.fe.w, raw cat5("call void ", sig.sym, "(", args, ")"));

@@ -502,7 +502,9 @@ a secret-keyed, address-keyed magic word** — and the allocator detects
 double-free and header corruption and routes them to `failsafe`
 (`-4102`), out-of-memory to `failsafe` (`-4103`), and a malformed request
 (negative size, `calloc` count×size overflow — the multiply is CHECKED —
-`ralloc(p, 0)`, a non-power-of-two alignment) to `failsafe` (`-4104`).
+`ralloc(p, 0)`, a non-power-of-two alignment, a negative count to `mcpy`,
+`mmov` or `memset`, and overlapping ranges at `mcpy` (DEF-919)) to `failsafe`
+(`-4104`).
 *Not a CRC*: an earlier revision claimed "a hidden 8-byte CRC32 header", which
 was wrong three ways (a CRC32 is 4 bytes; no allocator in the project's
 history uses one; a CRC over payload is an O(size) cost per operation nobody

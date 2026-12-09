@@ -1,0 +1,50 @@
+// expect-exit: 0
+// DEF-919 control: the guard lets this call run (`mmov` may overlap and its n is not negative), exit 0; here mmov(a+80, a+64, 16) on a heap block of 256 bytes.
+// D919a's cell d919_mmov_adjup, its `mod:` renamed (rulings l.55694 item 2, l.56395, l.56422); its own comments follow.
+mod:def919_mmov_adjup;
+// d919a DEF-919 cell: mmov(a+80, a+64, 16) on a heap block of 256 bytes; not overlapping.
+// exits: 0 ran right; 20 an overlapping mcpy ran as a true move; 21 ran, a byte wrong; 95 HeapBadRequest; other arms in failsafe.
+func:pat = uint8(int64:k) never fails { pass (((k * 7i64 + 5i64) % 251i64) =>! uint8); };
+func:fill = int64(wild uint8->:p, int64:n) never fails {
+    for (int64:i in 0i64...n) { <-(#ptr_add<uint8>(p, i)) = raw pat(i); }
+    pass 0i64;
+};
+func:at = uint8(wild uint8->:p, int64:k) never fails { pass <-(#ptr_add<uint8>(p, k)); };
+func:pa = wild any->(wild uint8->:p, int64:k) never fails { pass (#ptr_add<uint8>(p, k) =>! wild any->); };
+
+func:main = int32(cstring[]:_~argv) {
+    int64:sz = 256i64;
+    int64:d = 80i64; int64:s = 64i64; int64:n = 16i64;
+    wild uint8->:a = alloc(sz) =>! wild uint8->;
+    discard(raw fill(a, sz));
+    discard(mmov(raw pa(a, d), raw pa(a, s), n));
+    bool:ok = true;
+    for (int64:k in 0i64...sz) {
+        uint8:want = raw pat(k);
+        if (k >= d) { if (k < d + n) { want = raw pat(s + (k - d)); } }
+        if ((raw at(a, k)) != want) { ok = false; }
+    }
+    dalloc(a =>! wild any->);
+    if (ok) { exit 0i32; }
+    exit 21i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (OutOfBounds) { exit 94i32; },
+        (BorrowOverlap) { exit 93i32; },
+        (MachineFault) { exit 99i32; },
+        (IntOverflow) { exit 92i32; },
+        (TbbErr) { exit 91i32; },
+        (DivByZero) { exit 91i32; },
+        (DivOverflow) { exit 91i32; },
+        (HeapOom) { exit 91i32; },
+        (WildLeak) { exit 91i32; },
+        (StackExhausted) { exit 91i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (*) { exit 91i32; }
+    }
+    exit 9i32;
+};

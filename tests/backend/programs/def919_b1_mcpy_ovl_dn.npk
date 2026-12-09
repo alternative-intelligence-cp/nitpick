@@ -1,0 +1,45 @@
+// expect-exit: 95
+// DEF-919 face (a): an overlapping `mcpy` traps HeapBadRequest (-4104) at the call, before any byte moves; here `mcpy` with dst below src by 1 to 17 in one block, n 0 to 80.
+// a2v1's cell b1_mcpy_ovl_dn, its `mod:` renamed (rulings l.55694 item 2, l.56395, l.56422); its own comments follow.
+mod:def919_b1_mcpy_ovl_dn;
+// a2v1 b1: mcpy dst BELOW src by 1..17 (contract broken, but the forward path memmove itself takes), n 0..80: must equal a move on both
+func:pat = uint8(int64:k, int64:seed) never fails { pass (((k * 7i64 + seed) % 251i64) =>! uint8); };
+func:fill = int64(wild uint8->:p, int64:n, int64:seed) never fails {
+    for (int64:i in 0i64...n) { <-(#ptr_add<uint8>(p, i)) = raw pat(i, seed); }
+    pass 0i64;
+};
+func:at = uint8(wild uint8->:p, int64:k) never fails { pass <-(#ptr_add<uint8>(p, k)); };
+func:pa = wild any->(wild uint8->:p, int64:k) never fails { pass (#ptr_add<uint8>(p, k) =>! wild any->); };
+
+func:main = int32(cstring[]:_~argv) {
+    wild uint8->:a = alloc(160i64) =>! wild uint8->;
+    for (int64:n in 0i64...81i64) { for (int64:dist in 1i64...18i64) {
+        discard(raw fill(a, 160i64, 5i64));
+        discard(mcpy(raw pa(a, 24i64), raw pa(a, 24i64 + dist), n));
+        for (int64:k in 0i64...160i64) {
+            uint8:want = raw pat(k, 5i64);
+            if (k >= 24i64) { if (k < 24i64 + n) { want = raw pat(k + dist, 5i64); } }
+            if ((raw at(a, k)) != want) { exit 1i32; }
+        }
+    } }
+    dalloc(a =>! wild any->);
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow) { exit 97i32; },
+        (TbbErr) { exit 90i32; },
+        (DivByZero) { exit 96i32; },
+        (DivOverflow) { exit 96i32; },
+        (HeapBadRequest) { exit 95i32; },
+        (HeapOom) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 99i32; },
+        (MachineFault) { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};
