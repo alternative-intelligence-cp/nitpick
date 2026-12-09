@@ -2331,7 +2331,9 @@ pub func:place_limited = bool(ExprTyper->:e, ExprId:id, int32:fuel) never fails 
 // question does not stop at a pointer, because `p.f` through a pointer
 // reaches the pointee's `fixed` field all the same.
 pub func:place_fixed = bool(ExprTyper->:e, ExprId:id, int32:fuel) never fails {
-    if (fuel <= 0i32) { pass false; }
+    // The fuel's end answers the closed side, "fixed", so the act is refused (DEF-923; rulings l.56300 item 7, l.53341 item 2's rule).
+    // TYPE-024's step bound refuses first at 64 steps and masks this answer today; a change that lifts that bound stands on this answer (l.55417).
+    if (fuel <= 0i32) { pass true; }
     if (raw expr_is_none(id)) { pass false; }
     ExprNode:n = raw ast_expr(e.ast, id);
     if (n.kind == ExprKind.ExprIdentifierExpr) {
