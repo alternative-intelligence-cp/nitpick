@@ -249,6 +249,13 @@ pub struct:TypeTable = {
     // an arena -- what other tasks may hold a BORROW of across a spawn (D-180),
     // which a channel may therefore not move out from under them.
     List<int32>:hasshared;
+    // A LAYOUT IN PROGRESS (DEF-920): 1 while `struct_layout` or `ensure_layout`'s enum arm walks this type's members, 0 otherwise.
+    // A struct's placeholder size of 1 cannot say it (it is a size), and an enum writes no placeholder at all.
+    List<int32>:laying;
+    // DEF-920 (R1): how many times layout met a type still in progress (a size that depends on itself), and how deep the layouts
+    // `#size_of` triggers are nested now. Both are read by `fold_builtin` around its layout step.
+    int32:lay_cycles;
+    int32:lay_nest;
     // No field for guard containment (D-339): since landing 177d2 it is a walk
     // at the question, `type_contains_guard` -- the typed HOLD a value can carry
     // out of a function, which tells the lock walk a binding of a call's result
@@ -393,6 +400,7 @@ pub func:tt_intern = int32(TypeTable->:t, int32:kind, int32:a, int32:b, int32:c,
     drop list_push(@t.haschan, 0i32);
     drop list_push(@t.hasborrow, 0i32);
     drop list_push(@t.hasshared, 0i32);
+    drop list_push(@t.laying, 0i32);
     // ... and the instance index's two (DEF-92, 1.5.8c step 4b): not held, hash 0
     // -- the flag is what says so, never the hash.
     drop list_push(@t.inst_hash, 0i64);
@@ -608,6 +616,54 @@ pub func:tt_hasshared = int32(TypeTable->:t, int32:id) never fails {
     if (id < 0i32) { pass 0i32; }
     if ((id => int64) >= t.hasshared.count) { pass 0i32; }
     pass (t.hasshared[id => int64]);
+};
+
+// The layout-in-progress mark (DEF-920), written by layout around its walk of a struct's fields or an enum's payloads.
+pub func:tt_set_laying = NIL(TypeTable->:t, int32:id, bool:busy) never fails {
+    if (id < 0i32) { !!! BoundsId; }
+    if ((id => int64) >= t.laying.count) { !!! BoundsId; }
+    t.laying[id => int64] = 0i32;
+    if (busy) { t.laying[id => int64] = 1i32; }
+    pass NIL;
+};
+pub func:tt_laying = int32(TypeTable->:t, int32:id) never fails {
+    if (id < 0i32) { pass 0i32; }
+    if ((id => int64) >= t.laying.count) { pass 0i32; }
+    pass (t.laying[id => int64]);
+};
+pub func:tt_note_cycle = NIL(TypeTable->:t) never fails { t.lay_cycles = t.lay_cycles + 1i32; pass NIL; };
+pub func:tt_cycles = int32(TypeTable->:t) never fails { pass t.lay_cycles; };
+pub func:tt_lay_nest = int32(TypeTable->:t) never fails { pass t.lay_nest; };
+pub func:tt_set_lay_nest = NIL(TypeTable->:t, int32:n) never fails { t.lay_nest = n; pass NIL; };
+
+// IS THIS TYPE'S SIZE FINAL? (DEF-920) `type_size` reads whatever the table holds, and a struct or an enum holds 0 until layout has walked
+// it (1, the placeholder, while it walks), an array, an optional or a result whatever its inner type's size was when it was interned.
+// Final: a struct or an enum whose layout has run to its end (its drop bit is written last, and it is not in progress); an array, an
+// optional or a result whose inner type is final AND whose stored size is the one layout computes from it (the formulas of
+// `ensure_layout`, checked here, never used as the answer); every other kind, whose size is fixed when it is interned. Past the fuel the
+// answer is the closed one.
+pub func:type_layout_final = bool(TypeTable->:t, int32:id, int32:fuel) never fails {
+    if (fuel <= 0i32) { pass false; }
+    int32:k = raw type_kind(t, id);
+    if ((k == (raw TY_STRUCT())) || (k == (raw TY_ENUM()))) {
+        pass (((raw tt_laying(t, id)) == 0i32) && ((raw tt_drops(t, id)) != 0i32));
+    }
+    if (k == (raw TY_ARRAY())) {
+        int32:el = raw type_elem(t, id);
+        if (!(raw type_layout_final(t, el, fuel - 1i32))) { pass false; }
+        pass ((raw type_size(t, id)) == ((raw type_size(t, el)) * ((raw type_array_count(t, id)) => int64)));
+    }
+    if ((k == (raw TY_OPTIONAL())) || (k == (raw TY_RESULT()))) {
+        int32:inner = raw type_elem(t, id);
+        if (!(raw type_layout_final(t, inner, fuel - 1i32))) { pass false; }
+        Lay:l = raw lay_start();
+        if (k == (raw TY_OPTIONAL())) { discard(raw lay_field(@l, 1i64, 1i32)); }
+        discard(raw lay_field(@l, raw type_size(t, inner), raw type_align(t, inner)));
+        if (k == (raw TY_RESULT())) { discard(raw lay_field(@l, 4i64, 4i32)); }
+        drop lay_end(@l);
+        pass (l.size == (raw type_size(t, id)));
+    }
+    pass true;
 };
 
 
@@ -1503,6 +1559,8 @@ pub func:typetable_init = TypeTable() never fails {
         haschan: raw list_init::<int32>(n),
         hasborrow: raw list_init::<int32>(n),
         hasshared: raw list_init::<int32>(n),
+        laying: raw list_init::<int32>(n),
+        lay_cycles: 0i32, lay_nest: 0i32,
         unit_decls: raw list_init::<int32>(16i64),
         unit_vecs: raw list_init::<int64>(16i64),
         index: raw list_init::<int32>(256i64),

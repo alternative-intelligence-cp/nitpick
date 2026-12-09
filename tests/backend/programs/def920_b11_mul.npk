@@ -1,0 +1,37 @@
+// expect-exit: 32
+// DEF-920 (177d2p, c8) face: `#size_of<Two<T>>() * 4` in a generic body at `int32`, the instance first met there; meant 32 (def920_b11_ctl_szbox is the group's control).
+// a2v1's cell (D920a's cells/b11/b11_mul.npk); c7 (9fb02fe2): exit 0.
+mod:def920_b11_mul;
+// a2v1 b11: size_of<Two<T>> * 4 in a generic body at int32 (an allocation's byte count): exit = the value (meant 32)
+error:E9;
+#[derive(Copy)]
+struct:Two<T> = { T:a; T:b; };
+func:g<T: Copy> = int64(T:x) never fails { pass #size_of<Two<T>>() * 4i64; };
+func:main = int32(cstring[]:_~argv) {
+    exit ((raw g::<int32>(1i32)) =>! int32);
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow) { exit 97i32; },
+        (TbbErr) { exit 90i32; },
+        (E9) { exit 89i32; },
+        (ShiftRange) { exit 87i32; },
+        (LimitViolated) { exit 93i32; },
+        (StaleHandle) { exit 92i32; },
+        (ChannelClosed) { exit 92i32; },
+        (DeadlineExceeded) { exit 91i32; },
+        (OutOfBounds) { exit 94i32; },
+        (DivByZero) { exit 96i32; },
+        (DivOverflow) { exit 96i32; },
+        (HeapBadRequest) { exit 95i32; },
+        (HeapOom) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 99i32; },
+        (MachineFault) { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

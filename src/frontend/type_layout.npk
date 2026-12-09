@@ -225,6 +225,7 @@ func:struct_layout_bound = int32(TypeResolver->:r, int32:struct_type, int32:scop
     // already refused by `module_graph.npk`, so nothing correct can observe it,
     // and a `Node->` field never asks for the pointee's layout at all.
     drop tt_set_layout(r.types, struct_type, 1i64, 1i32);
+    drop tt_set_laying(r.types, struct_type, true);   // in progress until the real size is written (DEF-920)
 
     Lay:l = raw lay_start();
     bool:haspt = false;
@@ -282,6 +283,7 @@ func:struct_layout_bound = int32(TypeResolver->:r, int32:struct_type, int32:scop
     // accumulator that refused to return zero would have no way to say so.
     if (l.size == 0i64) { l.size = 1i64; }
     drop tt_set_layout(r.types, struct_type, l.size, l.align);
+    drop tt_set_laying(r.types, struct_type, false);
     pass struct_type;
 };
 
@@ -776,6 +778,8 @@ pub func:ensure_layout = NIL(TypeResolver->:r, int32:t, int32:scope, int32:fuel)
     if (k == (raw TY_STRUCT())) {
         // Already laid out: a real struct is at least one byte, so zero is the
         // "not computed" state and nothing else.
+        // STILL IN PROGRESS IS A CYCLE (DEF-920): its size here would be the placeholder. `fold_builtin` refuses the size it was asked.
+        if ((raw tt_laying(r.types, t)) != 0i32) { drop tt_note_cycle(r.types); pass NIL; }
         if ((raw type_size(r.types, t)) != 0i64) { pass NIL; }
         discard(raw struct_layout(r, t, scope));
         pass NIL;
@@ -829,7 +833,9 @@ pub func:ensure_layout = NIL(TypeResolver->:r, int32:t, int32:scope, int32:fuel)
     // Nothing caught it because nothing asked: the checker compares types and
     // almost never needs a size, and `Net` appears in no `#size_of`.
     if (k == (raw TY_ENUM())) {
+        if ((raw tt_laying(r.types, t)) != 0i32) { drop tt_note_cycle(r.types); pass NIL; }   // an enum in progress: a cycle (DEF-920)
         if ((raw type_size(r.types, t)) != 0i64) { pass NIL; }
+        drop tt_set_laying(r.types, t, true);   // in progress until the size is written below (DEF-920)
         Lay:l = raw lay_start();
         discard(raw lay_field(@l, 4i64, 4i32));
         // THE WIDEST VARIANT DECIDES (0.9.2, TYPE_REFERENCE §9.3): the payload
@@ -934,6 +940,7 @@ pub func:ensure_layout = NIL(TypeResolver->:r, int32:t, int32:scope, int32:fuel)
         drop tt_set_hasshared(r.types, t, ehasshared);
         drop lay_end(@l);
         drop tt_set_layout(r.types, t, l.size, l.align);
+        drop tt_set_laying(r.types, t, false);
         pass NIL;
     }
     pass NIL;

@@ -1,0 +1,47 @@
+// expect-exit: 50
+// DEF-920 (177d2p, c8) face: a loop writing every element of `int8[64 - #size_of<Late>()]`, `Late` last; no guard changes, as def920_d2_loop_w_ctl.
+// a2w1's cell (D920a's cells/d2/d2_loop_w.npk); c7 (9fb02fe2): exit 103.
+mod:def920_d2_loop_w;
+// a2w1 d2 (add.1 item 2): for i in 0...a.len { a[i] = 1 } over int8[64 - size_of<Late>]; 4 guards set AFTER the decl; exit 100+mask of changed guards (g1=1,g2=2,g3=4,g4=8), 50 none
+error:E9;
+func:ix = int64(int64:x) never fails { pass x; };
+func:main = int32(cstring[]:_~argv) {
+    int64:g1 = 0i64; int64:g2 = 0i64;
+    int8[64i64 - #size_of<Late>()]:a = [];
+    int64:g3 = 0i64; int64:g4 = 0i64;
+    g1 = 7i64; g2 = 7i64; g3 = 7i64; g4 = 7i64;
+    for (int64:i in 0i64...a.len) { a[i] = 1i8; }
+    int32:m = 0i32;
+    if (g1 != 7i64) { m = m + 1i32; }
+    if (g2 != 7i64) { m = m + 2i32; }
+    if (g3 != 7i64) { m = m + 4i32; }
+    if (g4 != 7i64) { m = m + 8i32; }
+    if (m != 0i32) { exit 100i32 + m; }
+    exit 50i32;
+};
+struct:Late = { int64:a; int64:b; };
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow) { exit 97i32; },
+        (TbbErr) { exit 90i32; },
+        (E9) { exit 89i32; },
+        (ShiftRange) { exit 87i32; },
+        (LimitViolated) { exit 93i32; },
+        (StaleHandle) { exit 92i32; },
+        (ChannelClosed) { exit 92i32; },
+        (DeadlineExceeded) { exit 91i32; },
+        (OutOfBounds) { exit 94i32; },
+        (DivByZero) { exit 96i32; },
+        (DivOverflow) { exit 96i32; },
+        (HeapBadRequest) { exit 95i32; },
+        (HeapOom) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 99i32; },
+        (MachineFault) { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

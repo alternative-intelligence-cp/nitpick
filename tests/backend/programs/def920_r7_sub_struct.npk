@@ -1,0 +1,40 @@
+// expect-exit: 94
+// DEF-920 (177d2p, c8) face: a struct field of length `64 - #size_of<Late>()`, `Late` last; an index past the real length traps OutOfBounds, as def920_r7_sub_struct_ctl.
+// management_135's cell (D920a's cells/r7/r7_sub_struct.npk); c7 (9fb02fe2): IR that `llc` refuses.
+mod:def920_r7_sub_struct;
+// management_135 (12-08), read 7's B1 sketch: a length that SUBTRACTS #size_of of a type; Late last. 60/61 = a guard changed (fails open), 94 = OutOfBounds (closed)
+error:E9;
+func:ix = int64(int64:x) never fails { pass x; };
+struct:Holder = { int8[24i64 - #size_of<Late>()]:buf; int64:guard; };
+func:main = int32(cstring[]:_~argv) {
+    Holder:h = Holder{ buf: [], guard: 7i64 };
+    h.buf[raw ix(8i64)] = 1i8;
+    if (h.guard != 7i64) { exit 60i32; }
+    exit (#size_of<Holder>() =>! int32);
+};
+struct:Late = { int64:a; int64:b; };
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow) { exit 97i32; },
+        (TbbErr) { exit 90i32; },
+        (E9) { exit 89i32; },
+        (ShiftRange) { exit 87i32; },
+        (LimitViolated) { exit 93i32; },
+        (StaleHandle) { exit 92i32; },
+        (ChannelClosed) { exit 92i32; },
+        (DeadlineExceeded) { exit 91i32; },
+        (OutOfBounds) { exit 94i32; },
+        (DivByZero) { exit 96i32; },
+        (DivOverflow) { exit 96i32; },
+        (HeapBadRequest) { exit 95i32; },
+        (HeapOom) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 99i32; },
+        (MachineFault) { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

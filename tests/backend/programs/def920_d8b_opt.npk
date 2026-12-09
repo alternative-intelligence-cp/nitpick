@@ -1,0 +1,42 @@
+// expect-exit: 50
+// DEF-920 (177d2p, c8) face: an optional local `int8[64 - #size_of<Late>()]?` between guards, `Late` last; the guards stay intact, as def920_d8b_opt_ctl.
+// a2w1's cell (D920a's cells/w2/d8b/d8b_opt.npk); c7 (9fb02fe2): IR that `llc` refuses.
+mod:def920_d8b_opt;
+// a2w1 d8b (aim 2): an optional int8[64i64 - #size_of<Late>()]? local fed by mk(): guards around; 60/61 = changed
+error:E9;
+func:ix = int64(int64:x) never fails { pass x; };
+func:mk = int8[64i64 - #size_of<Late>()]() never fails { pass []; };
+func:main = int32(cstring[]:_~argv) {
+    int64:g1 = 7i64;
+    int8[64i64 - #size_of<Late>()]?:o = raw mk();
+    int64:g2 = 9i64;
+    if (g1 != 7i64) { exit 60i32; }
+    if (g2 != 9i64) { exit 61i32; }
+    exit 50i32;
+};
+struct:Late = { int64:a; int64:b; };
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow) { exit 97i32; },
+        (TbbErr) { exit 90i32; },
+        (E9) { exit 89i32; },
+        (ShiftRange) { exit 87i32; },
+        (LimitViolated) { exit 93i32; },
+        (StaleHandle) { exit 92i32; },
+        (ChannelClosed) { exit 92i32; },
+        (DeadlineExceeded) { exit 91i32; },
+        (OutOfBounds) { exit 94i32; },
+        (DivByZero) { exit 96i32; },
+        (DivOverflow) { exit 96i32; },
+        (HeapBadRequest) { exit 95i32; },
+        (HeapOom) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 99i32; },
+        (MachineFault) { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

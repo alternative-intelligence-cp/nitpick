@@ -1,0 +1,49 @@
+// expect-exit: 94
+// DEF-920 (177d2p, c8) face: a `#[derive(Copy)]` struct padded by `int8[4096 - #size_of<List<int64>>() * 160]`, in a `List` on the heap; as def920_d20_natural_heap3_ctl.
+// a2w1's cell (D920a's cells/w3/d20/d20_natural_heap3.npk); c7 (9fb02fe2): exit 77/50/77/50.
+mod:def920_d20_natural_heap3;
+// a2w1 d20 HEAP (NO declared-later type; types, a helper, main): #[derive(Copy)] P = { int8[4096 - size_of<List<int64>> * 160]:pad; int64:guard; } (pad really 256) in a List<P> of 4 (1056-byte block), three List<int64> of 132 (1056 bytes) after it; touch(@l[3], j) for j in 264...4096: 70+mask = live neighbour lists changed; plain vs detector differing = out-of-block; 94 = right
+error:E9;
+func:ix = int64(int64:x) never fails { pass x; };
+#[derive(Copy)]
+struct:P = { int8[4096i64 - (#size_of<List<int64>>() * 160i64)]:pad; int64:guard; };
+func:touch = NIL(P->:p, int64:i) never fails { (<-p).pad[i] = 1i8; pass NIL; };
+func:main = int32(cstring[]:_~argv) {
+    List<P>:l = raw list_init::<P>(4i64);
+    List<int64>:m1 = raw list_init::<int64>(132i64);
+    List<int64>:m2 = raw list_init::<int64>(132i64);
+    List<int64>:m3 = raw list_init::<int64>(132i64);
+    P[1]:z = [];
+    for (int64:i in 0i64...4i64) { drop list_push(@l, z[0i64]); }
+    for (int64:i in 0i64...132i64) { drop list_push(@m1, 7i64); drop list_push(@m2, 7i64); drop list_push(@m3, 7i64); }
+    for (int64:j in 264i64...4096i64) { drop touch(@l[3i64], j); }
+    int32:bad = 0i32;
+    for (int64:i in 0i64...132i64) { if (m1[i] != 7i64) { bad = bad | 1i32; } if (m2[i] != 7i64) { bad = bad | 2i32; } if (m3[i] != 7i64) { bad = bad | 4i32; } }
+    if (bad != 0i32) { exit 70i32 + bad; }
+    exit 50i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow) { exit 97i32; },
+        (TbbErr) { exit 90i32; },
+        (E9) { exit 89i32; },
+        (ShiftRange) { exit 87i32; },
+        (LimitViolated) { exit 93i32; },
+        (StaleHandle) { exit 92i32; },
+        (ChannelClosed) { exit 92i32; },
+        (DeadlineExceeded) { exit 91i32; },
+        (OutOfBounds) { exit 94i32; },
+        (DivByZero) { exit 96i32; },
+        (DivOverflow) { exit 96i32; },
+        (HeapBadRequest) { exit 95i32; },
+        (HeapOom) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 99i32; },
+        (MachineFault) { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

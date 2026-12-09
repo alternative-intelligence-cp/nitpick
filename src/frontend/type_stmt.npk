@@ -1904,7 +1904,7 @@ func:rules_subject_type = int32(ExprTyper->:e, DeclId:rd) never fails {
     if (dn.kind != DeclKind.DeclRuleDecl) { pass 0i32; }
     int32:home = raw symtab_home_scope(e.tab, rd.index, e.scope);
     DiagList:scratch = raw diaglist_init();
-    TypeResolver:rr = raw tyres_init(e.ast, e.types, e.tab, e.interns, @scratch, e.instances);
+    TypeResolver:rr = raw tyres_init_laid(e.ast, e.types, e.tab, e.interns, @scratch, e.instances, ensure_layout);   // DEF-920: the layout hook
     int32:subject = raw resolve_type(@rr, raw rule_subject(dn), home);
     if ((raw diaglist_count(@scratch)) != 0i64) { pass 0i32; }
     pass subject;

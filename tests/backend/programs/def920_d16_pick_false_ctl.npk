@@ -1,0 +1,39 @@
+// expect-exit: 52
+// DEF-920 (177d2p, c8) control (declared first) for def920_d6_pick: the same `pick` with `Late` declared first.
+// a2w1's cell, kept by management_136 (m136_d920v/cells/d16_pick_false_ctl.npk); c7 (9fb02fe2): exit 52.
+mod:def920_d16_pick_false_ctl;
+// a2w1 d16 CONTROL (Late first): fixed N = size_of<Late> (16); pick arms (N) and (0): distinct: meant accepted, x = 0 takes the second arm: 52
+error:E9;
+func:ix = int64(int64:x) never fails { pass x; };
+struct:Late = { int64:a; int64:b; };
+fixed int64:N = #size_of<Late>();
+func:main = int32(cstring[]:_~argv) {
+    int64:x = raw ix(0i64);
+    pick (x) { (N) { exit 51i32; }, (0i64) { exit 52i32; }, (*) { exit 53i32; } }
+    exit 9i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow) { exit 97i32; },
+        (TbbErr) { exit 90i32; },
+        (E9) { exit 89i32; },
+        (ShiftRange) { exit 87i32; },
+        (LimitViolated) { exit 93i32; },
+        (StaleHandle) { exit 92i32; },
+        (ChannelClosed) { exit 92i32; },
+        (DeadlineExceeded) { exit 91i32; },
+        (OutOfBounds) { exit 94i32; },
+        (DivByZero) { exit 96i32; },
+        (DivOverflow) { exit 96i32; },
+        (HeapBadRequest) { exit 95i32; },
+        (HeapOom) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 99i32; },
+        (MachineFault) { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

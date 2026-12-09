@@ -1,0 +1,150 @@
+// DEF-920's fallback (landing 177d2p, c8; PLAN_D920a §4): a resolver made by plain `tyres_init` has no layout hook, so `#size_of` of an enum
+// not laid out yet folds to NO value, with one TYPE-004 and the fallback's own sentence, never to 0; the same fold on a resolver made by
+// `tyres_init_laid(…, ensure_layout)` lays the enum out and reads its real size. L852c's test, for D920a's row (B12S).
+mod:def920_fallback;
+use "../../src/frontend/source_location.npk".*;
+use "../../src/frontend/token_kind.npk".*;
+use "../../src/frontend/token.npk".*;
+use "../../src/frontend/num_width.npk".*;
+use "../../src/frontend/intern.npk".*;
+use "../../src/frontend/ast_kind.npk".*;
+use "../../src/frontend/ast.npk".*;
+use "../../src/frontend/diag_codes.npk".*;
+use "../../src/frontend/diagnostics.npk".*;
+use "../../src/frontend/parse_codes.npk".*;
+use "../../src/frontend/resolve_codes.npk".*;
+use "../../src/frontend/type_codes.npk".*;
+use "../../src/frontend/lexer.npk".*;
+use "../../src/frontend/parser.npk".*;
+use "../../src/frontend/parse_type.npk".*;
+use "../../src/frontend/parse_expr.npk".*;
+use "../../src/frontend/parse_decorate.npk".*;
+use "../../src/frontend/parse_stmt.npk".*;
+use "../../src/frontend/parse_pick.npk".*;
+use "../../src/frontend/parse_decl.npk".*;
+use "../../src/frontend/symbols.npk".*;
+use "../../src/frontend/resolve.npk".*;
+use "../../src/frontend/types.npk".*;
+use "../../src/frontend/builtin_types.npk".*;
+use "../../src/frontend/type_resolve.npk".*;
+use "../../src/frontend/type_names.npk".*;
+use "../../src/frontend/type_layout.npk".*;
+
+// The same shape as the fixture's, so its size is asked of the machine, never written down here.
+enum:Late = { A(int64); B; };
+
+struct:Lx = { TypeTable:types; DiagList:diags; Ast:ast; SymbolTable:tab; int32:scope; };
+
+// The fixture, parsed and name-resolved; nothing typed or laid out (tests/frontend/type_layout.npk's `lx`).
+func:lx = Lx(string:src, InternTable->:it) never fails {
+    DiagList:ld = raw diaglist_init();
+    Ast:ast = raw ast_init();
+    DiagList:pd = raw diaglist_init();
+    TokenList:tk = raw lex_all(0i32, src, it, @ld);
+    DeclId:mod_id = DeclId{ index: 0i32 };
+    {   // the parser holds `ast` by address, so its block ends before `ast` is moved out (DEF-413, landing 176)
+        Parser:p = raw parser_init(@tk, @ast, @pd, it);
+        mod_id = raw p_parse_module(@p);
+    }
+    SymbolTable:tab = raw symtab_init();
+    DiagList:diags = raw diaglist_init();
+    int32:scope = raw collect_module(@tab, @ast, @diags, mod_id, 0i32);
+    {   // the resolver holds `ast` and `tab` by address (DEF-413): its block ends before they are moved out
+        Resolver:rs = raw resolver_init(@ast, @tab, it, @diags);
+        drop resolve_module(@rs, mod_id, scope);
+    }
+    TypeTable:types = raw typetable_init();
+    Lx:out = Lx{ types: move(types), diags: diags, ast: move(ast), tab: move(tab), scope: scope };
+    pass out;
+};
+
+// The fixture's one builtin call, `#size_of<Late>()`; index -1 if there is none.
+func:size_call = ExprId(Lx->:x) never fails {
+    int32:n = raw ast_expr_count(@x.ast);
+    int32:i = 0i32;
+    while (i < n) decreases n - i {
+        ExprNode:e = raw ast_expr(@x.ast, ExprId{ index: i });
+        if (e.kind == ExprKind.ExprBuiltinExpr) { pass ExprId{ index: i }; }
+        i = i + 1i32;
+    }
+    pass ExprId{ index: -1i32 };
+};
+
+func:main = int32(cstring[]:_~argv) {
+    InternTable:it = raw intern_init();
+
+    // --- NO HOOK: the fold declines with the fallback's sentence ------------------
+    // An enum is never laid out at its declaration (DEF-920's face (e)), and nothing here lays it out, so the enum's size is not final.
+    // Before DEF-920's row this fold read `type_size`, 0, and said nothing.
+    Lx:v1 = raw lx("enum:Late = { A(int64); B; }; fixed int64:N = #size_of<Late>();", @it);
+    if ((raw diaglist_count(@v1.diags)) != 0i64) { exit 10i32; }
+    ExprId:c1 = raw size_call(@v1);
+    if (c1.index < 0i32) { exit 11i32; }
+    bool:folded1 = true;
+    {   // the resolver holds the fixture's tables by address: its block ends before they are read again
+        InstanceTable:i1 = raw insttable_init();
+        TypeResolver:r1 = raw tyres_init(@v1.ast, @v1.types, @v1.tab, @it, @v1.diags, @i1);
+        ConstVal:k1 = raw fold_const(@r1, c1, v1.scope);
+        folded1 = raw cv_folded(k1);
+    }
+    if (folded1) { exit 12i32; }
+    if ((raw diaglist_count(@v1.diags)) != 1i64) { exit 13i32; }
+    if (!(raw string_eq((raw diaglist_at(@v1.diags, 0i64)).code, "NITPICK-TYPE-004"))) { exit 14i32; }
+    if (!(raw string_eq((raw diaglist_at(@v1.diags, 0i64)).message,
+        "`#size_of` here asks for the size of a type that is not laid out at this point, and this resolver cannot lay it out, so the size has no value yet: it is refused rather than read as 0; read the size at run time instead, in an `if` or a variable (DEF-920)"))) { exit 15i32; }
+
+    // --- THE HOOK: the same fold lays the enum out and reads its real size ----------
+    Lx:v2 = raw lx("enum:Late = { A(int64); B; }; fixed int64:N = #size_of<Late>();", @it);
+    ExprId:c2 = raw size_call(@v2);
+    if (c2.index < 0i32) { exit 20i32; }
+    bool:folded2 = false;
+    int64:n2 = 0i64;
+    {
+        InstanceTable:i2 = raw insttable_init();
+        TypeResolver:r2 = raw tyres_init_laid(@v2.ast, @v2.types, @v2.tab, @it, @v2.diags, @i2, ensure_layout);
+        ConstVal:k2 = raw fold_const(@r2, c2, v2.scope);
+        folded2 = raw cv_folded(k2);
+        n2 = k2.num;
+    }
+    if (!folded2) { exit 21i32; }
+    if (n2 != #size_of<Late>()) { exit 22i32; }
+    if ((raw diaglist_count(@v2.diags)) != 0i64) { exit 23i32; }
+
+    wild_release_all();
+    exit 0i32;
+};
+
+// Mandatory since the runtime's trap route landed (D-142); tests/frontend/type_layout.npk's arms.
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (intern.BoundsId) { exit 1i32; },
+        (ast.BoundsId) { exit 1i32; },
+        (diagnostics.BoundsId) { exit 1i32; },
+        (symbols.BoundsId) { exit 1i32; },
+        (types.BoundsId) { exit 1i32; },
+        (source.FileUnknown) { exit 1i32; },
+        (source.BoundsIndex) { exit 1i32; },
+        (source.BoundsOffset) { exit 1i32; },
+        (ShiftRange)  { exit 1i32; },
+        (IntOverflow) { exit 1i32; },
+        (BoundsId) { exit 1i32; },
+        (BoundsIndex) { exit 1i32; },
+        (BoundsScratch) { exit 1i32; },
+        (BoundsWindow) { exit 1i32; },
+        (DeadlineExceeded) { exit 1i32; },
+        (DivByZero) { exit 1i32; },
+        (DivOverflow) { exit 1i32; },
+        (HeapBadRequest) { exit 1i32; },
+        (HeapOom) { exit 1i32; },
+        (OutOfBounds) { exit 1i32; },
+        (ProvenSlice) { exit 1i32; },
+        (Unreachable) { exit 1i32; },
+        (WildLeak) { exit 1i32; },
+        (StackExhausted) { exit 1i32; },
+        (MachineFault) { exit 1i32; },
+        (LimitViolated) { exit 1i32; },
+        (DecreasesViolated) { exit 1i32; },
+        (*) { exit 1i32; }
+    }
+    exit 1i32;
+};

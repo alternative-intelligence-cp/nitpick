@@ -1,0 +1,38 @@
+// expect-exit: 88
+// DEF-920 (177d2p, c8) control for def920_b11_mul and def920_b11_two_inst: `#size_of` of a generic instance at run time, written out and through a generic body.
+// a2v1's cell (D920a's cells/b11/b11_ctl_szbox.npk); c7 (9fb02fe2): exit 88.
+mod:def920_b11_ctl_szbox;
+// a2v1 b11 control: what size_of gives at run time: exit = size_of<Box<int32>> written out (meant 8) + 10 * (the same through a generic body at T = int32, meant 8): 88 if both are 8
+error:E9;
+struct:Box<T> = { T:v; int32:pad; };
+func:g<T: Copy> = int64(T:x) never fails { pass #size_of<Box<T>>(); };
+func:main = int32(cstring[]:_~argv) {
+    int64:a = #size_of<Box<int32>>();
+    int64:b = raw g::<int32>(1i32);
+    exit ((a + 10i64 * b) =>! int32);
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow) { exit 97i32; },
+        (TbbErr) { exit 90i32; },
+        (E9) { exit 89i32; },
+        (ShiftRange) { exit 87i32; },
+        (LimitViolated) { exit 93i32; },
+        (StaleHandle) { exit 92i32; },
+        (ChannelClosed) { exit 92i32; },
+        (DeadlineExceeded) { exit 91i32; },
+        (OutOfBounds) { exit 94i32; },
+        (DivByZero) { exit 96i32; },
+        (DivOverflow) { exit 96i32; },
+        (HeapBadRequest) { exit 95i32; },
+        (HeapOom) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 99i32; },
+        (MachineFault) { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

@@ -336,7 +336,7 @@ pub func:etyper_init = ExprTyper(Ast->:ast, TypeTable->:types, SymbolTable->:tab
 // to exist. Context that every resolution needs belongs to the constructor, not
 // to whoever remembers.
 pub func:etyper_resolver = TypeResolver(ExprTyper->:e) never fails {
-    TypeResolver:r = raw tyres_init(e.ast, e.types, e.tab, e.interns, e.diags, e.instances);
+    TypeResolver:r = raw tyres_init_laid(e.ast, e.types, e.tab, e.interns, e.diags, e.instances, ensure_layout);   // DEF-920: the layout hook
     r.generics = e.generics;
     r.enclosing = e.enclosing;
     r.self_type = e.self_type;

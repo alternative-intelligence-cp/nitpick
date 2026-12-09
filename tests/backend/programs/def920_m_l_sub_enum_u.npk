@@ -1,0 +1,44 @@
+// expect-exit: 48
+// DEF-920 (177d2p, c8) face: the same with a local of `Ev` before the array, `Ev` declared after `main`; as its declared-first control def920_m_l_sub_enum_b.
+// D920a's cell (D920a's cells/mx/m_l_sub_enum_u.npk); c7 (9fb02fe2): exit 48.
+mod:def920_m_l_sub_enum_u;
+// D920a (12-08), DEF-920 road cell: context l, direction sub, type enum (#size_of<Ev>(), 16 bytes), order u
+error:E9;
+func:ix = int64(int64:x) never fails { pass x; };
+func:main = int32(cstring[]:_~argv) {
+    Ev:u = Ev.Z;
+    int64:g1 = 7i64;
+    int8[(64i64 - #size_of<Ev>())]:a = [];
+    int64:g2 = 9i64;
+    a[raw ix(a.len - 1i64)] = 1i8;
+    if (g1 != 7i64) { exit 60i32; }
+    if (g2 != 9i64) { exit 61i32; }
+    if (a.len != (64i64 - #size_of<Ev>())) { exit 70i32; }
+    exit (a.len =>! int32);
+};
+enum:Ev = { Num(int64); Z; };
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow) { exit 97i32; },
+        (TbbErr) { exit 90i32; },
+        (E9) { exit 89i32; },
+        (ShiftRange) { exit 87i32; },
+        (LimitViolated) { exit 93i32; },
+        (StaleHandle) { exit 92i32; },
+        (ChannelClosed) { exit 92i32; },
+        (DeadlineExceeded) { exit 91i32; },
+        (OutOfBounds) { exit 94i32; },
+        (DivByZero) { exit 96i32; },
+        (DivOverflow) { exit 96i32; },
+        (HeapBadRequest) { exit 95i32; },
+        (HeapOom) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 99i32; },
+        (MachineFault) { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

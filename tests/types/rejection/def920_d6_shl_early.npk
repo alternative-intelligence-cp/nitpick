@@ -1,0 +1,37 @@
+// expect-error: NITPICK-TYPE-070
+// expect-error-at: 10:30
+// DEF-920 (177d2p, c8): control (declared first) for def920_d6_shl: the same shift with `Late` first, refused on c7 and c8; a2w1's cell (D920a's cells/w3x/d6_shl_early.npk); c7 (9fb02fe2): refused TYPE-070@7:30.
+mod:def920_d6_shl_early;
+// a2w1 d6 (aim 3): 1 << (size_of<Late> * 4): folded shift 0, real 64: 87 ShiftRange (closed)
+error:E9;
+func:ix = int64(int64:x) never fails { pass x; };
+struct:Late = { int64:a; int64:b; };
+func:main = int32(cstring[]:_~argv) {
+    int64:d = (raw ix(1i64)) << (#size_of<Late>() * 4i64);
+    exit ((d & 127i64) =>! int32) + 50i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow) { exit 97i32; },
+        (TbbErr) { exit 90i32; },
+        (E9) { exit 89i32; },
+        (ShiftRange) { exit 87i32; },
+        (LimitViolated) { exit 93i32; },
+        (StaleHandle) { exit 92i32; },
+        (ChannelClosed) { exit 92i32; },
+        (DeadlineExceeded) { exit 91i32; },
+        (OutOfBounds) { exit 94i32; },
+        (DivByZero) { exit 96i32; },
+        (DivOverflow) { exit 96i32; },
+        (HeapBadRequest) { exit 95i32; },
+        (HeapOom) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 99i32; },
+        (MachineFault) { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};
