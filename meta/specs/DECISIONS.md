@@ -24869,3 +24869,116 @@ with the guard seeing a read-only view, would be the refusal plus about 13 state
 
 **Why management's** (rulings l.49014 item 2). It isn't a change to `pick`'s design: it refuses one unsafe use inside a
 guard, as TYPE-089 and TYPE-067 do.
+
+## D-383 — AN ARRAY'S LENGTH, A STATIC ASSERTION AND A `comptime` VALUE DON'T READ THE SIZE OF A TYPE THAT HOLDS A TYPE PARAMETER, AN UNBOUND `Self` OR A PROJECTION: EACH IS `NITPICK-TYPE-004` (`NITPICK-TYPE-069` FOR `assert_static`) AT THE SIZE EXPRESSION — **SETTLED (management_130's design call, 2026-12-07 17:03:14 EST, rulings l.53955 items 4 and 5, on DEF-856; built by landing 177d2p's row 2, R2p)**
+
+**The question.** While `T` is unbound, `#size_of<T>()` read 0 (`type_size` of a parameter), and the fold carried that 0 into
+whatever asked. The typer types a generic's body once with `T` unbound, and the emitter resolves the same annotation again with
+`T` bound. So `int8[4i64 - #size_of<T>()]` was an array of 4 in every expression and an array of 0 in the instance's storage,
+and a write through the 4 landed in the neighbouring field; `assert_static(#size_of<T>() == 0i64)` held, though it is false of
+every instance (DEF-856, rulings l.41449 item 1).
+
+**The decision.**
+
+1. **An array's length, a static assertion and a `comptime` value may not read the size of a type that holds a type
+   parameter, an unbound `Self` or a projection; each is refused (`NITPICK-TYPE-004`, or `NITPICK-TYPE-069` for
+   `assert_static`) at the size expression** (rulings l.54019 item 5). In `fold_builtin` (`src/frontend/type_resolve.npk`),
+   such a size is "not a constant" (`type_holds_param`, fuel 64, the closed answer past it, DEF-54), and each reader takes the
+   road it already has for a run-time value.
+2. **A pointer or a slice of `T` has its own size and is no such type.** `#size_of<T>()` as a run-time value stays legal and
+   right: the emitter folds the same call with `T` bound. That is the road for a size over a parameter: read it at run time,
+   in an `if` or a variable.
+3. **`comptime(#size_of<T>())` in a generic stays refused** (rulings l.54019 item 5): the population had 0 such uses, and the
+   run-time spelling is right.
+
+**Its price** (rulings l.53955 item 4, l.55129 item 5). The price is a class, not one cell: a type that names `T` as a struct
+or enum argument while its size doesn't depend on `T` (a phantom, a pointer holder, `List<T>`) is refused as well. `ct_sz`,
+`ct_fn`, `nf_main`, `nf_main8`, `sz_g` and `dep_list` were right and are refused; the tree and the libraries had 0 such uses at
+landing 177d2p. Its tests are `tests/types/rejection/array_size_param_size*.npk` and the four `def856_d10_*.npk` there, with
+the accept twin `tests/accept/array_size_param_size_ok.npk`.
+
+**Its sentence is open** (rulings l.56123 item 4, l.56663 item 4). The refusal prints D-222's sentence, "an array size must be
+an integer constant expression; a name folds only if it is a module-level `fixed` binding (D-222)", which is wrong for a size
+with no name in it; D-383's own sentence is owed (DEF-856's row; `def920_s_gen_grow` checks code and position, D-222's
+sentence, as before).
+
+**Why management's** (rulings l.53955 item 4). It narrows what folds, failing closed, where the fold read a value that wasn't
+the instance's; it changes no type's design.
+
+## D-384 — A DERIVED `Clone` COPIES A `buffer` MEMBER THROUGH THE PRELUDE'S `impl:buffer:Clone`, AS IT DOES A `string`; UNDER `Clone`, DERIVE-006 IS FOR AN OWNING BUILTIN OTHER THAN `string` AND `buffer` — **SETTLED (the author's decision, 2026-12-08; DEF-921; amends D-258's member list and its `Clone` clause; D-250 read with it, its text unchanged)**
+
+DEF-921 measured that a `buffer` had no `Clone`: `b.clone()` was
+`NITPICK-TYPE-019`, TYPE-046's advice ("clone it") could not be followed
+for a `buffer`, and a struct or enum holding one could not derive `Clone`
+(DERIVE-006), so every holder that needed a second owner hand-wrote its copy.
+
+**The impl.** The prelude gives `buffer` a `Clone` beside `string`'s and
+`cstring`'s: `buffer_new(self.len)` (D-150: it never fails; an allocation
+failure traps), then one `mcpy` of the bytes, `pass` the fresh header. The
+copy is held to both blocks: its destination is the fresh header's own
+`.ptr` with that header's own `.len` as the count (the uncast form, DEF-423 /
+D-223 as amended), and its source is `self.ptr` crossed by `=>!` into the
+reading slot (TYPE-085 admits a lent parameter's `.ptr` there, DEF-916), read
+for the same count only after the two lengths are checked equal, a
+disagreement trapping (`#unreachable()`, D-142). Both headers are sealed
+(D-313), so the check cannot fail while the allocator keeps its word; it is
+the belt that makes the read's bound local. An empty `buffer` clones to an
+empty one (no `mcpy` runs). The impl adds no `failsafe` arm: its only trap
+reaches `failsafe` as `Unreachable`, which every `failsafe` already names
+(D-179). The clone is a second owner: writing either leaves the other as it was.
+
+**D-258's member list, amended.** In D-258's rule, "a member no derived body
+can be written for — the owning builtins D-250 lists, …" now reads, under
+`Clone` only: *a `buffer` member is reached through the prelude's `Clone`
+(`relay`, as a `string` member is), as a field, as a payload (bound by the
+lending `pick` as a view, D-266, and cloned through it), and as a type
+argument of a generic subject (`Box<buffer>`, the bound `T: Clone` met by
+the prelude's impl).* Under every other derived trait (`Eq`, `Ord`,
+`PartialOrd`, `Hash`, `ToString`, `Debug`, `Copy`) a `buffer` member still
+refuses at the user's declaration by name (DERIVE-006), with the message it
+had. `List`, `dyn`, an array or slice of non-scalars, `Optional`, `Result`,
+`cstring`, `any`, `range`, `func`, `NIL` and `complex` over a parameter stay
+on the list under `Clone` as under the rest.
+
+**D-258's `Clone` clause, amended.** "DERIVE-006 for an array of anything
+else and for an owning builtin that is not `string`" becomes "DERIVE-006 for
+an array of anything else and for an owning builtin other than `string` and
+`buffer`". The owning builtins a derived `Clone` copies are `string` and
+`buffer`; `cstring`, which has a prelude `Clone` (D-328), stays refused by name.
+
+**DERIVE-006's message under `Clone`** matches the clause: "no derived copy
+can be written for that spelling -- a derived `Clone` copies an owning
+builtin only through the prelude's `Clone` of a `string` or a `buffer`, and
+any other owning or erased type is copied by a rule only its author can
+choose". Under the other traits the message is unchanged: "no derived body
+can be written for that spelling -- an owning or erased type is compared,
+hashed, rendered or copied by a rule only its author can choose".
+
+**D-250, read with it.** D-250's clause (3) lists `buffer` among the owning
+PAYLOADS no derived COMPARISON can be written for. Comparisons do not
+change, so its text stands; a `buffer` under a derived `Clone` is a D-258
+member (this entry), not a D-250 comparison.
+
+**What a source sees.** A struct or enum holding a `buffer` derives `Clone`;
+`b.clone()` compiles and TYPE-046's advice is now true for a `buffer`
+(DEF-419's struct face stays on its own list). A program's own
+`impl:buffer:Clone` is refused by the orphan rule (TYPE-099, D-359), before
+this entry as after it; a call of its `clone` now also draws TYPE-020
+("comes from both `Clone` and `Clone`"), the garble a program's own
+`impl:string:Clone` or `impl:cstring:Clone` already draws (DEF-924, not this
+entry's). The census of tests, lib, src and tools found no such impl. A
+hand-written `Clone` for a buffer HOLDER (three `CHold` impls in
+`tests/backend/programs/dyn_advice_p_ch_*_ok.npk`) still compiles unchanged.
+
+**Costs named.** One allocation and one `mcpy` per `buffer` member per
+clone, and the length check; the impl is emitted only into a program that
+reaches it. Specs: TYPE_REFERENCE §23 gains the `.clone()` line;
+TRAITS_REFERENCE's DERIVE-006 bullet names a `buffer` as refused under
+everything but `Clone`.
+
+**Open for the author (not settled by this entry):** `cstring` has a prelude
+`Clone` (D-328) but stays on D-258's list by name, and the amended clause
+names only `string` and `buffer`; a `cstring` member stays refused under a
+derived `Clone` (DERIVE-006), the road being a hand `impl:X:Clone`. Whether a
+derived `Clone` should copy it through that `Clone` went to the author on
+2026-12-08.

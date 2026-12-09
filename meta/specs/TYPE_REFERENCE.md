@@ -1248,6 +1248,22 @@ NITPICK-TYPE-118 …: this instance of `fillf` builds, at the zero construction 
 (`tests/backend/rejection/zero_construction_transitive.npk`), as with TYPE-107. A known over-refusal, DEF-837: an instance
 walks every type argument of the generic, so `f<T, U>`, zero-filling only `T`, is refused at `f<int64, int64->>`.
 
+**An array's length reads no size of a type that holds a type parameter** (D-383; landing 177d2p). The size of a type that
+holds a type parameter, an unbound `Self` or a projection is not a constant: an array's length, a `comptime` value or an
+`assert_static` that reads one is `NITPICK-TYPE-004` (`NITPICK-TYPE-069` for `assert_static`) at the size expression, since the
+generic's body is checked once with `T` unbound and the size would be 0 there. A pointer or a slice of `T` has its own size.
+Read the size at run time instead, in an `if` or a variable: `#size_of<T>()` as a run-time value is right at every instance.
+The sentence printed is D-222's for now; D-383's own sentence is open (rulings l.56123 item 4, l.56663 item 4):
+
+```
+NITPICK-TYPE-004 …: an array size must be an integer constant expression; a name folds only if it is a module-level `fixed` binding (D-222)
+```
+
+**A size is read laid out, in any order** (DEF-920; landing 177d2p). `#size_of` of a concrete type lays the type out before it
+folds, so a struct or an enum declared later, an enum declared first and a generic instance first met in a signature or a
+pointer field read their true size. A size that depends on itself, directly or through a type it holds or measures, is
+`NITPICK-TYPE-004` with its own sentence, and so is a layout nested past 64 sizes (D-064).
+
 ### 9.2.1 Slices (Unsized Arrays)
 
 `T[]` is a **slice** — a non-owning view of contiguous elements (D-070).
