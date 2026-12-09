@@ -1,0 +1,32 @@
+// expect-error: NITPICK-TYPE-085
+// expect-error-at: 11:54
+// A LENT `.ptr` CROSSED, THEN CAST A SECOND TIME (DEF-916's row; rulings l.56300 item 6, l.55919 item 2): `f` crosses its by-value `string`
+// parameter's `.ptr` by `=>!` and casts that result again before it reads. A second cast is one of the places a crossing leaves the expression
+// it's read in, so it's TYPE-085, and the sentence names it ("..., a return, or a second cast"), as the `fixed` arm's TYPE-071 does for the same
+// program over a `fixed string` parameter (management_136's `r_cast2f`). HEAD (c75c6e22) runs this program to 65. The road reads in place:
+// `(s.ptr =>! wild uint8->)[i]`, `s.ptr[i]` or `string_bytes(s)[i]` (rulings l.56300 item 4).
+mod:lent_ptr_second_cast;
+error:E9;
+// management_136: a lent .ptr crossed, then a second cast
+func:f = int64(string:s) never fails { pass (((s.ptr =>! wild uint8->) =>! wild int8->)[0i64] => int64); };
+func:main = int32(cstring[]:_~argv) { int64:z = raw f("AB"); exit (z =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
