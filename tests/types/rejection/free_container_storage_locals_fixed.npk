@@ -1,0 +1,33 @@
+// expect-error: NITPICK-TYPE-071
+// expect-error-at: 9:71
+// DEF-912's row (D'; rulings l.54468 item 1, l.55919 item 5): the cell `hp_fx` of tests/analysis/rejection/free_container_storage_locals.npk, moved here as
+// written. Its free hands `dalloc` a `fixed wild string` parameter's `.ptr` crossed by `=>!`: BORROW-011 there, and refused first by D' (TYPE-071, D-287).
+mod:free_container_storage_locals_fixed;
+error:E5;
+// hp_fx
+struct:SS_hp_fx = { wild string:s; int64:k; };
+func:fr_hp_fx = int64(fixed wild string:s) never fails { dalloc(s.ptr =>! wild any->); pass 0i64; }; //F
+func:g_hp_fx = int64(int64:n) {
+    pass (raw fr_hp_fx(string_concat("ab1", "cde"))) + 7i64;
+};
+func:cell_main_hp_fx = int32() never fails { pass (((g_hp_fx(1i64) ?! E5) + 60i64) =>! int32); };
+func:main = int32(cstring[]:argv) { exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

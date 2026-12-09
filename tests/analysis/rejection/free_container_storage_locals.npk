@@ -161,27 +161,25 @@
 // expect-error: NITPICK-BORROW-011
 // expect-error-at: 868:67
 // expect-error: NITPICK-BORROW-011
-// expect-error-at: 877:64
+// expect-error-at: 880:11
 // expect-error: NITPICK-BORROW-011
-// expect-error-at: 887:11
+// expect-error-at: 887:36
+// expect-error: NITPICK-BORROW-011
+// expect-error-at: 888:11
 // expect-error: NITPICK-BORROW-011
 // expect-error-at: 894:36
 // expect-error: NITPICK-BORROW-011
 // expect-error-at: 895:11
-// expect-error: NITPICK-BORROW-011
-// expect-error-at: 901:36
-// expect-error: NITPICK-BORROW-011
-// expect-error-at: 902:11
 // expect-error: NITPICK-BORROW-012
-// expect-error-at: 915:17
+// expect-error-at: 908:17
 // expect-error: NITPICK-BORROW-011
-// expect-error-at: 915:57
+// expect-error-at: 908:57
 // expect-error: NITPICK-BORROW-011
-// expect-error-at: 916:11
+// expect-error-at: 909:11
 // expect-error: NITPICK-BORROW-011
-// expect-error-at: 923:35
+// expect-error-at: 916:35
 // expect-error: NITPICK-BORROW-011
-// expect-error-at: 924:11
+// expect-error-at: 917:11
 mod:free_container_storage_locals;
 // 2026-11-15 (landing 177d2b7, row 1: DEF-660's K-a2 as V1 with F6, W3c and W3d). A HAND FREE OF A HEADER'S BUFFER THAT A LOCAL OR A PARAMETER STILL
 // DROPS IS REFUSED, BELOW IT TOO. `header_wild_backed` answers no for a place under a statement local of a `wild` array, struct or `List`, or under a
@@ -212,6 +210,8 @@ mod:free_container_storage_locals;
 // the `=>!` road, a place read through an address crossed to `wild` (`((@h) =>! wild SS->).s`; a by-value parameter's pointer field set so at the
 // caller's local, `hp_pt`), which carries no provenance to the free; a `wild` module binding's literal bytes freed by hand (`hp_md2`, `hp_md3`), a module
 // binding keeping the `wild` answer.
+// 2026-12-08 (landing 177d2p, DEF-912's row): the cell `hp_fx` (a `fixed wild string` parameter's `.ptr` crossed into `dalloc`) moved to
+// tests/types/rejection/free_container_storage_locals_fixed.npk: D' refuses that crossing (TYPE-071, D-287) first.
 error:E5;
 // mk_cs_cal
 func:sp_mk_cs_cal = wild any->(cstring->:s) never fails { pass ((<-s).ptr) =>! wild any->; };
@@ -872,13 +872,6 @@ func:g_hp_sf = int64(int64:n) {
     pass (raw (move(t)).fr_hp_sf()) + 7i64;
 };
 func:cell_main_hp_sf = int32() never fails { pass (((g_hp_sf(1i64) ?! E5) + 60i64) =>! int32); };
-// hp_fx
-struct:SS_hp_fx = { wild string:s; int64:k; };
-func:fr_hp_fx = int64(fixed wild string:s) never fails { dalloc(s.ptr =>! wild any->); pass 0i64; }; //F
-func:g_hp_fx = int64(int64:n) {
-    pass (raw fr_hp_fx(string_concat("ab1", "cde"))) + 7i64;
-};
-func:cell_main_hp_fx = int32() never fails { pass (((g_hp_fx(1i64) ?! E5) + 60i64) =>! int32); };
 // hi_lai
 struct:SA_hi_lai = { wild string[2]:a; int64:k; };
 func:g_hi_lai = int64(int64:n) {

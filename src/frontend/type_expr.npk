@@ -2339,7 +2339,7 @@ func:type_cast_expr = int32(ExprTyper->:e, ExprNode:n, bool:unchecked) never fai
     // plain pointer gives the sentinel nothing.
     int32:nsv = e.null_ctx;
     e.null_ctx = (raw null_ctx_of_quals(raw expr_cast_quals(n))) * 3i32;
-    if (unchecked) { e.ptr_ok = (raw expr_operand(n)).index; }   // I3: `x.ptr =>! T->` states the crossing; a checked cast states nothing
+    if (unchecked && ((raw ast_expr(e.ast, raw expr_operand(n))).kind != ExprKind.ExprUncheckedCastExpr)) { e.ptr_ok = (raw expr_operand(n)).index; }   // I3: `x.ptr =>! T->` states the crossing; a checked cast states nothing. A crossing whose parent is a cast isn't admitted (D', DEF-912, l.54468 item 1(a)): it leaves the expression it's read in
     int32:from = raw type_of_expr(e, raw expr_operand(n));
     // THE CROSSING SEES Q10'S TEMPORARY (DEF-850's b5b): `(move(<-pe)) =>! E` is the author's word that a live `E` is there, wherever the
     // value then goes. A `wild` target says no such thing, and its operand stays listed.
@@ -3333,6 +3333,18 @@ pub func:header_fixed = bool(ExprTyper->:e, ExprId:b) never fails {
     int32:hb = raw exprtypes_get(e.expr_types, b);
     if ((raw type_kind(e.types, hb)) == (raw TY_POINTER())) { hb = raw type_elem(e.types, hb); }
     pass (raw type_slice_fixed(e.types, hb)) || (raw place_fixed(e, b, 64i32));
+};
+
+// A `fixed` HEADER'S `.ptr` CROSSED BY `=>!` (DEF-912, D-287; D912a's candidates): the cast's operand is a header's `.ptr` and the header is
+// `fixed` -- a read-only view's own type, or a `fixed` place, `header_fixed`'s answer for W3's writing slot and `sys`. The crossing makes an
+// address of the `fixed` binding or view, which `@` of it is refused for (TYPE-071, `loc_at`), and a write through it is one no rule sees.
+pub func:fixed_ptr_crossing = bool(ExprTyper->:e, ExprId:id) never fails {
+    if (raw expr_is_none(id)) { pass false; }
+    ExprNode:n = raw ast_expr(e.ast, id);
+    if (n.kind != ExprKind.ExprUncheckedCastExpr) { pass false; }
+    ExprId:op = raw expr_operand(n);
+    if (!(raw header_ptr_read(e.ast, e.interns, e.expr_types, e.types, op))) { pass false; }
+    pass (raw header_fixed(e, raw expr_operand(raw ast_expr(e.ast, op))));
 };
 
 // The same expression spelled twice, structurally, with no call or other effect inside it.
@@ -5069,6 +5081,9 @@ pub func:type_of_expr = int32(ExprTyper->:e, ExprId:id) never fails {
     int32:t = raw type_of_expr_inner(e, id);
     e.null_ctx = nsaved;
     e.door_role = rsaved;
+    if ((t != 0i32) && (rsaved != 1i32) && (!ptr_admitted) && (raw fixed_ptr_crossing(e, id))) {   // D912a candidate D: at the read (W3's reading slot and I3's positions keep it)
+        t = raw te_error(e, raw TYPE_FIXED_ADDRESS(), "a `fixed` header's `.ptr` crossed by `=>!` stays in the expression it's read in (D-287, DEF-912): a reading builtin's pointer (`string_from_bytes`, `write`, a `mcpy` source), a `sys` register, a comparison, or the base of a read `(x.ptr =>! T->)[i]` -- anywhere else (a local, a store, a call of a function, a writing slot, a return, or a second cast) it leaves as an address of the `fixed` binding or view, the pointer type carries no mutability, and a write through it would be one no rule sees: read it in place (`x[i]`), or declare the binding plain", (raw ast_expr(e.ast, id)).span);
+    }
     // I3: A HEADER'S `.ptr`, WITH NO CAST, HAS FIVE USES (DEF-425, R2 of 177c's second rulings). The one question, here at the node: is my parent the base of an index, a comparison,
     // `=>!` or a register of `sys` (each says so, `ptr_ok`), or a `wild` slot, where the door decides and W3's roles are its one admission? Every other road is refused because nobody listed it:
     // `<-x.ptr`, `x.ptr.f`, a receiver, a checked cast, an arm of a ternary or `??`, `move`, `give`, a plain slot, `$$i`. `x.ptr = v`, `@x.ptr` and `$$m x.ptr` say so too, TYPE-079 being theirs, one

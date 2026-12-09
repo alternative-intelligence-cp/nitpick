@@ -2709,6 +2709,10 @@ pub func:refuse_header_ptr_place = bool(ExprTyper->:e, ExprId:place, string:what
                 discard(raw te_error(e, raw TYPE_INDEX_PLAIN(), string_concat(what, " through a header's `.ptr[i]`, which has no bound for a write form (DEF-425): write `x[i]`, the header's own element access; a `string`'s bytes are written by nothing"), at));
                 pass true;
             }
+            if (raw fixed_ptr_crossing(e, b)) {   // D912a candidate D: a write form through a `fixed` header's crossed `.ptr` (DEF-912, D-287)
+                discard(raw te_error(e, raw TYPE_FIXED_ADDRESS(), string_concat(what, " through a `fixed` header's `.ptr` crossed by `=>!` (D-287, DEF-912): the crossing vouches for a type, not for mutability, and `fixed` promises nothing writes -- declare the binding plain, or write a plain copy"), at));
+                pass true;
+            }
             p = b;
             continue;
         }

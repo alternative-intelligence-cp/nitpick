@@ -2116,7 +2116,7 @@ func:cell_main_pb5_hold_ok = int32() never fails { pass (((raw f_pb5_hold_ok(1i6
 func:mk_pb7_strret_ok = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(2i64); drop list_push(@l, 1i64); drop list_push(@l, 2i64); pass l; };
 struct:W4_pb7_strret_ok = { wild int8->:p; fixed int64[]:v; };
 struct:PW_pb7_strret_ok = { wild int8->:p; int64:z; };
-func:first_pb7_strret_ok = int64(fixed string:s) never fails { wild int8->:q = (s.ptr) =>! wild int8->; pass (q[0i64]) => int64; };
+func:first_pb7_strret_ok = int64(fixed string:s) never fails { pass (s.ptr[0i64]) => int64; }; // 2026-12-08 (DEF-912): read in place, since a `fixed` header's crossing held in a local is TYPE-071
 func:g_pb7_strret_ok = int64(int64:n) never fails {
     string:s = string_concat("wx", "yz");
     pass (raw first_pb7_strret_ok(s)) - 113i64;

@@ -1,0 +1,101 @@
+// expect-error: NITPICK-TYPE-071
+// expect-error-at: 34:126
+// expect-error: NITPICK-TYPE-071
+// expect-error-at: 38:126
+// expect-error: NITPICK-TYPE-071
+// expect-error-at: 42:172
+// expect-error: NITPICK-TYPE-071
+// expect-error-at: 46:127
+// expect-error: NITPICK-TYPE-071
+// expect-error-at: 50:121
+// expect-error: NITPICK-TYPE-071
+// expect-error-at: 54:126
+// expect-error: NITPICK-TYPE-071
+// expect-error-at: 58:141
+// expect-error: NITPICK-TYPE-071
+// expect-error-at: 62:194
+// expect-error: NITPICK-TYPE-071
+// expect-error-at: 67:140
+// expect-error: NITPICK-TYPE-071
+// expect-error-at: 71:147
+// expect-error: NITPICK-TYPE-071
+// expect-error-at: 75:161
+// expect-error: NITPICK-TYPE-071
+// expect-error-at: 79:219
+// DEF-912's row (D'; rulings l.54468 item 1, l.55207 item 1, l.55919 items 2 and 4): a `fixed` header's `.ptr` crossed by `=>!` stays in the expression
+// it's read in, TYPE-071 (D-287). Each inline module is one cell, its `go` as the cell wrote it: (a)'s second cast (`d_dbl`, `d_dbl8`, `d_dbl3`, `d_dblp`, and
+// `d_dblc` through a checked `=>`), a `mcpy` destination through a second cast (`d_mcpy2`), and `#ptr_add` over the crossing into a local, a `mcpy`
+// destination, a user call that writes and `memset` (`d_padd`, `d_padd_mcd`, `d_padd_uc`, `d_padd_wr`). `d_padd_rd` and `d_padd_mcs2` only read, through
+// `#ptr_add` in a reading builtin's slot: they are refused while the variant V isn't in (l.55919 item 4), which would admit them as its own row.
+mod:fixed_ptr_crossing_faces;
+error:E9;
+// d_dbl: management_131 probe d_dbl of D912a candidate D (template k03)
+mod:d_dbl = {
+func:go = int64() never fails { fixed int64[2]:a = [3i64, 4i64]; fixed int64[]:fv = a[0i64...2i64]; wild int64->:w = (fv.ptr =>! wild int64->) =>! wild int64->; w[0i64] = 4i64; pass a[0i64] + 3i64; };
+};
+// d_dbl8: management_131 probe d_dbl8 of D912a candidate D (template k03)
+mod:d_dbl8 = {
+func:go = int64() never fails { fixed int64[2]:a = [3i64, 4i64]; fixed int64[]:fv = a[0i64...2i64]; wild int8->:w8 = (fv.ptr =>! wild int64->) =>! wild int8->; wild int64->:w = w8 =>! wild int64->; w[0i64] = 4i64; pass a[0i64] + 3i64; };
+};
+// d_mcpy2: management_131 probe d_mcpy2 of D912a candidate D (template k03)
+mod:d_mcpy2 = {
+func:go = int64() never fails { fixed int64[2]:a = [3i64, 4i64]; fixed int64[]:fv = a[0i64...2i64]; int64[1]:s = [4i64]; int64[]:sv = s[0i64...1i64]; discard(mcpy((fv.ptr =>! wild int64->) =>! wild int8->, sv.ptr =>! wild int8->, 8i64)); pass a[0i64] + 3i64; };
+};
+// d_dbl3: D912b (2026-12-08): (a): three crossings deep (6 intact, 7 written)
+mod:d_dbl3 = {
+func:go = int64() never fails { fixed int64[2]:a = [3i64, 4i64]; fixed int64[]:fv = a[0i64...2i64]; wild int64->:w = ((fv.ptr =>! wild int64->) =>! wild int8->) =>! wild int64->; w[0i64] = 4i64; pass a[0i64] + 3i64; };
+};
+// d_dblp: D912b (2026-12-08): (a): a crossing inside a crossing to a plain pointer (6 intact, 7 written)
+mod:d_dblp = {
+func:go = int64() never fails { fixed int64[2]:a = [3i64, 4i64]; fixed int64[]:fv = a[0i64...2i64]; int64->:w = (fv.ptr =>! wild int64->) =>! int64->; w[0i64] = 4i64; pass a[0i64] + 3i64; };
+};
+// d_dblc: D912b (2026-12-08): (a)'s `=>` half: the crossing inside a checked cast `=>` (6 intact, 7 written)
+mod:d_dblc = {
+func:go = int64() never fails { fixed int64[2]:a = [3i64, 4i64]; fixed int64[]:fv = a[0i64...2i64]; wild int64->:w = (fv.ptr =>! wild int64->) => wild int64->; w[0i64] = 4i64; pass a[0i64] + 3i64; };
+};
+// d_padd: management_131 probe d_padd of D912a candidate D (template k03)
+mod:d_padd = {
+func:go = int64() never fails { fixed int64[2]:a = [3i64, 4i64]; fixed int64[]:fv = a[0i64...2i64]; wild int64->:w = #ptr_add<int64>(fv.ptr =>! wild int64->, 0i64); w[0i64] = 4i64; pass a[0i64] + 3i64; };
+};
+// d_padd_mcd: D912b (2026-12-08): variant: `#ptr_add` over the crossing as a `mcpy` destination: 1 intact, 9 written; refused on BD and the variant
+mod:d_padd_mcd = {
+func:go = int64() never fails { fixed uint8[4]:a = [1u8, 2u8, 3u8, 4u8]; fixed uint8[]:fv = a[0i64...4i64]; uint8[1]:s = [9u8]; uint8[]:sv = s[0i64...1i64]; discard(mcpy(#ptr_add<uint8>(fv.ptr =>! wild uint8->, 0i64), sv.ptr, sv.len)); pass (a[0i64] => int64); };
+};
+// d_padd_uc: D912b (2026-12-08): variant: `#ptr_add` over the crossing handed to a user function that writes: 6 intact, 7 written; refused on BD and the variant
+mod:d_padd_uc = {
+func:h = int64(wild int64->:p) never fails { p[0i64] = 4i64; pass 0i64; };
+func:go = int64() never fails { fixed int64[2]:a = [3i64, 4i64]; fixed int64[]:fv = a[0i64...2i64]; int64:z = raw h(#ptr_add<int64>(fv.ptr =>! wild int64->, 0i64)); pass a[0i64] + 3i64 + z; };
+};
+// d_padd_wr: D912b (2026-12-08): variant: `#ptr_add` over the crossing in a writing slot (`memset`): 1 intact, 9 written; refused on BD and the variant
+mod:d_padd_wr = {
+func:go = int64() never fails { fixed uint8[4]:a = [1u8, 2u8, 3u8, 4u8]; fixed uint8[]:fv = a[0i64...4i64]; discard(memset(#ptr_add<uint8>(fv.ptr =>! wild uint8->, 0i64), 9i64, 1i64)); pass (a[0i64] => int64); };
+};
+// d_padd_rd: D912b (2026-12-08): variant: `#ptr_add` over the crossing in a reading builtin's slot, a read (exit 2: the byte read; must run on the variant)
+mod:d_padd_rd = {
+func:go = int64() never fails { fixed uint8[4]:a = [1u8, 2u8, 3u8, 4u8]; fixed uint8[]:fv = a[0i64...4i64]; string:s = string_from_bytes(#ptr_add<uint8>(fv.ptr =>! wild uint8->, 1i64), 1i64); fixed uint8[]:by = string_bytes(s); pass (by[0i64] => int64); };
+};
+// d_padd_mcs2: D912b (2026-12-08): variant: `#ptr_add` over a `fixed` header's crossing as a `mcpy` source, a read; the destination a plain slice's crossing (exit 2; must run on the variant)
+mod:d_padd_mcs2 = {
+func:go = int64() never fails { fixed uint8[4]:a = [1u8, 2u8, 3u8, 4u8]; fixed uint8[]:fv = a[0i64...4i64]; uint8[1]:d = [0u8]; uint8[]:dv = d[0i64...1i64]; discard(mcpy(dv.ptr =>! wild uint8->, #ptr_add<uint8>(fv.ptr =>! wild uint8->, 1i64), 1i64)); pass (d[0i64] => int64); };
+};
+func:main = int32(cstring[]:_~argv) { exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

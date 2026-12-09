@@ -1,0 +1,199 @@
+// expect-error: NITPICK-TYPE-071
+// expect-error-at: 34:21
+// expect-error: NITPICK-TYPE-071
+// expect-error-at: 51:38
+// expect-error: NITPICK-TYPE-071
+// expect-error-at: 59:21
+// expect-error: NITPICK-TYPE-071
+// expect-error-at: 76:20
+// expect-error: NITPICK-TYPE-071
+// expect-error-at: 87:20
+// expect-error: NITPICK-TYPE-071
+// expect-error-at: 97:33
+// expect-error: NITPICK-TYPE-071
+// expect-error-at: 105:21
+// expect-error: NITPICK-TYPE-071
+// expect-error-at: 119:20
+// expect-error: NITPICK-TYPE-071
+// expect-error-at: 137:22
+// expect-error: NITPICK-TYPE-071
+// expect-error-at: 149:24
+// expect-error: NITPICK-TYPE-071
+// expect-error-at: 158:22
+// expect-error: NITPICK-TYPE-071
+// expect-error-at: 175:34
+// DEF-912's row (D'; rulings l.54468 item 1, l.55919 item 5): the twelve cells of tests/analysis/rejection/free_container_storage.npk whose free hands `dalloc`
+// a `fixed` header's `.ptr` crossed by `=>!`, moved here as written. There each was BORROW-011 (DEF-660's free of storage a container owns); D' refuses the
+// crossing first, TYPE-071 (D-287), since it leaves the expression it's read in, and a typer refusal stops a file's analysis whole, so they stand apart.
+mod:free_container_storage_fixed;
+error:E5;
+struct:K_f6_cal = { int64:k; };
+func:mk_f6_cal = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(2i64); drop list_push(@l, 1i64); drop list_push(@l, 2i64); pass l; };
+func:growl_f6_cal = int64(List<int64>->:l) never fails { loop(0i64, 64i64, 1i64) { drop list_push(l, 1i64); } pass 7i64; };
+func:rd_f6_cal = int64(fixed int64[]:sv) never fails {
+    dalloc((sv.ptr) =>! wild any->);
+    pass 7i64;
+};
+func:g_f6_cal = int64(int64:n) never fails {
+    List<int64>:l = raw mk_f6_cal();
+    int64->:e = @l[0i64];
+    discard(raw rd_f6_cal(l[0i64...1i64]));
+    pass (<-e) + 6i64;
+};
+func:f_f6_cal = int64(int64:n) never fails { pass raw g_f6_cal(n); };
+func:cell_main_f6_cal = int32() never fails { pass (((raw f_f6_cal(1i64)) + 60i64) =>! int32); };
+struct:K_gt_sl = { int64:k; };
+func:mk_gt_sl = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(2i64); drop list_push(@l, 1i64); drop list_push(@l, 2i64); pass l; };
+func:gsl_gt_sl = fixed int64[](List<int64>->:pl) never fails { pass (<-pl)[0i64...1i64]; };
+func:g_gt_sl = int64(int64:n) never fails {
+    List<int64>:l = raw mk_gt_sl();
+    int64->:e = @l[0i64];
+    dalloc(((raw gsl_gt_sl(@l)).ptr) =>! wild any->); //F
+    pass (<-e) + 6i64;
+};
+func:f_gt_sl = int64(int64:n) never fails { pass raw g_gt_sl(n); };
+func:cell_main_gt_sl = int32() never fails { pass (((raw f_gt_sl(1i64)) + 60i64) =>! int32); };
+struct:K_rt_sp_ok = { int64:k; };
+func:mk_rt_sp_ok = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(2i64); drop list_push(@l, 1i64); drop list_push(@l, 2i64); pass l; };
+func:rd_rt_sp_ok = int64(fixed int64[]:sv) never fails {
+    dalloc((sv.ptr) =>! wild any->);
+    pass 7i64;
+};
+func:g_rt_sp_ok = int64(int64:n) never fails {
+    List<int64>:l = raw mk_rt_sp_ok();
+    int64->:e = @l[0i64];
+    int64:rv = <-e;
+    discard(raw rd_rt_sp_ok(l[0i64...1i64]));
+    pass rv + 6i64;
+};
+func:f_rt_sp_ok = int64(int64:n) never fails { pass raw g_rt_sp_ok(n); };
+func:cell_main_rt_sp_ok = int32() never fails { pass (((raw f_rt_sp_ok(1i64)) + 60i64) =>! int32); };
+struct:K_sl_1v = { int64:k; };
+func:mk_sl_1v = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(2i64); drop list_push(@l, 1i64); drop list_push(@l, 2i64); pass l; };
+func:g_sl_1v = int64(int64:n) never fails {
+    List<int64>:l = raw mk_sl_1v();
+    fixed int64[]:b = l[0i64...2i64];
+    dalloc((b.ptr) =>! wild any->); //F
+    pass (b[0i64]) + 6i64;
+};
+func:f_sl_1v = int64(int64:n) never fails { pass raw g_sl_1v(n); };
+func:cell_main_sl_1v = int32() never fails { pass (((raw f_sl_1v(1i64)) + 60i64) =>! int32); };
+struct:K_sl_2v = { int64:k; };
+func:mk_sl_2v = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(2i64); drop list_push(@l, 1i64); drop list_push(@l, 2i64); pass l; };
+func:g_sl_2v = int64(int64:n) never fails {
+    List<int64>:l = raw mk_sl_2v();
+    fixed int64[]:a = l[0i64...1i64];
+    fixed int64[]:b = l[0i64...2i64];
+    dalloc((b.ptr) =>! wild any->); //F
+    pass (a[0i64]) + 6i64;
+};
+func:f_sl_2v = int64(int64:n) never fails { pass raw g_sl_2v(n); };
+func:cell_main_sl_2v = int32() never fails { pass (((raw f_sl_2v(1i64)) + 60i64) =>! int32); };
+struct:K_sl_sub = { int64:k; };
+func:mk_sl_sub = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(2i64); drop list_push(@l, 1i64); drop list_push(@l, 2i64); pass l; };
+func:g_sl_sub = int64(int64:n) never fails {
+    List<int64>:l = raw mk_sl_sub();
+    fixed int64[]:a = l[0i64...2i64];
+    dalloc((a[0i64...1i64].ptr) =>! wild any->); //F
+    pass (a[1i64]) + 5i64;
+};
+func:f_sl_sub = int64(int64:n) never fails { pass raw g_sl_sub(n); };
+func:cell_main_sl_sub = int32() never fails { pass (((raw f_sl_sub(1i64)) + 60i64) =>! int32); };
+struct:K_sp_fixd = { int64:k; };
+func:mk_sp_fixd = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(2i64); drop list_push(@l, 1i64); drop list_push(@l, 2i64); pass l; };
+func:rd_sp_fixd = int64(fixed int64[]:sv) never fails {
+    dalloc((sv.ptr) =>! wild any->); //F
+    pass 7i64;
+};
+func:g_sp_fixd = int64(int64:n) never fails {
+    List<int64>:l = raw mk_sp_fixd();
+    discard(raw rd_sp_fixd(l[0i64...1i64]));
+    pass (l[0i64]) + 6i64;
+};
+func:f_sp_fixd = int64(int64:n) never fails { pass raw g_sp_fixd(n); };
+func:cell_main_sp_fixd = int32() never fails { pass (((raw f_sp_fixd(1i64)) + 60i64) =>! int32); };
+struct:K_sp_lp = { int64:k; };
+func:mk_sp_lp = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(2i64); drop list_push(@l, 1i64); drop list_push(@l, 2i64); pass l; };
+func:rg_sp_lp = int64(List<int64>->:pl) never fails {
+    fixed int64[]:s = (<-pl)[0i64...1i64];
+    dalloc((s.ptr) =>! wild any->); //F
+    pass 7i64;
+};
+func:g_sp_lp = int64(int64:n) never fails {
+    List<int64>:l = raw mk_sp_lp();
+    int64->:e = @l[0i64];
+    discard(raw rg_sp_lp(@l));
+    pass (<-e) + 6i64;
+};
+func:f_sp_lp = int64(int64:n) never fails { pass raw g_sp_lp(n); };
+func:cell_main_sp_lp = int32() never fails { pass (((raw f_sp_lp(1i64)) + 60i64) =>! int32); };
+struct:K_us_s = { int64:k; };
+func:mk_us_s = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(2i64); drop list_push(@l, 1i64); drop list_push(@l, 2i64); pass l; };
+struct:US_us_s = { fixed int64[]:s; int64:z; };
+func:g_us_s = int64(int64:n) never fails {
+    List<int64>:l = raw mk_us_s();
+    fixed int64[]:a = l[0i64...1i64];
+    US_us_s:w = US_us_s{ s: l[0i64...1i64], z: 1i64 };
+    dalloc((w.s.ptr) =>! wild any->); //F
+    pass (a[0i64]) + 6i64;
+};
+func:f_us_s = int64(int64:n) never fails { pass raw g_us_s(n); };
+func:cell_main_us_s = int32() never fails { pass (((raw f_us_s(1i64)) + 60i64) =>! int32); };
+struct:K_us_sl = { int64:k; };
+func:mk_us_sl = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(2i64); drop list_push(@l, 1i64); drop list_push(@l, 2i64); pass l; };
+struct:US_us_sl = { fixed int64[]:ptr; int64:z; };
+func:g_us_sl = int64(int64:n) never fails {
+    List<int64>:l = raw mk_us_sl();
+    fixed int64[]:a = l[0i64...1i64];
+    US_us_sl:w = US_us_sl{ ptr: l[0i64...1i64], z: 1i64 };
+    dalloc((w.ptr.ptr) =>! wild any->); //F
+    pass (a[0i64]) + 6i64;
+};
+func:f_us_sl = int64(int64:n) never fails { pass raw g_us_sl(n); };
+func:cell_main_us_sl = int32() never fails { pass (((raw f_us_sl(1i64)) + 60i64) =>! int32); };
+struct:K_us_v = { int64:k; };
+func:mk_us_v = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(2i64); drop list_push(@l, 1i64); drop list_push(@l, 2i64); pass l; };
+struct:US_us_v = { fixed int64[]:s; int64:z; };
+func:rv_us_v = int64(US_us_v:u) never fails {
+    dalloc((u.s.ptr) =>! wild any->); //F
+    pass 7i64;
+};
+func:g_us_v = int64(int64:n) never fails {
+    List<int64>:l = raw mk_us_v();
+    int64->:e = @l[0i64];
+    discard(raw rv_us_v(US_us_v{ s: l[0i64...1i64], z: 1i64 }));
+    pass (<-e) + 6i64;
+};
+func:f_us_v = int64(int64:n) never fails { pass raw g_us_v(n); };
+func:cell_main_us_v = int32() never fails { pass (((raw f_us_v(1i64)) + 60i64) =>! int32); };
+func:mk_pf1_lsub = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(2i64); drop list_push(@l, 1i64); drop list_push(@l, 2i64); pass l; };
+struct:W4_pf1_lsub = { wild int8->:p; fixed int64[]:v; };
+struct:PW_pf1_lsub = { wild int8->:p; int64:z; };
+func:g_pf1_lsub = int64(int64:n) never fails {
+    List<int64>:l = raw mk_pf1_lsub(); int64->:e = @l[0i64];
+    fixed int64[]:sv = l[0i64...2i64];
+    dalloc((sv[0i64...1i64].ptr) =>! wild any->);
+    pass (<-e) + 6i64;
+};
+func:f_pf1_lsub = int64(int64:n) never fails { pass raw g_pf1_lsub(n); };
+func:cell_main_pf1_lsub = int32() never fails { pass (((raw f_pf1_lsub(1i64)) + 60i64) =>! int32); };
+func:main = int32(cstring[]:argv) { exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

@@ -42,7 +42,7 @@ pub func:cell_main = int32() never fails { pass (((raw f()) + 60i64) =>! int32);
 };
 mod:xo1_discard_ptr_crossing = {
 func:mks = string() never fails { pass string_concat("ab", "cde"); };
-func:f = int64() never fails { string:s = raw mks(); fixed uint8[]:v = string_bytes(s); discard(v.ptr =>! uint8->); pass 7i64; };
+func:f = int64() never fails { string:s = raw mks(); discard(s.ptr =>! uint8->); pass 7i64; }; // 2026-12-08 (DEF-912): the plain binding's crossing, since a `fixed` view's crossing in `discard` is TYPE-071
 pub func:cell_main = int32() never fails { pass (((raw f()) + 60i64) =>! int32); };
 };
 
