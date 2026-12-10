@@ -1,0 +1,155 @@
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 37:9
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 48:9
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 60:9
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 72:9
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 84:9
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 97:9
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 108:9
+// expect-error: NITPICK-BORROW-001
+// expect-error-at: 118:10
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 127:9
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 129:6
+mod:def929_plus_view_kept;
+
+// DEF-929's refusals that stay: a `string_from_bytes` view stored past its source (rule 147, DEF-709), whether alone, through a conditional
+// whose result IS the view, in a field, in a struct beside another borrow, or returned (rule 2). The `+` beside them copies
+// (tests/backend/programs/def929_plus_view.npk).
+
+struct:H = { string:s; int64:k; };
+struct:H2 = { string:s; int64->:q; };
+struct:R = { string:s; int64->:q; };
+
+func:k1_store = int32() never fails {
+    uint8[4]:a = [65u8, 66u8, 67u8, 68u8];
+    string:acc = "";
+    for (int64:k in 0i64...3i64) {
+        uint8[]:vp = a[0i64...4i64];
+        string:p = string_from_bytes(vp.ptr, vp.len);
+        acc = move(p);
+    }
+    if (acc.len != 4i64) { pass 1i32; }
+    pass 0i32;
+};
+
+func:k2_sfb = int32() never fails {
+    uint8[4]:a = [65u8, 66u8, 67u8, 68u8];
+    string:acc = "";
+    for (int64:k in 0i64...3i64) {
+        uint8[]:vp = a[0i64...4i64];
+        acc = string_from_bytes(vp.ptr, vp.len);
+    }
+    if (acc.len != 4i64) { pass 2i32; }
+    pass 0i32;
+};
+
+func:k4_ternary = int32() never fails {
+    uint8[4]:a = [65u8, 66u8, 67u8, 68u8];
+    string:acc = "";
+    for (int64:k in 0i64...3i64) {
+        uint8[]:vp = a[0i64...4i64];
+        string:p = string_from_bytes(vp.ptr, vp.len);
+        acc = is (k > 0i64) : move(p) : "y";
+    }
+    if (acc.len != 4i64) { pass 4i32; }
+    pass 0i32;
+};
+
+func:k7_ternplus = int32() never fails {
+    uint8[4]:a = [65u8, 66u8, 67u8, 68u8];
+    string:acc = "";
+    for (int64:k in 0i64...3i64) {
+        uint8[]:vp = a[0i64...4i64];
+        string:p = string_from_bytes(vp.ptr, vp.len);
+        acc = is (k > 0i64) : move(p) : ("y" + p);
+    }
+    if (acc.len != 4i64) { pass 7i32; }
+    pass 0i32;
+};
+
+func:k6_field = int32() never fails {
+    uint8[4]:a = [65u8, 66u8, 67u8, 68u8];
+    H:h = H{ s: "", k: 0i64 };
+    for (int64:k in 0i64...3i64) {
+        uint8[]:vp = a[0i64...4i64];
+        string:p = string_from_bytes(vp.ptr, vp.len);
+        h.s = move(p);
+    }
+    if (h.s.len != 4i64) { pass 6i32; }
+    pass 0i32;
+};
+
+func:k9_mixed = int32() never fails {
+    uint8[4]:a = [65u8, 66u8, 67u8, 68u8];
+    int64:z = 5i64;
+    H2:h = H2{ s: "", q: @z };
+    for (int64:k in 0i64...3i64) {
+        uint8[]:vp = a[0i64...4i64];
+        string:p = string_from_bytes(vp.ptr, vp.len);
+        h = H2{ s: move(p), q: @z };
+    }
+    if (h.s.len != 4i64) { pass 9i32; }
+    pass 0i32;
+};
+
+func:g5 = string(uint8[]:v) never fails { pass string_from_bytes(v.ptr, v.len); };
+func:k5_retview = int32() never fails {
+    string:s = "";
+    {
+        uint8[4]:b = [65u8, 66u8, 67u8, 68u8];
+        s = raw g5(b[0i64...4i64]);
+    }
+    if (s.len != 4i64) { pass 5i32; }
+    pass 0i32;
+};
+
+func:k10_ret = R(int64->:q) never fails {
+    uint8[4]:b = [65u8, 66u8, 67u8, 68u8];
+    uint8[]:vb = b[0i64...4i64];
+    string:p = string_from_bytes(vb.ptr, vb.len);
+    pass R{ s: move(p), q: q };
+};
+
+func:k11_alias = int32() never fails {
+    uint8[4]:a = [65u8, 66u8, 67u8, 68u8];
+    string:t = "";
+    {
+        uint8[]:vp = a[0i64...4i64];
+        string:p = string_from_bytes(vp.ptr, vp.len);
+        t = move(p);
+    }
+    a[0i64] = 90u8;
+    if (t.len != 4i64) { pass 11i32; }
+    pass 0i32;
+};
+
+
+func:main = int32(cstring[]:_~argv) { exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (OutOfBounds) { exit 94i32; },
+        (BorrowOverlap) { exit 93i32; },
+        (MachineFault) { exit 99i32; },
+        (IntOverflow) { exit 92i32; },
+        (LimitViolated) { exit 89i32; },
+        (TbbErr) { exit 91i32; },
+        (DivByZero) { exit 91i32; },
+        (DivOverflow) { exit 91i32; },
+        (HeapOom) { exit 91i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 91i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (*) { exit 90i32; }
+    }
+    exit 9i32;
+};

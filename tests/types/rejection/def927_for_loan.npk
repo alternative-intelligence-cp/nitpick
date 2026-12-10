@@ -1,0 +1,47 @@
+// expect-error: NITPICK-TYPE-085
+// expect-error-at: 19:114
+// expect-error: NITPICK-TYPE-085
+// expect-error-at: 20:124
+// expect-error: NITPICK-TYPE-085
+// expect-error-at: 21:123
+// expect-error: NITPICK-TYPE-085
+// expect-error-at: 22:127
+// expect-error: NITPICK-TYPE-085
+// expect-error-at: 23:120
+// expect-error: NITPICK-TYPE-085
+// expect-error-at: 24:105
+mod:def927_for_loan;
+
+// A `for` BINDING OVER OWNERS IS ON LOAN (CONTROL_REFERENCE §2.3, D-004; DEF-927): its header `.ptr` enters no writing slot, its crossing
+// stays in its expression, and its fields are not written, each TYPE-085 with the binding's own message (tests/frontend/def927_for_loan_msg.npk
+// holds the text). The roads beside them: write after the loop, or walk the array by index with a `while`.
+struct:S = { buffer:b; int64:k; };
+func:door_memset = NIL() never fails { buffer[1]:bs = [buffer_new(8i64)]; for (buffer:x in bs) { discard(memset(x.ptr, 9i64, x.len)); } pass NIL; };
+func:door_mcpy = NIL(wild uint8->:s) never fails { buffer[1]:bs = [buffer_new(8i64)]; for (buffer:x in bs) { discard(mcpy(x.ptr, s, x.len)); } pass NIL; };
+func:door_struct = NIL() never fails { S[1]:ss = [S{ b: buffer_new(8i64), k: 1i64 }]; for (S:x in ss) { discard(memset(x.b.ptr, 9i64, x.b.len)); } pass NIL; };
+func:door_string = NIL() never fails { string[1]:ss = [string_concat("abcd", "efgh")]; for (string:x in ss) { discard(memset(x.ptr, 57i64, x.len)); } pass NIL; };
+func:cross_read = NIL() never fails { buffer[1]:bs = [buffer_new(8i64)]; for (buffer:x in bs) { wild uint8->:w = x.ptr =>! wild uint8->; <-w = 9u8; } pass NIL; };
+func:field_write = NIL() never fails { S[1]:ss = [S{ b: buffer_new(8i64), k: 1i64 }]; for (S:x in ss) { x.k = 2i64; } pass NIL; };
+func:while_ok = NIL() never fails { buffer[1]:bs = [buffer_new(8i64)]; int64:i = 0i64; while (i < bs.len) decreases bs.len - i { discard(memset(bs[i].ptr, 9i64, bs[i].len)); i = i + 1i64; } pass NIL; };
+
+func:main = int32(cstring[]:_~argv) { exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (OutOfBounds) { exit 94i32; },
+        (BorrowOverlap) { exit 93i32; },
+        (MachineFault) { exit 99i32; },
+        (IntOverflow) { exit 92i32; },
+        (LimitViolated) { exit 89i32; },
+        (TbbErr) { exit 91i32; },
+        (DivByZero) { exit 91i32; },
+        (DivOverflow) { exit 91i32; },
+        (HeapOom) { exit 91i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 91i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (*) { exit 90i32; }
+    }
+    exit 9i32;
+};

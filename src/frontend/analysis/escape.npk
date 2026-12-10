@@ -36,6 +36,7 @@ mod:escape;
 error:Rederived;
 
 use "../source_location.npk".*;
+use "../token_kind.npk".*;   // OpPlus: a string `+` is an owned copy (DEF-929)
 use "../ast_kind.npk".*;
 use "../ast.npk".*;
 use "../intern.npk".*;
@@ -5703,6 +5704,9 @@ func:collect_view_refs = NIL(Escape->:x, ExprId:id, int32:depth, List<ViewRef>->
         }
         pass NIL;
     }
+    // A STRING `+` IS AN OWNED COPY (DEF-929), as `string_concat` is above (no view place, no destination): it carries no refs, so a holder
+    // of it freezes nothing and a function returning it returns nothing of its parameters'.
+    if (raw binary_is_string_plus(x, n)) { pass NIL; }
     int32:shape = raw expr_shape(n.kind);
     if (shape == (raw EXPR_SHAPE_LEAF()))   { pass NIL; }
     if (shape == (raw EXPR_SHAPE_NONE()))   { pass NIL; }
@@ -8079,6 +8083,16 @@ func:type_holds_pointer = bool(TypeTable->:table, int32:t, int32:fuel) never fai
     pass true;
 };
 
+// IS THIS A STRING `+` (DEF-929)? The emitter's own test: `+` whose left operand is a `string` lowers to `npk_string_concat`
+// (ir_expr.npk), the builtin `string_concat`'s floor call, so its value is a body of its own as the builtin's is.
+func:binary_is_string_plus = bool(Escape->:x, ExprNode:n) never fails {
+    if (n.kind != ExprKind.ExprBinaryExpr) { pass false; }
+    if ((raw expr_op(n)) != TokenKind.OpPlus) { pass false; }
+    int32:lt = raw exprtypes_get(x.etypes, raw expr_lhs(n));
+    if (lt == 0i32) { pass false; }
+    pass ((raw type_kind(x.types, lt)) == (raw TY_STRING()));
+};
+
 func:escape_expr = bool(Escape->:x, ExprId:id, int32:depth) never fails {
     if (raw expr_is_none(id)) { pass false; }
     ExprNode:n = raw ast_expr(x.ast, id);
@@ -8375,6 +8389,13 @@ func:escape_expr = bool(Escape->:x, ExprId:id, int32:depth) never fails {
         pass tb;
     }
 
+    // A STRING `+` IS AN OWNED COPY (DEF-929; TYPE_REFERENCE §3.2), as `string_concat`'s result is (the bare-builtin arm above: no view
+    // place, no destination, so no borrow): the operands are walked for their own rules and marks, and what they carry stops here. By the
+    // shape walk below it was the OR of its operands, so `acc = acc + p` over a view `p` was BORROW-002 where `string_concat(acc, p)` wasn't.
+    if (raw binary_is_string_plus(x, n)) {
+        discard(raw escape_children(x, n, d));
+        pass false;
+    }
     // EVERYTHING ELSE IS DRIVEN BY `expr_shape`, for the reason `resolve_expr`
     // gives: walking slot `a` on the strength of a comment is how a literal's
     // width suffix came to be resolved as an expression.

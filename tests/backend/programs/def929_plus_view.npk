@@ -1,0 +1,208 @@
+// expect-exit: 0
+// DEF-929 (rulings l.57811 item 4): a string `+` is an owned copy, as `string_concat` is (TYPE_REFERENCE §3.2; both lower to
+// `npk_string_concat`, which copies a non-empty result into a block of its own): the escape analysis gave it its operands' borrows, so
+// `acc = acc + p` over a `string_from_bytes` view `p` of a loop-local slice was BORROW-002 where `string_concat(acc, p)` was not, a callee
+// returning `"x" + p` over its parameter was read as returning a view of it, and a holder of the sum froze the viewed array. Each face
+// beside its `string_concat` twin; the views themselves stay refused (tests/analysis/rejection/def929_plus_view_kept.npk). D927a's cells.
+mod:def929_plus_view;
+
+struct:H = { string:s; int64:k; };
+struct:H2 = { string:s; int64->:q; };
+struct:R = { string:s; int64->:q; };
+
+func:v1_acc = int32() never fails {
+    uint8[4]:a = [65u8, 66u8, 67u8, 68u8];
+    string:acc = "";
+    string:acc2 = "";
+    for (int64:k in 0i64...3i64) {
+        uint8[]:vp = a[0i64...4i64];
+        string:p = string_from_bytes(vp.ptr, vp.len);
+        acc = acc + p;
+        acc2 = string_concat(acc2, p);
+    }
+    if (acc.len != 12i64) { pass 11i32; }
+    if (acc2.len != 12i64) { pass 12i32; }
+    pass 0i32;
+};
+
+func:v2_rev = int32() never fails {
+    uint8[4]:a = [65u8, 66u8, 67u8, 68u8];
+    string:acc = "";
+    for (int64:k in 0i64...3i64) {
+        uint8[]:vp = a[0i64...4i64];
+        string:p = string_from_bytes(vp.ptr, vp.len);
+        acc = p + acc;
+    }
+    if (acc.len != 12i64) { pass 21i32; }
+    pass 0i32;
+};
+
+func:v3_lit = int32() never fails {
+    uint8[4]:a = [65u8, 66u8, 67u8, 68u8];
+    string:acc = "";
+    string:acc2 = "";
+    for (int64:k in 0i64...3i64) {
+        uint8[]:vp = a[0i64...4i64];
+        string:p = string_from_bytes(vp.ptr, vp.len);
+        acc = "x" + p;
+        acc2 = p + "x";
+    }
+    if (acc.len != 5i64) { pass 31i32; }
+    if (acc2.len != 5i64) { pass 32i32; }
+    pass 0i32;
+};
+
+func:v4_nested = int32() never fails {
+    uint8[4]:a = [65u8, 66u8, 67u8, 68u8];
+    string:acc = "";
+    string:acc2 = "";
+    string:acc3 = "";
+    for (int64:k in 0i64...3i64) {
+        uint8[]:vp = a[0i64...4i64];
+        string:p = string_from_bytes(vp.ptr, vp.len);
+        acc = acc + p + p;
+        acc2 = acc2 + (p + p);
+        acc3 = p + "-" + acc3;
+    }
+    if (acc.len != 24i64) { pass 41i32; }
+    if (acc2.len != 24i64) { pass 42i32; }
+    if (acc3.len != 15i64) { pass 43i32; }
+    pass 0i32;
+};
+
+func:v5_field = int32() never fails {
+    uint8[4]:a = [65u8, 66u8, 67u8, 68u8];
+    H:h = H{ s: "", k: 0i64 };
+    H:h2 = H{ s: "", k: 0i64 };
+    for (int64:k in 0i64...3i64) {
+        uint8[]:vp = a[0i64...4i64];
+        string:p = string_from_bytes(vp.ptr, vp.len);
+        h.s = h.s + p;
+        h2 = H{ s: "x" + p, k: k };
+    }
+    if (h.s.len != 12i64) { pass 51i32; }
+    if (h2.s.len != 5i64) { pass 52i32; }
+    pass 0i32;
+};
+
+func:g6 = string(uint8[]:v) never fails { string:p = string_from_bytes(v.ptr, v.len); pass "x" + p; };
+func:g6c = string(uint8[]:v) never fails { string:p = string_from_bytes(v.ptr, v.len); pass string_concat("x", p); };
+func:v6_ret = int32() never fails {
+    string:s = "";
+    string:s2 = "";
+    {
+        uint8[4]:b = [65u8, 66u8, 67u8, 68u8];
+        s = raw g6(b[0i64...4i64]);
+        s2 = raw g6c(b[0i64...4i64]);
+    }
+    if (s.len != 5i64) { pass 61i32; }
+    if (s2.len != 5i64) { pass 62i32; }
+    pass 0i32;
+};
+
+func:v7_empty = int32() never fails {
+    uint8[4]:a = [65u8, 66u8, 67u8, 68u8];
+    string:acc = "";
+    for (int64:k in 0i64...3i64) {
+        uint8[]:vp = a[0i64...0i64];
+        string:q = string_from_bytes(vp.ptr, vp.len);
+        acc = acc + q;
+    }
+    if (acc.len != 0i64) { pass 71i32; }
+    pass 0i32;
+};
+
+func:v8_alias = int32() never fails {
+    uint8[4]:a = [65u8, 66u8, 67u8, 68u8];
+    string:t = "";
+    string:t2 = "";
+    {
+        uint8[]:vp = a[0i64...4i64];
+        string:p = string_from_bytes(vp.ptr, vp.len);
+        t = "x" + p;
+        t2 = string_concat("x", p);
+    }
+    a[0i64] = 90u8;
+    if (t.len != 5i64) { pass 81i32; }
+    if (string_bytes(t)[1i64] != 65u8) { pass 82i32; }
+    if (string_bytes(t2)[1i64] != 65u8) { pass 83i32; }
+    pass 0i32;
+};
+
+func:g11 = R(int64->:q) never fails {
+    uint8[4]:b = [65u8, 66u8, 67u8, 68u8];
+    uint8[]:vb = b[0i64...4i64];
+    string:p = string_from_bytes(vb.ptr, vb.len);
+    pass R{ s: "x" + p, q: q };
+};
+func:g12 = int32(int64->:q) never fails {
+    uint8[4]:a = [65u8, 66u8, 67u8, 68u8];
+    H2:h = H2{ s: "", q: q };
+    for (int64:k in 0i64...3i64) {
+        uint8[]:vp = a[0i64...4i64];
+        string:p = string_from_bytes(vp.ptr, vp.len);
+        h = H2{ s: "x" + p, q: q };
+    }
+    if (h.s.len != 5i64) { pass 121i32; }
+    pass 0i32;
+};
+
+func:v13_move = int32() never fails {
+    uint8[4]:a = [65u8, 66u8, 67u8, 68u8];
+    string:acc = "";
+    for (int64:k in 0i64...3i64) {
+        uint8[]:vp = a[0i64...4i64];
+        string:p = string_from_bytes(vp.ptr, vp.len);
+        acc = "y" + move(p);
+    }
+    if (acc.len != 5i64) { pass 131i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:r = raw v1_acc();
+    if (r != 0i32) { exit r; }
+    r = raw v2_rev();
+    if (r != 0i32) { exit r; }
+    r = raw v3_lit();
+    if (r != 0i32) { exit r; }
+    r = raw v4_nested();
+    if (r != 0i32) { exit r; }
+    r = raw v5_field();
+    if (r != 0i32) { exit r; }
+    r = raw v6_ret();
+    if (r != 0i32) { exit r; }
+    r = raw v7_empty();
+    if (r != 0i32) { exit r; }
+    r = raw v8_alias();
+    if (r != 0i32) { exit r; }
+    r = raw v13_move();
+    if (r != 0i32) { exit r; }
+    int64:z = 5i64;
+    R:r11 = raw g11(@z);
+    if (r11.s.len != 5i64) { exit 111i32; }
+    r = raw g12(@z);
+    if (r != 0i32) { exit r; }
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (OutOfBounds) { exit 94i32; },
+        (BorrowOverlap) { exit 93i32; },
+        (MachineFault) { exit 99i32; },
+        (IntOverflow) { exit 92i32; },
+        (LimitViolated) { exit 89i32; },
+        (TbbErr) { exit 91i32; },
+        (DivByZero) { exit 91i32; },
+        (DivOverflow) { exit 91i32; },
+        (HeapOom) { exit 91i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 91i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (*) { exit 90i32; }
+    }
+    exit 9i32;
+};

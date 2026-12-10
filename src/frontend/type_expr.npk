@@ -604,6 +604,40 @@ pub func:place_lent_through_views = bool(ExprTyper->:e, ExprId:place) never fail
     pass true;
 };
 
+// IS A LENT PLACE'S ROOT A `for` BINDING, NOT A PARAMETER (DEF-927)? `place_lent_owning` asks for a `DeclParamDecl` that isn't `move`, and a
+// `for` binding is one (parse_stmt.npk's `for` builds the parameter's node): over owners it is on loan (CONTROL_REFERENCE §2.3, DEF-461's
+// paragraph) and the loop holds the walked place for its body (D-325, DEF-421), so its write is refused as a parameter's is. Only the message
+// differs: no caller lent it, and a pointer parameter is no road for it. Told apart from the enclosing function's own parameters (its variadic
+// tail too) by identity, as `old_over_params` does; with no function known the answer is no, and the parameter's message stands.
+pub func:place_lent_for_binding = bool(ExprTyper->:e, ExprId:place) never fails {
+    PlaceRoot:r = raw place_root(e.ast, place, raw BORROW_FUEL());
+    if (r.exhausted) { pass false; }
+    if (raw expr_is_none(r.id)) { pass false; }
+    ExprNode:rn = raw ast_expr(e.ast, r.id);
+    if (rn.kind != ExprKind.ExprIdentifierExpr) { pass false; }
+    if (rn.a == 0i32) { pass false; }
+    Symbol:sy = raw symtab_get(e.tab, rn.a);
+    if (sy.origin_kind != (raw SYM_DECL())) { pass false; }
+    DeclNode:pd = raw ast_decl(e.ast, DeclId{ index: sy.origin });
+    if (pd.kind != DeclKind.DeclParamDecl) { pass false; }
+    if (e.fn_decl == 0i32) { pass false; }
+    DeclNode:fdecl = raw ast_decl(e.ast, DeclId{ index: e.fn_decl });
+    for (int32:pi in 0i32...(raw fn_param_count(e.ast, fdecl))) {
+        if ((raw fn_param(e.ast, fdecl, pi)).index == sy.origin) { pass false; }
+    }
+    DeclId:vs = raw fn_variadic(e.ast, fdecl);
+    if (!(raw decl_is_none(vs))) { if (vs.index == sy.origin) { pass false; } }
+    pass true;
+};
+
+// A crossed `.ptr`'s header place is a `for` binding's (DEF-927): the cast's operand is the `.ptr` read, and its operand is the header.
+pub func:lent_crossing_for_binding = bool(ExprTyper->:e, ExprId:id) never fails {
+    if (raw expr_is_none(id)) { pass false; }
+    ExprId:op = raw expr_operand(raw ast_expr(e.ast, id));
+    if (raw expr_is_none(op)) { pass false; }
+    pass (raw place_lent_for_binding(e, raw expr_operand(raw ast_expr(e.ast, op))));
+};
+
 pub func:refuse_write_path = bool(ExprTyper->:e, ExprId:place, string:what, Span:at) never fails {
     pass (raw refuse_write_path_ex(e, place, what, at, false));
 };
@@ -618,6 +652,13 @@ pub func:refuse_write_path = bool(ExprTyper->:e, ExprId:place, string:what, Span
 pub func:refuse_write_path_ex = bool(ExprTyper->:e, ExprId:place, string:what, Span:at,
                                      bool:skip_loan) never fails {
     if (raw refuse_range_binding(e, place, what, at)) { pass true; }
+    if ((!skip_loan) && (raw place_lent_owning(e, place)) && (raw place_lent_for_binding(e, place))) {   // DEF-927: the same refusal, its own words
+        string:f1 = string_concat("a `for` binding over owners is on loan (CONTROL_REFERENCE §2.3, D-004): it holds a copy of the element's header and none of the ownership, so this ", what);
+        discard(raw te_error(e, raw TYPE_LOAN_READ_ONLY(),
+            string_concat(f1, " would write the element the loop walks, whose place the loop holds for its body (D-325) -- write after the loop, or walk the array by index with a `while` (DEF-927)"),
+            at));
+        pass true;
+    }
     if ((!skip_loan) && (raw place_lent_owning(e, place))) {
         string:l1 = string_concat("a plain parameter of an owning type is LENT (D-004): the callee holds a copy of its header and none of the ownership, so this ", what);
         discard(raw te_error(e, raw TYPE_LOAN_READ_ONLY(),
@@ -3295,6 +3336,10 @@ func:door_lent_write = bool(ExprTyper->:e, ExprId:id, int32:role) never fails {
     if (role != 2i32) { pass false; }
     if (!(raw header_ptr_read(e.ast, e.interns, e.expr_types, e.types, id))) { pass false; }
     if (!(raw place_lent_through_views(e, raw expr_operand(raw ast_expr(e.ast, id))))) { pass false; }
+    if (raw place_lent_for_binding(e, raw expr_operand(raw ast_expr(e.ast, id)))) {   // DEF-927: the same refusal, its own words
+        discard(raw te_error(e, raw TYPE_LOAN_READ_ONLY(), "a `for` binding's header `.ptr` enters no writing slot (D-004, DEF-927): a `for` binding over owners is on loan (CONTROL_REFERENCE §2.3), and `read`, `memset` and a `mcpy` or `mmov` destination write its bytes, the bytes of the element the loop walks, whose place the loop holds for its body (D-325) -- write after the loop, or walk the array by index with a `while` and pass the element's own `.ptr` there", (raw ast_expr(e.ast, id)).span));
+        pass true;
+    }
     discard(raw te_error(e, raw TYPE_LOAN_READ_ONLY(), "a lent parameter's header `.ptr` enters no writing slot (D-004, DEF-916): `read`, `memset` and a `mcpy` or `mmov` destination write its bytes, and the loan gives this function no write to the caller's storage -- take the parameter by pointer (`buffer->`) and pass `(<-h).ptr`, or take a `uint8[]` slice the caller makes", (raw ast_expr(e.ast, id)).span));
     pass true;
 };
@@ -5127,6 +5172,9 @@ pub func:type_of_expr = int32(ExprTyper->:e, ExprId:id) never fails {
     e.door_role = rsaved;
     if ((t != 0i32) && (rsaved != 1i32) && (!ptr_admitted) && (raw fixed_ptr_crossing(e, id))) {   // D912a candidate D: at the read (W3's reading slot and I3's positions keep it)
         t = raw te_error(e, raw TYPE_FIXED_ADDRESS(), "a `fixed` header's `.ptr` crossed by `=>!` stays in the expression it's read in (D-287, DEF-912): a reading builtin's pointer (`string_from_bytes`, `write`, a `mcpy` source), a `sys` register, a comparison, or the base of a read `(x.ptr =>! T->)[i]` -- anywhere else (a local, a store, a call of a function, a writing slot, a return, or a second cast) it leaves as an address of the `fixed` binding or view, the pointer type carries no mutability, and a write through it would be one no rule sees: read it in place (`x[i]` on a `buffer`, `string_bytes(x)[i]` on a `string`), or declare the binding plain", (raw ast_expr(e.ast, id)).span);
+    }
+    if ((t != 0i32) && (rsaved != 1i32) && (!ptr_admitted) && (raw lent_ptr_crossing(e, id)) && (raw lent_crossing_for_binding(e, id))) {   // DEF-927: the same refusal, its own words
+        t = raw te_error(e, raw TYPE_LOAN_READ_ONLY(), "a `for` binding's header `.ptr` crossed by `=>!` stays in the expression it's read in (D-004, DEF-927): a reading builtin's pointer (`string_from_bytes`, `write`, a `mcpy` source), a `sys` register, a comparison, or the base of a read `(x.ptr =>! T->)[i]` -- anywhere else (a local, a store, a call of a function, a writing slot, a return, or a second cast) it leaves as an address of the element the loop walks, which a `for` binding over owners is on loan from (CONTROL_REFERENCE §2.3), and a write through it would be one no rule sees: read it in place (`x[i]` on a `buffer`, `string_bytes(x)[i]` on a `string`), or write after the loop, or walk the array by index with a `while`", (raw ast_expr(e.ast, id)).span);
     }
     if ((t != 0i32) && (rsaved != 1i32) && (!ptr_admitted) && (raw lent_ptr_crossing(e, id))) {   // DEF-916: the read rule asks a lent owning parameter's header too (D-004)
         t = raw te_error(e, raw TYPE_LOAN_READ_ONLY(), "a lent parameter's header `.ptr` crossed by `=>!` stays in the expression it's read in (D-004, DEF-916): a reading builtin's pointer (`string_from_bytes`, `write`, a `mcpy` source), a `sys` register, a comparison, or the base of a read `(x.ptr =>! T->)[i]` -- anywhere else (a local, a store, a call of a function, a writing slot, a return, or a second cast) it leaves as an address of the caller's storage, which the loan gives this function no write to, and a write through it would be one no rule sees: read it in place (`x[i]` on a `buffer`, `string_bytes(x)[i]` on a `string`), or take the parameter by pointer (`buffer->`) and write through that", (raw ast_expr(e.ast, id)).span);

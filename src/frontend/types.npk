@@ -256,6 +256,9 @@ pub struct:TypeTable = {
     // `#size_of` triggers are nested now. Both are read by `fold_builtin` around its layout step.
     int32:lay_cycles;
     int32:lay_nest;
+    // DEF-928: how many structs and enums are laid out now (`laying` marks set), so `fold_builtin` tells a nested `#size_of` (a member's
+    // type, resolved while its struct or enum is laid out) from the chain's root (a body's or a module constant's), whatever the order.
+    int32:lay_open;
     // No field for guard containment (D-339): since landing 177d2 it is a walk
     // at the question, `type_contains_guard` -- the typed HOLD a value can carry
     // out of a function, which tells the lock walk a binding of a call's result
@@ -622,10 +625,14 @@ pub func:tt_hasshared = int32(TypeTable->:t, int32:id) never fails {
 pub func:tt_set_laying = NIL(TypeTable->:t, int32:id, bool:busy) never fails {
     if (id < 0i32) { !!! BoundsId; }
     if ((id => int64) >= t.laying.count) { !!! BoundsId; }
+    int32:was = t.laying[id => int64];
     t.laying[id => int64] = 0i32;
     if (busy) { t.laying[id => int64] = 1i32; }
+    if ((was == 0i32) && busy) { t.lay_open = t.lay_open + 1i32; }
+    if ((was != 0i32) && (!busy)) { t.lay_open = t.lay_open - 1i32; }
     pass NIL;
 };
+pub func:tt_lay_open = int32(TypeTable->:t) never fails { pass t.lay_open; };
 pub func:tt_laying = int32(TypeTable->:t, int32:id) never fails {
     if (id < 0i32) { pass 0i32; }
     if ((id => int64) >= t.laying.count) { pass 0i32; }
@@ -1560,7 +1567,7 @@ pub func:typetable_init = TypeTable() never fails {
         hasborrow: raw list_init::<int32>(n),
         hasshared: raw list_init::<int32>(n),
         laying: raw list_init::<int32>(n),
-        lay_cycles: 0i32, lay_nest: 0i32,
+        lay_cycles: 0i32, lay_nest: 0i32, lay_open: 0i32,
         unit_decls: raw list_init::<int32>(16i64),
         unit_vecs: raw list_init::<int64>(16i64),
         index: raw list_init::<int32>(256i64),

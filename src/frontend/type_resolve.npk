@@ -2223,7 +2223,9 @@ func:fold_builtin = ConstVal(TypeResolver->:r, ExprNode:e, int32:scope,
     // false of every instance (`as_true`). The value is the INSTANCE's: the emitter folds this same call with `T` bound and reads the real size (`sz_run`).
     // So the fold says of it what it says of any run-time value, and each reader takes the road it already has for one: an array size is TYPE-004 where it is
     // written. A pointer or a slice of `T` has its own size and is no such type; past the walk's fuel the answer is the closed one (DEF-54).
-    if (raw type_holds_param(r.types, r.ast, t, 64i32)) { pass (raw cv_none()); }
+    // 65, NOT 64 (DEF-928): the walk's fuel counts nodes, the leaf among them, and a type nested 64 levels deep (D-064's cap, which
+    // `ensure_layout` lays out) is 65 nodes. With 64 the leaf of exactly such a nest met the closed answer, and its size was refused.
+    if (raw type_holds_param(r.types, r.ast, t, 65i32)) { pass (raw cv_none()); }
 
     // LAID OUT BEFORE IT IS MEASURED (DEF-920). Nothing on the way here lays the type out (`resolve_aggregate` interns a struct or an
     // enum with size 0), so a type declared later and not yet used, `List<int64>`, or an instance first formed in a body read 0 here:
@@ -2232,8 +2234,12 @@ func:fold_builtin = ConstVal(TypeResolver->:r, ExprNode:e, int32:scope,
     // module can't call `ensure_layout`), on a fresh resolver, because a nested fold resets the fold state of the one it runs on.
     // A SIZE THAT DEPENDS ON ITSELF ENDS AND IS REFUSED: layout counts every type it meets still in progress, so a struct or an enum
     // that measures itself, directly or through what it holds or measures, moves the count, and the fold refuses with a sentence and
-    // answers no length. Layouts this triggers nest at most 64 deep (LAYOUT_FUEL's and GENERIC_DEPTH's number, D-064).
-    if ((raw tt_lay_nest(r.types)) >= 64i32) {
+    // answers no length. Layouts this triggers nest at most 64 deep (LAYOUT_FUEL's and GENERIC_DEPTH's number, D-064), COUNTED FROM THE
+    // CHAIN'S ROOT (DEF-928): only a fold met while a layout is in progress (a member's type) counts, so a `#size_of` in a body or a module
+    // constant, which lays its chain out from the top as a struct's own declaration does, adds no level. Counted from the fold instead, a
+    // chain declared after its use was one level deeper than the same chain declared before it (`chain65_l` refused, `chain65_e` 135).
+    bool:edge = (raw tt_lay_open(r.types)) > 0i32;
+    if (edge && ((raw tt_lay_nest(r.types)) >= 64i32)) {
         drop fold_reported(r, raw TYPE_NOT_CONSTANT(),
             "`#size_of` here lays out a type whose layout asks for more sizes, nested more than 64 deep, which is the cap (D-064): the size is refused rather than read as 0 (DEF-920)",
             e.span);
@@ -2242,9 +2248,9 @@ func:fold_builtin = ConstVal(TypeResolver->:r, ExprNode:e, int32:scope,
     int32:c0 = raw tt_cycles(r.types);
     TypeResolver:lr = raw tyres_init_laid(r.ast, r.types, r.tab, r.interns, r.diags, r.instances, r.lay_hook);
     func NIL(TypeResolver->, int32, int32, int32) never fails:lay = r.lay_hook;
-    drop tt_set_lay_nest(r.types, (raw tt_lay_nest(r.types)) + 1i32);
+    if (edge) { drop tt_set_lay_nest(r.types, (raw tt_lay_nest(r.types)) + 1i32); }
     drop lay(@lr, t, scope, 64i32);
-    drop tt_set_lay_nest(r.types, (raw tt_lay_nest(r.types)) - 1i32);
+    if (edge) { drop tt_set_lay_nest(r.types, (raw tt_lay_nest(r.types)) - 1i32); }
     if ((raw tt_cycles(r.types)) != c0) {
         drop fold_reported(r, raw TYPE_NOT_CONSTANT(),
             "`#size_of` here asks for the size of a type whose own layout is still being computed: the type measures itself, directly or through a type it holds or measures, so the size has no value, and it is refused rather than read as 0 or as a placeholder (DEF-920)",
@@ -2252,7 +2258,8 @@ func:fold_builtin = ConstVal(TypeResolver->:r, ExprNode:e, int32:scope,
         pass (raw cv_none());
     }
     // STILL NOT FINAL AFTER THE STEP (a resolver whose hook does nothing): no length, never a 0 (DEF-920, R2's closed answer).
-    if (!(raw type_layout_final(r.types, t, 64i32))) {
+    // 65 nodes for a 64-level nest, as `type_holds_param` above (DEF-928).
+    if (!(raw type_layout_final(r.types, t, 65i32))) {
         drop fold_reported(r, raw TYPE_NOT_CONSTANT(), "`#size_of` here asks for the size of a type that is not laid out at this point, and this resolver cannot lay it out, so the size has no value yet: it is refused rather than read as 0; read the size at run time instead, in an `if` or a variable (DEF-920)", e.span);
         pass (raw cv_none());
     }

@@ -3215,6 +3215,7 @@ func:refuse_dyn_place_transfer = bool(ExprTyper->:e, int32:pt, ExprId:a, int32:g
         if (raw place_is_view(e, c)) { lend = true; why = "it's a lending `pick`'s view of its payload (D-266; TYPE-047, TYPE-066)"; }
         if (raw place_fixed(e, c, 64i32)) { lend = true; why = "it's `fixed` (D-287; TYPE-084, TYPE-071)"; }
         if (raw place_lent_owning(e, c)) { lend = true; why = "it's lent to this function (D-004; TYPE-047, TYPE-085)"; }
+        if ((raw place_lent_owning(e, c)) && (raw place_lent_for_binding(e, c))) { why = "it's a `for` binding over owners, on loan to the loop's body (D-004, CONTROL_REFERENCE §2.3; TYPE-047, TYPE-085)"; }   // DEF-927
     }
     bool:vp = thru || (raw dyn_place_thru_ptr(e, c));
     if (lend) {

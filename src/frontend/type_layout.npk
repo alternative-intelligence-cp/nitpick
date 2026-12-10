@@ -761,10 +761,14 @@ pub func:ensure_layout = NIL(TypeResolver->:r, int32:t, int32:scope, int32:fuel)
     // no span, because the resolver keeps none at this depth (a span can come later as a diagnostics row); the
     // number in it is LAYOUT_FUEL's, 64, which GENERIC_DEPTH also is. Only a type this function would still have
     // COMPUTED is refused: a struct or an enum already laid out, and every kind with no arm below, is complete here.
-    if (fuel <= 0i32) {
+    // A STRUCT AT THE END IS LAID OUT ALL THE SAME (DEF-928's face (c)): its fields restart at LAYOUT_FUEL in `struct_layout_bound`, so it
+    // nests nothing through the arrays, optionals, results and enum payloads this fuel counts. Refused here, an array nest of exactly 64
+    // over a struct was refused when the struct wasn't laid out yet and accepted when it was (`w64_wl`, `w64_lw`). An enum's payloads are
+    // counted (`fuel - 1` below), so an enum at the end is still refused unless it is laid out already.
+    if ((fuel <= 0i32) && ((raw type_kind(r.types, t)) != (raw TY_STRUCT()))) {
         int32:fk = raw type_kind(r.types, t);
-        bool:sized = ((fk == (raw TY_STRUCT())) || (fk == (raw TY_ENUM()))) && ((raw type_size(r.types, t)) != 0i64);
-        bool:computes = (fk == (raw TY_STRUCT())) || (fk == (raw TY_ENUM())) || (fk == (raw TY_ARRAY()))
+        bool:sized = (fk == (raw TY_ENUM())) && ((raw type_size(r.types, t)) != 0i64);
+        bool:computes = (fk == (raw TY_ENUM())) || (fk == (raw TY_ARRAY()))
                         || (fk == (raw TY_OPTIONAL())) || (fk == (raw TY_RESULT()));
         if (computes && (!sized)) {
             drop diaglist_push(r.diags, raw diag_error(raw TYPE_GENERIC_DEPTH(),
