@@ -3738,6 +3738,45 @@ func:pointees_by_type = bool(Alias->:x, ExprId:v, ExprId:top, List<int32>->:ets,
     }
     pass false;
 };
+// F298b piece (e): IS ANY PARTY LIVE THAT THIS PIECE'S JUDGMENT COULD MEET? It reports only against a view, a lend, an element address or a target
+// (`check_view_parties_at`, which reads `x.live` alone); with none live it has nothing to say, and every pointer argument of every call asks.
+func:any_view_party = bool(Alias->:x) never fails {
+    for (int64:i in 0i64...x.live.count) {
+        Party:p = x.live[i];
+        if ((p.kind == (raw PARTY_VIEW())) || (p.kind == (raw PARTY_LENT())) || (p.kind == (raw PARTY_ELEM_ADDR())) || (p.kind == (raw PARTY_TARGET()))) { pass true; }
+    }
+    pass false;
+};
+// F298b piece (e): WHAT A CALLEE WRITES THROUGH THE SLICES BELOW A PLACE IT WAS HANDED A POINTER TO (`check_written`'s place: the operand of `@s`, a
+// pointer value, a pointer receiver): its rows read as a by-value struct's are (`callee_run_elems`, below the pointee's type), the place itself
+// judged by its type where it is the struct, and the structs it points at after it.
+func:check_written_runs = NIL(Alias->:x, ExprId:place, int32:callee, int32:pos, Span:at) never fails {
+    if (raw expr_is_none(place)) { pass NIL; }
+    if ((raw escape_row_first(x.esc, callee, pos)) == (0i32 - 1i32)) { pass NIL; }
+    if (!(raw any_view_party(x))) { pass NIL; }
+    int32:t = raw exprtypes_get(x.etypes, place);
+    if (t == 0i32) { pass NIL; }
+    int32:tu = raw type_unwrapped(x.types, t);
+    bool:ptr = (raw type_kind(x.types, tu)) == (raw TY_POINTER());
+    int32:bt = t;
+    if (ptr) { bt = raw type_elem(x.types, tu); }
+    List<int32>:ets = raw list_init::<int32>(4i64);
+    List<int32>:ffs = raw list_init::<int32>(4i64);
+    if (!(raw callee_run_elems(x, bt, callee, pos, @ets, @ffs))) { pass NIL; }
+    List<int32>:seen = raw list_init::<int32>(4i64);
+    int32:was = x.via_field;
+    x.via_field = 0i32 - 2i32;
+    bool:hit = false;
+    if (!ptr) {
+        int32:pr = raw place_root_symbol(x, place);
+        if (pr != 0i32) { drop list_push(@seen, pr); }
+        hit = raw runs_by_type(x, place, raw expr_none(), @ets, at);
+    }
+    if (!hit) { discard(raw pointees_by_type(x, place, raw expr_none(), @ets, at, raw ALIAS_DEPTH(), @seen)); }
+    x.via_field = was;
+    pass NIL;
+};
+
 // A HOLDER IS USED, NOT COPIED (D-286): a value that is a bare identifier
 // holding a live claim, or a literal carrying one, cannot initialise or be
 // assigned to another binding.
