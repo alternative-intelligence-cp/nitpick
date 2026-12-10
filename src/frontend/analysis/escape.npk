@@ -1015,6 +1015,44 @@ pub func:escape_mut_first = int32(Escape->:x, int32:callee, int32:k) never fails
     if ((vfd.kind == DeclKind.DeclFunctionDecl) && (k >= (raw fn_param_count(x.ast, vfd))) && (!(raw decl_is_none(raw fn_variadic(x.ast, vfd))))) { pass (0i32 - 2i32); }
     pass x.mu_head[raw flow_slot(callee, k)];
 };
+// F298d piece V, N4 (ruling l.58662 item 2): A VARIADIC POSITION, FOR DEF-298's ROW, IS READ BY THE CALLEE'S ROWS FOR ITS VARIADIC PARAMETER. The
+// summary keeps them in the slot `param_decl_index` gives the variadic declaration, 31 (shared with a parameter past the 31st: a superset).
+// `escape_mut_first` answers -2 there for every other reader (V of 177a), unchanged.
+pub func:escape_row_is_tail = bool(Escape->:x, int32:callee, int32:k) never fails {
+    if (callee <= 0i32) { pass false; }
+    if (callee >= x.decl_count) { pass false; }
+    DeclNode:vfd = raw ast_decl(x.ast, DeclId{ index: callee });
+    pass ((vfd.kind == DeclKind.DeclFunctionDecl) && (k >= (raw fn_param_count(x.ast, vfd))) && (!(raw decl_is_none(raw fn_variadic(x.ast, vfd)))));
+};
+pub func:escape_row_first = int32(Escape->:x, int32:callee, int32:k) never fails {
+    if (raw escape_row_is_tail(x, callee, k)) { pass x.mu_head[raw flow_slot(callee, 31i32)]; }
+    pass (raw escape_mut_first(x, callee, k));
+};
+// A row of the variadic slot as ONE ELEMENT of the tail sees it: the path below the tail's own run steps and its element step. 0, the whole
+// (every run), where the row is the whole, doesn't begin so, or ends at the element.
+pub func:escape_tail_elem_path = int32(Escape->:x, int32:path) never fails {
+    if (path == 0i32) { pass 0i32; }
+    string:txt = raw path_text(x, path);
+    fixed uint8[]:b = string_bytes(txt);
+    int64:n = b.len;
+    int64:i = 0i64;
+    bool:elem = false;
+    while ((i < n) && (!elem)) decreases n - i {
+        uint8:c = b[i];
+        bool:run = (c == 114u8) || (c == 82u8);   // 'r', 'R'
+        bool:el = (c == 105u8) || (c == 120u8) || (c == 101u8) || (c == 69u8);   // 'i', 'x', 'e', 'E'
+        if ((!run) && (!el)) { pass 0i32; }
+        int64:j = i;
+        while (j < n) decreases n - j {
+            if (b[j] == 47u8) { break; }   // '/'
+            j = j + 1i64;
+        }
+        i = j + 1i64;
+        elem = el;
+    }
+    if ((!elem) || (i >= n)) { pass 0i32; }
+    pass (raw path_intern(x, string_slice(txt, i, n) ?! ProvenSlice));
+};
 pub func:escape_mut_next = int32(Escape->:x, int32:i) never fails {
     if (i < 0i32) { pass (0i32 - 1i32); }
     if ((i => int64) >= x.mu_next.count) { pass (0i32 - 1i32); }
@@ -1027,6 +1065,37 @@ pub func:escape_mut_path = int32(Escape->:x, int32:i) never fails {
 };
 // A callee's function declaration for the aliasing walk (0 when unknown).
 pub func:escape_call_fn = int32(Escape->:x, ExprId:call) never fails { pass (raw call_callee_fn(x, call)); };
+// F298d piece R (ruling l.58662 item 2): DOES THIS CALL, BY ITS KIND, WRITE THROUGH NO SLICE OR POINTER ITS ARGUMENT AT `pos` HOLDS? Asked by the
+// aliasing walk before DEF-298's row reads a callee's rows for a by-value holder or below a pointee (`row_reads`): a callee no summary names
+// answers "every run" there, and each kind of call the language itself specifies has a precise answer instead. False: read the rows.
+// F298d piece 1, N1 (ruling l.58662 item 2): THE BUILT-IN METHODS READ BY WHAT EACH IS SPECIFIED TO WRITE, never by an argument's type. An entry says
+// the method writes through no slice or pointer its argument at `pos` holds beyond what the aliasing walk judges at the call itself, and cites
+// where that is specified. A built-in method with no entry keeps the closed reading (a callee no summary names: every run).
+//   `CondVar.timedwait(g, d)`: it "releases the lock, suspends the TASK (D-071), and reacquires before returning" (DECISIONS.md, D-073's text;
+//   CONCURRENCY_REFERENCE.md's `CondVar<LEVEL>` row: the only form, the lent guard spent at an expiry, DEF-147). What it writes is the guard
+//   argument, and `acc_call` judges that whole against the views at the call (DEF-711: "The guard argument is written, for the views"); the
+//   lock's cell is reached through that guard alone, the receiver holds no run, and the duration is a value.
+func:builtin_method_writes_none = bool(Escape->:x, ExprId:call, int32:pos) never fails {
+    ExprNode:n = raw ast_expr(x.ast, call);
+    ExprId:rv = raw expr_operand(n);
+    if (raw expr_is_none(rv)) { pass false; }
+    int32:rt = raw exprtypes_get(x.etypes, rv);
+    if (rt == 0i32) { pass false; }
+    if ((raw type_kind(x.types, rt)) == (raw TY_POINTER())) { rt = raw type_elem(x.types, rt); }
+    if (rt == 0i32) { pass false; }
+    int32:rk = raw type_kind(x.types, rt);
+    if (rk == (raw TY_CONDVAR())) { pass (raw string_eq(raw intern_get(x.tr.interns, (raw expr_name(n)) =>! int32), "timedwait")); }
+    pass false;
+};
+pub func:escape_call_writes_none = bool(Escape->:x, ExprId:call, int32:pos) never fails {
+    if (raw expr_is_none(call)) { pass false; }
+    // N3 (ruling l.58662 item 2): A VARIANT'S CONSTRUCTOR keeps its payload in its own value and writes through none of its arguments (DEF-160;
+    // `record_mut_of_call` reads it so for the callee's summary). What the value then holds is the result's provenance, read where it is used.
+    if (raw call_is_enum_ctor(x, call)) { pass true; }
+    // N1 (ruling l.58662 item 2): a built-in method, by the table
+    if (raw call_is_builtin_method(x, call)) { pass (raw builtin_method_writes_none(x, call, pos)); }
+    pass false;
+};
 // Is this call a BARE builtin's (`string_concat(...)`), for the aliasing walk
 // (DEF-123): it has no summary, and the reference's row is its reading.
 pub func:escape_call_is_bare_builtin = bool(Escape->:x, ExprId:call) never fails {
@@ -3252,14 +3321,25 @@ pub func:escape_slice_targets = bool(Escape->:x, ExprId:base, List<ViewRef>->:ou
     if (bt == 0i32) { pass true; }
     if ((raw type_kind(x.types, bt)) != (raw TY_SLICE())) { pass true; }
     int32:pte = raw type_elem(x.types, bt);
+    pass (raw escape_holder_runs(x, base, pte, out, 4i32, false));   // F298f: main's slice reader keeps landing 166's fuel, and its closed reading of a lock (K)
+};
+// F298b piece (a), DEF-298's writer face: THE RUNS OF `pte` A VALUE HOLDS, `escape_slice_targets`' own body with the element type GIVEN, so a
+// by-value struct handed to a callee is read as its slice field written through would be (one definition, two readers). `pte` 0: a type the
+// reader could not enumerate (an enum's payload, a `dyn`, a type parameter) -- every ref the value carries, whole (the closed direction).
+// F298f (ruling l.58738 item 3): `fuel` is how deep a carrier's chain is followed (`escape_carrier_runs`, which enters a binding once: `seen`).
+// The slice reader hands 4 (landing 166); DEF-298's row hands its own bound (`ROW_CARRIER_FUEL`, alias.npk). Past it: UNRESOLVED, as before.
+// F298f, variant K (management_141, 2026-12-09): `sync` says WHO ASKS. DEF-298's row (`runs_by_type`, alias.npk) hands `true`, and a lock is then
+// read by what it holds (`escape_type_may_hold_run`); the slice reader hands `false` and keeps the closed default, as before.
+pub func:escape_holder_runs = bool(Escape->:x, ExprId:base, int32:pte, List<ViewRef>->:out, int32:fuel, bool:sync) never fails {
     List<ViewRef>:refs = raw list_init::<ViewRef>(4i64);
     drop collect_view_refs(x, base, raw ESCAPE_DEPTH(), @refs);
     for (int64:i in 0i64...refs.count) {
         ViewRef:r = refs[i];
         if (r.root == 0i32) { continue; }
-        if (!(raw escape_ref_is_run_of(x, r, pte))) { continue; }
+        if ((pte != 0i32) && (!(raw escape_ref_is_run_of(x, r, pte, sync)))) { continue; }
         drop list_push(out, r);
     }
+    if (pte == 0i32) { pass true; }
     bool:resolved = true;
     List<int32>:seen = raw list_init::<int32>(4i64);
     for (int64:ci in 0i64...refs.count) {
@@ -3274,7 +3354,7 @@ pub func:escape_slice_targets = bool(Escape->:x, ExprId:base, List<ViewRef>->:ou
                 if (raw expr_is_none(raw escape_first_pointer_inward(x, ExprId{ index: cr.place }))) { continue; }
             }
         }
-        if (!(raw escape_carrier_runs(x, cr.root, pte, 4i32, @seen, out))) { resolved = false; }
+        if (!(raw escape_carrier_runs(x, cr.root, pte, fuel, @seen, out, sync))) { resolved = false; }
     }
     // DEF-305 (b), landing 161: a slice reached THROUGH A POINTER -- `bp.sl` (a
     // slice field of a pointer's pointee) or `<-tp` (a deref of a pointer to a
@@ -3285,7 +3365,7 @@ pub func:escape_slice_targets = bool(Escape->:x, ExprId:base, List<ViewRef>->:ou
     // through to its pointee and add the runs the pointee holds. Over-
     // approximate; adds targets, never removes, and fires only when a pointer
     // sits on the base's path (a plain `b.sl` or `t` has none).
-    if (!(raw escape_slice_targets_through_pointer(x, base, pte, out))) { resolved = false; }
+    if (!(raw escape_slice_targets_through_pointer(x, base, pte, out, fuel, sync))) { resolved = false; }
     pass resolved;
 };
 
@@ -3330,7 +3410,7 @@ func:escape_ref_is_strict_run = bool(Escape->:x, ViewRef:r, int32:pte) never fai
 // targets". Over-approximate otherwise: adds targets, never removes -- a carrier
 // with two slice fields stands for both runs.
 func:escape_carrier_runs = bool(Escape->:x, int32:root, int32:pte, int32:fuel, List<int32>->:seen,
-                                List<ViewRef>->:out) decreases fuel never fails {
+                                List<ViewRef>->:out, bool:sync) decreases fuel never fails {
     if (root == 0i32) { pass true; }
     for (int64:sn in 0i64...seen.count) { if ((<-seen)[sn] == root) { pass true; } }
     drop list_push(seen, root);
@@ -3341,11 +3421,11 @@ func:escape_carrier_runs = bool(Escape->:x, int32:root, int32:pte, int32:fuel, L
     for (int64:i in 0i64...crefs.count) {
         ViewRef:c = crefs[i];
         if (c.root == 0i32) { continue; }
-        if (raw escape_ref_is_run_of(x, c, pte)) { drop list_push(out, c); }
+        if (raw escape_ref_is_run_of(x, c, pte, sync)) { drop list_push(out, c); }
         if (raw escape_ref_is_strict_run(x, c, pte)) {
             if (raw expr_is_none(raw escape_first_pointer_inward(x, ExprId{ index: c.place }))) { continue; }
         }
-        if (!(raw escape_carrier_runs(x, c.root, pte, fuel - 1i32, seen, out))) { resolved = false; }
+        if (!(raw escape_carrier_runs(x, c.root, pte, fuel - 1i32, seen, out, sync))) { resolved = false; }
     }
     pass resolved;
 };
@@ -3406,7 +3486,7 @@ func:escape_first_pointer_inward = ExprId(Escape->:x, ExprId:base) never fails {
 // met t's root and never the array b's slice spans (f4a-f4d, 113 at both legs). Answers
 // whether every chain was read, as `escape_slice_targets` does.
 func:escape_slice_targets_through_pointer = bool(Escape->:x, ExprId:base, int32:pte,
-                                                 List<ViewRef>->:out) never fails {
+                                                 List<ViewRef>->:out, int32:fuel, bool:sync) never fails {
     ExprId:ptr = raw escape_first_pointer_inward(x, base);
     if (raw expr_is_none(ptr)) { pass true; }
     List<ViewRef>:ptgs = raw list_init::<ViewRef>(4i64);
@@ -3416,7 +3496,7 @@ func:escape_slice_targets_through_pointer = bool(Escape->:x, ExprId:base, int32:
     for (int64:i in 0i64...ptgs.count) {
         ViewRef:pr = ptgs[i];
         if (pr.root == 0i32) { continue; }
-        if (!(raw escape_carrier_runs(x, pr.root, pte, 4i32, @seen, out))) { resolved = false; }
+        if (!(raw escape_carrier_runs(x, pr.root, pte, fuel, @seen, out, sync))) { resolved = false; }
     }
     pass resolved;
 };
@@ -3590,13 +3670,13 @@ pub func:escape_pointer_targets = NIL(Escape->:x, ExprId:pe, List<ViewRef>->:out
 // inline array field, a `List` field, a pointer's pointee: a laundered view
 // of the whole of it, as an unknown callee's result is) may be one; a type the
 // walk cannot follow answers yes, the closed direction.
-func:escape_ref_is_run_of = bool(Escape->:x, ViewRef:r, int32:pte) never fails {
+func:escape_ref_is_run_of = bool(Escape->:x, ViewRef:r, int32:pte, bool:sync) never fails {
     int32:pt = raw exprtypes_get(x.etypes, ExprId{ index: r.place });
     if (pt == 0i32) { pass true; }
     int32:et = raw escape_path_end_type(x, pt, r.path);
     if (et == 0i32) { pass true; }
     List<int32>:seen = raw list_init::<int32>(4i64);
-    pass (raw escape_type_may_hold_run(x, et, pte, 8i32, @seen));
+    pass (raw escape_type_may_hold_run(x, et, pte, 8i32, @seen, sync));
 };
 
 // THE TYPE AT THE END OF A PATH below a place of type `t0` (D-325's text:
@@ -3684,7 +3764,7 @@ func:escape_struct_field_type = int32(Escape->:x, int32:t, int32:name) never fai
 // (a string's bytes are viewed read-only, D-351); every other kind -- an enum
 // with payloads, a `dyn`, a `buffer`, `any` -- and fuel run out answer yes,
 // the closed direction.
-func:escape_type_may_hold_run = bool(Escape->:x, int32:t, int32:pte, int32:fuel, List<int32>->:seen) decreases fuel never fails {
+func:escape_type_may_hold_run = bool(Escape->:x, int32:t, int32:pte, int32:fuel, List<int32>->:seen, bool:sync) decreases fuel never fails {
     if (t == 0i32) { pass true; }
     if (fuel <= 0i32) { pass true; }
     for (int64:s in 0i64...seen.count) { if ((<-seen)[s] == t) { pass false; } }
@@ -3693,16 +3773,16 @@ func:escape_type_may_hold_run = bool(Escape->:x, int32:t, int32:pte, int32:fuel,
     if ((k == (raw TY_ARRAY())) || (k == (raw TY_SLICE()))) {
         int32:el = raw type_elem(x.types, t);
         if (el == pte) { pass true; }
-        pass (raw escape_type_may_hold_run(x, el, pte, fuel - 1i32, seen));
+        pass (raw escape_type_may_hold_run(x, el, pte, fuel - 1i32, seen, sync));
     }
     if ((k == (raw TY_POINTER())) || (k == (raw TY_OPTIONAL())) || (k == (raw TY_RESULT()))) {
-        pass (raw escape_type_may_hold_run(x, raw type_elem(x.types, t), pte, fuel - 1i32, seen));
+        pass (raw escape_type_may_hold_run(x, raw type_elem(x.types, t), pte, fuel - 1i32, seen, sync));
     }
     if (k == (raw TY_STRUCT())) {
         if (raw type_is_list(x.tr, t)) {
             int32:lel = raw list_elem_type(x.tr, t);
             if (lel == pte) { pass true; }
-            pass (raw escape_type_may_hold_run(x, lel, pte, fuel - 1i32, seen));
+            pass (raw escape_type_may_hold_run(x, lel, pte, fuel - 1i32, seen, sync));
         }
         int32:sdi = raw type_decl(x.types, t);
         if (sdi < 0i32) { pass true; }
@@ -3716,11 +3796,23 @@ func:escape_type_may_hold_run = bool(Escape->:x, int32:t, int32:pte, int32:fuel,
             if (m.kind != DeclKind.DeclFieldDecl) { continue; }
             FieldInfo:fi = raw struct_field(x.tr, t, raw decl_name(m), home);
             if (!fi.found) { pass true; }
-            if (raw escape_type_may_hold_run(x, fi.type_id, pte, fuel - 1i32, seen)) { pass true; }
+            if (raw escape_type_may_hold_run(x, fi.type_id, pte, fuel - 1i32, seen, sync)) { pass true; }
         }
         pass false;
     }
     if ((k == (raw TY_STRING())) || (k == (raw TY_CSTRING()))) { pass false; }
+    // F298f, variant K (management_141's ruling of 2026-12-09; ruling l.58738 item 2's ground: what a kind holds is the language's fact).
+    // FOR DEF-298'S ROW ALONE (`sync`), A LOCK IS READ BY WHAT IT HOLDS. A `Mutex<T, L>` and an `RwLock<T, L>` are one pointer to a cell that holds
+    // a `T`; a `Guard<T>` and an `RGuard<T>` hold that cell's pointer, read as a pointer's pointee is above; a `CondVar` and a `Barrier` hold no
+    // value. The element is asked of this function (a type parameter answers yes at the tail, an untyped element at the top). The closed
+    // default called a `Mutex<int32>` a run of `Guard<int32>`, so `list_push(@l, move(g))` wrote the lock under the pushed guard's own view of
+    // it: BORROW-015 on every push of a guard. Main's slice reader hands `false` and keeps the default; every other kind keeps it for both.
+    if (sync) {
+        if ((k == (raw TY_MUTEX())) || (k == (raw TY_RWLOCK())) || (k == (raw TY_GUARD())) || (k == (raw TY_RGUARD()))) {
+            pass (raw escape_type_may_hold_run(x, raw type_elem(x.types, t), pte, fuel - 1i32, seen, sync));
+        }
+        if ((k == (raw TY_CONDVAR())) || (k == (raw TY_BARRIER()))) { pass false; }
+    }
     if (!(raw type_holds_pointer(x.types, t, 8i32))) { pass false; }
     pass true;
 };
@@ -3995,6 +4087,50 @@ func:escape_view_carriers = int32(Escape->:x, int32:t, int32:fuel) decreases fue
     pass 0i32;
 };
 
+// F298b piece (a): THE HOLDER WHOSE OWN VIEW A STRUCT VALUE IS, as `escape_slice_own_holder` answers a slice: the local struct at the root of
+// `v` (a bare name, or a member chain down from one) when its TYPE carries one view alone (`escape_view_carriers`), so no other field of it can
+// view what the one slice does; 0 for every other value -- a struct of two views or more skips none of its own parties (the closed direction,
+// main's own rule for a direct write through such a struct's slice field).
+pub func:escape_holder_own = int32(Escape->:x, ExprId:v) never fails {
+    if (raw expr_is_none(v)) { pass 0i32; }
+    PlaceRoot:r = raw esc_place_root(x, v);
+    if (r.exhausted) { pass 0i32; }
+    if (raw expr_is_none(r.id)) { pass 0i32; }
+    ExprNode:rn = raw ast_expr(x.ast, r.id);
+    if ((rn.kind != ExprKind.ExprIdentifierExpr) || (rn.a == 0i32)) { pass 0i32; }
+    int32:rt = raw exprtypes_get(x.etypes, r.id);
+    if (rt == 0i32) { pass 0i32; }
+    if ((raw type_kind(x.types, rt)) != (raw TY_STRUCT())) { pass 0i32; }
+    Symbol:sy = raw symtab_get(x.tab, rn.a);
+    if (sy.origin_kind != (raw SYM_STMT())) { pass 0i32; }
+    if ((raw escape_view_carriers(x, rt, 8i32)) != 1i32) { pass 0i32; }
+    ExprId:cur = v;
+    for (int32:hop in 0i32...(raw BORROW_FUEL())) {
+        if (cur.index == r.id.index) { pass rn.a; }
+        ExprNode:n = raw ast_expr(x.ast, cur);
+        if (n.kind != ExprKind.ExprMemberAccessExpr) { pass 0i32; }
+        cur = raw expr_operand(n);
+    }
+    pass 0i32;
+};
+
+// F298d piece G (ruling l.58662 item 4; F298c's (2), re-built without B): A GUARD ARGUMENT'S OWN PARTIES. A `Guard` or an `RGuard` holds its lock's
+// cell pointer and nothing else (D-056), one view, as the one-view struct `escape_holder_own` answers; a write through it made in one frame
+// (`g.value = v`) is rooted at the guard and meets none of the guard's own parties. The guard a call names bare, a local this frame declared by a
+// statement; 0 for every other value.
+pub func:escape_guard_own = int32(Escape->:x, ExprId:v) never fails {
+    if (raw expr_is_none(v)) { pass 0i32; }
+    int32:vt = raw exprtypes_get(x.etypes, v);
+    if (vt == 0i32) { pass 0i32; }
+    int32:k = raw type_kind(x.types, vt);
+    if ((k != (raw TY_GUARD())) && (k != (raw TY_RGUARD()))) { pass 0i32; }
+    ExprNode:n = raw ast_expr(x.ast, v);
+    if ((n.kind != ExprKind.ExprIdentifierExpr) || (n.a == 0i32)) { pass 0i32; }
+    Symbol:sy = raw symtab_get(x.tab, n.a);
+    if (sy.origin_kind != (raw SYM_STMT())) { pass 0i32; }
+    pass n.a;
+};
+
 // A CALLEE'S STORES INTO A SLICE NO PLACE NAMES (DEF-301, landing 159): a view of
 // this frame's storage is refused as 157 refuses one stored through a slice
 // binding (`refuse_frame_view_into_slice`: the storage cannot be named here);
@@ -4240,6 +4376,33 @@ func:record_mut_at_chain_targets = NIL(Escape->:x, ExprId:pl, ExprId:rid, int32:
     x.mt_on = false;
     for (int64:i in 0i64...x.mt_j.count) { drop mu_add(x, x.mt_j[i], raw path_join(x, x.mt_p[i], wp)); }
     pass NIL;
+};
+
+// F298b piece (b), DEF-298's writer face, the callee's side: THE INDIRECTIONS OF A CALLEE'S PATH BELOW A PLACE HANDED ON. `path_indirections`
+// counts the place's own BASES, so `wd(s.v)` in `g(SV:s)` counted none (the slice `s.v` is the place, not a base of it) and `ws(@s)` none (the
+// slice stands inside the path `ws` writes below `s`): DEF-390's by-value road recorded nothing, and the caller of `g` read a callee that writes
+// nothing through its struct (`f2_d_t`, `f2_d_m`, `f3_c_addr_on`: 78, the freed bytes read). Counted here: the place itself where the path goes
+// on below it and its own type is a pointer or a slice that is no range of named storage, and every proper prefix of the path whose type is a
+// pointer or a slice. A prefix this walk cannot type counts two, so the by-value road adds the whole row (the closed direction).
+func:sub_indirections = int64(Escape->:x, ExprId:place, int32:sub) never fails {
+    if (sub == 0i32) { pass 0i64; }
+    int32:pt = raw exprtypes_get(x.etypes, place);
+    if (pt == 0i32) { pass 2i64; }
+    int64:n = 0i64;
+    int32:pk = raw type_kind(x.types, pt);
+    if (pk == (raw TY_POINTER())) { n = n + 1i64; }
+    if ((pk == (raw TY_SLICE())) && (!(raw escape_slice_is_range_of_storage(x, place)))) { n = n + 1i64; }
+    string:txt = raw path_text(x, sub);
+    fixed uint8[]:b = string_bytes(txt);
+    for (int64:i in 0i64...b.len) {
+        if (b[i] != 47u8) { continue; }   // '/': the prefix before it
+        int32:pre = raw path_intern(x, string_slice(txt, 0i64, i) ?! ProvenSlice);
+        int32:et = raw escape_path_end_type(x, pt, pre);
+        if (et == 0i32) { pass (n + 2i64); }
+        int32:ek = raw type_kind(x.types, et);
+        if ((ek == (raw TY_POINTER())) || (ek == (raw TY_SLICE()))) { n = n + 1i64; }
+    }
+    pass n;
 };
 
 // A WRITE-CAPABLE ACCESS of a place rooted at a pointer parameter of the current
