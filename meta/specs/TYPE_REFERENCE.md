@@ -671,7 +671,7 @@ flt64:fl  = g => flt64;         // OK — 32 raw bits fit a 53-bit mantissa exac
 tfp256:f = 42.5tfp256;
 flt64:f2  = f =>! flt64;        // Q128.128 into 52 mantissa bits LOSES (corrected at 1.3.2)
 int64:i   = f => int64;         // COMPILE ERROR — drops the fractional part
-int64:i2  = f =>! int64;        // OK — explicit opt-in, truncates toward zero, yields 42
+int64:i2  = f =>! int64;        // OK — explicit opt-in, truncates toward zero, yields 42; a truncation int64 can't hold traps CastRange (D-374)
 tfp64:f64 = f =>! tfp64;        // narrowing: precision loss, so =>! is required
 tfp128:w  = 1.5tfp64 => tfp128; // widening keeps every value; ERR maps to ERR
 ```
@@ -679,6 +679,29 @@ tfp128:w  = 1.5tfp64 => tfp128; // widening keeps every value; ERR maps to ERR
 > A cast OUT of the family TRAPS on an ERR operand under BOTH spellings
 > (D-195): `=>!` acknowledges precision loss, and ERR is not a value —
 > no acknowledgment converts a taint.
+
+> A cast out to a PLAIN INTEGER (D-374) checks ERR first (`TbbErr`), truncates toward
+> zero, and traps `CastRange` (4117) when the truncation lies outside the target: never a
+> wrap. The guard stands only where the truncation can leave: every unsigned target (a
+> negative truncation is below it; -0.5 truncates to 0 and fits), and a signed target
+> narrower than the whole part (N/2 bits for `tfpN`). `tfp32 =>! int16` and every wider
+> signed target hold every value, and carry none.
+
+**Rounding.** Every point where a `tfp` value is rounded, with its rule and its standing (rulings l.57811, l.57882):
+
+- **Narrowing `tfpM =>! tfpN` (N < M):** to nearest, ties to even (D-386), by integer arithmetic at the source's width.
+  ERR gives ERR. A value that rounds past the target's range gives ERR: +max + ½ LSB rounds to +max + 1, and −max − ½ LSB
+  to its even neighbour −max − 1, which is the ERR raw value.
+- **`*`:** the floor of the exact product (Mul's `>>`). Today's rule; open under DEF-802 (ii).
+- **`/`:** toward zero. Today's rule; open under DEF-802 (iii).
+- **`%`:** the dividend's sign (`-1.25 % 1` is −0.25, `1.25 % -1` is 0.25), following `/`. Today's rule; open under DEF-802 (iii).
+- **Float entry `flt64 =>! tfpN`:** toward zero, so `0.1f64 =>! tfp32` isn't `0.1tfp32`. Today's rule; open under DEF-802 (v).
+- **A literal, and `-` on a literal:** to nearest, ties to even, by exact compile-time arithmetic (D-195).
+- **`tfp =>! flt32` and `tfp =>! flt64`:** to nearest, ties to even, rounded once (IEEE; rulings l.28205). `tfp64` and `tfp256`
+  `=>! flt32` round once since 177d2q (DEF-770's `tfp` face); a `tfp128` ⇄ float cast doesn't link (DEF-764), and its `flt32`
+  road stays open under DEF-770.
+- **The integer exit `tfp =>! intN` / `uintN`** (and `frac`'s, by its whole)**:** toward zero; ERR traps `TbbErr` first, and a truncation the target can't
+  hold traps `CastRange` at the pairs that can leave (every unsigned target; a signed one narrower than the whole part): D-374.
 
 `=>` is a **compile-time error** wherever data loss is possible — not a runtime
 trap and not a warning. `=>!` is the sole opt-out, and it is deliberately
@@ -1974,7 +1997,9 @@ is AUTOMATIC after every operation, never a call:
 - **Casts**: widths widen `=>`, narrow `=>!` (absorbing as ERR when the
   reduced form does not fit); `frac =>! flt64` rounds (the acknowledged
   form — this section's old `frac_to_flt64` implied a checked conversion,
-  corrected at ratification); `frac =>! intN` truncates toward zero; ERR
+  corrected at ratification); `frac =>! intN` truncates toward zero (the whole)
+  and traps `CastRange` when the whole doesn't fit the target (D-374: every
+  unsigned target, and a signed target narrower than the `frac`'s width); ERR
   traps under BOTH spellings on any exit; a float never enters, and the
   other twisted families are reached through the plain integer.
 - **`ToString`**: the mixed number, the sign shown ONCE — "3 1/3", "-2 5/8"
@@ -2576,7 +2601,7 @@ level, because `q.x` does.
 | `&` | bitwise AND | `and` | |
 | `\|` | bitwise OR | `or` | |
 | `^` | bitwise XOR | `xor` | |
-| `~` | bitwise NOT | `xor %v, -1` | |
+| `~` | bitwise NOT | `xor %v, -1` | Before a cast, `~(K => T)` or `(~K) => T`; the bare `~K => T` is `NITPICK-PARSE-015` (D-387). |
 | `<<` | left shift | `shl` | The amount is defined for `0 ≤ n < width` only (D-277, 1.5.4b): TYPE-070 for a known amount outside it, one `icmp ult` and `ShiftRange` for a computed one — the `shift-range` obligation |
 | `>>` | right shift | `ashr` / `lshr` | Arithmetic on a SIGNED operand, logical on an UNSIGNED one — the operand's signedness decides (`ir_expr.npk`'s one shift arm), so there is no separate logical-shift spelling. This table listed a `>>>` row until 1.5.1b (the workbench's O-N12): it never lexed, and a reader who saw `>>` called "signed" reached for the spelling that did not exist. Its amount is checked as `<<`'s (D-277). |
 

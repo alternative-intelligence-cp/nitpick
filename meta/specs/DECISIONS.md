@@ -24543,6 +24543,48 @@ slice of a concrete type into a `..*(dyn Tr)[]` tail is a type mismatch (`NITPIC
 a struct that holds only `T->` at a `T`, or a `Copy`-bounded `Bx<T>`, refused by `type_may_drop`'s answer from the type arguments and
 hidden today by DEF-717's `EMIT-002` -- is written on DEF-717's row.
 
+## D-374 — A `tfp` OR `frac` CAST BY `=>!` TO A PLAIN INTEGER IS CHECKED FOR ERR, TRUNCATED TOWARD ZERO, AND TRAPS `CastRange` (4117) WHERE THE TRUNCATION DOESN'T FIT THE TARGET; THE GUARD STANDS ONLY AT THE PAIRS THAT CAN LEAVE — **SETTLED (the author's answer of 2026-11-27, "im fine with all the recommendations for 1,2,3.1,3.2,3.3 and 3.4", relayed by top_5, rulings l.34495; ruled by management_94 at l.34509 as DEF-802's option B; the entry at the row's landing, l.34544)**
+
+**The premise (DEF-802).** Under `=>!`, a `tfp` whose truncated value doesn't fit the target integer wrapped to
+the low bits (`300.5tfp32 =>! int8` was 44, measured; `128.5tfp32 =>! int8` was -128), as `int64 =>! int8` does,
+while a float in the same place traps `CastRange` (D-306, DEF-58). A `frac` did the same through its whole. The
+spec didn't say which rule the twisted families follow. The author's intent, by which the question was judged:
+exact numbers, the same result on every machine, and no drift; a value the author never wrote, passed on as if it
+were one, is the drift class this language exists to stop.
+
+**The decision.** A `tfp` or `frac` value cast by `=>!` to a plain integer (`intN`, `uintN`):
+
+1. is checked for ERR first, and ERR traps `TbbErr`, as every exit from the family already does (D-195, D-144);
+2. is truncated toward zero: a `tfp`'s raw word over 2^F toward zero, a `frac`'s whole (D-347);
+3. then stops with `CastRange` (-4117, D-306's code) if the truncated value doesn't fit the target.
+
+The guard stands only at the pairs that can leave the range: every unsigned target (a negative truncation is below
+it), and every signed target narrower than the source's whole part (N/2 bits for `tfpN`, W bits for `fracW`). The
+pair set is derived from the kinds' ranges, never copied: of the 160 (source, target) pairs, 96 can leave (50 `tfp`:
+10 signed, 40 unsigned; 46 `frac`: 6 signed, 40 unsigned) and carry the guard; the other 64 emit none. `=>` stays
+refused at every pair (the fraction is always lost).
+
+**The verifier.** At a `tfp` exit the encoder's `wrap_word` goes: the result is the truncated value itself, and the
+guard's condition is a `cast-range` row over it (a signed target's bounds, or `0 <=` and the width's top for an
+unsigned one), discharged where the caller's facts pin the value, its guard then one `llvm.assume`. A `frac` has no
+encoding, so its `cast-range` row is `unencoded`: always open, never elided. That is the price of `frac`'s exit.
+
+**`failsafe`.** `CastRange` is armed wherever such a cast stands at a guarded pair, so a program that writes one
+names `(CastRange)` (REACH-002 otherwise), as a float's cast already asks (D-306).
+
+**A constant.** Nothing folds these casts (the folder folds a cast only to a flags type), so a constant past the
+range traps at run time like any other value, and the optimiser may reduce the guarded path to the trap. A
+compile-time refusal of a certain constant was not ruled.
+
+**Alternatives declined.** Wrap (the old behaviour): the program continues with a number the author never wrote.
+Saturate: the same, nearer. ERR: a plain integer has no ERR (D-008). A guard at every pair: 64 pairs cannot
+leave, and a guard there is a branch nothing reaches and an `open` row nothing can close.
+
+Not touched: a `tfp` narrowing (D-386), a `tfp` or `frac` exit to a float (DEF-770), and the family's arithmetic.
+
+Credit: the author, for the answer; DSF (`nitpick-compiler_220`, Fable 5.2) for the study and option B, and Neon
+(Gemini) for the independent cross-family read; Duet for the faces; `top_5` for carrying the answer.
+
 ## D-377 — `for` WALKS A RANGE, A SLICE OR AN ARRAY; AN `Iterator` IS WALKED WITH `while`, ITS COUNT THE MEASURE (`NITPICK-TYPE-117`) — **SETTLED (the author's decision, relayed by `top_6` on 2026-11-30 at about 22:55 and recorded as interim at rulings l.38045; made final by management_101's ruling of 2026-12-01 01:19:12 EST, rulings l.38138 item 4, when the author withdrew the iterator design it waited for; DEF-827)**
 
 **The rule.** D-166's fourth form is struck. `for` walks a range, a slice or an array; a `for` over a value whose type
@@ -24982,3 +25024,143 @@ names only `string` and `buffer`; a `cstring` member stays refused under a
 derived `Clone` (DERIVE-006), the road being a hand `impl:X:Clone`. Whether a
 derived `Clone` should copy it through that `Clone` went to the author on
 2026-12-08.
+
+*[2026-12-10, 1.6.1e landing 177d2q — a dated note (D-385, by its row, 177d2q's q8; rulings l.57596, l.58398).]* D-384's "Open for the author" paragraph is answered: D-385 (the author's decision of 2026-12-09) admits a `cstring` member under a derived `Clone`, through the prelude's `impl:cstring:Clone`, and its `Clone` clause now reads "other than `string`, `buffer` and `cstring`".
+
+## D-385 — A DERIVED `Clone` COPIES A `cstring` MEMBER THROUGH THE PRELUDE'S `impl:cstring:Clone`, AS IT DOES A `string` AND A `buffer`; UNDER `Clone`, DERIVE-006 IS FOR AN OWNING BUILTIN OTHER THAN `string`, `buffer` AND `cstring` — **SETTLED (the author's decision, 2026-12-09; amends D-384's DERIVE-006 clause and D-258's member list once more; D-328 read with it, its text unchanged)**
+
+D-258 (2026-09-05) listed `cstring` among the members no derived body can be
+written for. D-328 (2026-09-26) then gave `cstring` a prelude `Clone`, and
+nothing revisited the derive. D-384 (2026-12-08) kept `cstring` refused by
+name, because the author had ruled on `buffer` alone, and sent the question
+on. The author's answer, 2026-12-09: *"a derived `Clone` copies a `cstring`
+member through the prelude's `impl:cstring:Clone`, as it does a `string` and a
+`buffer`"*.
+
+**The impl is D-328's, unchanged.** `impl:cstring:Clone` is
+`relay to_cstring(string_from_bytes(self.ptr, self.len))`: an OWNED copy
+(`cap == len + 1`) with a body of its own, whether the original owns its body
+(`to_cstring`'s) or borrows it at `cap == 0` (a literal, an `argv` or
+`environ()` element). Its `Result` is `to_cstring`'s, which a `cstring`'s own
+bytes cannot make fail (no interior NUL, by construction); it is relayed, as
+a named member's may-fail `clone` is. Its read goes through `string_from_bytes`,
+so a program that clones a `cstring` names `(OutOfBounds)` in its `failsafe`
+(REACH-002): a hand `.clone()` and a derived one ask the same arms, the
+`string` clone's four and that one.
+
+**D-258's member list, amended.** Under `Clone` only, a `cstring` member is
+reached through the prelude's `Clone` (`relay`, as a `string` and a `buffer`
+member are): as a field, as a payload (bound by the lending `pick` as a view,
+D-266, and cloned through it), and as a type argument of a generic subject
+(`Bx<cstring>`, the bound `T: Clone` met by the prelude's impl — a road the
+derive already took before this entry, since a parameter is reached through
+its bound). Under every other derived trait (`Eq`, `Ord`, `PartialOrd`,
+`Hash`, `ToString`, `Debug`, `Copy`) a `cstring` member still refuses at the
+user's declaration by name (DERIVE-006), with the message it had. A container
+of one (`cstring?`, `cstring[N]`, `cstring[]`) stays on the list under `Clone`
+as an `Optional`, an array or a slice of non-scalars does.
+
+**D-384's `Clone` clause, amended.** "DERIVE-006 for an array of anything else
+and for an owning builtin other than `string` and `buffer`" becomes "DERIVE-006
+for an array of anything else and for an owning builtin other than `string`,
+`buffer` and `cstring`". The owning builtins a derived `Clone` copies are
+`string`, `buffer` and `cstring`.
+
+**DERIVE-006's message under `Clone`** matches the clause: "no derived copy can
+be written for that spelling -- a derived `Clone` copies an owning builtin only
+through the prelude's `Clone` of a `string`, a `buffer` or a `cstring`, and any
+other owning or erased type is copied by a rule only its author can choose".
+Under the other traits the message is unchanged.
+
+**D-328, read with it.** Its `.clone()` is the one copy a `cstring` has; this
+entry adds a second caller (the derive), not a second copy, so D-328's text
+stands.
+
+**What a source sees.** A struct or enum holding a `cstring` derives `Clone`,
+and its clone owns a body of its own: writing the original and dropping it
+leaves the clone's bytes as they were. Before this entry the derive was
+DERIVE-006 and the road a hand `impl:X:Clone`, which still compiles unchanged.
+A program's own `impl:cstring:Clone` is refused by the orphan rule (TYPE-099,
+D-359), before this entry as after it; beside a derived `Clone` over a
+`cstring` member, the generated body's call now also draws TYPE-020 ("comes
+from both `Clone` and `Clone`"), reported at the derive — the garble a
+`string` or `buffer` member's derived body already draws there (DEF-924, not
+this entry's). Before this entry that program was DERIVE-006 alone. A derived
+`Clone` whose later member's copy fails leaves an earlier member's copy live,
+for a `cstring` as for a `string` (DEF-933, main's road, not this entry's).
+
+**Costs named.** One allocation and one byte copy per `cstring` member per
+clone, through the prelude's impl, emitted only into a program that reaches it;
+the `(OutOfBounds)` arm in a cloning program's `failsafe`. No prelude byte
+changes. Specs: TYPE_REFERENCE §3.2.1 gains the derive's paragraph;
+TRAITS_REFERENCE's DERIVE-006 bullet names a `cstring` as refused under
+everything but `Clone`. The census of `src/`, `lib/`, `tools/` and `npkg/`
+found no type holding a `cstring` member and no hand `Clone` outside the
+prelude's builtin rows.
+
+D-384's "Open for the author" paragraph is answered by this entry.
+
+## D-386 — A `tfp` NARROWING `tfpM =>! tfpN` (N < M) ROUNDS TO NEAREST, TIES TO EVEN, BY INTEGER ARITHMETIC AT THE SOURCE'S WIDTH; ERR GIVES ERR, AND A VALUE THAT ROUNDS PAST THE TARGET'S RANGE GIVES ERR — **SETTLED (the author, 2026-12-09; the second decision of the day)**
+
+**The question.** A narrowing drops F(M) − F(N) fraction bits. The emitter shifted them off with `ashr` (`emit_tfp_cast`, `src/backend/ir/ir_expr.npk`), which floors, and the verifier modelled it as `div` by 2^k (`twisted_within`, which `twisted_cast` calls for a cast within the family, `src/backend/smt/smt_encode.npk`); no decision named the direction. DEF-802 (iv) asked it (rulings l.32611).
+
+**Two decisions, in order** (one number, D-386; the first never entered a record):
+1. **Floor, about 08:36** (rulings l.57811 item 1): "i am thinking floor is the best option. lets just make sure its all documented well."
+2. **Nearest, ties to even** (rulings l.57882 item 1), after top_8 put the author's own words of 2026-11-26 beside the choice: "lets go nearest-even with that info in mind." This is D-386.
+
+**Its premise.** The author's intent for `tfp` (rulings l.32611): exact numbers, the same result on every machine, and no drift, "a one off could be survivable but cumulative drift is very bad"; and (l.32633) "I just did all my calculations in the highest resolution and then only converted back to the closest 16th when on the last step." Floor's error is one-way, so a loop that narrows on each pass adds it up; nearest-even's error averages zero, and it is the rule `tfp` literals already use (D-195). Every candidate rule was integer arithmetic, the same on every machine.
+
+**The decision.**
+1. **The rounding,** by integer arithmetic at the source's width, k = F(M) − F(N): q = raw >> k (arithmetic), r = raw − (q << k); the result is q + 1 when r > 2^(k−1), or r = 2^(k−1) and q is odd; otherwise q.
+2. **ERR in gives ERR out.**
+3. **A value that rounds past the target's range gives ERR**, by the range check every narrowing had: +max + ½ LSB rounds to +max + 1, out of range; −max − ½ LSB is a tie whose even neighbour is −max − 1 = −2^(N−1), the ERR raw value, so it gives ERR, never a valid value.
+4. **The verifier models what the emission does:** q and r are `div` and `mod` by 2^k, the result `ite` up (q + 1) q, then the saturation every twisted cast takes (`tw_sat`).
+5. **Nothing folds a narrowing:** the checker's folder folds a cast only to an integer target (`fold_k_cast_expr`), so the emission is the one place it is computed.
+6. **Unchanged:** `*` (floor), `/` and `%` (toward zero) and float entry (toward zero) stay today's rules, open under DEF-802 (ii), (iii) and (v); the integer exit stays toward zero (D-374); literals stay nearest-even (D-195); `tfp_narrow`, `*`'s and `/`'s own narrowing of a widened result, is not this cast.
+7. **It answers DEF-802 (iv).**
+
+**Its price** (D386a, over 177d2p's c11): a narrowing cast is 17 LLVM IR instructions where it was 7, at every pair the checker allows (64→32, 128→32, 128→64, 256→32, 256→64, 256→128). Over c11's `tests/` and `lib/`, 3002 programs, 1 program's `.ll` moved, `tests/backend/programs/tfp_basic.npk`, its stdout and rc unmoved; over the published sets, 430 programs, 0 moved. The compiler's own source holds no narrowing: compiled by the candidate it gives HEAD's `.ll` byte for byte. The self-compile of the candidate's own tree is 294,898,081,822 instructions against HEAD's 295,121,386,508 over c11 at a path of the same length (-0.0757 %).
+The tree's path alone moves that measure more: HEAD over the same source at two paths one character apart (`cand/tree_c11`, `cand/tree_c11x`) gives the same `.ll` and 295,121,386,508 against 295,502,997,430 instructions, 381,610,922 apart, so the self-compile's price is below what it resolves.
+
+**Its tests** are `tests/backend/programs/tfp_narrow_round_<M>_<N>.npk`, one per width pair, each case computed at run time from `argv` and again as a constant: each sign at ¼, ½, ¾, 1, 1½ and 2½ LSB, the exact ties over an even and an odd lower neighbour, both range edges with the carry, ERR. The Rounding list's rules at today's rules are `tests/backend/programs/tfp_round_{mul,div,fent,lit,toflt,toint}.npk`.
+
+## D-387 — A BARE PREFIX `~` BEFORE A CAST IS REFUSED UNTIL PARENTHESIZED: `~(K => T)` COMPLEMENTS AT THE TARGET'S WIDTH, `(~K) => T` AT THE OPERAND'S, AND `~K => T` IS `NITPICK-PARSE-015` AT THE `~` — **SETTLED (the author's decision, 2026-12-09: "b is fine.", relayed by top_8; rulings l.58490)**
+
+**The question** (rulings l.58433 item 3, l.58461 item 2). A cast binds tighter than a prefix operator (OP_REFERENCE §0: Cast
+is level 4, Unary level 5), so `~0u32 => uint64` is `~(0u32 => uint64)`, all ones in 64 bits. A reader used to the prefix
+binding first, as in Rust's `!x as T`, reads it as `(~0u32) => uint64`, the narrow complement widened, 2^32 − 1. Two careful
+readers did on 2026-12-09 (D374a's generator and management_139's cells): DEF-932 was numbered on that reading and withdrawn
+(l.58433), since the compiler did what §0 says. Of the prefix operators only `~` gives two different legal values under the
+two readings, over an unsigned operand widened (l.58461 item 2). `-x => T` and `(-x) => T` differ only in where a trap falls,
+a bare `!`, `@` or `<-` before a cast is refused or has one legal reading, and `$$i` and `$$m` before a cast are
+`NITPICK-TYPE-024`. The question as put: (a) keep the grammar, with rule 174 as a warning; (b) refuse a bare `~` before a cast
+until it's parenthesized; (c) make the prefix bind first, which would silently change the value of every bare site. Management
+and top_8 recommended (b).
+
+**The decision.**
+
+1. **A prefix `~` whose operand is a cast (`=>`, `=>!` or `=> dyn`) not wrapped whole in parentheses is refused:
+   `NITPICK-PARSE-015` at the `~`, once per site**, "a bare `~` before a cast is refused (D-387): the cast binds tighter, so
+   `~K => T` means `~(K => T)` though it reads as `(~K) => T` -- write `~(K => T)` to take the complement after the cast, at
+   the target's width, or `(~K) => T` to take it at the operand's own width and then cast".
+2. **The writer spells one of two:** `~(K => T)`, the complement at the target's width (what `~K => T` meant), or
+   `(~K) => T`, the complement at `K`'s width, then cast. The parenthesis holds the whole cast: `~(K) => T`, `~~K => T` (its
+   inner `~`) and `~(K => T) => U` are bare.
+3. **Only `~`.** `-`, `!`, `@`, `<-`, `$$i`, `$$m` and `..^` before a cast are unchanged.
+4. **No value moves:** a program either compiles to the value it had or is refused.
+
+**Where it is seen.** A parenthesis builds no node (`p_primary` passes the inner expression), so the parser reads the site off
+the tokens. In `p_unary_inner`'s `~` arm (`p_tilde_cast`, `src/frontend/parse_expr.npk`), the operand is a cast, and it is
+wrapped whole when its first token is `(` and that parenthesis closes at the operand's last token. D932a's census tool was the
+model. It reports without entering panic, as PARSE-014 does, and says nothing in panic, where the operand's own error is the
+report. A parser refusal is a unit case (D-085: the grammar stage parses every tree file), so the bare forms are in
+`tests/frontend/parse_tilde_cast.npk`, never in a rejection file. `tests/backend/programs/cast_binds_tighter_than_prefix.npk`
+holds `~(K => T)` and `(~K) => T` apart at the twenty unsigned width pairs.
+
+**Its price.** 0 sites in `src/`, `lib/`, `tools/`, `tests/` and `npkg/` (3120 files, D932a's census, l.58461 item 2); at the
+row, over `tests/` and `lib/`, 3004 files: 31 LL-SRC, 2 NEW, 2971 SAME, the NEW being the row's two tests (`tests/backend/programs/cast_binds_tighter_than_prefix.npk`, `tests/frontend/parse_tilde_cast.npk`); the published sets, 430 files, 430 SAME (203 accepted on both, each with an equal `.ll`); the compiler's own source and `tools/check.npk` compile to the same `.ll` on either
+build. The libraries' price is 0 sites in `lib/` (l.58490 item 4). Rule 174, the writers' precedence warning, becomes this
+refusal's text at the landing, and top_8 drops it (l.58490 item 3).
+
+**Why the author's.** A grammar change is a language change, and those are the author's call (CLAUDE.md, the bootstrap
+strategy).

@@ -52,6 +52,21 @@ Highest to lowest. Adopted from `FORMAL_DRAFT` 04 §4.2 with corrections.
 > the value is the whole expression up to the `;`, and `x +%= a +%= b;` is
 > refused as any chained assignment is (D-060).
 
+> *[2026-12-09, D-387 (rulings l.58490; DEF-932 withdrawn, l.58433):]* **A cast binds
+> tighter than a prefix operator** (level 4 above level 5), **and a bare `~` before a
+> cast is refused** (`NITPICK-PARSE-015`, at the `~`). `~K => T` would be `~(K => T)`,
+> the complement at the wide type, and it reads as `(~K) => T`; over an unsigned `K`
+> widened those are two different values, so the writer spells one: `~(0u32 => uint64)`
+> is 2^64 − 1 and `(~0u32) => uint64` is 2^32 − 1. The parenthesis holds the whole cast:
+> `~(K) => T`, `~~K => T` and `~(K => T) => U` are bare too. The other prefix operators
+> keep their binding unrefused. `-x => T` is `-(x => T)`: it negates after a widening,
+> where it can't overflow, and after a narrowing `=>!`, where it can: with `x` an `int16`
+> holding 128, `-x =>! int8` traps `IntOverflow`, and `(-x) =>! int8` is −128. A bare
+> `!`, `@` or `<-` before a cast applies to the cast's result, so `@x => T` is
+> `@(x => T)` and is refused (`NITPICK-TYPE-024`: a cast is no place).
+> `tests/backend/programs/cast_binds_tighter_than_prefix.npk` holds the two spellings
+> apart at every width, and `tests/frontend/parse_tilde_cast.npk` holds the refusal.
+
 
 **Corrections against `FORMAL_DRAFT` 04 §4.2:**
 
@@ -255,7 +270,7 @@ value is ERR, so the taint cannot cross silently. See D-008.
 | `!` | Logical NOT | Inverts a boolean condition. | `!is_true` |
 | `&&` | Logical AND | Short-circuiting logical AND. | `a && b` |
 | `\|\|` | Logical OR | Short-circuiting logical OR. | `a \|\| b` |
-| `~` | Bitwise NOT | Inverts the bits of an integer. | `~a` |
+| `~` | Bitwise NOT | Inverts the bits of an integer. Before a cast it takes parentheses (D-387): `~(K => T)` complements at the target's width, `(~K) => T` at `K`'s; the bare `~K => T` is `NITPICK-PARSE-015`. | `~a` |
 | `&` | Bitwise AND | Bitwise AND operation. | `a & b` |
 | `\|` | Bitwise OR | Bitwise OR operation. | `a \| b` |
 | `^` | Bitwise XOR | Bitwise XOR operation. | `a ^ b` |
