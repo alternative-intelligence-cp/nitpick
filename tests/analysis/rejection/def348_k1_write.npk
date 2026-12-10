@@ -1,0 +1,94 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 68:25
+// 2026-12-09 (DEF-348's row, part 1; rulings l.56942). A CALLEE'S WRITE PAST A POINTER MEMBER IS FILED BELOW EACH PARAMETER THE HANDED POINTER'S CHAIN NAMES.
+// Face `k1_write`: `pp = p2; r = @pp; W2(r, v)`, the writer writing two levels down.
+// On c9: accepted, four links exit 236/97/236/97 (a freed read; 97 is the detector). Control: `def348_k1_write_ok` in tests/backend/programs.
+mod:def348_k1_write;
+error:E5;
+struct:K = { int64:k; };
+struct:H = { List<int64>:l; int64:k; K:kk; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64, kk: K{ k: 3i64 } }; };
+func:growh = int64(H->:w) never fails { loop(0i64, 64i64, 1i64) { drop list_push(@w.l, 1i64); } pass 7i64; };
+func:growl = int64(List<int64>->:l) never fails { loop(0i64, 64i64, 1i64) { drop list_push(l, 1i64); } pass 7i64; };
+func:fp = int64->(H->:q) never fails { pass @((<-q).l[0i64]); };
+func:idh = H->(H->:q) never fails { pass q; };
+func:getl = List<int64>->(H->:w) never fails { pass @w.l; };
+struct:HPO = { H->:lp; List<int64>:own; };
+struct:SQ = { HPO->:q; int64:z; };
+struct:SR = { SQ->:sq; int64:z; };
+struct:SL = { List<int64>->:l; int64:z; };
+struct:SL2 = { SL:s; int64:z; };
+struct:SLP = { SL->:sp; int64:z; };
+struct:SQB = { HPO->:q; int64:z; };
+struct:HPB = { H->:lp; List<int64>:own; };
+struct:PV = { H->:p; int64:v; };
+struct:HPV = { H->:lp; List<PV>:own; };
+struct:SLV = { List<PV>->:l; int64:z; };
+struct:SQV = { HPV->:q; int64:z; };
+func:getown = List<int64>->(HPO->:w) never fails { pass @w.own; };
+func:getownv = List<PV>->(HPV->:w) never fails { pass @w.own; };
+func:mkv = List<PV>(H->:h) never fails { List<PV>:l = raw list_init::<PV>(1i64); drop list_push(@l, PV{ p: h, v: 1i64 }); pass l; };
+func:idp = HPO->(HPO->:w) never fails { pass w; };
+func:cvq = SQ->(SQB->:b) never fails { pass ((b =>! any->) =>! SQ->); };
+func:put = int64(HPO->:p, H->:v) never fails { p.lp = v; pass 7i64; };
+struct:SR2 = { SQ->:sq; int64:z; };
+struct:ST = { SR->:sr; int64:z; };
+struct:SPP = { HPO->->:qq; int64:z; };
+struct:SPPP = { HPO->->->:qqq; int64:z; };
+struct:SQX = { HPB->:q; int64:z; };
+struct:HN = { int64:a; int64:b; };
+struct:SN = { HN->:q; int64:z; };
+struct:SA = { any->:q; int64:z; };
+func:put2 = int64(SQ->:p, H->:v) never fails { (<-((<-p).q)).lp = v; pass 7i64; };
+func:getq = HPO->(SQ->:w) never fails { pass (<-w).q; };
+func:putgrow = int64(HPO->:p, H->:v) never fails { p.lp = v; loop(0i64, 64i64, 1i64) { drop list_push(@p.own, 1i64); } pass 7i64; };
+func:mksq = SQ(HPO->:p) never fails { pass SQ{ q: p, z: 1i64 }; };
+func:cpsq = SQ(SQ->:w) never fails { pass SQ{ q: (<-w).q, z: 2i64 }; };
+struct:SO = { HPO->?:oq; int64:z; };
+struct:SRO = { SO->:so; int64:z; };
+func:setp = int64(HPO->->:sp, HPO->:v) never fails { <-sp = v; pass 7i64; };
+func:idpp = HPO->->(HPO->->:p) never fails { pass p; };
+func:put2pp = int64(HPO->->:pp, H->:v) never fails { (<-(<-pp)).lp = v; pass 7i64; };
+func:wown = int64(HPO->:p) never fails { p.own = raw mk(); pass 7i64; };
+struct:VB = { HPO->:hp; int64:z; };
+struct:TS = { VB:ev; int64:z; };
+func:W = int64(TS->->:pp, H->:v) never fails { discard(raw wown(@(<-((<-(<-pp)).ev.hp)))); pass 7i64; };
+func:W2 = int64(TS->->:r, H->:v) never fails { (<-((<-(<-r)).ev.hp)).own = raw mk(); pass 7i64; };
+func:gx = int64(TS->:pp, TS->:p2, TS->:p3, H->:v, int64:n) never fails { pp = p2; TS->->:r = @pp; discard(raw W2(r, v)); pass 7i64; };
+func:g = int64(H->:h0p, H->:hq, H->:hz, int64:n) never fails {
+    HPO:hd = HPO{ lp: h0p, own: raw mk() };
+    HPO:hd0 = HPO{ lp: h0p, own: raw mk() };
+    HPO:hd3 = HPO{ lp: h0p, own: raw mk() };
+    TS:m = TS{ ev: VB{ hp: @hd, z: 0i64 }, z: 1i64 };
+    TS:m0 = TS{ ev: VB{ hp: @hd0, z: 0i64 }, z: 1i64 };
+    TS:m3 = TS{ ev: VB{ hp: @hd3, z: 0i64 }, z: 1i64 };
+    int64->:e = raw fp(hz);
+    e = @(hd.own[0i64]);
+    discard(raw gx(@m0, @m, @m3, hq, n));
+    pass (<-e) + 6i64;
+};
+func:f = int64(int64:n) never fails {
+    H:hz = raw mkh(); H:h0 = raw mkh(); H:h2 = raw mkh();
+    pass raw g(@h0, @h2, @hz, n);
+};
+func:main = int32(cstring[]:argv) { exit (((raw f(argv.len)) + 60i64) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

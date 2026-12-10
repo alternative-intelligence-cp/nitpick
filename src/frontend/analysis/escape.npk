@@ -221,6 +221,9 @@ pub struct:Escape = {
     List<int32>:fv_next;
     wild int32->:flow_pass;
     bool:call_pval;   // V: the destination being walked is a pointer VALUE handed to a storing callee
+    bool:mt_on;   // DEF-348 (C1): the indirection walk is asked for its parameter-rooted targets ALONE, into `mt_j` (the parameter) and `mt_p` (the target's whole path); it records nothing
+    List<int32>:mt_j;
+    List<int32>:mt_p;
     int32:imp_id;     // DEF-390's by-value road with DEF-392's template face: the template whose item is being read as its implicit `to_string` call's receiver (0: none)
     int32:imp_fn;     // DEF-392's template face: `ToString`'s own `to_string`, whose summary is the union of its impls'; -1 until first asked, 0 where there is none
     int32:imp_cal;    // DEF-392's template face: that item's callee: its type's own impl's `to_string`, or the trait's (`escape_template_callee`)
@@ -396,7 +399,7 @@ pub func:escape_init = Escape(Ast->:ast, SymbolTable->:tab, TypeTable->:types,
                        fv_path: raw list_init::<int32>(64i64),
                        fv_next: raw list_init::<int32>(64i64),
                        flow_pass: fpmem =>! wild int32->,
-                       call_pval: false, imp_id: 0i32, imp_fn: 0i32 - 1i32, imp_cal: 0i32,
+                       call_pval: false, mt_on: false, mt_j: raw list_init::<int32>(4i64), mt_p: raw list_init::<int32>(4i64), imp_id: 0i32, imp_fn: 0i32 - 1i32, imp_cal: 0i32,
                        rb_mt: raw list_init::<int32>(64i64), rb_mh: raw list_init::<int32>(64i64), rb_mp: raw list_init::<int32>(64i64), rb_mr: raw list_init::<int32>(64i64),
                        th_h: raw list_init::<int64>(64i64), th_w: raw list_init::<int32>(64i64), th_f: raw list_init::<int32>(64i64), th_a: raw list_init::<int32>(64i64), th_n: raw list_init::<int64>(64i64),
                        mu_head: mumem =>! wild int32->,
@@ -3104,6 +3107,7 @@ func:record_refs_at_target_one = NIL(Escape->:x, ViewRef:pr, List<ViewRef>->:ref
 // caller's composition dropped) and each stored ref rooted at a parameter -- a
 // view the matrix's entry, a carried value its pass bit.
 func:record_matrix_at = NIL(Escape->:x, int32:j, ViewRef:pr, List<ViewRef>->:refs) never fails {
+    if (x.mt_on) { drop list_push(@x.mt_j, j); drop list_push(@x.mt_p, raw target_whole_path(x, pr)); pass NIL; }   // DEF-348 (C1): the target alone, for `record_mut_at_chain_targets`
     drop mu_add(x, j, raw target_whole_path(x, pr));
     for (int64:i in 0i64...refs.count) {
         ViewRef:r = (<-refs)[i];
@@ -4206,6 +4210,38 @@ func:escape_path_below = int32(Escape->:x, int32:whole, int32:pre) never fails {
     pass (raw path_intern(x, string_slice(wt, pn, wt.len) ?! ProvenSlice));
 };
 
+// DEF-348 (rulings l.56792; C1): THE PATH WRITTEN BELOW A POINTER LOCAL OR A RE-POINTED POINTER PARAMETER IS WRITTEN BELOW EACH PARAMETER-ROOTED TARGET ITS
+// CHAIN NAMES, the path kept. The indirection road (`record_mut_through_indirection`, DEF-342) writes such a target WHOLE, and a whole names no
+// pointer-typed step, so the caller's hop walk (`check_hop_written`, RB-1) never reached what a pointer member of the target points at: a callee handed a
+// local copy (`q = p2; W1(q)`), a re-pointed parameter (`pp = p2; W1(pp)`) or the address of a parameter's own slot (`r = @pp; W(r, v)`) lost the deeper
+// write's path (`f<ev>/f<hp>/f<own>`), and the caller's view of what `ev.hp` points at survived it. The targets are the walk's own (`rrti_chain`, through a
+// pointer parameter's own slot, `thru`), asked for ALONE (`mt_on`: the walk itself records nothing here); the name road's record stays beside them. A path
+// keeps no `<-`, so the same path holds below a pointer to a pointer's second-level targets. The whole (path 0) is the indirection road's own record.
+func:record_mut_at_chain_targets = NIL(Escape->:x, ExprId:pl, ExprId:rid, int32:sub) never fails {
+    ExprNode:rn = raw ast_expr(x.ast, rid);
+    int32:rt = raw exprtypes_get(x.etypes, rid);
+    if ((rn.a == 0i32) || (rt == 0i32) || ((raw type_kind(x.types, rt)) != (raw TY_POINTER())) || x.mt_on) { pass NIL; }
+    int32:key = raw walk_chain_key(x, rn.a, rt, true);
+    if (key == (0i32 - 1i32)) { pass NIL; }
+    int32:sub2 = sub;
+    if ((sub2 != 0i32) && (raw escape_place_crosses_cast(x, pl))) { sub2 = 0i32; }
+    int32:wp = raw path_join(x, raw path_rel(x, pl), sub2);
+    if (wp == 0i32) { pass NIL; }
+    int32:ht0 = rt;
+    for (int64:pi in 0i64...8i64) { if ((ht0 == 0i32) || ((raw type_kind(x.types, ht0)) != (raw TY_POINTER()))) { break; } ht0 = raw type_elem(x.types, ht0); }
+    List<int32>:hs0 = raw list_init::<int32>(2i64);
+    if ((ht0 != 0i32) && ((raw type_kind(x.types, ht0)) != (raw TY_POINTER())) && ((raw escape_path_hop(x, ht0, wp, @hs0)) == 0i32)) { pass NIL; }   // no pointer member below: the target's whole covers it, as before
+    drop list_truncate(@x.mt_j, 0i64);
+    drop list_truncate(@x.mt_p, 0i64);
+    List<ViewRef>:none = raw list_init::<ViewRef>(1i64);
+    List<int32>:seen = raw list_init::<int32>(4i64);
+    x.mt_on = true;
+    drop rrti_chain(x, key, rt, false, @none, pl, @seen, raw BORROW_FUEL(), true);
+    x.mt_on = false;
+    for (int64:i in 0i64...x.mt_j.count) { drop mu_add(x, x.mt_j[i], raw path_join(x, x.mt_p[i], wp)); }
+    pass NIL;
+};
+
 // A WRITE-CAPABLE ACCESS of a place rooted at a pointer parameter of the current
 // function, `sub` the path written below the place (0: the place itself),
 // recorded in the mutation summary.
@@ -4236,6 +4272,10 @@ func:record_mut_of_place_u = NIL(Escape->:x, ExprId:place, int32:sub, bool:wun) 
     if (raw expr_is_none(rid)) { pass NIL; }
     ExprNode:rn = raw ast_expr(x.ast, rid);
     int32:k = raw param_index_of(x, rn.a);
+    // DEF-348 (C1), THE EARLY-OUT (rulings l.57405 item 2): with `k >= 0` the root is a declaration's symbol and no loop binding, and its type a pointer's or
+    // the call returns at its first test, so `walk_chain_key`'s only arm left is `predef`'s: a parameter the body never re-pointed has no key, and the call
+    // would return after three scans of the parameter list. The test changes no record.
+    if ((!un) && ((k < 0i32) || x.predef[(raw symtab_get(x.tab, rn.a)).origin => int64])) { drop record_mut_at_chain_targets(x, pl, rid, sub); }   // DEF-348 (C1): a pointer local's or a re-pointed parameter's targets take the path
     if (k < 0i32) {
         // THROUGH A SLICE NO RANGE NAMES (DEF-297, landing 159): a write through a
         // slice local or field over a parameter's run (`t = sl; t[0i64].o = v`) is
