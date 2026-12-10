@@ -1,0 +1,45 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 23:20
+// 2026-12-09 (DEF-348's row, part 2; rulings l.56942). A CALLEE'S WRITE THROUGH A POINTER THIS FRAME HOLDS, OR ONE NO NAME ROOTS, IS JUDGED AT EACH PLACE IT REACHES.
+// Face `rba_cr`: a call result handed to the hop writer (`gb(raw ida(@a))`, l.20445's 15th spelling).
+// On c9: accepted, four links exit 236/97/236/97 (a freed read; 97 is the detector). Control: `def348_rba_cr_ok` in tests/backend/programs.
+mod:def348_rba_cr;
+error:E5;
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+struct:LF = { List<int64>:own; int64:z; };
+struct:MM = { LF->:r; LF:lf; int64:z; };
+struct:B = { MM->:r; int64:z; };
+struct:A = { B->:q; MM:inner; int64:z; };
+func:gb = int64(A->:o) never fails { loop(0i64, 64i64, 1i64) { drop list_push(@((<-((<-((<-o).q)).r)).lf.own), 1i64); } pass 7i64; };
+func:ida = A->(A->:o) never fails { pass o; };
+func:f = int64(int64:n) never fails {
+    LF:fz = LF{ own: raw mk(), z: 1i64 };
+    MM:mm = MM{ r: @fz, lf: LF{ own: raw mk(), z: 1i64 }, z: 1i64 };
+    B:b = B{ r: @mm, z: 1i64 };
+    A:a = A{ q: @b, inner: MM{ r: @fz, lf: LF{ own: raw mk(), z: 1i64 }, z: 1i64 }, z: 1i64 };
+    b.r = @a.inner;
+    LF:m3 = LF{ own: raw mk(), z: 1i64 };
+    int64->:e = @(a.inner.lf.own[0i64]);
+    discard(raw gb(raw ida(@a)));
+    pass (<-e) + 6i64;
+};
+func:main = int32(cstring[]:argv) { exit (((raw f(argv.len)) + 60i64) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

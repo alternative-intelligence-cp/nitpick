@@ -3098,6 +3098,39 @@ func:check_written_mode = NIL(Alias->:x, ExprId:place, int32:callee, int32:pos, 
     pass NIL;
 };
 
+// DEF-348 (root B at the caller): A CALLEE'S PATH HANDED A POINTER THIS FRAME HOLDS (`TS->:q = @m; W1(q)`, `W(@pm, v)` over `TS->:pm`) or one no name roots
+// (`gb(raw ida(@a))`, `rba_cr`, l.20445 item 2) was judged at the pointer alone: `escape_path_hop` answers 0 for a pointer type, a premise that holds of a
+// PARAMETER, whose caller composes below it, and of nothing else. Such a place is walked at each place the pointer reaches, as a rootless one is
+// (`check_hop_ptr_same`: the same path at each target of the pointee's own type; a target of any other type keeps the pointer's own judgment, as before).
+func:hop_ptr_place = bool(Alias->:x, ExprId:place, int32:path) never fails {
+    int32:pty = raw exprtypes_get(x.etypes, place);
+    if ((path == 0i32) || (pty == 0i32) || ((raw type_kind(x.types, pty)) != (raw TY_POINTER()))) { pass false; }
+    int32:r = raw place_root_symbol(x, place);
+    int32:t = raw type_elem(x.types, pty);
+    for (int64:i in 0i64...8i64) { if ((t == 0i32) || ((raw type_kind(x.types, t)) != (raw TY_POINTER()))) { break; } t = raw type_elem(x.types, t); }
+    List<int32>:hs = raw list_init::<int32>(2i64);
+    if ((t != 0i32) && ((raw type_kind(x.types, t)) != (raw TY_POINTER())) && ((raw escape_path_hop(x.esc, t, path, @hs)) == 0i32)) { pass false; }   // no pointer member below: the pointer's own judgment is whole
+    if (r == 0i32) { pass true; }
+    Symbol:sy = raw symtab_get(x.tab, r);
+    pass (sy.origin_kind == (raw SYM_STMT()));
+};
+func:check_hop_ptr_same = bool(Alias->:x, ExprId:place, int32:path, Span:at, int32:mode, int32:fuel, List<int32>->:seen) decreases fuel never fails {
+    if (fuel <= 0i32) { pass false; }
+    int32:plt = raw exprtypes_get(x.etypes, place);
+    List<ViewRef>:rq = raw list_init::<ViewRef>(4i64);
+    drop escape_pointer_targets(x.esc, place, @rq);
+    for (int64:qi in 0i64...rq.count) {
+        ViewRef:qv = rq[qi];
+        ExprId:qp = ExprId{ index: qv.place };
+        ExprNode:qn = raw ast_expr(x.ast, qp);
+        if (qn.kind == ExprKind.ExprAddressOfExpr) { qp = raw expr_operand(qn); }
+        int32:qt = raw exprtypes_get(x.etypes, qp);
+        if ((qt == 0i32) || ((qt != plt) && (qt != (raw type_elem(x.types, plt)))) || (qv.path != 0i32) || ((raw place_root_symbol(x, qp)) == 0i32)) { continue; }
+        if (raw check_hop_written_s(x, qp, path, at, mode, fuel - 1i32, seen)) { pass true; }
+    }
+    pass false;
+};
+
 // RB-1 (DEF-348): A CALLEE'S WRITE BELOW A POINTER FIELD OF THE PLACE IT WAS HANDED is a write through that pointer, judged as the write by name is
 // (`check_pointer_targets`): `put2(@sx, hq)` writing `(<-((<-p).q)).lp` writes `sx.q`'s `lp`, where `sx`'s chain says `sx.q` points (`@m`), not into `sx`
 // (`escape_path_hop` reads the hop off the types). A target that is the pointee takes the rest of the path, re-resolved at its own next hop; any other target
@@ -3112,6 +3145,7 @@ func:check_hop_written = bool(Alias->:x, ExprId:place, int32:path, Span:at, int3
 func:check_hop_written_s = bool(Alias->:x, ExprId:place, int32:path, Span:at, int32:mode, int32:fuel, List<int32>->:seen) decreases fuel never fails {
     if (fuel <= 0i32) { pass false; }
     List<int32>:hs = raw list_init::<int32>(2i64);
+    if (raw hop_ptr_place(x, place, path)) { pass (raw check_hop_ptr_same(x, place, path, at, mode, fuel - 1i32, seen)); }
     int32:ht = raw escape_path_hop(x.esc, raw exprtypes_get(x.etypes, place), path, @hs);
     if (ht == 0i32) { pass false; }
     int32:r = raw place_root_symbol(x, place);
@@ -3244,6 +3278,7 @@ func:hop_walk = NIL(Alias->:x, HopW->:w, List<int32>->:sus, ExprId:place, int64:
     if (sf >= 0i64) { w.seen[sf] = fuel => int64; } else { drop list_push(@w.seen, r => int64); drop list_push(@w.seen, pty => int64); drop list_push(@w.seen, g); drop list_push(@w.seen, fuel => int64); }
     Symbol:sy = raw symtab_get(x.tab, r);
     if (sy.origin_kind != (raw SYM_STMT())) { pass NIL; }
+    if ((pty != 0i32) && ((raw type_kind(x.types, pty)) == (raw TY_POINTER()))) { drop hop_mark_run(w, sus, g); pass NIL; }   // DEF-348 (root B at the caller): `hop_ptr_place`'s road
     int64:g0 = w.gs[g];
     int64:g1 = g0 + w.gn[g];
     List<int32>:hts = raw list_init::<int32>(8i64);   // per member: its hop's pointer type (0: none) and the rest below the pointee
