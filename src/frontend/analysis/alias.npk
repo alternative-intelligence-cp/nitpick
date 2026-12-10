@@ -93,6 +93,10 @@ use "./escape.npk".*;          // carries_pointer (pub since 1.5.5 step 1)
 use "./wild_places.npk".*;     // field_named_wild: a `wild` field holds no plain address (DEF-575)
 
 pub func:ALIAS_DEPTH = int32() never fails { pass (raw AST_DEPTH_MAX()); };  // the one bound (DEF-150's c2, 1.6.1e step 2)
+// F298f (ruling l.58738 item 3): HOW DEEP DEF-298'S ROW FOLLOWS A CARRIER'S CHAIN when it reads a holder by its type (`runs_by_type`). The row's pointee walk (`pointees_by_type`) follows the same addresses to this bound with a seen set; the slice reader's 4 called a chain of five
+// pointer locals unresolved (BORROW-009) on right programs once form M read a `List`'s buffer as a run. The walk enters a binding once, so the bound
+// is a depth and one reading is one pass over the frame's bindings at most; past it the answer is unresolved, the closed direction.
+func:ROW_CARRIER_FUEL = int32() never fails { pass (raw ALIAS_DEPTH()); };
 
 // The three party kinds, and the four access kinds.
 pub func:PARTY_PLAIN = int32() never fails     { pass 0i32; };
@@ -177,6 +181,11 @@ pub struct:Alias = {
     // THE RECEIVER OF A CONCURRENT-SET OPERATION is checked against every party
     // but the lent ones (DEF-148), for that one access.
     bool:skip_lent;
+    int32:via_field;   // F298b piece (a): the write being judged is a CALLEE's, through a slice a struct argument holds: > 0, the field's name; -1, a by-value struct judged by its type; -2, a struct reached through a pointer; 0, not such a write
+    List<int32>:run_memo;   // F298b piece (a): by type id, 1 where a value of the type can hold no non-`fixed` slice, 2 where it can, 0 not asked yet (`type_has_run`)
+    List<int32>:cre_head;   // F298b piece (a): `callee_run_elems`' kept answers: by callee, its newest entry in `cre_ent`, + 1 (0: none)
+    List<int32>:cre_ent;    //   six ints an entry: position, type, offset into `cre_dat`, count of element types, count of fields, the callee's entry before it + 1
+    List<int32>:cre_dat;    //   an entry's element types, then its fields
     bool:skip_view;   // a lock's own operation is judged: a view of the lock stays good (DEF-438)
     int32:judge_only;   // 177a: 0, every party; -1, the assignment targets alone (DEF-415); > 0, the parties sited at that expression alone (E-a)
     // SP (DEF-716): `check_pointer_view_parties`' FULL RUNS at a write with no skip: how many, and the last one's span and root. A full run asked
@@ -238,7 +247,7 @@ pub func:alias_init = Alias(Ast->:ast, SymbolTable->:tab, TypeTable->:types,
                 pre: raw list_init::<Party>(16i64),
                 call_marks: raw list_init::<int64>(8i64),
                 stmt_sym: map, stmt_count: sc, decl_sym: dmap, decl_count: dc,
-                spawn_call: raw expr_none(), skip_lent: false, skip_view: false, judge_only: 0i32,
+                spawn_call: raw expr_none(), skip_lent: false, via_field: 0i32, run_memo: raw list_init::<int32>(16i64), cre_head: raw list_init::<int32>(16i64), cre_ent: raw list_init::<int32>(16i64), cre_dat: raw list_init::<int32>(16i64), skip_view: false, judge_only: 0i32,
                 pv_n: 0i64, pv_at: raw span_none(), pv_root: 0i32,
                 uwm: 1i32, uw_seen: false, dmark: 0i64 - 1i64, mo: false, momark: 0i64 - 1i64, m0: false,
                 m1_site: raw list_init::<int32>(4i64), m1_party: raw list_init::<int32>(4i64), m1_holder: raw list_init::<int32>(4i64),
@@ -266,6 +275,17 @@ func:m1_mark = NIL(Alias->:x, int32:site, int32:party, int32:holder) never fails
     drop list_push(@x.m1_holder, holder);
     pass NIL;
 };
+// F298b piece (a): the sentence a refusal gains when the write it judges is a callee's through a slice a struct argument holds (`via_field`).
+func:via_text = string(Alias->:x) never fails {
+    if (x.via_field > 0i32) {
+        string:s = string_concat(" [DEF-298: this write is the callee's, through the slice in field `", raw intern_get(x.it, x.via_field));
+        pass (string_concat(s, "` of the struct this call hands it by value -- hand the callee the written slice as its own parameter, or copy what is read first]"));
+    }
+    if (x.via_field == (0i32 - 2i32)) {
+        pass (string_concat(" [DEF-298: this write is the callee's, through a slice held by a struct the callee reaches through a pointer this call hands it; such a struct is judged by its type, at every run of the written element type it holds", " -- hand the callee the written slice as its own parameter, or copy what is read first]"));
+    }
+    pass (string_concat(" [DEF-298: this write is the callee's, through a slice held by the struct this call hands it by value; a struct that is not written as a literal at the call is judged by its type, at every run of the written element type it holds", " -- write the struct literal at the call, hand the callee the written slice as its own parameter, or copy what is read first]"));
+};
 func:alias_err = NIL(Alias->:x, move string:code, move string:msg, Span:sp) never fails {
     if (x.mo) {   // 177d2f's item 7: main's walk adds a site, never a second report at one
         int64:mn = raw diaglist_count(x.diags);
@@ -280,6 +300,11 @@ func:alias_err = NIL(Alias->:x, move string:code, move string:msg, Span:sp) neve
             Diagnostic:dg = raw diaglist_at(x.diags, i);
             if ((dg.span.file == sp.file) && (dg.span.line == sp.line) && (dg.span.col == sp.col)) { pass NIL; }
         }
+    }
+    if (x.via_field != 0i32) {   // F298b piece (a): say whose write this is
+        string:m2 = string_concat(msg, raw via_text(x));
+        drop diaglist_push(x.diags, raw diag_error(move(code), move(m2), sp));
+        pass NIL;
     }
     drop diaglist_push(x.diags, raw diag_error(move(code), move(msg), sp));
     pass NIL;
@@ -3459,6 +3484,108 @@ func:check_written_slice = NIL(Alias->:x, ExprId:a, int32:callee, int32:pos, Spa
     pass NIL;
 };
 
+// F298b piece (a), DEF-298's WRITER FACE: A BY-VALUE STRUCT HANDED TO A CALLEE THAT WRITES THROUGH A SLICE IT HOLDS. `step(RP{ previous: arr[0i64...1i64],
+// current: arr[0i64...1i64] })` with `step` storing through `rows.current`'s element under its own view of `rows.previous[0]`, or under a view the
+// caller holds: the callee's summary has the row (`MUT k=0 f<current>/i0`, DEF-390's by-value road) and the call read it for an argument whose own
+// type is a pointer or a slice alone, so nothing judged the write and the view read freed bytes (78, 99 under the detector, on main: `u3_m1_deref`,
+// `u3_t1_deref`, rulings l.58019). The rows are read here (`callee_run_elems`): nothing where the callee writes through nothing it was handed; per
+// path the element type of each slice on it, and the field the path starts at; for the whole row, a path this pass cannot type and a callee no
+// summary names, every slice element type the struct's type holds. A STRUCT LITERAL is judged field by field (`holder_value_written`), any other
+// value by its type (`runs_by_type`).
+func:ets_has = bool(List<int32>->:l, int32:v) never fails {
+    for (int64:i in 0i64...l.count) { if ((<-l)[i] == v) { pass true; } }
+    pass false;
+};
+// CAN A VALUE OF TYPE `t` HOLD A NON-`fixed` SLICE AT ALL? Asked once per type (`run_memo`): every call that hands a writer a struct asks it first.
+func:type_has_run = bool(Alias->:x, int32:t) never fails {
+    if (t <= 0i32) { pass true; }
+    int64:ti = t => int64;
+    for (int64:g in x.run_memo.count...(ti + 1i64)) { drop list_push(@x.run_memo, 0i32); }
+    if (x.run_memo[ti] == 0i32) {
+        List<int32>:es = raw list_init::<int32>(4i64);
+        List<int32>:sn = raw list_init::<int32>(4i64);
+        drop escape_type_run_elems(x.esc, t, 8i32, @es, @sn);
+        x.run_memo[ti] = 1i32;
+        if (es.count > 0i64) { x.run_memo[ti] = 2i32; }
+    }
+    pass (x.run_memo[ti] == 2i32);
+};
+// WHAT THE CALLEE'S ROWS AT `pos` WRITE THROUGH below a holder of type `t`: the slice element types in `ets` (0 among them: every run) and the
+// fields its paths start at in `ffs` (none: any field). False where there is nothing to judge.
+func:callee_run_elems = bool(Alias->:x, int32:t, int32:callee, int32:pos, List<int32>->:ets, List<int32>->:ffs) never fails {
+    int32:e = raw escape_row_first(x.esc, callee, pos);   // F298d piece V (N4): a variadic position by the callee's rows for its variadic parameter
+    bool:tl = raw escape_row_is_tail(x.esc, callee, pos);
+    if (e == (0i32 - 1i32)) { pass false; }
+    if (t == 0i32) { pass false; }
+    if (!(raw type_has_run(x, t))) { pass false; }
+    // ONCE PER CALLEE, POSITION AND TYPE: the rows are the escape pass's and stand still while this pass runs, and a call asks at every argument
+    if (callee <= 0i32) { pass (raw callee_run_elems_calc(x, t, e, ets, ffs, tl)); }
+    int64:ci = callee => int64;
+    for (int64:g in x.cre_head.count...(ci + 1i64)) { drop list_push(@x.cre_head, 0i32); }
+    int32:en = x.cre_head[ci];
+    while (en > 0i32) decreases en {
+        int64:b = (en - 1i32) => int64;
+        if ((x.cre_ent[b] == pos) && (x.cre_ent[b + 1i64] == t)) {
+            int64:off = x.cre_ent[b + 2i64] => int64;
+            int64:ne = x.cre_ent[b + 3i64] => int64;
+            int64:nf = x.cre_ent[b + 4i64] => int64;
+            for (int64:q in 0i64...ne) { drop list_push(ets, x.cre_dat[off + q]); }
+            for (int64:q2 in 0i64...nf) { drop list_push(ffs, x.cre_dat[(off + ne) + q2]); }
+            pass (ne > 0i64);
+        }
+        en = x.cre_ent[b + 5i64];
+    }
+    bool:has = raw callee_run_elems_calc(x, t, e, ets, ffs, tl);
+    int32:at0 = (x.cre_ent.count =>! int32) + 1i32;
+    int32:off0 = x.cre_dat.count =>! int32;
+    int32:ne0 = ets.count =>! int32;
+    int32:nf0 = ffs.count =>! int32;
+    int32:prev = x.cre_head[ci];
+    drop list_push(@x.cre_ent, pos);
+    drop list_push(@x.cre_ent, t);
+    drop list_push(@x.cre_ent, off0);
+    drop list_push(@x.cre_ent, ne0);
+    drop list_push(@x.cre_ent, nf0);
+    drop list_push(@x.cre_ent, prev);
+    for (int64:q3 in 0i64...ets.count) { drop list_push(@x.cre_dat, (<-ets)[q3]); }
+    for (int64:q4 in 0i64...ffs.count) { drop list_push(@x.cre_dat, (<-ffs)[q4]); }
+    x.cre_head[ci] = at0;
+    pass has;
+};
+// THE READING ITSELF, `e0` the callee's first row at the position (-2: a callee no summary names, or a variadic position).
+func:callee_run_elems_calc = bool(Alias->:x, int32:t, int32:e0, List<int32>->:ets, List<int32>->:ffs, bool:tl) never fails {
+    if (!(raw escape_holder_type(x.esc, t))) { pass false; }
+    int32:e = e0;
+    bool:all = (e < 0i32);
+    bool:anyf = all;
+    while (e >= 0i32) decreases e + 1i32 {
+        int32:rp = raw escape_mut_path(x.esc, e);
+        if (tl) { rp = raw escape_tail_elem_path(x.esc, rp); }   // F298d piece V (N4): the row as one element of the tail sees it
+        int32:f1 = raw escape_path_run_elems(x.esc, t, rp, ets);
+        if (f1 < 0i32) { all = true; anyf = true; }
+        if (f1 == 0i32) { anyf = true; }
+        if (f1 > 0i32) { drop list_push(ffs, f1); }
+        e = raw escape_mut_next(x.esc, e);
+    }
+    if (all) {
+        drop list_truncate(ets, 0i64);
+        List<int32>:sn = raw list_init::<int32>(4i64);
+        drop escape_type_run_elems(x.esc, t, 8i32, ets, @sn);
+    }
+    if (anyf) { drop list_truncate(ffs, 0i64); }
+    pass (ets.count > 0i64);
+};
+// F298d piece R (ruling l.58662 item 2): DOES DEF-298's ROW READ THIS CALL'S ROWS AT `pos`? Not where the call's own kind says it writes through
+// nothing the argument holds (`escape_call_writes_none`: a constructor, a tabled built-in method).
+func:row_reads = bool(Alias->:x, ExprId:call, int32:pos) never fails {
+    pass (!(raw escape_call_writes_none(x.esc, call, pos)));
+};
+// `check_written` for an argument of the call `call`: main's own judgment always, piece (e)'s read below the place only where the row reads the call.
+func:check_written_c = NIL(Alias->:x, ExprId:place, int32:callee, int32:pos, Span:at, ExprId:call) never fails {
+    if (raw row_reads(x, call, pos)) { drop check_written(x, place, callee, pos, at); pass NIL; }
+    drop check_written_mode(x, place, callee, pos, at, raw CHECK_VIEWS());
+    pass NIL;
+};
 // A HOLDER IS USED, NOT COPIED (D-286): a value that is a bare identifier
 // holding a live claim, or a literal carrying one, cannot initialise or be
 // assigned to another binding.
