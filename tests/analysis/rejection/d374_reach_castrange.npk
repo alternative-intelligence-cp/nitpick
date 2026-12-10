@@ -1,0 +1,29 @@
+// expect-error: NITPICK-REACH-002
+//
+// A `tfp` or `frac` cast by `=>!` to an unsigned target, or to a signed one narrower than the source's whole part,
+// arms `CastRange` (D-374), as a float's does (D-306): this `failsafe` names `TbbErr` and a wildcard but not
+// `CastRange`, so it refuses here. Its twin `tests/accept/d374_reach_unguarded.npk` casts only at pairs that
+// cannot leave, and needs no such arm.
+mod:d374_reach_castrange;
+
+func:main = int32(cstring[]:argv) {
+    int64:z = argv.len - 1i64;
+    tfp32:t = (z =>! tfp32) + 5.5tfp32;
+    uint8:r = t =>! uint8;
+    exit (r => int32);
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (TbbErr)            { exit 42i32; },
+        (IntOverflow)       { exit 43i32; },
+        (Unreachable)       { exit 91i32; },
+        (WildLeak)          { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (HeapOom)           { exit 94i32; },
+        (DecreasesViolated) { exit 97i32; },
+        (StackExhausted)    { exit 98i32; },
+        (MachineFault)      { exit 99i32; },
+        (*)                 { exit 96i32; }
+    }
+};

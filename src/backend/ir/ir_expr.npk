@@ -4234,7 +4234,8 @@ func:emit_tfp_cast = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n, IrVal:v,
             pass (raw iv(move(want.text), move(fsc), wid));
         }
         // → intN: truncate toward zero (a negative value biases by 2^F − 1
-        // before the arithmetic shift), then resize the carrier.
+        // before the arithmetic shift), then guard a pair that can leave the
+        // target (`CastRange`, D-374) and resize the carrier.
         string:sgm = raw irw_temp(x.fe.w);
         drop irw_line(x.fe.w, raw cat5(sgm, " = ashr ", v.ll, " ",
                           raw cat4(v.ref, ", ",
@@ -4253,6 +4254,7 @@ func:emit_tfp_cast = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n, IrVal:v,
         string:ish = raw irw_temp(x.fe.w);
         drop irw_line(x.fe.w, raw cat5(ish, " = ashr ", v.ll, " ",
                           raw cat3(bv2, ", ", fs_s)));
+        drop emit_twisted_exit_guard(x, v.ll, ish, v.type_id, wid, id.index, n.span);
         string:rz = raw tbb_resize(x, v.ll, ish, want.text, true);
         pass (raw iv(move(want.text), move(rz), wid));
     }
@@ -5020,7 +5022,9 @@ func:emit_frac_cast = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n, IrVal:v,
         // 97: whole and num carry one sign, so the whole is the value
         // truncated toward zero). Under the floor form this added one when
         // the whole was negative and the fraction nonzero -- the correction a
-        // stored form needed that the readable form does not.
+        // stored form needed that the readable form does not. A pair that can
+        // leave the target is guarded first (`CastRange`, D-374).
+        drop emit_twisted_exit_guard(x, scll, sw, v.type_id, wid, id.index, n.span);
         string:irz = raw tbb_resize(x, scll, sw, want.text, true);
         pass (raw iv(move(want.text), move(irz), wid));
     }
@@ -5153,6 +5157,64 @@ pub func:emit_cast_range_guard = NIL(ExprEmitter->:x, int32:lanes, string:d, int
         drop irw_line(x.fe.w, raw cat5(all, " = icmp eq ", iw, " ",
                           string_concat(ob, ", -1")));
         ok = move(all);
+    }
+    if (raw llctx_elided(x.fe.ctx, raw SITE_EXPR(), site, raw OK_CAST_RANGE())) {
+        drop irw_line(x.fe.w, raw cat3("call void @llvm.assume(i1 ", ok, ")"));
+        pass NIL;
+    }
+    string:bl = raw irw_new_label(x.fe.w, "cr.bad");
+    string:gl = raw irw_new_label(x.fe.w, "cr.ok");
+    drop irw_line(x.fe.w, raw cat5("br i1 ", ok, ", label %", gl,
+                      string_concat(", label %", bl)));
+    drop irw_label(x.fe.w, bl);
+    drop irw_line(x.fe.w, raw cat3("call void @npk_chain_reset(i32 ",
+                      int_to_string((raw x_site(x, at)) => int64), ")"));
+    drop irw_line(x.fe.w, "call void @npk_trap(i32 -4117)");
+    drop irw_line(x.fe.w, "unreachable");
+    drop irw_label(x.fe.w, gl);
+    pass NIL;
+};
+
+// D-374 (DEF-802's option B, the author's answer of 2026-11-28): THE INTEGER
+// EXIT'S RANGE GUARD. `t` is the truncated value at the source's own width
+// `ll` -- a `tfp`'s quotient toward zero, a `frac`'s whole -- past the ERR
+// trap. At a pair `twisted_exit_guarded` names, a value the target cannot
+// hold traps `CastRange` (-4117, D-306's code) before the resize, where the
+// resize alone wrapped it to the low bits (`128.5tfp32 =>! int8` was -128).
+// Every compare is at the source's width, where the target's edges fit: a
+// signed target narrower than the integer part asks both of its edges; an
+// unsigned target that narrow asks that nothing is left above its own bits
+// (a negative has every high bit set); a wider unsigned target asks the
+// sign. The pairs that cannot leave the range get nothing. A site the
+// manifest discharged is one `llvm.assume` (its `cast-range` row), as the
+// float's guard is (`emit_cast_range_guard`).
+func:emit_twisted_exit_guard = NIL(ExprEmitter->:x, string:ll, string:t, int32:from,
+                                   int32:to, int32:site, Span:at) never fails {
+    if (!(raw twisted_exit_guarded(x.fe.ctx.types, from, to))) { pass NIL; }
+    int32:db = raw type_int_bits(x.fe.ctx.types, to);
+    string:ok = "";
+    if (raw type_is_signed(x.fe.ctx.types, to)) {
+        string:c1 = raw irw_temp(x.fe.w);
+        drop irw_line(x.fe.w, raw cat5(c1, " = icmp sge ", ll, " ",
+                          raw cat3(t, ", ", raw tbb_min_decimal(db))));
+        string:c2 = raw irw_temp(x.fe.w);
+        drop irw_line(x.fe.w, raw cat5(c2, " = icmp sle ", ll, " ",
+                          raw cat3(t, ", ", raw tbb_max_decimal(db))));
+        ok = raw irw_temp(x.fe.w);
+        drop irw_line(x.fe.w, raw cat5(ok, " = and i1 ", c1, ", ", c2));
+    } else {
+        if (db < (raw twisted_exit_int_bits(x.fe.ctx.types, from))) {
+            string:hb = raw irw_temp(x.fe.w);
+            drop irw_line(x.fe.w, raw cat5(hb, " = lshr ", ll, " ",
+                              raw cat3(t, ", ", int_to_string(db => int64))));
+            ok = raw irw_temp(x.fe.w);
+            drop irw_line(x.fe.w, raw cat5(ok, " = icmp eq ", ll, " ",
+                              string_concat(hb, ", 0")));
+        } else {
+            ok = raw irw_temp(x.fe.w);
+            drop irw_line(x.fe.w, raw cat5(ok, " = icmp sge ", ll, " ",
+                              string_concat(t, ", 0")));
+        }
     }
     if (raw llctx_elided(x.fe.ctx, raw SITE_EXPR(), site, raw OK_CAST_RANGE())) {
         drop irw_line(x.fe.w, raw cat3("call void @llvm.assume(i1 ", ok, ")"));

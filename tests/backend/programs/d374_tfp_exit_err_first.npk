@@ -1,0 +1,30 @@
+// expect-exit: 42
+//
+// D-374: ERR is asked FIRST. An ERR `tfp32` cast `=>! int8` traps `TbbErr` (exit 42), never `CastRange`, though
+// ERR's raw word would truncate outside `int8` too.
+mod:d374_tfp_exit_err_first;
+
+func:main = int32(cstring[]:argv) {
+    int64:z = argv.len - 1i64;
+    tfp32:k = z =>! tfp32;
+    tfp32:big = 32767.0tfp32 + k;
+    tfp32:er = big + big;
+    int8:r = er =>! int8;
+    exit (r => int32);
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (CastRange)         { exit 41i32; },
+        (TbbErr)            { exit 42i32; },
+        (IntOverflow)       { exit 43i32; },
+        (Unreachable)       { exit 91i32; },
+        (WildLeak)          { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (HeapOom)           { exit 94i32; },
+        (DecreasesViolated) { exit 97i32; },
+        (StackExhausted)    { exit 98i32; },
+        (MachineFault)      { exit 99i32; },
+        (*)                 { exit 96i32; }
+    }
+};

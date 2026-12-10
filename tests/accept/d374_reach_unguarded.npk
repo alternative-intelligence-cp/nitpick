@@ -1,0 +1,39 @@
+// expect-exit: 0
+//
+// D-374 arms `CastRange` only at the pairs whose truncation can leave the target. These cannot: a `tfp` into a signed
+// target at least as wide as its whole part (`tfp32 =>! int16`, `tfp64 =>! int32`, `tfp128 =>! int64`), a `frac` into
+// a signed target at least its width (`frac8 =>! int8`, `frac16 =>! int64`). So this `failsafe`, with no `CastRange`
+// arm, is accepted, and the emission carries no `CastRange` guard. Twin of
+// `tests/analysis/rejection/d374_reach_castrange.npk`.
+mod:d374_reach_unguarded;
+
+func:main = int32(cstring[]:argv) {
+    int64:z = argv.len - 1i64;
+    tfp32:a = (z =>! tfp32) + 5.5tfp32;
+    tfp64:b = (z =>! tfp64) + 6.5tfp64;
+    tfp128:c = (z =>! tfp128) + 7.5tfp128;
+    frac8:d = z =>! frac8;
+    frac16:f = z =>! frac16;
+    int16:ra = a =>! int16;
+    int32:rb = b =>! int32;
+    int64:rc = c =>! int64;
+    int8:rd = d =>! int8;
+    int64:rf = f =>! int64;
+    if ((ra != 5i16) || (rb != 6i32) || (rc != 7i64) || (rd != 0i8) || (rf != 0i64)) { exit 1i32; }
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (TbbErr)            { exit 42i32; },
+        (IntOverflow)       { exit 43i32; },
+        (Unreachable)       { exit 91i32; },
+        (WildLeak)          { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (HeapOom)           { exit 94i32; },
+        (DecreasesViolated) { exit 97i32; },
+        (StackExhausted)    { exit 98i32; },
+        (MachineFault)      { exit 99i32; },
+        (*)                 { exit 96i32; }
+    }
+};

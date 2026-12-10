@@ -2185,6 +2185,34 @@ pub func:type_is_signed = bool(TypeTable->:t, int32:id) never fails {
     pass ((raw tt_get(t, id)).b != 0i32);
 };
 
+// D-374 (DEF-802's option B, the author's answer of 2026-11-28): A `tfp` OR A
+// `frac` LEAVING FOR A PLAIN INTEGER is truncated toward zero, and the
+// truncation is a whole number held in the source's INTEGER PART: a `tfpN`
+// (Q(N/2).(N/2), D-195; ERR is the most negative raw) truncates into
+// +-(2^(N/2-1) - 1), and a `fracW`'s truncation is its whole (D-347), in
+// +-(2^(W-1) - 1), the most negative whole being ERR's. This answers that
+// part's bits, and 0 for any other kind.
+pub func:twisted_exit_int_bits = int32(TypeTable->:t, int32:from) never fails {
+    int32:k = raw type_kind(t, from);
+    if (k == (raw TY_TFP())) { pass ((raw type_int_bits(t, from)) / 2i32); }
+    if (k == (raw TY_FRAC())) { pass (raw type_int_bits(t, from)); }
+    pass 0i32;
+};
+
+// The pairs where that truncation CAN FALL OUTSIDE the target, which `=>!`
+// guards with `CastRange` (-4117, D-306's code): every unsigned target (a
+// negative), and a signed target narrower than the integer part. A signed
+// target at least that wide holds every truncation and gets no guard. ONE
+// predicate, asked by the emitter's guard, the encoder's row and the reach
+// pass's arm, so the three cannot disagree about a pair.
+pub func:twisted_exit_guarded = bool(TypeTable->:t, int32:from, int32:to) never fails {
+    if ((raw type_kind(t, to)) != (raw TY_INT())) { pass false; }
+    int32:ib = raw twisted_exit_int_bits(t, from);
+    if (ib == 0i32) { pass false; }
+    if (!(raw type_is_signed(t, to))) { pass true; }
+    pass ((raw type_int_bits(t, to)) < ib);
+};
+
 // Types that COMPARE but do not compute: `tbb` error codes and the kernel
 // identifiers. Grouped because the rule is the same and stating it twice would
 // be two places to change it.

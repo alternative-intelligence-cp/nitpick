@@ -1,0 +1,28 @@
+// expect-exit: 41
+//
+// D-374: -1.5 `=>! uint8` truncates to -1, below every unsigned target: `CastRange` (exit 41), where the compiler
+// before D-374 wrapped it to 255. -0.5 truncates to 0 and fits (`d374_tfp_exit_fits.npk`).
+mod:d374_tfp_exit_unsigned;
+
+func:main = int32(cstring[]:argv) {
+    int64:z = argv.len - 1i64;
+    tfp32:k = z =>! tfp32;
+    uint8:r = ((0i64 =>! tfp32) - 1.5tfp32 + k) =>! uint8;
+    exit (r => int32);
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (CastRange)         { exit 41i32; },
+        (TbbErr)            { exit 42i32; },
+        (IntOverflow)       { exit 43i32; },
+        (Unreachable)       { exit 91i32; },
+        (WildLeak)          { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (HeapOom)           { exit 94i32; },
+        (DecreasesViolated) { exit 97i32; },
+        (StackExhausted)    { exit 98i32; },
+        (MachineFault)      { exit 99i32; },
+        (*)                 { exit 96i32; }
+    }
+};

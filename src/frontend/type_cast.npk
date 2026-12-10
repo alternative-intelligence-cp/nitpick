@@ -228,7 +228,8 @@ pub func:cast_class = int32(TypeTable->:tyt, int32:from, int32:to) never fails {
     // Within the family: widening keeps every value (the raw shifts up by the
     // F difference; ERR maps to ERR) so `=>` accepts it; narrowing loses
     // precision, `=>!`. Leaving the family drops the fraction (`=>! intN`,
-    // §5's own rule) or precision (`=>!` to a float — except `tfp32 => flt64`,
+    // §5's own rule, and `CastRange` where the truncation doesn't fit the
+    // target, D-374) or precision (`=>!` to a float — except `tfp32 => flt64`,
     // whose 32 raw bits fit a 53-bit mantissa losslessly). Entering it from an
     // integer is lossless exactly when the integer's whole range fits the
     // Q integer half (B < I; the balanced range excludes the one extra
@@ -335,7 +336,8 @@ pub func:cast_class = int32(TypeTable->:tyt, int32:from, int32:to) never fails {
     // (D-380, below); a float does NOT enter — a float is not exact, and
     // the exact family will not launder one. LEAVING, `frac =>! flt64`
     // rounds — the acknowledged form, correcting §20's `=>` — and
-    // `frac =>! intN` truncates toward zero; ERR traps under BOTH spellings
+    // `frac =>! intN` truncates toward zero, and traps `CastRange` where the
+    // truncation doesn't fit the target (D-374); ERR traps under BOTH spellings
     // on any exit (D-144 as amended). Cross-twisted-family goes through the
     // plain integer.
     if (fk == (raw TY_FRAC())) {

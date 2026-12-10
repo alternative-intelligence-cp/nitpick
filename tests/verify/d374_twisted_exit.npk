@@ -1,0 +1,64 @@
+// expect-exit: 0
+// expect-obligation: cast-range discharged 2
+// expect-obligation: cast-range open 2
+// expect-obligation: cast-range unencoded 1
+// expect-obligation: err-exit discharged 8
+// expect-obligation: err-exit open 1
+// expect-obligation: err-exit unencoded 1
+// expect-obligation: exhaustive checker 1
+// expect-obligation: failsafe-post discharged 18
+// expect-obligation: overflow discharged 1
+//
+// D-374: a `tfp` or `frac` cast by `=>!` to a plain integer traps `CastRange` where its truncation leaves the target, and
+// the guard is a `cast-range` row over the truncated value (the encoder's `wrap_word` is gone for a `tfp` exit). `t_ranged`
+// (`tfp32 =>! int8` under -100 < a < 100) and `u_ranged` (`tfp64 =>! uint8` under -1 < a < 200) discharge: the guard
+// is one `llvm.assume`. `t_loose` (no bounds) and `u_loose` (`tfp64 =>! uint32`, any sign) stay `open`. `t_wide`
+// (`tfp32 =>! int16`) is a pair that cannot leave: no row. `f_any` (`frac16 =>! int8`) is `unencoded`: a `frac` has
+// no encoding, so its row is open and never elided (D-374's price). The `err-exit` rows are the ERR test before it.
+mod:d374_twisted_exit;
+
+func:t_ranged = int8(tfp32:a) never fails { if (!(is_err(a))) { if ((a > -100.0tfp32) && (a < 100.0tfp32)) { pass (a =>! int8); } } pass 0i8; };
+func:t_loose = int8(tfp32:a) never fails { pass (a =>! int8); };
+func:t_wide = int16(tfp32:a) never fails { if (!(is_err(a))) { pass (a =>! int16); } pass 0i16; };
+func:u_ranged = uint8(tfp64:a) never fails { if (!(is_err(a))) { if ((a > -1.0tfp64) && (a < 200.0tfp64)) { pass (a =>! uint8); } } pass 0u8; };
+func:u_loose = uint32(tfp64:a) never fails { if (!(is_err(a))) { pass (a =>! uint32); } pass 0u32; };
+func:f_any = int8(frac16:f) never fails { if (!(is_err(f))) { pass (f =>! int8); } pass 0i8; };
+
+func:main = int32(cstring[]:argv) {
+    int64:z = argv.len - 1i64;
+    tfp32:a = (z =>! tfp32) + 5.5tfp32;
+    tfp64:b = (z =>! tfp64) + 7.5tfp64;
+    frac16:f = (z =>! frac16) + ((3i64 =>! frac16) / (2i64 =>! frac16));
+    if ((raw t_ranged(a)) != 5i8) { exit 11i32; }
+    if ((raw t_loose(a)) != 5i8) { exit 12i32; }
+    if ((raw t_wide(a)) != 5i16) { exit 13i32; }
+    if ((raw u_ranged(b)) != 7u8) { exit 14i32; }
+    if ((raw u_loose(b)) != 7u32) { exit 15i32; }
+    if ((raw f_any(f)) != 1i8) { exit 16i32; }
+    exit 0i32;
+};
+
+error:E9;
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 4i32; },
+        (CastRange)         { exit 5i32; },
+        (TbbErr)            { exit 6i32; },
+        (DivOverflow)       { exit 7i32; },
+        (ShiftRange)        { exit 8i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (LimitViolated)     { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

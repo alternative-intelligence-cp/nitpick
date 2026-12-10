@@ -1,0 +1,38 @@
+// expect-exit: 0
+//
+// D-374: a `tfp` cast by `=>!` to a plain integer truncates toward zero and then traps `CastRange` only where the
+// truncation leaves the target. Every value here lands inside: both edges of a narrower signed target (127.5 and
+// -128.5 into `int8`), a negative that truncates to zero at an unsigned target (-0.5 into `uint8` is 0, never a trap:
+// the truncation comes first), the top of an unsigned one (255.5; 2147483647.5, `tfp64`'s own top, into `uint32`), and a pair with no guard at all
+// (`tfp32 =>! int16`: every truncated `tfp32` fits). Values ride `argv` (`k` is 0) so no fold decides them.
+mod:d374_tfp_exit_fits;
+
+func:main = int32(cstring[]:argv) {
+    int64:z = argv.len - 1i64;
+    tfp32:k = z =>! tfp32;
+    if ((((127i64 =>! tfp32) + 0.5tfp32 + k) =>! int8) != 127i8) { exit 11i32; }
+    if (((((-128i64) =>! tfp32) - 0.5tfp32 + k) =>! int8) != (-127i8 - 1i8)) { exit 12i32; }
+    if ((((0i64 =>! tfp32) - 0.5tfp32 + k) =>! uint8) != 0u8) { exit 13i32; }
+    if ((((255i64 =>! tfp32) + 0.5tfp32 + k) =>! uint8) != 255u8) { exit 14i32; }
+    tfp64:k64 = z =>! tfp64;
+    if ((((2147483647i64 =>! tfp64) + 0.5tfp64 + k64) =>! uint32) != 2147483647u32) { exit 15i32; }
+    if ((((32767i64 =>! tfp32) + 0.5tfp32 + k) =>! int16) != 32767i16) { exit 16i32; }
+    if (((((-32767i64) =>! tfp32) - 0.5tfp32 + k) =>! int16) != -32767i16) { exit 17i32; }
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (CastRange)         { exit 41i32; },
+        (TbbErr)            { exit 42i32; },
+        (IntOverflow)       { exit 43i32; },
+        (Unreachable)       { exit 91i32; },
+        (WildLeak)          { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (HeapOom)           { exit 94i32; },
+        (DecreasesViolated) { exit 97i32; },
+        (StackExhausted)    { exit 98i32; },
+        (MachineFault)      { exit 99i32; },
+        (*)                 { exit 96i32; }
+    }
+};

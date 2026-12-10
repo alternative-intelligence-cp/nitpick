@@ -1883,6 +1883,59 @@ func:record_unencoded_err_exit = NIL(Encoder->:e, int32:site, Span:at) never fai
     pass NIL;
 };
 
+// D-374: THE `cast-range` ROW OF A `tfp` OR `frac` INTEGER EXIT, at a pair
+// `twisted_exit_guarded` names. Over a term, the emitter's integer guard read
+// back as its condition, a fact past the site as `err-exit`'s is; over a
+// value the walk has no term for (every `frac`), the row exists `unencoded`
+// and is never discharged, so that guard is never elided (D-374's price).
+func:record_int_cast_range = NIL(Encoder->:e, string:goal, List<int32>:syms, int32:site, Span:at) never fails {
+    drop record(e, raw OK_CAST_RANGE(), goal, syms, raw SITE_EXPR(), site, at, true);
+    if (e.in_prop > 0i32) { drop prop_fact(e, goal, syms); pass NIL; }
+    if (e.quiet > 0i32) { pass NIL; }
+    drop hyp_push(e, goal, syms);
+    pass NIL;
+};
+
+func:record_unencoded_cast_range = NIL(Encoder->:e, int32:site, Span:at) never fails {
+    List<int32>:none = raw list_init::<int32>(1i64);
+    drop record(e, raw OK_CAST_RANGE(), "", none, raw SITE_EXPR(), site, at, false);
+    if (e.in_prop > 0i32) { drop prop_opaque(e); }
+    pass NIL;
+};
+
+// D-374: A `tfp` LEAVING FOR A PLAIN INTEGER is its truncation toward zero
+// `v`, with no wrap. At a pair `twisted_exit_guarded` names, the emitter
+// traps `CastRange` where `v` does not fit, so the row's goal is that guard
+// term for term -- both edges of a narrower signed target; `0 <= v < 2^M`
+// for an unsigned target narrower than the integer part (the emitter's
+// `lshr` by M leaves zero); the sign for a wider unsigned one -- and past the
+// site the value IS `v`. Every other pair holds `v` by construction (the
+// identity `wrap_word` gave them). `wrap_word` stays the exit of `tbb` and of
+// the ternary family, which wrap under `=>!` (D-144 as amended).
+func:tfp_exit_term = Term(Encoder->:e, Term:v, int32:from, int32:to, int32:site, Span:at) never fails {
+    if (!(raw twisted_exit_guarded(e.types, from, to))) { pass (raw term_copy(v)); }
+    Term:nv = raw term_name(e, v, "");
+    if (!nv.ok) {
+        drop record_unencoded_cast_range(e, site, at);
+        pass (raw term_opaque(e, to));
+    }
+    int64:db = (raw word_bits(e, to)) => int64;
+    string:goal = "";
+    if (raw word_signed(e, to)) {
+        goal = raw smt_app2("and", raw smt_app2("<=", raw smt_app1("-", raw pow2_decimal(db - 1i64)), nv.text),
+                            raw smt_app2("<=", nv.text, raw pow2_minus_one_decimal(db - 1i64)));
+    } else {
+        if (db < ((raw twisted_exit_int_bits(e.types, from)) => int64)) {
+            goal = raw smt_app2("and", raw smt_app2("<=", "0", nv.text),
+                                raw smt_app2("<", nv.text, raw pow2_decimal(db)));
+        } else {
+            goal = raw smt_app2("<=", "0", nv.text);
+        }
+    }
+    drop record_int_cast_range(e, goal, nv.syms, site, at);
+    pass nv;
+};
+
 // --- the twisted kinds (D-278, 1.5.4b step 2) ----------------------------------------------
 //
 // EVERY OPERATION IS THE EMITTER'S SHAPE (1.3.2, 1.3.4; `emit_arith_value`):
@@ -2134,6 +2187,9 @@ func:twisted_cast = Term(Encoder->:e, Term:t, int32:from, int32:to, bool:uncheck
     // integer's term, as `tbb`'s entry below. A frac-to-frac cast absorbs.
     if ((raw type_kind(e.types, from)) == (raw TY_FRAC())) {
         if ((raw type_kind(e.types, to)) != (raw TY_FRAC())) { drop record_unencoded_err_exit(e, site, at); }
+        // D-374: an integer exit that can leave its target traps `CastRange`
+        // too, and its row is `unencoded` for the same reason (the price).
+        if (raw twisted_exit_guarded(e.types, from, to)) { drop record_unencoded_cast_range(e, site, at); }
         pass (raw term_none());
     }
     if ((raw type_kind(e.types, to)) == (raw TY_FRAC())) {
@@ -2191,6 +2247,8 @@ func:twisted_cast = Term(Encoder->:e, Term:t, int32:from, int32:to, bool:uncheck
                       text: raw smt_app3("ite", raw smt_app2(">=", a.text, "0"), pos.text, raw smt_app2("-", "0", neg.text)),
                       syms: raw syms_union(a.syms, raw list_init::<int32>(1i64)) };
             need = need / 2i32;
+            // D-374: a `tfp` exit doesn't wrap; it is guarded where it can leave.
+            if (sk == (raw TY_TFP())) { pass (raw tfp_exit_term(e, v, from, to, site, at)); }
         }
         pass (raw wrap_word(e, to, v, need));
     }

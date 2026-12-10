@@ -1,0 +1,28 @@
+// expect-exit: 41
+//
+// D-374 for `frac`: 128 1/2 `=>! int8` truncates to 128: `CastRange` (exit 41); before D-374 it wrapped to -128.
+mod:d374_frac_exit_top;
+
+func:main = int32(cstring[]:argv) {
+    int64:z = argv.len - 1i64;
+    frac16:k = z =>! frac16;
+    frac16:half = (1i64 =>! frac16) / (2i64 =>! frac16);
+    int8:r = (((128i64 =>! frac16) + half) + k) =>! int8;
+    exit (r => int32);
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (CastRange)         { exit 41i32; },
+        (TbbErr)            { exit 42i32; },
+        (IntOverflow)       { exit 43i32; },
+        (Unreachable)       { exit 91i32; },
+        (WildLeak)          { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (HeapOom)           { exit 94i32; },
+        (DecreasesViolated) { exit 97i32; },
+        (StackExhausted)    { exit 98i32; },
+        (MachineFault)      { exit 99i32; },
+        (*)                 { exit 96i32; }
+    }
+};
