@@ -1,0 +1,41 @@
+// expect-error: NITPICK-BORROW-011
+// expect-error-at: 15:104
+// 2026-12-10 (DEF-926's row, candidate AB2S: A + B2 + S; rulings l.58214 item 1). PLAN_F926a section 4.5, row: the selector's shapes: a field, a `List` element, a `for` binding, a nested view, a struct pick, a `fixed` local.
+// Cell `kb/kb_fixed_nested` (F926a/F926b, Fable 5.2), refused on the row: NITPICK-BORROW-011:1.
+// f926a (B): a `fixed` LOCAL enum of an enum: a view of a view, memset
+mod:def926_kb_fixed_nested;
+error:E9;
+enum:EB = { A(buffer); B; };
+func:rd = int64(EB:e) never fails { pick (e) { (A(x)) { pass (x[0i64] => int64); }, (*) { pass 0i64; } } pass 0i64; };
+enum:EO = { O(EB); N; };
+func:rdo = int64(EO:o) never fails { pick (o) { (O(y)) { pass (raw rd(y)); }, (*) { pass 0i64; } } pass 0i64; };
+func:main = int32(cstring[]:_~argv) {
+    buffer:b = buffer_new(8i64);
+    b[0i64] = 5u8;
+    fixed EO:o = EO.O(EB.A(buffer_new(8i64))); pick (o) { (O(y)) { pick (y) { (A(x)) { discard(memset(x.ptr, 9i64, x.len)); }, (*) { } } }, (*) { } } if ((raw rdo(o)) != 0i64) { exit 77i32; }
+    if (b[0i64] > 9u8) { exit 77i32; }
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9) { exit 88i32; },
+        (HeapBadRequest) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (OutOfBounds) { exit 94i32; },
+        (BorrowOverlap) { exit 93i32; },
+        (MachineFault) { exit 99i32; },
+        (IntOverflow) { exit 92i32; },
+        (LimitViolated) { exit 89i32; },
+        (TbbErr) { exit 91i32; },
+        (DivByZero) { exit 91i32; },
+        (DivOverflow) { exit 91i32; },
+        (HeapOom) { exit 91i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 91i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (*) { exit 90i32; }
+    }
+    exit 9i32;
+};
+

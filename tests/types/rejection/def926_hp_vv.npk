@@ -1,0 +1,42 @@
+// expect-error: NITPICK-TYPE-085
+// expect-error-at: 14:42
+// 2026-12-10 (DEF-926's row, candidate AB2S: B2; rulings l.58214 item 1, PLAN_F926a 6.1). Moved from tests/analysis/rejection/
+// free_container_storage_locals.npk, whose `//F` case it was: a hand free through a lending `pick`'s binding of a lent enum's payload
+// (`dalloc(v.s.ptr =>! wild any->)`), a wrong program, now refused at the typer before the analysis that file tests. A test of one.
+mod:def926_hp_vv;
+error:E5;
+// hp_vv
+struct:SS_hp_vv = { wild string:s; int64:k; };
+enum:Es_hp_vv = { V(SS_hp_vv); Z; };
+func:fr_hp_vv = int64(Es_hp_vv:e) never fails {
+    int64:r = 0i64;
+    pick (e) {
+        (Es_hp_vv.V(v)) { dalloc(v.s.ptr =>! wild any->); r = v.k; }, //F
+        (Es_hp_vv.Z) { r = 2i64; }
+    }
+    pass r;
+};
+func:g_hp_vv = int64(int64:n) {
+    pass (raw fr_hp_vv(Es_hp_vv.V(SS_hp_vv{ s: string_concat("ab1", "cde"), k: 1i64 }))) + 6i64;
+};
+func:cell_main_hp_vv = int32() never fails { pass (((g_hp_vv(1i64) ?! E5) + 60i64) =>! int32); };
+func:main = int32(cstring[]:argv) { exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

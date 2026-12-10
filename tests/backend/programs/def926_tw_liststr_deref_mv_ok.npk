@@ -1,0 +1,35 @@
+// expect-exit: 0
+// 2026-12-10 (DEF-926's row, candidate AB2S: A + B2 + S; rulings l.58214 item 1). PLAN_F926a section 4.5, row: a compound store; an element's address.
+// Cell `tw/tw_liststr_deref_mv` (F926a/F926b, Fable 5.2), its running twin on the row and on main.
+// f926a (A-twin): twin by `move`: the same store through the element's address
+mod:def926_tw_liststr_deref_mv_ok;
+func:zl = int64(move List<string>:l) never fails { { string[]:v = l[0i64...1i64]; string->:p = @v[0i64]; <-p = string_concat("zzzzzzzz", "yyyyyyyy"); } pass l[0i64].len; };
+func:main = int32(cstring[]:_~argv) {
+    buffer:b = buffer_new(8i64);
+    b[0i64] = 5u8;
+    List<string>:l = raw list_init::<string>(1i64); drop list_push(@l, string_concat("aaaaaaaa", "bbbbbbbb")); if ((raw zl(move(l))) != 16i64) { exit 66i32; }
+    if (b[0i64] > 9u8) { exit 77i32; }
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (OutOfBounds) { exit 94i32; },
+        (BorrowOverlap) { exit 93i32; },
+        (MachineFault) { exit 99i32; },
+        (IntOverflow) { exit 92i32; },
+        (LimitViolated) { exit 89i32; },
+        (TbbErr) { exit 91i32; },
+        (DivByZero) { exit 91i32; },
+        (DivOverflow) { exit 91i32; },
+        (HeapOom) { exit 91i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 91i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (*) { exit 90i32; }
+    }
+    exit 9i32;
+};
+

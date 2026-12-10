@@ -585,6 +585,25 @@ pub func:place_lent_owning = bool(ExprTyper->:e, ExprId:place) never fails {
     pass (raw type_owns_for_move(e, pt));
 };
 
+// LENT, ASKED THROUGH A LENDING `pick`'S BINDING (DEF-916's open face, a2x1's FOUND-2; rulings l.57719 item 2). A view is the payload in its selector's storage (D-266), so
+// whether this frame may write it is the selector's question. `place_lent_owning` stops at the binding, which is no parameter, and answered "not lent" for the payload of a
+// lent enum. A view of a view is followed; the hop fuel's end answers the closed side, lent. Root-based, as `place_lent_owning` is.
+pub func:place_lent_through_views = bool(ExprTyper->:e, ExprId:place) never fails {
+    ExprId:cur = place;
+    for (int32:hop in 0i32...64i32) {
+        if (raw place_lent_owning(e, cur)) { pass true; }
+        PlaceRoot:r = raw place_root(e.ast, cur, raw BORROW_FUEL());
+        if (r.exhausted) { pass false; }
+        if (raw expr_is_none(r.id)) { pass false; }
+        ExprNode:rn = raw ast_expr(e.ast, r.id);
+        if (rn.kind != ExprKind.ExprIdentifierExpr) { pass false; }
+        if (!(raw sym_is_view(e.tab, e.ast, rn.a))) { pass false; }
+        Symbol:vs = raw symtab_get(e.tab, rn.a);
+        cur = ExprId{ index: vs.link };
+    }
+    pass true;
+};
+
 pub func:refuse_write_path = bool(ExprTyper->:e, ExprId:place, string:what, Span:at) never fails {
     pass (raw refuse_write_path_ex(e, place, what, at, false));
 };
@@ -3275,7 +3294,7 @@ pub func:null_ctx_against = int32(ExprTyper->:e, TokenKind:op, ExprId:other) nev
 func:door_lent_write = bool(ExprTyper->:e, ExprId:id, int32:role) never fails {
     if (role != 2i32) { pass false; }
     if (!(raw header_ptr_read(e.ast, e.interns, e.expr_types, e.types, id))) { pass false; }
-    if (!(raw place_lent_owning(e, raw expr_operand(raw ast_expr(e.ast, id))))) { pass false; }
+    if (!(raw place_lent_through_views(e, raw expr_operand(raw ast_expr(e.ast, id))))) { pass false; }
     discard(raw te_error(e, raw TYPE_LOAN_READ_ONLY(), "a lent parameter's header `.ptr` enters no writing slot (D-004, DEF-916): `read`, `memset` and a `mcpy` or `mmov` destination write its bytes, and the loan gives this function no write to the caller's storage -- take the parameter by pointer (`buffer->`) and pass `(<-h).ptr`, or take a `uint8[]` slice the caller makes", (raw ast_expr(e.ast, id)).span));
     pass true;
 };
@@ -3345,7 +3364,7 @@ func:door_header_admits = bool(ExprTyper->:e, ExprId:id, int32:role) never fails
 pub func:header_fixed = bool(ExprTyper->:e, ExprId:b) never fails {
     int32:hb = raw exprtypes_get(e.expr_types, b);
     if ((raw type_kind(e.types, hb)) == (raw TY_POINTER())) { hb = raw type_elem(e.types, hb); }
-    pass (raw type_slice_fixed(e.types, hb)) || (raw place_fixed(e, b, 64i32));
+    pass (raw type_slice_fixed(e.types, hb)) || (raw place_fixed_through_views(e, b));
 };
 
 // A `fixed` HEADER'S `.ptr` CROSSED BY `=>!` (DEF-912, D-287; D912a's candidates): the cast's operand is a header's `.ptr` and the header is
@@ -3369,7 +3388,7 @@ pub func:lent_ptr_crossing = bool(ExprTyper->:e, ExprId:id) never fails {
     if (n.kind != ExprKind.ExprUncheckedCastExpr) { pass false; }
     ExprId:op = raw expr_operand(n);
     if (!(raw header_ptr_read(e.ast, e.interns, e.expr_types, e.types, op))) { pass false; }
-    pass (raw place_lent_owning(e, raw expr_operand(raw ast_expr(e.ast, op))));
+    pass (raw place_lent_through_views(e, raw expr_operand(raw ast_expr(e.ast, op))));
 };
 
 // The same expression spelled twice, structurally, with no call or other effect inside it.

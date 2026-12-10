@@ -1,0 +1,38 @@
+// expect-error: NITPICK-TYPE-085
+// expect-error-at: 9:77
+// 2026-12-10 (DEF-926's row, candidate AB2S: A + B2 + S; rulings l.58214 item 1). PLAN_F926a section 4.5, row: a `sys` register (piece S).
+// Cell `pr/pr_sys_view` (F926a/F926b, Fable 5.2), refused on the row: NITPICK-TYPE-085:1.
+// f926a (probe): lent enum: the arm's binding's .ptr as that register
+mod:def926_pr_sys_view;
+enum:EB = { A(buffer); B; };
+func:rsum = int64(EB:e) never fails { pick (e) { (A(x)) { pass ((x[0i64] => int64) + (x[1i64] => int64) + (x[2i64] => int64) + (x[3i64] => int64) + (x[4i64] => int64) + (x[5i64] => int64)); }, (*) { pass 0i64; } } pass 0i64; };
+func:zap = NIL(EB:e) never fails { pick (e) { (A(x)) { discard(sys(318i64, x.ptr, 8i64, 0i64) ?| 0i64); }, (*) { } } pass NIL; };
+func:main = int32(cstring[]:_~argv) {
+    buffer:b = buffer_new(8i64);
+    b[0i64] = 5u8;
+    EB:e = EB.A(buffer_new(8i64)); drop zap(e); if ((raw rsum(e)) != 0i64) { exit 77i32; }
+    if (b[0i64] > 9u8) { exit 77i32; }
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (OutOfBounds) { exit 94i32; },
+        (BorrowOverlap) { exit 93i32; },
+        (MachineFault) { exit 99i32; },
+        (IntOverflow) { exit 92i32; },
+        (LimitViolated) { exit 89i32; },
+        (TbbErr) { exit 91i32; },
+        (DivByZero) { exit 91i32; },
+        (DivOverflow) { exit 91i32; },
+        (HeapOom) { exit 91i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 91i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (*) { exit 90i32; }
+    }
+    exit 9i32;
+};
+

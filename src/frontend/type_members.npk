@@ -581,6 +581,15 @@ func:te_no_member = int32(ExprTyper->:e, int32:base, int32:name, Span:at) never 
 // A POINTER CARRIES NO LENGTH (D-038), so `p[i]` cannot be bounds-checked: a plain
 // pointer's past 0 is TYPE-106 (DEF-425), and a `wild` pointer's is the one indexing form
 // that is unchecked. That is why slices exist and why a slice is the type a function should take.
+// A RANGE OF STORAGE THIS FRAME MAY NOT WRITE IS THE READ-ONLY VIEW (DEF-926, a2x1's FOUND-1; D-348 (ii) held to D-004's loan as to `fixed`). `x[i] = v` is refused where `x`
+// is rooted at a `fixed` binding (TYPE-086) or at a lent owning parameter (TYPE-085, `place_lent_owning`), and a range of the same place was a plain, writable `T[]` when the root
+// was lent: handed to a slice writer, bound to a slice local and stored through, or its `.ptr` given to `memset`, it wrote the caller's storage with no `wild` on the page. The view
+// carries the rights of what it views, so a range asks the element store's own questions.
+func:range_read_only = bool(ExprTyper->:e, ExprId:base) never fails {
+    if (raw place_fixed_through_views(e, base)) { pass true; }
+    pass (raw place_lent_through_views(e, base));
+};
+
 pub func:type_index = int32(ExprTyper->:e, ExprNode:n) never fails {
     e.ptr_ok = (raw expr_lhs(n)).index;   // I3: the base of an index
     int32:base = raw type_of_expr(e, raw expr_lhs(n));
@@ -603,14 +612,14 @@ pub func:type_index = int32(ExprTyper->:e, ExprNode:n) never fails {
             // array, a slice held in a `fixed` aggregate -- the view carries the
             // rights of what it views. Ranging a read-only view keeps them.
             if (bk == (raw TY_ARRAY())) {
-                if (raw place_fixed(e, raw expr_lhs(n), 64i32)) {
+                if (raw range_read_only(e, raw expr_lhs(n))) {
                     pass (raw tt_slice_fixed(e.types, raw type_elem(e.types, base)));
                 }
                 pass (raw tt_slice(e.types, raw type_elem(e.types, base)));
             }
             if (bk == (raw TY_SLICE())) {
                 if (raw type_slice_fixed(e.types, base)) { pass base; }
-                if (raw place_fixed(e, raw expr_lhs(n), 64i32)) {
+                if (raw range_read_only(e, raw expr_lhs(n))) {
                     pass (raw tt_slice_fixed(e.types, raw type_elem(e.types, base)));
                 }
                 pass base;
@@ -623,7 +632,7 @@ pub func:type_index = int32(ExprTyper->:e, ExprNode:n) never fails {
                 TypeResolver:rlr = raw etyper_resolver(e);
                 int32:rlel = raw list_elem_type(@rlr, base);
                 if (rlel != 0i32) {
-                    if (raw place_fixed(e, raw expr_lhs(n), 64i32)) { pass (raw tt_slice_fixed(e.types, rlel)); }
+                    if (raw range_read_only(e, raw expr_lhs(n))) { pass (raw tt_slice_fixed(e.types, rlel)); }
                     pass (raw tt_slice(e.types, rlel));
                 }
             }
@@ -634,7 +643,7 @@ pub func:type_index = int32(ExprTyper->:e, ExprNode:n) never fails {
             // buffer's range is the read-only view (D-348 (ii)).
             if (bk == (raw TY_BUFFER())) {
                 int32:bel = raw tt_int(e.types, 8i32, false);
-                if (raw place_fixed(e, raw expr_lhs(n), 64i32)) { pass (raw tt_slice_fixed(e.types, bel)); }
+                if (raw range_read_only(e, raw expr_lhs(n))) { pass (raw tt_slice_fixed(e.types, bel)); }
                 pass (raw tt_slice(e.types, bel));
             }
             string:r1 = string_concat("`",
@@ -1415,6 +1424,11 @@ pub func:type_call = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fails {
                 e.ptr_ok = sa.index;   // I3's fifth use: a kernel register (D-048, DEF-478); `@x` is one with any count, so a plain header's `.ptr` gives the kernel nothing more
                 int32:sat = raw type_of_expr(e, sa);
                 // A `fixed` HEADER'S `.ptr` IS NOT ONE (R2): `@` of a `fixed` binding is TYPE-071, "a write through `@` would be one no rule sees", and a read syscall through it is that write.
+                // A LENT HEADER'S `.ptr` IS NOT ONE EITHER (seat F926a's `pr_sys_lent`, D-004): a read syscall through it writes storage the loan gives this function no write to,
+                // and `sys` has no direction. Asked through a lending `pick`'s binding, as the writing slots ask (`place_lent_through_views`).
+                if ((raw header_ptr_read(e.ast, e.interns, e.expr_types, e.types, sa)) && (raw place_lent_through_views(e, raw expr_operand(raw ast_expr(e.ast, sa))))) {
+                    discard(raw te_error(e, raw TYPE_LOAN_READ_ONLY(), "a lent parameter's header `.ptr` is no kernel register (D-004): a read syscall through it writes storage the loan gives this function no write to, and `sys` has no direction -- hand the bytes to `write`, or take the owner by `move` or through a pointer", (raw ast_expr(e.ast, sa)).span));
+                }
                 if ((raw header_ptr_read(e.ast, e.interns, e.expr_types, e.types, sa)) && (raw header_fixed(e, raw expr_operand(raw ast_expr(e.ast, sa))))) {
                     discard(raw te_error(e, raw TYPE_INDEX_PLAIN(), "a `fixed` header's `.ptr` is no kernel register (DEF-425, D-287): a read syscall through it writes what `fixed` promises nothing writes, and `sys` has no direction -- write `x.ptr =>! uint8->`, which states the crossing", (raw ast_expr(e.ast, sa)).span));
                 }

@@ -73,7 +73,7 @@
 // expect-error: NITPICK-BORROW-015
 // expect-error-at: 394:18
 // expect-error: NITPICK-BORROW-015
-// expect-error-at: 400:43
+// expect-error-at: 400:49
 // expect-error: NITPICK-BORROW-015
 // expect-error-at: 403:139
 // expect-error: NITPICK-BORROW-015
@@ -216,8 +216,8 @@ func:gvh = int64(string->:p, fixed uint8[]:v) never fails { drop wh(p); string:j
 #[derive(Copy)]
 struct:HN = { int64:a; int32:b; };
 struct:HX = { List<HN>:nodes; bool:frozen; };
-func:hx_view = HN[](HX:h) never fails { pass h.nodes[0i64...1i64]; };
-func:hx_setv = NIL(HX->:h, int64:i, HN[]:v) never fails { h.nodes[i] = v[0i64]; pass NIL; };
+func:hx_view = fixed HN[](HX:h) never fails { pass h.nodes[0i64...1i64]; };
+func:hx_setv = NIL(HX->:h, int64:i, fixed HN[]:v) never fails { h.nodes[i] = v[0i64]; pass NIL; };
 func:hx_grow = NIL(HX->:h, HN:n) never fails { for (int64:i in 0i64...64i64) { drop list_push(@h.nodes, n); } pass NIL; };
 struct:W2 = { string:s; };
 impl:W2 = { func:m2 = int64(W2:self, int64:k) never fails { pass (string_bytes(self.s)[0i64] => int64) - 90i64 + k; }; };
@@ -397,7 +397,7 @@ func:c_hir_view = int64() never fails {
 func:c_hir_view_grow = int64() never fails {
     HX:h = HX{ nodes: raw list_init::<HN>(2i64), frozen: false };
     drop list_push(@h.nodes, HN{ a: 7i64, b: 1i32 });
-    HN[]:v = raw hx_view(h); drop hx_grow(@h, v[0i64]); pass v[0i64].a;
+    fixed HN[]:v = raw hx_view(h); drop hx_grow(@h, v[0i64]); pass v[0i64].a;
 };
 // cs_deref_cast; on 176b: exit 140.
 func:c_cs_deref_cast = int64() never fails { string:s = raw mk_s(); string:t = raw mk_s(); pass raw fs((<-(@s)) => string, (raw take(move(s)))); };
