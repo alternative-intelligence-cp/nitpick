@@ -47,7 +47,9 @@ pub func:DERIVE_SIMD_FIELD = string() never fails   { pass "NITPICK-DERIVE-005";
 // builtin (`buffer`, `dyn`, `List<…>`, `OwnedFd`, an arena, a sync primitive,
 // a `Channel`, an `Optional`, a `Result`, `cstring`, `any`, a function type,
 // `complex` over a parameter) is compared, hashed, rendered or copied by a
-// rule only its author can choose; a `string` PAYLOAD cannot be bound by the
+// rule only its author can choose -- but under `Clone` a `buffer` (D-384) and a
+// `cstring` (D-385) member are copied through the prelude's `Clone`, as a
+// `string`'s is; a `string` PAYLOAD cannot be bound by the
 // `pick` a payload body needs without consuming it (D-216's is the only
 // binding form); a pointer has identity and nothing else (`Eq` and `Clone`
 // derive over one, the rest do not); an array has no `==`, order, hash or

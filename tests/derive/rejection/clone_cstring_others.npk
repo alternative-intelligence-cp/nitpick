@@ -1,0 +1,58 @@
+// A `cstring` MEMBER UNDER A DERIVE OTHER THAN `Clone` refuses at the user's
+// declaration, by name (DERIVE-006): D-385 (the author's decision of 2026-12-09)
+// admits a `cstring` under `Clone` alone, through the prelude's
+// `impl:cstring:Clone`. It has no derived `==`, order, hash or rendering, and it
+// owns, so it is no `Copy`. A container of one -- an `Optional`, an array --
+// stays refused under `Clone` (D-258's list). The accepted side is
+// `derive_clone_cstring.npk`.
+mod:clone_cstring_others;
+
+// expect-error: NITPICK-DERIVE-006
+// expect-error-at: 12:1
+#[derive(Eq)]
+struct:C1 = { cstring:c; };
+
+// expect-error: NITPICK-DERIVE-006
+// expect-error-at: 17:1
+#[derive(Ord)]
+struct:C2 = { cstring:c; };
+
+// expect-error: NITPICK-DERIVE-006
+// expect-error-at: 22:1
+#[derive(PartialOrd)]
+struct:C3 = { cstring:c; };
+
+// expect-error: NITPICK-DERIVE-006
+// expect-error-at: 27:1
+#[derive(Hash)]
+struct:C4 = { cstring:c; };
+
+// expect-error: NITPICK-DERIVE-006
+// expect-error-at: 32:1
+#[derive(ToString)]
+struct:C5 = { cstring:c; };
+
+// expect-error: NITPICK-DERIVE-006
+// expect-error-at: 37:1
+#[derive(Debug)]
+struct:C6 = { cstring:c; };
+
+// expect-error: NITPICK-DERIVE-006
+// expect-error-at: 42:1
+#[derive(Copy)]
+struct:C7 = { cstring:c; };
+
+// expect-error: NITPICK-DERIVE-006
+// expect-error-at: 47:1
+#[derive(Eq)]
+enum:C8 = { A(cstring); B; };
+
+// expect-error: NITPICK-DERIVE-006
+// expect-error-at: 52:1
+#[derive(Clone)]
+struct:C9 = { cstring?:oc; };
+
+// expect-error: NITPICK-DERIVE-006
+// expect-error-at: 57:1
+#[derive(Clone)]
+struct:C10 = { cstring[2]:arr; };

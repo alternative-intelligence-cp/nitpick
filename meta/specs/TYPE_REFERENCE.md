@@ -545,6 +545,18 @@ until D-053 removed that type; `cstring` is now its only consumer.
 construction is `string`'s job. `cstring` → `string` is an explicit `to_string`,
 since it copies.
 
+**A derived `Clone` copies a `cstring` member** (D-385, the author's decision of
+2026-12-09, amending D-384 and D-258; D-328 read with it): member-wise, through
+the prelude's `impl:cstring:Clone`, as it copies a `string` and a `buffer` -- a
+field, a payload (bound by the lending `pick` as a view, D-266) or a type
+argument of a generic subject. The copy is OWNED (`cap == len + 1`) whether the
+original owns its body or borrows it at `cap == 0`, and it is a body of its own.
+The prelude's clone reads the bytes through `string_from_bytes`, so a program
+that clones a `cstring`, by hand or by a derive, names `(OutOfBounds)` in its
+`failsafe` (REACH-002), and it relays `to_cstring`'s `Result`, which a
+`cstring`'s own bytes cannot make fail (no interior NUL, by construction). No
+other trait derives over a `cstring` (DERIVE-006).
+
 ### 3.3 String Literals & LLVM IR Emission
 
 ```nitpick

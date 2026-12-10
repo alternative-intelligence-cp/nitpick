@@ -341,11 +341,13 @@ at the user's declaration:
   no scalar verdict, a hash and a rendering have no impls to call (D-194).
 - **DERIVE-006** — a member no derived body can be written for (D-258): an
   owning or erased builtin (`dyn`, `List<…>`, `OwnedFd`, an arena, a sync
-  primitive, a `Channel`, an `Optional`, a `Result`, `cstring`, `any`, a
+  primitive, a `Channel`, an `Optional`, a `Result`, `any`, a
   function type, `complex` over a parameter), and a `buffer` under anything but
   `Clone` (a `buffer` member derives `Clone` through the prelude's
   `impl:buffer:Clone`, as a `string` field does: DEF-921, D-258 as amended by
-  the author's decision of 2026-12-08); a `string` PAYLOAD under the four
+  the author's decision of 2026-12-08), and a `cstring` likewise under anything
+  but `Clone` (a `cstring` member derives `Clone` through the prelude's
+  `impl:cstring:Clone`: D-385, the author's decision of 2026-12-09); a `string` PAYLOAD under the four
   that bind it (a `pick` cannot bind an owning payload without consuming it —
   D-216's is the only binding form; a `string` FIELD derives through the
   prelude's impls); a pointer under anything but `Eq`, `Clone` and `Copy`

@@ -309,7 +309,9 @@ func:dv_at_none = NIL(DvSink->:out) never fails {
 // of the subject through its own (`relay`, the trait declaring may-fail), a
 // `string` FIELD through the prelude's four (`raw` but for `clone`, which
 // allocates), a `buffer` member through the prelude's one, `Clone` (`relay`;
-// DEF-921, D-258 as amended 2026-12-08), a `simd` by `.any()` under `Eq` and
+// DEF-921, D-258 as amended 2026-12-08), a `cstring` member likewise through
+// the prelude's `Clone` (`relay`; D-385, the author's decision of 2026-12-09),
+// a `simd` by `.any()` under `Eq` and
 // by copy under `Clone`
 // (D-194), a POINTER by `!=` under `Eq` (address identity) and by copy under
 // `Clone`, an array of scalars by copy under `Clone` -- and a member no
@@ -339,6 +341,7 @@ func:DVC_POINTER = int32() never fails { pass 6i32; };
 func:DVC_ARRAY = int32() never fails   { pass 7i32; };
 func:DVC_REFUSED = int32() never fails { pass 8i32; };
 func:DVC_BUFFER = int32() never fails  { pass 9i32; };
+func:DVC_CSTRING = int32() never fails { pass 10i32; };
 
 func:dv_kw = TokenKind(TypeNode:tn) never fails {
     pass (((raw type_name_index(tn)) =>! int32) =>! TokenKind);
@@ -370,6 +373,7 @@ func:dv_class = int32(Ast->:ast, InternTable->:interns, DeclNode:subject,
     TypeNode:tn = raw ast_type(ast, t);
     if (tn.kind == TypeKind.TypePointerType) { pass (raw DVC_POINTER()); }
     if (tn.kind == TypeKind.TypeArrayType)   { pass (raw DVC_ARRAY()); }
+    if (tn.kind == TypeKind.TypeCStringType) { pass (raw DVC_CSTRING()); }
     if (tn.kind != TypeKind.TypeNamedType)   { pass (raw DVC_REFUSED()); }
     if (raw type_name_is_builtin(tn)) {
         TokenKind:k = raw dv_kw(tn);
@@ -394,6 +398,7 @@ func:dv_class = int32(Ast->:ast, InternTable->:interns, DeclNode:subject,
 // scalar rows and `string`'s comparisons and hash are `never fails` (`raw`); a
 // named type's or a parameter's method is the trait's may-fail declaration,
 // and `string:Clone` and `buffer:Clone` allocate (`relay`).
+// `cstring:Clone` allocates too, and relays `to_cstring`'s `Result` (D-385).
 func:dv_lic = string(int32:cls, bool:is_clone) never fails {
     if (cls == (raw DVC_SCALAR())) { pass "raw "; }
     if (cls == (raw DVC_STRING())) {
@@ -455,12 +460,13 @@ func:dv_refusal = string(Ast->:ast, int32:cls, TypeId:t, int32:which,
     if (which == (raw DERIVE_PARTIAL_ORD())) { comparison = true; }
     bool:is_clone = (which == (raw DERIVE_CLONE()));
     bool:is_copy = (which == (raw DERIVE_COPY()));
-    // AN OWNING BUILTIN UNDER `Clone` (D-258 as amended by the author's decision
-    // of 2026-12-08, DEF-921): a derived `Clone` copies an owning builtin only
-    // through the prelude's `Clone` of a `string` or a `buffer`.
+    // AN OWNING BUILTIN UNDER `Clone` (D-258 as amended by the author's decisions
+    // of 2026-12-08, DEF-921, and 2026-12-09, D-385): a derived `Clone` copies an
+    // owning builtin only through the prelude's `Clone` of a `string`, a `buffer`
+    // or a `cstring`.
     if (cls == (raw DVC_REFUSED())) {
         if (is_clone) {
-            pass "no derived copy can be written for that spelling -- a derived `Clone` copies an owning builtin only through the prelude's `Clone` of a `string` or a `buffer`, and any other owning or erased type is copied by a rule only its author can choose";
+            pass "no derived copy can be written for that spelling -- a derived `Clone` copies an owning builtin only through the prelude's `Clone` of a `string`, a `buffer` or a `cstring`, and any other owning or erased type is copied by a rule only its author can choose";
         }
         pass (raw dv_no_body());
     }
@@ -470,6 +476,19 @@ func:dv_refusal = string(Ast->:ast, int32:cls, TypeId:t, int32:which,
     // has nothing to reach (no `==`, order, hash or rendering; it owns, so it is
     // no `Copy`) and refuses as before.
     if (cls == (raw DVC_BUFFER())) {
+        if (is_clone) { pass ""; }
+        pass (raw dv_no_body());
+    }
+    // A `cstring` MEMBER (D-385, the author's decision of 2026-12-09, amending
+    // D-384 and D-258; D-328 read with it): under `Clone` the prelude's
+    // `impl:cstring:Clone` is the copy -- an owned copy of the bytes through
+    // `to_cstring` (`cap == len + 1`), whether the original owns its body or
+    // borrows it at `cap == 0` -- reached as a `string`'s and a `buffer`'s are
+    // (`relay`); as a payload it is bound by the lending `pick` as a view (D-266)
+    // and cloned through it. Under every other derive a `cstring` refuses as
+    // before (no derived `==`, order, hash or rendering; it owns, so it is no
+    // `Copy`).
+    if (cls == (raw DVC_CSTRING())) {
         if (is_clone) { pass ""; }
         pass (raw dv_no_body());
     }

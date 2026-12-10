@@ -1,0 +1,105 @@
+// expect-exit: 0
+//
+// A DERIVED `Clone` COPIES A `cstring` MEMBER BY THE PRELUDE'S IMPL (D-385, the
+// author's decision of 2026-12-09, amending D-384 and D-258; D-328 read with
+// it): member-wise, as a `string` and a `buffer` member -- `pass SC{ c: relay
+// self.c.clone(), n: raw self.n.clone() }` for a struct, a `pick (self)`
+// rebuilding `EC.Pair(relay dv0_0.clone(), raw dv0_1.clone())` for an enum --
+// so each clone is an OWNED copy (`cap == len + 1`) with a body of its own,
+// whether the original owns its body (`to_cstring`'s) or borrows it at
+// `cap == 0` (a literal). `mk` re-assigns the original and drops it before the
+// clone is read, and a same-size block is allocated after. The checks run in
+// `run`, whose exit drops every value, so a clone that shared a body would free
+// it twice. Until D-385 `SC`, `EC`, `Mixed` and `Outer` were DERIVE-006;
+// `Bx<cstring>`, reached through `T: Clone`, already cloned (the control).
+
+mod:derive_clone_cstring;
+error:E9;
+
+#[derive(Clone)]
+struct:SC = { cstring:c; int32:n; };
+#[derive(Clone)]
+enum:EC = { Name(cstring); Pair(cstring, int32); Nothing; };
+#[derive(Clone)]
+struct:Bx<T> = { T:v; };
+#[derive(Clone)]
+struct:Mixed = { string:s; buffer:b; cstring:c; };
+#[derive(Clone)]
+struct:Outer = { SC:i; string:t; };
+
+func:same = bool(cstring:x, cstring:y) never fails {
+    if (x.len != y.len) { pass false; }
+    for (int64:i in 0i64...x.len) { if (x.ptr[i] != y.ptr[i]) { pass false; } }
+    pass true;
+};
+
+func:mk = SC(bool:owned) {
+    SC:a = SC{ c: "hello", n: 7i32 };
+    if (owned) { a.c = relay to_cstring("hello"); }
+    SC:b = relay a.clone();
+    if (b.c.ptr == a.c.ptr) { b.n = 0i32; }
+    a.c = relay to_cstring("zzzzz");
+    pass b;
+};
+
+func:run = int32() {
+    cstring:want = "hello";
+    SC:o = relay mk(true);
+    SC:l = relay mk(false);
+    cstring:junk = relay to_cstring("XXXXX");
+    if (o.n != 7i32) { pass 2i32; }
+    if (o.c.cap != 6i64) { pass 3i32; }
+    if (!(raw same(o.c, want))) { pass 4i32; }
+    if (l.n != 7i32) { pass 5i32; }
+    if (l.c.cap != 6i64) { pass 6i32; }
+    if (!(raw same(l.c, want))) { pass 7i32; }
+    if (raw same(junk, want)) { pass 8i32; }
+    EC:e = EC.Pair(relay to_cstring("hello"), 3i32);
+    EC:ec = relay e.clone();
+    e = EC.Nothing;
+    pick (ec) { (EC.Name(x)) { pass 10i32; }, (EC.Pair(y, k)) { if (k != 3i32) { pass 11i32; } if (!(raw same(y, want))) { pass 12i32; } }, (EC.Nothing) { pass 13i32; } }
+    EC:q = EC.Name("hello");
+    EC:qc = relay q.clone();
+    pick (qc) { (EC.Name(z)) { if (z.cap != 6i64) { pass 14i32; } if (!(raw same(z, want))) { pass 15i32; } }, (EC.Pair(z2, kz)) { pass 16i32; }, (EC.Nothing) { pass 17i32; } }
+    Bx<cstring>:g = Bx{ v: "hello" };
+    Bx<cstring>:gc = relay g.clone();
+    if (gc.v.cap != 6i64) { pass 20i32; }
+    if (!(raw same(gc.v, want))) { pass 21i32; }
+    Mixed:m = Mixed{ s: "hi", b: buffer_new(2i64), c: "hello" };
+    Mixed:mc = relay m.clone();
+    mc.b[0] = 1u8;
+    if (m.b[0] != 0u8) { pass 30i32; }
+    if (mc.c.cap != 6i64) { pass 31i32; }
+    if (!(raw same(mc.c, want))) { pass 32i32; }
+    Outer:u = Outer{ i: SC{ c: relay to_cstring("hello"), n: 1i32 }, t: "t" };
+    Outer:uc = relay u.clone();
+    u.i.c = "gone";
+    if (uc.i.c.ptr == u.i.c.ptr) { pass 40i32; }
+    if (!(raw same(uc.i.c, want))) { pass 41i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:r = run() ?! E9;
+    exit r;
+};
+
+// `OutOfBounds`: the prelude's `cstring` clone reads the bytes through
+// `string_from_bytes` (D-385; a hand `.clone()` of a `cstring` names it too).
+// `TbbErr`: a derived `Clone` over a generic subject (`Bx<T>`) reaches it.
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9) { exit 90i32; },
+        (HeapBadRequest) { exit 91i32; },
+        (HeapOom) { exit 92i32; },
+        (OutOfBounds) { exit 93i32; },
+        (Unreachable) { exit 95i32; },
+        (WildLeak) { exit 96i32; },
+        (TbbErr) { exit 97i32; },
+        (StackExhausted) { exit 99i32; },
+        (MachineFault) { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};
