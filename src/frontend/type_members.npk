@@ -1429,7 +1429,9 @@ pub func:type_call = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fails {
                 if ((raw header_ptr_read(e.ast, e.interns, e.expr_types, e.types, sa)) && (raw place_lent_through_views(e, raw expr_operand(raw ast_expr(e.ast, sa))))) {
                     discard(raw te_error(e, raw TYPE_LOAN_READ_ONLY(), "a lent parameter's header `.ptr` is no kernel register (D-004): a read syscall through it writes storage the loan gives this function no write to, and `sys` has no direction -- hand the bytes to `write`, or take the owner by `move` or through a pointer", (raw ast_expr(e.ast, sa)).span));
                 }
-                if ((raw header_ptr_read(e.ast, e.interns, e.expr_types, e.types, sa)) && (raw header_fixed(e, raw expr_operand(raw ast_expr(e.ast, sa))))) {
+                // ONE REPORT AT ONE SITE (l.58214 item 1): a lent header that is also `fixed` (a lent owner's range, D-348 (ii)) is S's, answered above;
+                // DEF-425's question is asked of a `fixed` header that isn't lent.
+                if ((raw header_ptr_read(e.ast, e.interns, e.expr_types, e.types, sa)) && (raw header_fixed(e, raw expr_operand(raw ast_expr(e.ast, sa)))) && !(raw place_lent_through_views(e, raw expr_operand(raw ast_expr(e.ast, sa))))) {
                     discard(raw te_error(e, raw TYPE_INDEX_PLAIN(), "a `fixed` header's `.ptr` is no kernel register (DEF-425, D-287): a read syscall through it writes what `fixed` promises nothing writes, and `sys` has no direction -- write `x.ptr =>! uint8->`, which states the crossing", (raw ast_expr(e.ast, sa)).span));
                 }
                 // A REFUSED `..^` ARGUMENT IS NOT ALSO FIT-CHECKED (D-240, whose own
