@@ -3586,6 +3586,158 @@ func:check_written_c = NIL(Alias->:x, ExprId:place, int32:callee, int32:pos, Spa
     drop check_written_mode(x, place, callee, pos, at, raw CHECK_VIEWS());
     pass NIL;
 };
+func:check_written_holder = NIL(Alias->:x, ExprId:a, int32:callee, int32:pos, Span:at) never fails {
+    if (raw expr_is_none(a)) { pass NIL; }
+    List<int32>:ets = raw list_init::<int32>(4i64);
+    List<int32>:ffs = raw list_init::<int32>(4i64);
+    if (!(raw callee_run_elems(x, raw exprtypes_get(x.etypes, a), callee, pos, @ets, @ffs))) { pass NIL; }
+    discard(raw holder_value_written(x, a, a, @ets, @ffs, at, raw ALIAS_DEPTH()));
+    pass NIL;
+};
+// A SLICE-TYPED VALUE WRITTEN THROUGH, WHOLE, as the call judges a slice argument of a callee it cannot read (`check_written_slice`'s whole road, a
+// place chain; `check_slice_targets`, a value no place names), `top` the argument whose own call parties are the access's own.
+func:slice_value_written = bool(Alias->:x, ExprId:v, ExprId:top) never fails {
+    ExprNode:n = raw ast_expr(x.ast, v);
+    if (raw is_place_chain(x, v)) {
+        ExprId:pl = raw escape_first_trailing_range(x.esc, v);
+        bool:on_rng = !(raw expr_is_none(pl));
+        if (!on_rng) { pl = v; }
+        if (raw check_access_reported(x, pl, 0i32, raw ACC_WRITE(), top, n.span, raw CHECK_VIEWS())) { pass true; }
+        if (!on_rng) { pass (raw check_slice_targets(x, v, top, raw ACC_WRITE(), n.span, raw CHECK_VIEWS())); }
+        pass false;
+    }
+    pass (raw check_slice_targets(x, v, top, raw ACC_WRITE(), n.span, raw CHECK_VIEWS()));
+};
+// A VALUE JUDGED BY ITS TYPE: it says nothing of which part holds which run, so every run of an element type of `ets` it holds
+// (`escape_holder_runs`) is written, each whole, as main judges a direct write through a struct's slice field (`check_slice_targets`); the
+// holder's own parties are skipped only where its type carries one view alone (`escape_holder_own`). A value whose runs cannot all be read is
+// reported as an unresolved slice is.
+func:runs_by_type = bool(Alias->:x, ExprId:v, ExprId:top, List<int32>->:ets, Span:at) never fails {
+    int32:hr = raw escape_holder_own(x.esc, v);
+    if (hr == 0i32) { hr = raw escape_guard_own(x.esc, v); }   // F298d piece G: a guard's own parties
+    int32:was = x.via_field;
+    if (was == 0i32) { x.via_field = 0i32 - 1i32; }
+    for (int64:q in 0i64...ets.count) {
+        List<ViewRef>:tg = raw list_init::<ViewRef>(4i64);
+        if (!(raw escape_holder_runs(x.esc, v, (<-ets)[q], @tg, raw ROW_CARRIER_FUEL(), true))) {   // K: the row reads a lock by what it holds
+            drop alias_err(x, raw BORROW_UNTRACKED(), raw unresolved_slice_text(), at);
+            x.via_field = was;
+            pass true;
+        }
+        for (int64:i2 in 0i64...tg.count) {
+            ViewRef:r = tg[i2];
+            List<Step>:ap = raw list_init::<Step>(8i64);
+            if (raw path_steps(x, ExprId{ index: r.place }, raw expr_none(), @ap)) {
+                drop decode_path(x, r.path, @ap);
+            } else {
+                drop list_truncate(@ap, 0i64);   // the whole root, the closed direction
+            }
+            if (raw check_view_parties_at(x, r, ap, hr, 0i32, top, raw ACC_WRITE(), at, raw CHECK_VIEWS())) { x.via_field = was; pass true; }
+        }
+    }
+    x.via_field = was;
+    pass false;
+};
+// THE VALUE `v` OF A BY-VALUE HOLDER ARGUMENT `top`, written through at the runs of `ets` (0 among them: every run), `ffs` the fields the callee's
+// paths start at (none: any field). A STRUCT LITERAL: each such field's value, a slice judged as a slice argument is and a struct value judged in
+// turn, with the views the literal's OTHER fields carry raised as parties for that judgment alone (`push_value_view_parties`, dropped after it):
+// two fields over one storage conflict, as two arguments do, and a field never meets its own view (the argument's call parties are skipped by
+// `top`). A ternary's arms, a cast's operand and the other forms a value comes up through (`value_arms`) are each judged. ANY OTHER VALUE -- a named
+// struct, a member chain, a call's result -- is judged BY TYPE (`runs_by_type`). The fuel's end refuses.
+func:holder_value_written = bool(Alias->:x, ExprId:v, ExprId:top, List<int32>->:ets, List<int32>->:ffs, Span:at, int32:fuel) decreases fuel never fails {
+    if (raw expr_is_none(v)) { pass false; }
+    ExprNode:n = raw ast_expr(x.ast, v);
+    if (fuel <= 0i32) {
+        drop alias_err(x, raw BORROW_TOO_DEEP(), "this argument nests deeper than the aliasing analysis will follow, so what the callee writes through the slices it holds cannot be checked (DEF-298)", n.span);
+        pass true;
+    }
+    if (n.kind == ExprKind.ExprStructLiteralExpr) {
+        int32:cnt = raw expr_list_count(n);
+        int32:st = raw expr_list_start(n);
+        List<int32>:nof = raw list_init::<int32>(1i64);
+        int32:i = 1i32;
+        while (i < cnt) decreases cnt - i {
+            ExprId:fv = ExprId{ index: raw ast_id_at(x.ast, st, i) };
+            int32:fname = raw ast_id_at(x.ast, st, i - 1i32);
+            int32:ft = raw exprtypes_get(x.etypes, fv);
+            bool:named = (ffs.count == 0i64) || (raw ets_has(ffs, fname));
+            bool:sl = false;
+            if ((ft != 0i32) && ((raw type_kind(x.types, ft)) == (raw TY_SLICE()))) {
+                if (!(raw type_slice_fixed(x.types, ft))) { sl = (raw ets_has(ets, raw type_elem(x.types, ft))) || (raw ets_has(ets, 0i32)); }
+            }
+            bool:hd = (ft == 0i32) || (raw escape_holder_type(x.esc, ft));
+            bool:pv = (ft != 0i32) && ((raw type_kind(x.types, raw type_unwrapped(x.types, ft))) == (raw TY_POINTER()));   // F298b piece (e): a pointer field, read for the structs it reaches
+            if (named && (sl || hd || pv)) {
+                int64:mark = x.live.count;
+                int32:j = 1i32;
+                while (j < cnt) decreases cnt - j {
+                    if (j != i) { drop push_value_view_parties(x, ExprId{ index: raw ast_id_at(x.ast, st, j) }, false); }
+                    j = j + 2i32;
+                }
+                bool:hit = false;
+                int32:was = x.via_field;
+                x.via_field = fname;
+                if (sl) { hit = raw slice_value_written(x, fv, top); }
+                if (hd) { hit = raw holder_value_written(x, fv, top, ets, @nof, at, fuel - 1i32); }
+                if (pv) {   // F298b piece (e)
+                    List<int32>:psn = raw list_init::<int32>(4i64);
+                    x.via_field = 0i32 - 2i32;
+                    hit = raw pointees_by_type(x, fv, top, ets, at, fuel - 1i32, @psn);
+                }
+                x.via_field = was;
+                drop list_truncate(@x.live, mark);
+                if (hit) { pass true; }
+            }
+            i = i + 2i32;
+        }
+        pass false;
+    }
+    List<int32>:arms = raw list_init::<int32>(4i64);
+    if (raw value_arms(x, v, @arms)) {
+        for (int64:k in 0i64...arms.count) {
+            if (raw holder_value_written(x, ExprId{ index: arms[k] }, top, ets, ffs, at, fuel - 1i32)) { pass true; }
+        }
+        pass false;
+    }
+    int32:vt = raw exprtypes_get(x.etypes, v);
+    if ((vt != 0i32) && (!(raw escape_holder_type(x.esc, vt)))) { pass false; }
+    if (raw runs_by_type(x, v, top, ets, at)) { pass true; }
+    // F298b piece (e): a struct this value POINTS AT holds runs too (`PO:o = PO{ q: @sv }; gp(o)`)
+    List<int32>:vsn = raw list_init::<int32>(4i64);
+    int32:vroot = raw place_root_symbol(x, v);
+    if (vroot != 0i32) { drop list_push(@vsn, vroot); }
+    pass (raw pointees_by_type(x, v, top, ets, at, fuel - 1i32, @vsn));
+};
+// F298b piece (e), DEF-298's writer face THROUGH A POINTER: THE STRUCTS A VALUE POINTS AT, each read for the runs it holds. `f(@s, arr[0i64...1i64])` with
+// `f` writing `(<-p).v[0i64]`, `gp(PO{ q: @sv })` with `gp` storing through `(<-(o.q)).v`'s element: the callee's path crosses a slice INSIDE the
+// pointee (`f<v>/i0`), so the write lands in what that slice views, and the call judged it as a write inside the pointee alone (`check_written`'s
+// composed path; RB-1 re-resolves a POINTER hop, not a slice's): G's gate cell `u2_ptr_struct` (0 on main, the old string leaked; 78 once the index
+// store drops) and `f3_c_ptr_slice` (78 on main). Every address the value carries (`escape_holder_runs` with no element type: all its refs) whose
+// place is a struct that can hold a pointer is judged by its type (`runs_by_type`) and read in turn for the structs IT points at, each root once
+// (`seen`: a ring of structs ends there, not at the fuel). The fuel's end refuses.
+func:pointees_by_type = bool(Alias->:x, ExprId:v, ExprId:top, List<int32>->:ets, Span:at, int32:fuel, List<int32>->:seen) decreases fuel never fails {
+    if (raw expr_is_none(v)) { pass false; }
+    if (fuel <= 0i32) {
+        drop alias_err(x, raw BORROW_TOO_DEEP(), "this argument reaches more structs through its pointers than the aliasing analysis will follow, so what the callee writes through the slices they hold cannot be checked (DEF-298)", at);
+        pass true;
+    }
+    List<ViewRef>:all = raw list_init::<ViewRef>(4i64);
+    discard(raw escape_holder_runs(x.esc, v, 0i32, @all, 0i32, false));   // element type 0: every ref whole, no carrier walk and no type asked, so neither is read
+    for (int64:i in 0i64...all.count) {
+        ViewRef:r = all[i];
+        if (r.kind != (raw REF_ADDR())) { continue; }
+        ExprId:tq = ExprId{ index: r.place };
+        ExprNode:tn = raw ast_expr(x.ast, tq);
+        if (tn.kind == ExprKind.ExprAddressOfExpr) { tq = raw expr_operand(tn); }
+        int32:qt = raw exprtypes_get(x.etypes, tq);
+        if ((qt != 0i32) && (!(raw escape_holder_type(x.esc, qt)))) { continue; }
+        if (raw ets_has(seen, r.root)) { continue; }
+        drop list_push(seen, r.root);
+        if (raw runs_by_type(x, tq, top, ets, at)) { pass true; }
+        if (raw pointees_by_type(x, tq, top, ets, at, fuel - 1i32, seen)) { pass true; }
+    }
+    pass false;
+};
 // A HOLDER IS USED, NOT COPIED (D-286): a value that is a bare identifier
 // holding a live claim, or a literal carrying one, cannot initialise or be
 // assigned to another binding.
