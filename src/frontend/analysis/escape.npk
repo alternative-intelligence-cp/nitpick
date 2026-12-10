@@ -4087,6 +4087,151 @@ func:escape_view_carriers = int32(Escape->:x, int32:t, int32:fuel) decreases fue
     pass 0i32;
 };
 
+// F298b piece (a), DEF-298's writer face: WHICH RUNS A CALLEE'S PATH WRITES THROUGH below a holder of type `t0`: the element type of every
+// non-`fixed` slice the path goes on BELOW (each proper prefix: a path that ENDS at a slice writes its header, `s.v = nv`, not through it; a slice
+// handed on whole is `f<v>/R`), pushed once each into `out`. Answers the intern index of the path's first
+// step when that is a field (the field of the holder the write goes through), 0 when it is not, and -1 where the path is the whole (0) or a step
+// cannot be typed here -- the caller then asks the holder's TYPE (`escape_type_run_elems`).
+func:run_elem_add = NIL(List<int32>->:out, int32:et) never fails {
+    for (int64:i in 0i64...out.count) { if ((<-out)[i] == et) { pass NIL; } }
+    drop list_push(out, et);
+    pass NIL;
+};
+// F298d piece M, N2 (ruling l.58662 item 2): A `List`'S OWN HEADER ON A CALLEE'S PATH. `list_push` writes `l.items[l.count]` and `l.count`, and
+// `list_reserve` under it `l.items` and `l.cap` (prelude.npk): the header and the buffer, which a growth frees. `escape_path_end_type` types no
+// field of a `List` (they are the prelude's: `items` is `hidden`, `count` and `cap` `sealed`, D-313, D-314), so the row read such a path as
+// every run of every type the value holds. What it writes is ONE run, the `List`'s buffer, a run of the `List`'s element type
+// (`escape_ref_is_strict_run` reads a `List` so): its element type goes into `out`, and the storage its elements own or view isn't written.
+// Answers the byte offset in the path's text where the header step begins, for a path that ENDS in the header: `count` or `cap` as the last
+// step, `items` as the last or with one element step after it (a slot of the buffer, whole). -1: no such step, or anything written below
+// the slot, which keeps the closed reading.
+func:escape_list_header_cut = int64(Escape->:x, int32:t0, int32:path, List<int32>->:out) never fails {
+    if ((path == 0i32) || (t0 == 0i32)) { pass (0i64 - 1i64); }
+    string:txt = raw path_text(x, path);
+    fixed uint8[]:b = string_bytes(txt);
+    int64:n = b.len;
+    int64:i = 0i64;
+    while (i < n) decreases n - i {
+        int64:j = i;
+        while (j < n) decreases n - j {
+            if (b[j] == 47u8) { break; }   // '/'
+            j = j + 1i64;
+        }
+        if (b[i] == 102u8) {   // 'f': is it a field of a `List`?
+            int32:t = t0;
+            if (i > 0i64) { t = raw escape_path_end_type(x, t0, raw path_intern(x, string_slice(txt, 0i64, i - 1i64) ?! ProvenSlice)); }
+            if (t == 0i32) { pass (0i64 - 1i64); }
+            if ((raw type_kind(x.types, t)) == (raw TY_POINTER())) { t = raw type_elem(x.types, t); }
+            if (t == 0i32) { pass (0i64 - 1i64); }
+            if (raw type_is_list(x.tr, t)) {
+                int32:le = raw list_elem_type(x.tr, t);   // the buffer written: a run of the `List`'s element type
+                int64:nm = 0i64;
+                int64:q = i + 1i64;
+                while (q < j) decreases j - q {
+                    uint8:d = b[q];
+                    if ((d < 48u8) || (d > 57u8)) { break; }
+                    nm = (nm * 10i64) + ((d - 48u8) => int64);
+                    q = q + 1i64;
+                }
+                int32:fi = nm =>! int32;
+                bool:last = (j >= n);
+                if (last && ((raw string_eq(raw intern_get(x.tr.interns, fi), "count")) || (raw string_eq(raw intern_get(x.tr.interns, fi), "cap")))) { drop run_elem_add(out, le); pass i; }
+                if (!(raw string_eq(raw intern_get(x.tr.interns, fi), "items"))) { pass (0i64 - 1i64); }
+                if (last) { drop run_elem_add(out, le); pass i; }
+                int64:k2 = j + 1i64;
+                if (k2 >= n) { pass (0i64 - 1i64); }
+                uint8:c2 = b[k2];
+                bool:el = (c2 == 105u8) || (c2 == 120u8) || (c2 == 101u8) || (c2 == 69u8);   // 'i', 'x', 'e', 'E'
+                int64:j2 = k2;
+                while (j2 < n) decreases n - j2 {
+                    if (b[j2] == 47u8) { break; }
+                    j2 = j2 + 1i64;
+                }
+                if (el && (j2 >= n)) { drop run_elem_add(out, le); pass i; }
+                pass (0i64 - 1i64);
+            }
+        }
+        i = j + 1i64;
+    }
+    pass (0i64 - 1i64);
+};
+pub func:escape_path_run_elems = int32(Escape->:x, int32:t0, int32:path, List<int32>->:out) never fails {
+    if ((path == 0i32) || (t0 == 0i32)) { pass (0i32 - 1i32); }
+    string:txt = raw path_text(x, path);
+    fixed uint8[]:b = string_bytes(txt);
+    int32:first = 0i32;
+    if (b.len > 1i64) {
+        if (b[0i64] == 102u8) {   // 'f': a field, by its name's intern index
+            int64:nm = 0i64;
+            int64:q = 1i64;
+            while (q < b.len) decreases b.len - q {
+                uint8:d = b[q];
+                if ((d < 48u8) || (d > 57u8)) { break; }
+                nm = (nm * 10i64) + ((d - 48u8) => int64);
+                q = q + 1i64;
+            }
+            first = nm =>! int32;
+        }
+    }
+    int64:lim = raw escape_list_header_cut(x, t0, path, out);   // F298d piece M (N2): a `List`'s own header ends the path, its buffer the run written
+    if (lim < 0i64) {
+        if ((raw escape_path_end_type(x, t0, path)) == 0i32) { pass (0i32 - 1i32); }
+        lim = b.len;
+    }
+    for (int64:i in 0i64...lim) {
+        if (b[i] != 47u8) { continue; }   // '/': the prefix before it
+        int32:pre = raw path_intern(x, string_slice(txt, 0i64, i) ?! ProvenSlice);
+        int32:pt = raw escape_path_end_type(x, t0, pre);
+        if (pt == 0i32) { pass (0i32 - 1i32); }
+        if (((raw type_kind(x.types, pt)) == (raw TY_SLICE())) && (!(raw type_slice_fixed(x.types, pt)))) {
+            drop run_elem_add(out, raw type_elem(x.types, pt));
+        }
+    }
+    pass first;
+};
+// F298b piece (a): THE ELEMENT TYPE OF EVERY NON-`fixed` SLICE A VALUE OF TYPE `t` CAN HOLD, for a callee whose row is the whole or that no summary
+// names: a slice's own, and what its elements, an array's, a pointer's pointee, an `Optional`'s, a `Result`'s, a `List`'s and a struct's fields
+// hold (a type already on the walk adds nothing: `seen`). A kind this walk cannot enumerate (an enum's payloads, a `dyn`, a `buffer`, `any`, a type
+// parameter), an unresolved field and the fuel's end push 0: every run the value carries (the closed direction).
+pub func:escape_type_run_elems = NIL(Escape->:x, int32:t, int32:fuel, List<int32>->:out, List<int32>->:seen) decreases fuel never fails {
+    if ((t == 0i32) || (fuel <= 0i32)) { drop run_elem_add(out, 0i32); pass NIL; }
+    for (int64:s in 0i64...seen.count) { if ((<-seen)[s] == t) { pass NIL; } }
+    drop list_push(seen, t);
+    int32:k = raw type_kind(x.types, t);
+    if ((k == (raw TY_STRING())) || (k == (raw TY_CSTRING()))) { pass NIL; }
+    if (!(raw type_holds_pointer(x.types, t, 8i32))) { pass NIL; }
+    if (k == (raw TY_SLICE())) {
+        if (!(raw type_slice_fixed(x.types, t))) { drop run_elem_add(out, raw type_elem(x.types, t)); }
+        drop escape_type_run_elems(x, raw type_elem(x.types, t), fuel - 1i32, out, seen);
+        pass NIL;
+    }
+    if ((k == (raw TY_ARRAY())) || (k == (raw TY_POINTER())) || (k == (raw TY_OPTIONAL())) || (k == (raw TY_RESULT()))) {
+        drop escape_type_run_elems(x, raw type_elem(x.types, t), fuel - 1i32, out, seen);
+        pass NIL;
+    }
+    if (k == (raw TY_STRUCT())) {
+        if (raw type_is_list(x.tr, t)) {
+            drop escape_type_run_elems(x, raw list_elem_type(x.tr, t), fuel - 1i32, out, seen);
+            pass NIL;
+        }
+        int32:sdi = raw type_decl(x.types, t);
+        if ((sdi < 0i32) || (sdi >= (raw ast_decl_count(x.ast)))) { drop run_elem_add(out, 0i32); pass NIL; }
+        DeclId:did = DeclId{ index: sdi };
+        DeclNode:d = raw ast_decl(x.ast, did);
+        int32:home = raw symtab_home_scope(x.tab, did.index, 0i32);
+        int32:nmembers = raw item_member_count(x.ast, d);
+        for (int32:mi in 0i32...nmembers) {
+            DeclNode:m = raw ast_decl(x.ast, raw item_member(x.ast, d, mi));
+            if (m.kind != DeclKind.DeclFieldDecl) { continue; }
+            FieldInfo:fi = raw struct_field(x.tr, t, raw decl_name(m), home);
+            if (!fi.found) { drop run_elem_add(out, 0i32); continue; }
+            drop escape_type_run_elems(x, fi.type_id, fuel - 1i32, out, seen);
+        }
+        pass NIL;
+    }
+    drop run_elem_add(out, 0i32);
+    pass NIL;
+};
 // F298b piece (a): THE HOLDER WHOSE OWN VIEW A STRUCT VALUE IS, as `escape_slice_own_holder` answers a slice: the local struct at the root of
 // `v` (a bare name, or a member chain down from one) when its TYPE carries one view alone (`escape_view_carriers`), so no other field of it can
 // view what the one slice does; 0 for every other value -- a struct of two views or more skips none of its own parties (the closed direction,
