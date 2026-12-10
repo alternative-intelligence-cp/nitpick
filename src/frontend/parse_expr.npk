@@ -337,6 +337,47 @@ pub func:p_parse_const_arg = ExprId(Parser->:p) never fails {
     pass (raw p_unary(p));
 };
 
+// D-387 (1.6.1e 177d2q): A BARE PREFIX `~` BEFORE A CAST IS REFUSED, NITPICK-PARSE-015 at the `~`. A cast binds tighter than a
+// prefix operator (OP_REFERENCE §0: Cast is level 4, Unary level 5), so `~K => T` is `~(K => T)`, the complement at the target's
+// width, and a reader used to the prefix binding first reads it as `(~K) => T`, the complement at `K`'s width, then cast. Over an
+// unsigned `K` widened those are two different legal values, and only `~` gives two (`-`, `!`, `@`, `<-`, `$$i`, `$$m` and `..^`
+// are unchanged: rulings l.58461 item 2), so the bare form is refused and the writer spells one of the two. A parenthesis builds
+// no node (`p_primary` passes the inner expression), so the site is read off the TOKENS: the operand is a cast, and it is wrapped
+// whole when its first token is `(` and that parenthesis closes at the operand's last token. `~(K) => T` and `~~K => T` are bare
+// (the inner `~` of the second). Reported without entering panic, as PARSE-014 is: the expression parses as written and a later
+// mistake is its own report; in panic it says nothing, the operand's own error being the report.
+func:p_tilde_cast = NIL(Parser->:p, Span:sp, int64:first_tok, ExprId:o) never fails {
+    if (p.panic) { pass NIL; }
+    if (o.index <= 0i32) { pass NIL; }
+    ExprKind:ok = (raw ast_expr(p.ast, o)).kind;
+    bool:is_cast = (ok == ExprKind.ExprCastExpr);
+    if (ok == ExprKind.ExprUncheckedCastExpr) { is_cast = true; }
+    if (ok == ExprKind.ExprDynCastExpr) { is_cast = true; }
+    if (!is_cast) { pass NIL; }
+    int64:end_tok = p.pos;
+    if ((first_tok >= 0i64) && (first_tok < end_tok)) {
+        if ((raw tokenlist_at(p.tokens, first_tok)).kind == TokenKind.PLParen) {
+            int64:d = 0i64;
+            int64:i = first_tok;
+            int64:close = 0i64 - 1i64;
+            while (i < end_tok) decreases end_tok - i {
+                TokenKind:tk = (raw tokenlist_at(p.tokens, i)).kind;
+                if (tk == TokenKind.PLParen) { d = d + 1i64; }
+                if (tk == TokenKind.PRParen) {
+                    d = d - 1i64;
+                    if (d == 0i64) { close = i; break; }
+                }
+                i = i + 1i64;
+            }
+            if (close == (end_tok - 1i64)) { pass NIL; }
+        }
+    }
+    drop diaglist_push(p.diags, raw diag_error(raw PARSE_TILDE_CAST(),
+        "a bare `~` before a cast is refused (D-387): the cast binds tighter, so `~K => T` means `~(K => T)` though it reads as `(~K) => T` -- write `~(K => T)` to take the complement after the cast, at the target's width, or `(~K) => T` to take it at the operand's own width and then cast",
+        sp));
+    pass NIL;
+};
+
 func:p_unary = ExprId(Parser->:p) never fails {
     if (raw p_depth_refused(p)) { pass (raw expr_none()); }
     p.expr_depth = p.expr_depth + 1i32;
@@ -387,7 +428,9 @@ func:p_unary_inner = ExprId(Parser->:p) never fails {
     }
     if (k == TokenKind.OpTilde) {
         discard(raw p_advance(p));
+        int64:first_tok = p.pos;
         ExprId:o = raw p_unary(p);
+        drop p_tilde_cast(p, sp, first_tok, o);
         pass (raw ast_add_expr(p.ast, ExprKind.ExprUnaryExpr, sp,
                                  o.index, 0i32, 0i32, (k =>! int32) =>! int64));
     }

@@ -1,0 +1,156 @@
+// A BARE PREFIX `~` BEFORE A CAST IS REFUSED (D-387; 1.6.1e 177d2q): NITPICK-PARSE-015 at the `~`, once per site. A cast binds
+// tighter than a prefix operator (OP_REFERENCE §0), so `~K => T` is `~(K => T)`, the complement at the target's width, and it
+// reads as `(~K) => T`, the complement at `K`'s width, then cast: over an unsigned `K` widened, two different legal values. The
+// writer spells one. A parser refusal is a UNIT case (D-085: the grammar stage parses every tree file), so the bare forms live
+// here, and `tests/backend/programs/cast_binds_tighter_than_prefix.npk` holds the two spellings' values at every width. Faces:
+// `=>` and `=>!`, an initialiser, an argument, a `pass`, a condition, inside a larger expression, a module `fixed`, `comptime`,
+// `~~K => T` (the inner `~`), `~(K) => T`, `~(~K) => T` (the outer), a member and a call operand, a `dyn` target, a cast chain,
+// `~(K => T) => U`, and two sites in one statement (two reports). The report is at the `~` and its text names both spellings.
+// Controls, no report: `~(K => T)`, `(~K) => T`, `~K`, `~((K) => T)`, `~(a) + (b) => T` (the cast takes `(b)`), and every other
+// prefix operator before a cast (`-`, `!`, `@`, `<-`, `$$i`, `$$m`, `..^`: unchanged, rulings l.58461 item 2); a later mistake
+// is still reported (the refusal enters no panic); an unclosed `(` is one report, the parser's own, and no PARSE-015.
+mod:parse_tilde_cast;
+use "../../src/frontend/source_location.npk".*;
+use "../../src/frontend/intern.npk".*;
+use "../../src/frontend/ast_kind.npk".*;
+use "../../src/frontend/ast.npk".*;
+use "../../src/frontend/diag_codes.npk".*;
+use "../../src/frontend/diagnostics.npk".*;
+use "../../src/frontend/token.npk".*;
+use "../../src/frontend/lexer.npk".*;
+use "../../src/frontend/parser.npk".*;
+use "../../src/frontend/parse_codes.npk".*;
+use "../../src/frontend/parse_decl.npk".*;
+
+struct:Parsed = {
+    Ast:ast;
+    DiagList:diags;
+    DeclId:root;
+};
+
+// Lex and parse a module, as the driver does, and keep what came out.
+func:parsed = Parsed(string:src, InternTable->:it) never fails {
+    Ast:ast = raw ast_init();
+    DiagList:diags = raw diaglist_init();
+    TokenList:toks = raw lex_all(0i32, src, it, @diags);
+    DeclId:root = DeclId{ index: 0i32 };
+    {   // the parser holds `ast` by address, so its block ends before `ast` is moved out (DEF-413, landing 176)
+        Parser:p = raw parser_init(@toks, @ast, @diags, it);
+        root = raw p_parse_module(@p);
+    }
+    Parsed:out = Parsed{ ast: move(ast), diags: diags, root: root };
+    pass out;
+};
+
+// Exactly `n` diagnostics, and every one carries `code`.
+func:n_of = bool(Parsed->:x, int64:n, string:code) never fails {
+    int64:c = raw diaglist_count(@x.diags);
+    if (c != n) { pass false; }
+    for (int64:i in 0i64...c) {
+        Diagnostic:d = raw diaglist_at(@x.diags, i);
+        if (!(raw string_eq(d.code, code))) { pass false; }
+    }
+    pass true;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    InternTable:it = raw intern_init();
+    string:pc = raw PARSE_TILDE_CAST();
+
+    // FACES: one report each.
+    Parsed:f1 = raw parsed("mod:m; func:f = int64(uint32:a) { int64:x = ~a => int64; pass x; };", @it);
+    if (!(raw n_of(@f1, 1i64, pc)))                                                                                    { exit 10i32; }
+    Parsed:f2 = raw parsed("mod:m; func:f = int64(uint32:a) { int64:x = ~a =>! int64; pass x; };", @it);
+    if (!(raw n_of(@f2, 1i64, pc)))                                                                                    { exit 11i32; }
+    Parsed:f3 = raw parsed("mod:m; func:g = int64(int64:v) never fails { pass v; }; func:f = int64(uint32:a) { pass g(~a => int64); };", @it);
+    if (!(raw n_of(@f3, 1i64, pc)))                                                                                    { exit 12i32; }
+    Parsed:f4 = raw parsed("mod:m; func:f = int64(uint32:a) { pass ~a => int64; };", @it);
+    if (!(raw n_of(@f4, 1i64, pc)))                                                                                    { exit 13i32; }
+    Parsed:f5 = raw parsed("mod:m; func:f = int64(uint32:a) { if ((~a => int64) == 0i64) { pass 1i64; } pass 0i64; };", @it);
+    if (!(raw n_of(@f5, 1i64, pc)))                                                                                    { exit 14i32; }
+    Parsed:f6 = raw parsed("mod:m; func:f = int64(uint32:a) { int64:x = 1i64 + ~a => int64; pass x; };", @it);
+    if (!(raw n_of(@f6, 1i64, pc)))                                                                                    { exit 15i32; }
+    Parsed:f7 = raw parsed("mod:m; fixed int64:C = ~5u32 => int64;", @it);
+    if (!(raw n_of(@f7, 1i64, pc)))                                                                                    { exit 16i32; }
+    Parsed:f8 = raw parsed("mod:m; func:f = int64() { int64:x = comptime(~5u32 => int64); pass x; };", @it);
+    if (!(raw n_of(@f8, 1i64, pc)))                                                                                    { exit 17i32; }
+    // `~~K => T`: the inner `~`'s operand is the cast, the outer's is the inner `~`: one report
+    Parsed:f9 = raw parsed("mod:m; func:f = int64(uint32:a) { int64:x = ~~a => int64; pass x; };", @it);
+    if (!(raw n_of(@f9, 1i64, pc)))                                                                                    { exit 18i32; }
+    // a parenthesis that is not the whole cast: `~(K) => T`, `~(~K) => T`, `~(K => T) => U`
+    Parsed:f10 = raw parsed("mod:m; func:f = int64(uint32:a) { int64:x = ~(a) => int64; pass x; };", @it);
+    if (!(raw n_of(@f10, 1i64, pc)))                                                                                   { exit 19i32; }
+    Parsed:f11 = raw parsed("mod:m; func:f = int64(uint32:a) { int64:x = ~(~a) => int64; pass x; };", @it);
+    if (!(raw n_of(@f11, 1i64, pc)))                                                                                   { exit 20i32; }
+    Parsed:f12 = raw parsed("mod:m; func:f = int64(uint16:a) { int64:x = ~(a => uint32) => int64; pass x; };", @it);
+    if (!(raw n_of(@f12, 1i64, pc)))                                                                                   { exit 21i32; }
+    // a member, a call, a `dyn` target and a cast chain as the cast's operand or target
+    Parsed:f13 = raw parsed("mod:m; func:f = int64(S:s) { int64:x = (~s.a => int64) + (~g(s) => int64); pass x; };", @it);
+    if (!(raw n_of(@f13, 2i64, pc)))                                                                                   { exit 22i32; }
+    Parsed:f14 = raw parsed("mod:m; func:f = int64(S->:s) { pass ~s => dyn Tr; };", @it);
+    if (!(raw n_of(@f14, 1i64, pc)))                                                                                   { exit 23i32; }
+    Parsed:f15 = raw parsed("mod:m; func:f = int64(uint16:a) { int64:x = ~a => uint32 => int64; pass x; };", @it);
+    if (!(raw n_of(@f15, 1i64, pc)))                                                                                   { exit 24i32; }
+    // two sites in one statement are two reports: the refusal enters no panic
+    Parsed:f16 = raw parsed("mod:m; func:f = int64(uint32:a) { int64:x = (~a => int64) + (~a => int64); pass x; };", @it);
+    if (!(raw n_of(@f16, 2i64, pc)))                                                                                   { exit 25i32; }
+    Diagnostic:d16 = raw diaglist_at(@f16.diags, 1i64);
+    if (d16.span.col != 62i32)                                                                                         { exit 26i32; }
+    // the report is at the `~`, and it names both spellings and what each means
+    Diagnostic:d1 = raw diaglist_at(@f1.diags, 0i64);
+    if ((d1.span.line != 1i32) || (d1.span.col != 45i32))                                                              { exit 27i32; }
+    if (!(raw string_eq(d1.message, "a bare `~` before a cast is refused (D-387): the cast binds tighter, so `~K => T` means `~(K => T)` though it reads as `(~K) => T` -- write `~(K => T)` to take the complement after the cast, at the target's width, or `(~K) => T` to take it at the operand's own width and then cast"))) { exit 28i32; }
+
+    // CONTROLS: no report.
+    Parsed:k1 = raw parsed("mod:m; func:f = int64(uint32:a) { int64:x = ~(a => int64); int64:y = (~a) => int64; int64:z = ~((a) => int64); pass x + y + z; };", @it);
+    if ((raw diaglist_count(@k1.diags)) != 0i64)                                                                       { exit 30i32; }
+    Parsed:k2 = raw parsed("mod:m; func:f = int64(uint32:a, int64:b) { uint32:w = ~a; int64:x = ~(a) + (b) => int64; pass x; };", @it);
+    if ((raw diaglist_count(@k2.diags)) != 0i64)                                                                       { exit 31i32; }
+    Parsed:k3 = raw parsed("mod:m; func:f = int32(int64:a, bool:c, int64->:p) { int64:x = -a => int64; bool:y = !c => bool; int64:z = @a => int64; int64:u = <-p => int64; int64:v = $$i a => int64; int64:w = $$m a => int64; g(..^a => int64); pass 0i32; };", @it);
+    if ((raw diaglist_count(@k3.diags)) != 0i64)                                                                       { exit 32i32; }
+    // a later mistake in the same body is still reported
+    Parsed:k4 = raw parsed("mod:m; func:f = int64(uint32:a) { int64:x = ~a => int64; int64:s = ; pass x; };", @it);
+    if ((raw diaglist_count(@k4.diags)) != 2i64)                                                                       { exit 33i32; }
+    Diagnostic:d4 = raw diaglist_at(@k4.diags, 0i64);
+    if (!(raw string_eq(d4.code, pc)))                                                                                 { exit 34i32; }
+    // an unclosed `(` is the parser's own report, once, and no PARSE-015 beside it
+    Parsed:k5 = raw parsed("mod:m; func:f = int64(uint32:a) { int64:x = ~(a => int64; pass x; };", @it);
+    if ((raw diaglist_count(@k5.diags)) != 1i64)                                                                       { exit 35i32; }
+    Diagnostic:d5 = raw diaglist_at(@k5.diags, 0i64);
+    if (raw string_eq(d5.code, pc))                                                                                    { exit 36i32; }
+
+    wild_release_all();
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (ast.BoundsId) { exit 1i32; },
+        (diagnostics.BoundsId) { exit 1i32; },
+        (token.BoundsId) { exit 1i32; },
+        (source.FileUnknown) { exit 1i32; },
+        (source.BoundsIndex) { exit 1i32; },
+        (source.BoundsOffset) { exit 1i32; },
+        (types.BoundsId) { exit 1i32; },
+        (types.BoundsIndex) { exit 1i32; },
+        (ShiftRange)  { exit 1i32; },
+        (IntOverflow) { exit 1i32; },
+        (BoundsId) { exit 1i32; },
+        (BoundsScratch) { exit 1i32; },
+        (BoundsWindow) { exit 1i32; },
+        (DeadlineExceeded) { exit 1i32; },
+        (DivByZero) { exit 1i32; },
+        (DivOverflow) { exit 1i32; },
+        (HeapBadRequest) { exit 1i32; },
+        (HeapOom) { exit 1i32; },
+        (OutOfBounds) { exit 1i32; },
+        (ProvenSlice) { exit 1i32; },
+        (Unreachable) { exit 1i32; },
+        (WildLeak) { exit 1i32; },
+        (StackExhausted) { exit 1i32; },
+        (MachineFault) { exit 1i32; },
+        (LimitViolated) { exit 1i32; },
+        (DecreasesViolated) { exit 1i32; },
+        (*) { exit 1i32; }
+    }
+    exit 1i32;
+};

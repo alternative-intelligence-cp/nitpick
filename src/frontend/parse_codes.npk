@@ -60,3 +60,7 @@ pub func:PARSE_FIXED_VIEW = string() never fails { pass "NITPICK-PARSE-013"; };
 // had produced a double free in safe code (DEF-180: a pipe into a `move` parameter, the argument dropped by the callee
 // and again by the statement). Both are still lexed, so the parser refuses them by name with the call as the fix.
 pub func:PARSE_PIPE_REMOVED = string() never fails { pass "NITPICK-PARSE-014"; };
+// A BARE PREFIX `~` BEFORE A CAST IS REFUSED (D-387; 1.6.1e 177d2q): a cast binds tighter than a prefix operator, so `~K => T`
+// is `~(K => T)`, and a reader used to the prefix binding first takes it for `(~K) => T`. Over an unsigned `K` widened the two
+// readings are two different legal values, so the writer spells one: the diagnostic names both and what each means.
+pub func:PARSE_TILDE_CAST = string() never fails { pass "NITPICK-PARSE-015"; };

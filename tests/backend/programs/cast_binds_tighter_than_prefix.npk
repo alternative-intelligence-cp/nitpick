@@ -1,0 +1,89 @@
+// expect-exit: 0
+//
+// A CAST BINDS TIGHTER THAN A PREFIX OPERATOR, AND A BARE `~` BEFORE A CAST IS REFUSED (OP_REFERENCE §0: Cast is level 4,
+// Unary level 5; D-387, rulings l.58490; DEF-932 withdrawn, l.58433). `~(K => T)` takes the complement at the WIDE type, so
+// `~(5u32 => int64)` is -6 and `~(5u32 => uint64)` is 2^64 - 6; `(~K) => T` widens the narrow complement, so `(~5u32) => int64`
+// is 4294967290. The bare `~K => T` is NITPICK-PARSE-015 (tests/frontend/parse_tilde_cast.npk), and its exits here (10, 13, ...,
+// 67, and 70) went with it. Each of the twenty width pairs (an unsigned source of 8, 16, 32 or 64 bits, every wider target,
+// signed and unsigned) holds both spellings to their own values, each with its own exit (11 to 69, two per pair, in the order
+// `~(K => T)`, `(~K) => T`), so a change of precedence, or a fold or a lowering that reads one spelling as the other, fails here
+// by name. 71 and 72 are one pair over a run-time operand, and 73 is `-`, which binds after the cast as `~` does and stays legal
+// bare: D-387 refuses `~` alone, the one prefix operator whose two readings are two different legal values.
+mod:cast_binds_tighter_than_prefix;
+
+func:main = int32(cstring[]:argv) {
+    if ((~(5u8 => int16)) != (0i16 - 6i16)) { exit 11i32; }
+    if (((~5u8) => int16) != 250i16) { exit 12i32; }
+    if ((~(5u8 => uint16)) != 65530u16) { exit 14i32; }
+    if (((~5u8) => uint16) != 250u16) { exit 15i32; }
+    if ((~(5u8 => int32)) != (0i32 - 6i32)) { exit 17i32; }
+    if (((~5u8) => int32) != 250i32) { exit 18i32; }
+    if ((~(5u8 => uint32)) != 4294967290u32) { exit 20i32; }
+    if (((~5u8) => uint32) != 250u32) { exit 21i32; }
+    if ((~(5u8 => int64)) != (0i64 - 6i64)) { exit 23i32; }
+    if (((~5u8) => int64) != 250i64) { exit 24i32; }
+    if ((~(5u8 => uint64)) != ((1u64 << 63u64) + 9223372036854775802u64)) { exit 26i32; }
+    if (((~5u8) => uint64) != 250u64) { exit 27i32; }
+    if ((~(5u8 => int128)) != ((0i64 - 6i64) => int128)) { exit 29i32; }
+    if (((~5u8) => int128) != (250i64 => int128)) { exit 30i32; }
+    if ((~(5u8 => uint128)) != ((~(0u64 => uint128)) - (5u64 => uint128))) { exit 32i32; }
+    if (((~5u8) => uint128) != (250u64 => uint128)) { exit 33i32; }
+    if ((~(5u16 => int32)) != (0i32 - 6i32)) { exit 35i32; }
+    if (((~5u16) => int32) != 65530i32) { exit 36i32; }
+    if ((~(5u16 => uint32)) != 4294967290u32) { exit 38i32; }
+    if (((~5u16) => uint32) != 65530u32) { exit 39i32; }
+    if ((~(5u16 => int64)) != (0i64 - 6i64)) { exit 41i32; }
+    if (((~5u16) => int64) != 65530i64) { exit 42i32; }
+    if ((~(5u16 => uint64)) != ((1u64 << 63u64) + 9223372036854775802u64)) { exit 44i32; }
+    if (((~5u16) => uint64) != 65530u64) { exit 45i32; }
+    if ((~(5u16 => int128)) != ((0i64 - 6i64) => int128)) { exit 47i32; }
+    if (((~5u16) => int128) != (65530i64 => int128)) { exit 48i32; }
+    if ((~(5u16 => uint128)) != ((~(0u64 => uint128)) - (5u64 => uint128))) { exit 50i32; }
+    if (((~5u16) => uint128) != (65530u64 => uint128)) { exit 51i32; }
+    if ((~(5u32 => int64)) != (0i64 - 6i64)) { exit 53i32; }
+    if (((~5u32) => int64) != 4294967290i64) { exit 54i32; }
+    if ((~(5u32 => uint64)) != ((1u64 << 63u64) + 9223372036854775802u64)) { exit 56i32; }
+    if (((~5u32) => uint64) != 4294967290u64) { exit 57i32; }
+    if ((~(5u32 => int128)) != ((0i64 - 6i64) => int128)) { exit 59i32; }
+    if (((~5u32) => int128) != (4294967290i64 => int128)) { exit 60i32; }
+    if ((~(5u32 => uint128)) != ((~(0u64 => uint128)) - (5u64 => uint128))) { exit 62i32; }
+    if (((~5u32) => uint128) != (4294967290u64 => uint128)) { exit 63i32; }
+    if ((~(5u64 => int128)) != ((0i64 - 6i64) => int128)) { exit 65i32; }
+    if (((~5u64) => int128) != (((1i64 => int128) << (63i64 => int128)) + (9223372036854775802i64 => int128))) { exit 66i32; }
+    if ((~(5u64 => uint128)) != ((~(0u64 => uint128)) - (5u64 => uint128))) { exit 68i32; }
+    if (((~5u64) => uint128) != (((1u64 => uint128) << (63u64 => uint128)) + (9223372036854775802u64 => uint128))) { exit 69i32; }
+    // A RUN-TIME OPERAND (no fold decides): k32 is 5.
+    uint32:k32 = 4u32 + (argv.len =>! uint32);
+    if ((~(k32 => int64)) != (0i64 - 6i64)) { exit 71i32; }
+    if (((~k32) => int64) != 4294967290i64) { exit 72i32; }
+    // `-` BINDS AFTER THE CAST TOO: x8 is -128, and `-x8 => int16` is `-(x8 => int16)`, 128;
+    // `(-x8) => int16` would negate at `int8` first and trap `IntOverflow` (exit 3).
+    int8:x8 = (0i8 - 127i8) - (argv.len =>! int8);
+    if ((-x8 => int16) != 128i16) { exit 73i32; }
+    exit 0i32;
+};
+
+error:E9;
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 4i32; },
+        (CastRange)         { exit 5i32; },
+        (TbbErr)            { exit 6i32; },
+        (DivOverflow)       { exit 7i32; },
+        (ShiftRange)        { exit 8i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (LimitViolated)     { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
