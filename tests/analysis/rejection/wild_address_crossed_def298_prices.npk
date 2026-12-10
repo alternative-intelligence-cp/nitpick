@@ -1,0 +1,33 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 14:96
+mod:wild_address_crossed_def298_prices;
+// 2026-12-09 (landing 177d2q, DEF-298's writer face, its row `sFK`; rulings l.58832 item 2, l.58867). A RIGHT LINE THE ROW REFUSES: `c_bound`, as
+// `tests/backend/programs/wild_address_crossed_ok.npk` wrote it, which main accepts and runs (it gives 7 at `T = SS`). A method reached through a
+// bound (`p.v.m()`, `T: Tr`) is read at the type parameter as writing every run, so the crossed pointer `p` into the block `w`, held across the
+// call, is a party it conflicts with (BORROW-015): road B, closed. The program takes r2 (`pass raw ((@w.v) =>! T->).m();`), and this file keeps
+// the price written down. Road A, each impl's rows read at its own instance, is a later precision on DEF-298's row (l.58832 item 2).
+func:mk7 = string() never fails { pass string_concat("abc", "defg"); };
+struct:SS = { string:s; };
+struct:HB<T> = { T:v; };
+trait:Tr = { func:m = int64(Self->:self) never fails; };
+impl:SS:Tr = { func:m = int64(SS->:self) never fails { self.s = raw mk7(); pass self.s.len; }; };
+func:c_bound<T: Tr> = int64(wild HB<T>->:w) never fails { HB<T>->:p = w =>! HB<T>->; pass raw p.v.m(); };
+func:main = int32(cstring[]:argv) { exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)       { exit 74i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (DeadlineExceeded)  { exit 76i32; },
+        (StaleHandle)       { exit 73i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

@@ -1,0 +1,189 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 58:16
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 108:16
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 157:16
+mod:list_ptr_through_wrapper_def298_prices;
+// 2026-12-09 (landing 177d2q, DEF-298's writer face, its row `sFK`; rulings l.58832 item 3, l.58867). RIGHT LINES THE ROW REFUSES, the row's price of
+// family (5): MOVED HERE from `tests/backend/programs/list_ptr_through_wrapper_ok.npk`, which runs the rest, with `_ok` taken off their names:
+// `zk1c`, `zk2c` and `zk3c`. Each gives 67 on main; the row refuses each at BORROW-015, where it reads a callee's path it can't type as every run
+// (F298e's reading: a right line refused, 0 faults). One `expect-error`/`expect-error-at` pair per report.
+error:Bad;
+mod:zk1c = {
+error:E5_zk1c;
+struct:K = { int64:k; };
+struct:H = { List<int64>:l; int64:k; K:kk; };
+struct:H2 = { H:inner; int64:z; };
+struct:HP = { H->:lp; int64:z; };
+struct:W = { H->:hp; int64:z; };
+struct:S = { int64:a; int64:b; };
+struct:PE = { int64->:p; int64:z; };
+enum:EK = { A(int64->); Z; };
+func:rdk = int64(EK:e) never fails { int64:v = 0i64; pick (e) { (EK.A(q)) { v = <-q; }, (EK.Z) { v = 0i64; } } pass v; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64, kk: K{ k: 3i64 } }; };
+func:growh = int64(H->:w) never fails { loop(0i64, 64i64, 1i64) { drop list_push(@w.l, 1i64); } pass 7i64; };
+func:fp = int64->(H->:q) never fails { pass @((<-q).l[0i64]); };
+func:fpl = int64->(List<int64>->:q) never fails { pass @((<-q)[0i64]); };
+func:fa = int64->(S->:q) never fails { pass @((<-q).a); };
+func:idp = int64->(int64->:q) never fails { pass q; };
+func:idh = H->(H->:q) never fails { pass q; };
+func:fp2 = int64->(int64:v, H->:q) never fails { pass @((<-q).l[0i64]); };
+func:fp2b = int64->(H->:q, int64:v) never fails { pass @((<-q).l[0i64]); };
+func:rd2 = int64(int64->:e, int64:z) never fails { pass <-e; };
+impl:H = { func:first = int64->(H->:self) never fails { pass @((<-self).l[0i64]); }; };
+impl:K = { func:sel = int64->(K:self, H->:q) never fails { pass @((<-q).l[0i64]); }; };
+struct:HA = { H->[2]:arr; int64:z; };
+struct:HH = { H2->:hq; int64:z; };
+func:pick1 = H->(H->[2]:a) never fails { pass a[1i64]; };
+func:inner_of = H->(H2->:p) never fails { pass @((<-p).inner); };
+struct:OP = { H->?:o; int64:z; };
+enum:EO2 = { A(H->?); Z; };
+func:g = int64(EO2:q, H->:hz, int64:n) never fails {
+    int64->:e = raw fp(hz);
+    pick (q) {
+        (EO2.A(m)) {
+            e = raw fp(m ??! E5_zk1c);
+        },
+        (EO2.Z) { }
+    }
+    pass (<-e) + 6i64;
+};
+func:f = int64(int64:n) never fails {
+    H:hz = raw mkh();
+    H:h0 = raw mkh();
+    H->?:oo = @h0;
+    EO2:q0 = EO2.A(oo);
+    pass raw g(q0, @hz, n);
+};
+pub func:cell_main = int32(int64:alen) never fails { pass (((raw f(alen)) + 60i64) =>! int32); };
+};
+mod:zk2c = {
+error:E5_zk2c;
+struct:K = { int64:k; };
+struct:H = { List<int64>:l; int64:k; K:kk; };
+struct:H2 = { H:inner; int64:z; };
+struct:HP = { H->:lp; int64:z; };
+struct:W = { H->:hp; int64:z; };
+struct:S = { int64:a; int64:b; };
+struct:PE = { int64->:p; int64:z; };
+enum:EK = { A(int64->); Z; };
+func:rdk = int64(EK:e) never fails { int64:v = 0i64; pick (e) { (EK.A(q)) { v = <-q; }, (EK.Z) { v = 0i64; } } pass v; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64, kk: K{ k: 3i64 } }; };
+func:growh = int64(H->:w) never fails { loop(0i64, 64i64, 1i64) { drop list_push(@w.l, 1i64); } pass 7i64; };
+func:fp = int64->(H->:q) never fails { pass @((<-q).l[0i64]); };
+func:fpl = int64->(List<int64>->:q) never fails { pass @((<-q)[0i64]); };
+func:fa = int64->(S->:q) never fails { pass @((<-q).a); };
+func:idp = int64->(int64->:q) never fails { pass q; };
+func:idh = H->(H->:q) never fails { pass q; };
+func:fp2 = int64->(int64:v, H->:q) never fails { pass @((<-q).l[0i64]); };
+func:fp2b = int64->(H->:q, int64:v) never fails { pass @((<-q).l[0i64]); };
+func:rd2 = int64(int64->:e, int64:z) never fails { pass <-e; };
+impl:H = { func:first = int64->(H->:self) never fails { pass @((<-self).l[0i64]); }; };
+impl:K = { func:sel = int64->(K:self, H->:q) never fails { pass @((<-q).l[0i64]); }; };
+struct:HA = { H->[2]:arr; int64:z; };
+struct:HH = { H2->:hq; int64:z; };
+func:pick1 = H->(H->[2]:a) never fails { pass a[1i64]; };
+func:inner_of = H->(H2->:p) never fails { pass @((<-p).inner); };
+struct:OP = { H->?:o; int64:z; };
+struct:HOO = { H->?:lp; List<int64>:own; };
+enum:EOO = { A(HOO); Z; };
+func:g = int64(move EOO:q, H->:hz, int64:n) never fails {
+    int64->:e = raw fp(hz);
+    pick (move(q)) {
+        (EOO.A(m)) {
+            e = raw fp(m.lp ??! E5_zk2c);
+        },
+        (EOO.Z) { }
+    }
+    pass (<-e) + 6i64;
+};
+func:f = int64(int64:n) never fails {
+    H:hz = raw mkh();
+    H:h0 = raw mkh();
+    H->?:oo = @h0;
+    EOO:q0 = EOO.A(HOO{ lp: oo, own: raw mk() });
+    pass raw g(move(q0), @hz, n);
+};
+pub func:cell_main = int32(int64:alen) never fails { pass (((raw f(alen)) + 60i64) =>! int32); };
+};
+mod:zk3c = {
+error:E5_zk3c;
+struct:K = { int64:k; };
+struct:H = { List<int64>:l; int64:k; K:kk; };
+struct:H2 = { H:inner; int64:z; };
+struct:HP = { H->:lp; int64:z; };
+struct:W = { H->:hp; int64:z; };
+struct:S = { int64:a; int64:b; };
+struct:PE = { int64->:p; int64:z; };
+enum:EK = { A(int64->); Z; };
+func:rdk = int64(EK:e) never fails { int64:v = 0i64; pick (e) { (EK.A(q)) { v = <-q; }, (EK.Z) { v = 0i64; } } pass v; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64, kk: K{ k: 3i64 } }; };
+func:growh = int64(H->:w) never fails { loop(0i64, 64i64, 1i64) { drop list_push(@w.l, 1i64); } pass 7i64; };
+func:fp = int64->(H->:q) never fails { pass @((<-q).l[0i64]); };
+func:fpl = int64->(List<int64>->:q) never fails { pass @((<-q)[0i64]); };
+func:fa = int64->(S->:q) never fails { pass @((<-q).a); };
+func:idp = int64->(int64->:q) never fails { pass q; };
+func:idh = H->(H->:q) never fails { pass q; };
+func:fp2 = int64->(int64:v, H->:q) never fails { pass @((<-q).l[0i64]); };
+func:fp2b = int64->(H->:q, int64:v) never fails { pass @((<-q).l[0i64]); };
+func:rd2 = int64(int64->:e, int64:z) never fails { pass <-e; };
+impl:H = { func:first = int64->(H->:self) never fails { pass @((<-self).l[0i64]); }; };
+impl:K = { func:sel = int64->(K:self, H->:q) never fails { pass @((<-q).l[0i64]); }; };
+struct:HA = { H->[2]:arr; int64:z; };
+struct:HH = { H2->:hq; int64:z; };
+func:pick1 = H->(H->[2]:a) never fails { pass a[1i64]; };
+func:inner_of = H->(H2->:p) never fails { pass @((<-p).inner); };
+struct:OP = { H->?:o; int64:z; };
+enum:ER2 = { A(Result<H->>); Z; };
+func:g = int64(ER2:q, H->:hz, int64:n) never fails {
+    int64->:e = raw fp(hz);
+    pick (q) {
+        (ER2.A(m)) {
+            e = raw fp(m ?! E5_zk3c);
+        },
+        (ER2.Z) { }
+    }
+    pass (<-e) + 6i64;
+};
+func:f = int64(int64:n) never fails {
+    H:hz = raw mkh();
+    H:h0 = raw mkh();
+    Result<H->>:oo = Result{ value: @h0 };
+    ER2:q0 = ER2.A(oo);
+    pass raw g(q0, @hz, n);
+};
+pub func:cell_main = int32(int64:alen) never fails { pass (((raw f(alen)) + 60i64) =>! int32); };
+};
+func:main = int32(cstring[]:argv) {
+    if ((raw zk1c.cell_main(argv.len)) != 67i32) { exit 106i32; }
+    if ((raw zk2c.cell_main(argv.len)) != 67i32) { exit 107i32; }
+    if ((raw zk3c.cell_main(argv.len)) != 67i32) { exit 108i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (Bad)              { exit 75i32; },
+        (DeadlineExceeded) { exit 76i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (list_ptr_through_wrapper_def298_prices.E5_zk1c) { exit 75i32; },
+        (list_ptr_through_wrapper_def298_prices.E5_zk2c) { exit 75i32; },
+        (list_ptr_through_wrapper_def298_prices.E5_zk3c) { exit 75i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

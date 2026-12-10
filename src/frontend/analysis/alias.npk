@@ -3096,7 +3096,9 @@ func:admit_written = NIL(Alias->:x, ExprId:site, int32:callee, int32:pos) never 
 // at position `pos`: nothing when it writes nothing; the whole place when the
 // escape analysis could not read it; each written path otherwise.
 func:check_written = NIL(Alias->:x, ExprId:place, int32:callee, int32:pos, Span:at) never fails {
+    int64:d0 = raw diaglist_count(x.diags);
     drop check_written_mode(x, place, callee, pos, at, raw CHECK_VIEWS());
+    if ((raw diaglist_count(x.diags)) == d0) { drop check_written_runs(x, place, callee, pos, at); }   // F298b piece (e): the slices below the place, where the place's own judgment said nothing
     pass NIL;
 };
 
@@ -4454,6 +4456,12 @@ func:acc_call = NIL(Alias->:x, ExprId:id, ExprNode:n, ExprId:recv, int32:start, 
     // `move`, `@`, `$$m` or reallocating access of the root is BORROW-015. A type that drops nothing is a true copy and no party.
     if ((!(raw expr_is_none(recv))) && (!ptr_recv) && (!recv_is_ptr) && (rxt != 0i32)) {
         drop push_snapshot_parties(x, recv, recv, false, raw ALIAS_DEPTH());
+        // F298b piece (a): a by-value `Self` receiver is position 0 of the callee's summary (`f3_c_recv`)
+        if ((!(raw escape_call_is_bare_builtin(x.esc, id))) && (n.kind != ExprKind.ExprBuiltinExpr)) {
+            if (raw row_reads(x, id, 0i32)) {   // F298d piece R
+                drop check_written_holder(x, recv, raw escape_call_fn(x.esc, id), 0i32, (raw ast_expr(x.ast, recv)).span);
+            }
+        }
     }
     // Every ordinary argument as an access against the outer parties and all
     // of the call's claims. A PLAIN ADDRESS handed to a KNOWN callee is, for the
@@ -4498,7 +4506,7 @@ func:acc_call = NIL(Alias->:x, ExprId:id, ExprNode:n, ExprId:recv, int32:start, 
         int32:at2u = raw type_unwrapped(x.types, at2);
         if ((at2 != 0i32) && (!(raw escape_call_is_bare_builtin(x.esc, id))) && (n.kind != ExprKind.ExprBuiltinExpr)) {
             if (((raw type_kind(x.types, at2u)) == (raw TY_POINTER())) && (raw is_place_chain(x, a2))) {
-                drop check_written(x, a2, callee_fn, pos_base + j, (raw ast_expr(x.ast, a2)).span);
+                drop check_written_c(x, a2, callee_fn, pos_base + j, (raw ast_expr(x.ast, a2)).span, id);
             }
             // A SLICE HANDED TO A CALLEE (DEF-289's second face, landing 157):
             // the callee writes the elements the slice views -- what its
@@ -4530,7 +4538,11 @@ func:acc_call = NIL(Alias->:x, ExprId:id, ExprNode:n, ExprId:recv, int32:start, 
             // check_pointer_targets' call-result arm). The place-chain twin is
             // the branch above.
             if (((raw type_kind(x.types, at2u)) == (raw TY_POINTER())) && (!(raw is_place_chain(x, a2)))) {
-                drop check_written(x, a2, callee_fn, pos_base + j, (raw ast_expr(x.ast, a2)).span);
+                drop check_written_c(x, a2, callee_fn, pos_base + j, (raw ast_expr(x.ast, a2)).span, id);
+            }
+            // F298b piece (a), DEF-298's writer face: A BY-VALUE STRUCT HOLDING A SLICE the callee writes through (`check_written_holder`)
+            if (raw row_reads(x, id, pos_base + j)) {   // F298d piece R
+                drop check_written_holder(x, a2, callee_fn, pos_base + j, (raw ast_expr(x.ast, a2)).span);
             }
         }
         drop acc_expr(x, a2, raw ACC_READ(), depth);
@@ -4808,7 +4820,12 @@ func:rejudge_earlier = NIL(Alias->:x, ExprId:snap, ExprId:id, ExprId:recv, int32
     if (raw expr_is_none(recv)) { base = 0i32; }
     x.judge_only = snap.index;
     if ((base > 0i32) && (raw callee_takes_ptr_recv(x, id))) {
-        drop check_written(x, recv, fn, 0i32, (raw ast_expr(x.ast, recv)).span);
+        drop check_written_c(x, recv, fn, 0i32, (raw ast_expr(x.ast, recv)).span, id);
+    }
+    if ((base > 0i32) && (!(raw callee_takes_ptr_recv(x, id)))) {   // F298b piece (a): the by-value receiver against this snapshot
+        if (raw row_reads(x, id, 0i32)) {   // F298d piece R
+            drop check_written_holder(x, recv, fn, 0i32, (raw ast_expr(x.ast, recv)).span);
+        }
     }
     for (int32:k in 0i32...upto) {
         ExprId:e = ExprId{ index: raw ast_id_at(x.ast, start, k) };
@@ -4817,13 +4834,13 @@ func:rejudge_earlier = NIL(Alias->:x, ExprId:snap, ExprId:id, ExprId:recv, int32
         if ((pk == (raw PARTY_PLAIN())) || (pk == (raw PARTY_ELEM_ADDR()))) {
             int32:cf = fn;
             if (raw casts_change_pointee(x, e)) { cf = 0i32; }
-            drop check_written(x, raw expr_operand(raw ast_expr(x.ast, raw peel_ptr_casts(x, e))), cf, base + k, sp);
+            drop check_written_c(x, raw expr_operand(raw ast_expr(x.ast, raw peel_ptr_casts(x, e))), cf, base + k, sp, id);
             continue;
         }
         int32:et = raw exprtypes_get(x.etypes, e);
         if ((pk >= 0i32) || (!vals)) { continue; }
         if ((et == 0i32) || ((raw type_kind(x.types, et)) == (raw TY_POINTER()))) {   // a missing type is judged as a pointer, the closed direction (DEF-421, landing 177b)
-            drop check_written(x, e, fn, base + k, sp);
+            drop check_written_c(x, e, fn, base + k, sp, id);
         }
         if ((et != 0i32) && ((raw type_kind(x.types, et)) == (raw TY_SLICE())) && (!(raw type_slice_fixed(x.types, et)))) {
             if (raw is_place_chain(x, e)) {
@@ -4831,6 +4848,9 @@ func:rejudge_earlier = NIL(Alias->:x, ExprId:snap, ExprId:id, ExprId:recv, int32
             } else {
                 if ((raw escape_mut_first(x.esc, fn, base + k)) != (0i32 - 1i32)) { discard(raw check_slice_targets(x, e, e, raw ACC_WRITE(), sp, raw CHECK_VIEWS())); }
             }
+        }
+        if (raw row_reads(x, id, base + k)) {   // F298d piece R
+            drop check_written_holder(x, e, fn, base + k, sp);   // F298b piece (a): an earlier by-value struct's slices against this snapshot
         }
     }
     x.judge_only = 0i32;
@@ -4912,7 +4932,36 @@ func:push_call_view_party_in = NIL(Alias->:x, ExprId:a, ExprId:site, int32:fuel)
         drop target_handed(x, a, n.span, 0i32 - 1i32, true, 8i32);
     }
     ExprId:vp = raw escape_view_place(x.esc, n);
-    if (raw expr_is_none(vp)) { pass NIL; }
+    if (raw expr_is_none(vp)) {
+        // F298b piece (d), DEF-418's slice form (`h_lv_ssd`, rulings l.58079): A SLICE BINDING OR FIELD AS AN ARGUMENT IS A VIEW OF ITS RUNS FOR THE CALL, as a
+        // range written at the call is. `string[]:v = arr[0i64...1i64]; w(v, v)` raised no call party (a name is no view place), and the binding's own
+        // party is the write's own holder's, skipped: nothing related the two arguments and the callee read freed bytes (78, 99 under the detector).
+        // Each run the slice views (`escape_slice_targets`) is a view party at the argument's site, so the OTHER argument's write meets it.
+        int32:dbt = raw exprtypes_get(x.etypes, a);
+        if ((dbt != 0i32) && ((raw type_kind(x.types, dbt)) == (raw TY_SLICE()))) {
+            // F298b piece (d) NARROWED ("D"): A FIELD OF A PARAMETER raises none. This frame cannot tell a parameter's fields apart (each resolves to
+            // what the parameter views), and which fields of the caller's struct view one array is the CALLER's question, asked at its call
+            // (pieces (a) and (b)). A bare parameter handed twice (`w(sl, sl)`) and every local are judged here.
+            int32:dar = raw place_root_symbol(x, a);
+            bool:dfield = false;
+            if (dar != 0i32) {
+                Symbol:dsy = raw symtab_get(x.tab, dar);
+                dfield = (dsy.origin_kind != (raw SYM_STMT())) && ((raw ast_expr(x.ast, a)).kind != ExprKind.ExprIdentifierExpr);
+            }
+            if ((!dfield) && (raw is_place_chain(x, a))) {
+                List<ViewRef>:dtg = raw list_init::<ViewRef>(4i64);
+                discard(raw escape_slice_targets(x.esc, a, @dtg));
+                for (int64:di in 0i64...dtg.count) {
+                    ViewRef:dr = dtg[di];
+                    if (dr.root == 0i32) { continue; }
+                    ExprId:dpl = ExprId{ index: dr.place };
+                    drop list_push(@x.live, Party{ site: site, kind: raw PARTY_VIEW(), root: dr.root, holder: 0i32, place: dpl, view_kind: raw VIEW_DIRECT(),
+                                                   root_ptr: raw root_ident_is_pointer(x, dpl), path: dr.path });
+                }
+            }
+        }
+        pass NIL;
+    }
     ExprId:place = vp;
     if (n.kind == ExprKind.ExprIndexExpr) { place = a; }   // the range step is part of the path
     int32:root = raw place_root_symbol(x, place);

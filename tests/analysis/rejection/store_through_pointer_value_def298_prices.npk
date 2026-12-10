@@ -1,0 +1,103 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 30:27
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 52:27
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 74:27
+mod:store_through_pointer_value_def298_prices;
+// 2026-12-09 (landing 177d2q, DEF-298's writer face, its row `sFK`; rulings l.58832 item 3, l.58867). RIGHT LINES THE ROW REFUSES, the row's price of
+// family (5): MOVED HERE from `tests/backend/programs/store_through_pointer_value_ok.npk`, which runs the rest, with `_ok` taken off their names:
+// `fvb`, `fvt` and `fvn`. Each gives 67 on main; the row refuses each at BORROW-015, where it reads a callee's path it can't type as every run
+// (F298e's reading: a right line refused, 0 faults). One `expect-error`/`expect-error-at` pair per report.
+error:E5;
+struct:C_fvb = { int64[]:v; int64:z; };
+struct:W_fvb = { C_fvb->:c; int64:z; };
+func:setv_fvb = NIL(C_fvb->:c, int64[]:v) never fails { (<-c).v = v; pass NIL; };
+impl:C_fvb = { func:setme = NIL(C_fvb->:self, int64[]:v) never fails { (<-self).v = v; pass NIL; }; };
+func:inner_fvb = int64(W_fvb->:w, int64[]:ov, int64:n) never fails {
+    int64[4]:loc = [7i64, 7i64, 7i64, 7i64];
+    W_fvb:w2 = W_fvb{ c: (<-w).c, z: 0i64 }; drop setv_fvb(w2.c, ov);
+    pass 0i64;
+};
+func:clob_fvb = int64(int64:n) never fails {
+    int64[8]:junk = [n + 90i64, n + 90i64, n + 90i64, n + 90i64, n + 90i64, n + 90i64, n + 90i64, n + 90i64];
+    pass junk[3i64] + junk[4i64];
+};
+func:f_fvb = int64(int64:n) never fails {
+    int64[1]:base = [5i64]; int64[4]:good = [7i64, 7i64, 7i64, 7i64];
+    C_fvb:c = C_fvb{ v: base[0i64...1i64], z: 0i64 };
+    W_fvb:w = W_fvb{ c: @c, z: 0i64 };
+    discard(raw inner_fvb(@w, good[0i64...4i64], n));
+    discard(raw clob_fvb(n));
+    pass c.v[0i64];
+};
+func:cell_main_fvb = int32() never fails { pass (((raw f_fvb(1i64)) + 60i64) =>! int32); };
+struct:C_fvt = { int64[]:v; int64:z; };
+struct:W_fvt = { C_fvt->:c; int64:z; };
+func:setv_fvt = NIL(C_fvt->:c, int64[]:v) never fails { (<-c).v = v; pass NIL; };
+impl:C_fvt = { func:setme = NIL(C_fvt->:self, int64[]:v) never fails { (<-self).v = v; pass NIL; }; };
+func:inner_fvt = int64(W_fvt->:w, int64[]:ov, int64:n) never fails {
+    int64[4]:loc = [7i64, 7i64, 7i64, 7i64];
+    drop setv_fvt(is (n > 0i64) : (<-w).c : (<-w).c, ov);
+    pass 0i64;
+};
+func:clob_fvt = int64(int64:n) never fails {
+    int64[8]:junk = [n + 90i64, n + 90i64, n + 90i64, n + 90i64, n + 90i64, n + 90i64, n + 90i64, n + 90i64];
+    pass junk[3i64] + junk[4i64];
+};
+func:f_fvt = int64(int64:n) never fails {
+    int64[1]:base = [5i64]; int64[4]:good = [7i64, 7i64, 7i64, 7i64];
+    C_fvt:c = C_fvt{ v: base[0i64...1i64], z: 0i64 };
+    W_fvt:w = W_fvt{ c: @c, z: 0i64 };
+    discard(raw inner_fvt(@w, good[0i64...4i64], n));
+    discard(raw clob_fvt(n));
+    pass c.v[0i64];
+};
+func:cell_main_fvt = int32() never fails { pass (((raw f_fvt(1i64)) + 60i64) =>! int32); };
+struct:C_fvn = { int64[]:v; int64:z; };
+struct:W_fvn = { C_fvn->:c; int64:z; };
+func:setv_fvn = NIL(C_fvn->:c, int64[]:v) never fails { (<-c).v = v; pass NIL; };
+impl:C_fvn = { func:setme = NIL(C_fvn->:self, int64[]:v) never fails { (<-self).v = v; pass NIL; }; };
+func:inner_fvn = int64(W_fvn->:w, int64[]:ov, int64:n) never fails {
+    int64[4]:loc = [7i64, 7i64, 7i64, 7i64];
+    C_fvn->:cp = (<-w).c; drop setv_fvn(cp, ov);
+    pass 0i64;
+};
+func:clob_fvn = int64(int64:n) never fails {
+    int64[8]:junk = [n + 90i64, n + 90i64, n + 90i64, n + 90i64, n + 90i64, n + 90i64, n + 90i64, n + 90i64];
+    pass junk[3i64] + junk[4i64];
+};
+func:f_fvn = int64(int64:n) never fails {
+    int64[1]:base = [5i64]; int64[4]:good = [7i64, 7i64, 7i64, 7i64];
+    C_fvn:c = C_fvn{ v: base[0i64...1i64], z: 0i64 };
+    W_fvn:w = W_fvn{ c: @c, z: 0i64 };
+    discard(raw inner_fvn(@w, good[0i64...4i64], n));
+    discard(raw clob_fvn(n));
+    pass c.v[0i64];
+};
+func:cell_main_fvn = int32() never fails { pass (((raw f_fvn(1i64)) + 60i64) =>! int32); };
+func:main = int32(cstring[]:argv) {
+    if ((raw cell_main_fvb()) != 67i32) { exit 14i32; }
+    if ((raw cell_main_fvt()) != 67i32) { exit 16i32; }
+    if ((raw cell_main_fvn()) != 67i32) { exit 17i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

@@ -435,28 +435,6 @@ func:f_fva_ok = int64(int64:n) never fails {
     pass c.v[0i64];
 };
 func:cell_main_fva_ok = int32() never fails { pass (((raw f_fva_ok(1i64)) + 60i64) =>! int32); };
-struct:C_fvb_ok = { int64[]:v; int64:z; };
-struct:W_fvb_ok = { C_fvb_ok->:c; int64:z; };
-func:setv_fvb_ok = NIL(C_fvb_ok->:c, int64[]:v) never fails { (<-c).v = v; pass NIL; };
-impl:C_fvb_ok = { func:setme = NIL(C_fvb_ok->:self, int64[]:v) never fails { (<-self).v = v; pass NIL; }; };
-func:inner_fvb_ok = int64(W_fvb_ok->:w, int64[]:ov, int64:n) never fails {
-    int64[4]:loc = [7i64, 7i64, 7i64, 7i64];
-    W_fvb_ok:w2 = W_fvb_ok{ c: (<-w).c, z: 0i64 }; drop setv_fvb_ok(w2.c, ov);
-    pass 0i64;
-};
-func:clob_fvb_ok = int64(int64:n) never fails {
-    int64[8]:junk = [n + 90i64, n + 90i64, n + 90i64, n + 90i64, n + 90i64, n + 90i64, n + 90i64, n + 90i64];
-    pass junk[3i64] + junk[4i64];
-};
-func:f_fvb_ok = int64(int64:n) never fails {
-    int64[1]:base = [5i64]; int64[4]:good = [7i64, 7i64, 7i64, 7i64];
-    C_fvb_ok:c = C_fvb_ok{ v: base[0i64...1i64], z: 0i64 };
-    W_fvb_ok:w = W_fvb_ok{ c: @c, z: 0i64 };
-    discard(raw inner_fvb_ok(@w, good[0i64...4i64], n));
-    discard(raw clob_fvb_ok(n));
-    pass c.v[0i64];
-};
-func:cell_main_fvb_ok = int32() never fails { pass (((raw f_fvb_ok(1i64)) + 60i64) =>! int32); };
 struct:C_fvm_ok = { int64[]:v; int64:z; };
 struct:W_fvm_ok = { C_fvm_ok->:c; int64:z; };
 func:setv_fvm_ok = NIL(C_fvm_ok->:c, int64[]:v) never fails { (<-c).v = v; pass NIL; };
@@ -479,50 +457,6 @@ func:f_fvm_ok = int64(int64:n) never fails {
     pass c.v[0i64];
 };
 func:cell_main_fvm_ok = int32() never fails { pass (((raw f_fvm_ok(1i64)) + 60i64) =>! int32); };
-struct:C_fvt_ok = { int64[]:v; int64:z; };
-struct:W_fvt_ok = { C_fvt_ok->:c; int64:z; };
-func:setv_fvt_ok = NIL(C_fvt_ok->:c, int64[]:v) never fails { (<-c).v = v; pass NIL; };
-impl:C_fvt_ok = { func:setme = NIL(C_fvt_ok->:self, int64[]:v) never fails { (<-self).v = v; pass NIL; }; };
-func:inner_fvt_ok = int64(W_fvt_ok->:w, int64[]:ov, int64:n) never fails {
-    int64[4]:loc = [7i64, 7i64, 7i64, 7i64];
-    drop setv_fvt_ok(is (n > 0i64) : (<-w).c : (<-w).c, ov);
-    pass 0i64;
-};
-func:clob_fvt_ok = int64(int64:n) never fails {
-    int64[8]:junk = [n + 90i64, n + 90i64, n + 90i64, n + 90i64, n + 90i64, n + 90i64, n + 90i64, n + 90i64];
-    pass junk[3i64] + junk[4i64];
-};
-func:f_fvt_ok = int64(int64:n) never fails {
-    int64[1]:base = [5i64]; int64[4]:good = [7i64, 7i64, 7i64, 7i64];
-    C_fvt_ok:c = C_fvt_ok{ v: base[0i64...1i64], z: 0i64 };
-    W_fvt_ok:w = W_fvt_ok{ c: @c, z: 0i64 };
-    discard(raw inner_fvt_ok(@w, good[0i64...4i64], n));
-    discard(raw clob_fvt_ok(n));
-    pass c.v[0i64];
-};
-func:cell_main_fvt_ok = int32() never fails { pass (((raw f_fvt_ok(1i64)) + 60i64) =>! int32); };
-struct:C_fvn_ok = { int64[]:v; int64:z; };
-struct:W_fvn_ok = { C_fvn_ok->:c; int64:z; };
-func:setv_fvn_ok = NIL(C_fvn_ok->:c, int64[]:v) never fails { (<-c).v = v; pass NIL; };
-impl:C_fvn_ok = { func:setme = NIL(C_fvn_ok->:self, int64[]:v) never fails { (<-self).v = v; pass NIL; }; };
-func:inner_fvn_ok = int64(W_fvn_ok->:w, int64[]:ov, int64:n) never fails {
-    int64[4]:loc = [7i64, 7i64, 7i64, 7i64];
-    C_fvn_ok->:cp = (<-w).c; drop setv_fvn_ok(cp, ov);
-    pass 0i64;
-};
-func:clob_fvn_ok = int64(int64:n) never fails {
-    int64[8]:junk = [n + 90i64, n + 90i64, n + 90i64, n + 90i64, n + 90i64, n + 90i64, n + 90i64, n + 90i64];
-    pass junk[3i64] + junk[4i64];
-};
-func:f_fvn_ok = int64(int64:n) never fails {
-    int64[1]:base = [5i64]; int64[4]:good = [7i64, 7i64, 7i64, 7i64];
-    C_fvn_ok:c = C_fvn_ok{ v: base[0i64...1i64], z: 0i64 };
-    W_fvn_ok:w = W_fvn_ok{ c: @c, z: 0i64 };
-    discard(raw inner_fvn_ok(@w, good[0i64...4i64], n));
-    discard(raw clob_fvn_ok(n));
-    pass c.v[0i64];
-};
-func:cell_main_fvn_ok = int32() never fails { pass (((raw f_fvn_ok(1i64)) + 60i64) =>! int32); };
 struct:K_vd1c_ok = { int64:k; };
 struct:H_vd1c_ok = { List<int64>:l; int64:k; K_vd1c_ok:kk; };
 func:mk_vd1c_ok = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
@@ -9095,8 +9029,8 @@ func:g_waf_ok = int64(H_waf_ok->:h0p, H_waf_ok->:hq, H_waf_ok->:hz, int64:n) nev
     HPO_waf_ok:mo = HPO_waf_ok{ lp: h0p, own: raw mk_waf_ok() }; HN_waf_ok:mn = HN_waf_ok{ a: 1i64, b: 2i64 };
     XW1_waf_ok:s = XW1_waf_ok{ x: @mn, w: @mo, z: 1i64 };
     discard(raw puta_waf_ok(((s.w) =>! any->), hq));
-    e = raw fp_waf_ok(mo.lp);
-    pass (<-e) + 6i64;
+    int64->:e2 = raw fp_waf_ok(mo.lp);
+    pass (<-e2) + 6i64;
 };
 func:f_waf_ok = int64(int64:n) never fails {
     H_waf_ok:hz = raw mkh_waf_ok(); H_waf_ok:h0 = raw mkh_waf_ok(); H_waf_ok:h2 = raw mkh_waf_ok();
@@ -11463,10 +11397,7 @@ func:main = int32(cstring[]:argv) {
     if ((raw cell_main_c2t1pc_ok()) != 67i32) { exit 11i32; }
     if ((raw cell_main_lt_terc_ok()) != 67i32) { exit 12i32; }
     if ((raw cell_main_fva_ok()) != 67i32) { exit 13i32; }
-    if ((raw cell_main_fvb_ok()) != 67i32) { exit 14i32; }
     if ((raw cell_main_fvm_ok()) != 67i32) { exit 15i32; }
-    if ((raw cell_main_fvt_ok()) != 67i32) { exit 16i32; }
-    if ((raw cell_main_fvn_ok()) != 67i32) { exit 17i32; }
     if ((raw cell_main_vd1c_ok()) != 67i32) { exit 18i32; }
     if ((raw cell_main_vd2c_ok()) != 67i32) { exit 19i32; }
     if ((raw cell_main_vd3c_ok()) != 67i32) { exit 20i32; }
@@ -11683,3 +11614,7 @@ func:failsafe = int32(Error:e) {
     }
     exit 9i32;
 };
+// 2026-12-09 (landing 177d2q, DEF-298's row `sFK`; rulings l.58832 item 3): `fvb_ok`, `fvt_ok` and `fvn_ok` moved to
+// `tests/analysis/rejection/store_through_pointer_value_def298_prices.npk`, `_ok` off their names: right lines the row refuses (BORROW-015). Every
+// other cell runs here as before.
+// `g_waf_ok` reads its pointer after the call through a fresh local `e2` (F298e's r1): no party the row reads is live at the call.

@@ -39,7 +39,7 @@ func:c_receiver_may_fail = int64() never fails { wild RS->:w = raw new_rs(); { S
 func:c_list_push = int64() never fails { wild LS->:w = alloc(64i64) =>! wild LS->; <-w = LS{ l: raw list_init::<string>(1i64) }; drop list_push((@w.l) =>! List<string>->, raw mks()); int64:n = w.l.count; dalloc(w); pass n + 6i64; };
 func:c_generic_forward = int64() never fails { wild SS->:w = raw new_ss(); drop fwd((@w.s) =>! string->, raw mk7()); int64:n = w.s.len; dalloc(w); pass n; };
 func:c_result = int64() never fails { wild SS->:w = raw new_ss(); Result<string->>:r = wrap(w, 1i64); if (!(r.is_error)) { <-(r.value) = raw mk7(); } int64:n = w.s.len; dalloc(w); pass n; };
-func:c_bound<T: Tr> = int64(wild HB<T>->:w) never fails { HB<T>->:p = w =>! HB<T>->; pass raw p.v.m(); };
+func:c_bound<T: Tr> = int64(wild HB<T>->:w) never fails { pass raw ((@w.v) =>! T->).m(); };
 func:c_bound_at_ss = int64() never fails { wild HB<SS>->:w = alloc(64i64) =>! wild HB<SS>->; w.v = SS{ s: raw mks() }; int64:n = raw c_bound::<SS>(w); dalloc(w); pass n; };
 func:c_trait_qualified = int64() never fails { wild RS->:w = raw new_rs(); int64:n = raw Tr.m((@w.t) =>! SS->); dalloc(w); pass n; };
 // `for (x in w.it)` TAKES `next`'S ADDRESS OFF THE PAGE, AND A `for` OVER THE CROSSING IS NO ROAD (BORROW-009): `next` BY HAND.

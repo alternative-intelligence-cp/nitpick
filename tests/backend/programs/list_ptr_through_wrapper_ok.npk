@@ -390,154 +390,6 @@ func:f = int64(int64:n) never fails {
 };
 pub func:cell_main = int32(int64:alen) never fails { pass (((raw f(alen)) + 60i64) =>! int32); };
 };
-mod:zk1c_ok = {
-error:E5_zk1c_ok;
-struct:K = { int64:k; };
-struct:H = { List<int64>:l; int64:k; K:kk; };
-struct:H2 = { H:inner; int64:z; };
-struct:HP = { H->:lp; int64:z; };
-struct:W = { H->:hp; int64:z; };
-struct:S = { int64:a; int64:b; };
-struct:PE = { int64->:p; int64:z; };
-enum:EK = { A(int64->); Z; };
-func:rdk = int64(EK:e) never fails { int64:v = 0i64; pick (e) { (EK.A(q)) { v = <-q; }, (EK.Z) { v = 0i64; } } pass v; };
-func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
-func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64, kk: K{ k: 3i64 } }; };
-func:growh = int64(H->:w) never fails { loop(0i64, 64i64, 1i64) { drop list_push(@w.l, 1i64); } pass 7i64; };
-func:fp = int64->(H->:q) never fails { pass @((<-q).l[0i64]); };
-func:fpl = int64->(List<int64>->:q) never fails { pass @((<-q)[0i64]); };
-func:fa = int64->(S->:q) never fails { pass @((<-q).a); };
-func:idp = int64->(int64->:q) never fails { pass q; };
-func:idh = H->(H->:q) never fails { pass q; };
-func:fp2 = int64->(int64:v, H->:q) never fails { pass @((<-q).l[0i64]); };
-func:fp2b = int64->(H->:q, int64:v) never fails { pass @((<-q).l[0i64]); };
-func:rd2 = int64(int64->:e, int64:z) never fails { pass <-e; };
-impl:H = { func:first = int64->(H->:self) never fails { pass @((<-self).l[0i64]); }; };
-impl:K = { func:sel = int64->(K:self, H->:q) never fails { pass @((<-q).l[0i64]); }; };
-struct:HA = { H->[2]:arr; int64:z; };
-struct:HH = { H2->:hq; int64:z; };
-func:pick1 = H->(H->[2]:a) never fails { pass a[1i64]; };
-func:inner_of = H->(H2->:p) never fails { pass @((<-p).inner); };
-struct:OP = { H->?:o; int64:z; };
-enum:EO2 = { A(H->?); Z; };
-func:g = int64(EO2:q, H->:hz, int64:n) never fails {
-    int64->:e = raw fp(hz);
-    pick (q) {
-        (EO2.A(m)) {
-            e = raw fp(m ??! E5_zk1c_ok);
-        },
-        (EO2.Z) { }
-    }
-    pass (<-e) + 6i64;
-};
-func:f = int64(int64:n) never fails {
-    H:hz = raw mkh();
-    H:h0 = raw mkh();
-    H->?:oo = @h0;
-    EO2:q0 = EO2.A(oo);
-    pass raw g(q0, @hz, n);
-};
-pub func:cell_main = int32(int64:alen) never fails { pass (((raw f(alen)) + 60i64) =>! int32); };
-};
-mod:zk2c_ok = {
-error:E5_zk2c_ok;
-struct:K = { int64:k; };
-struct:H = { List<int64>:l; int64:k; K:kk; };
-struct:H2 = { H:inner; int64:z; };
-struct:HP = { H->:lp; int64:z; };
-struct:W = { H->:hp; int64:z; };
-struct:S = { int64:a; int64:b; };
-struct:PE = { int64->:p; int64:z; };
-enum:EK = { A(int64->); Z; };
-func:rdk = int64(EK:e) never fails { int64:v = 0i64; pick (e) { (EK.A(q)) { v = <-q; }, (EK.Z) { v = 0i64; } } pass v; };
-func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
-func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64, kk: K{ k: 3i64 } }; };
-func:growh = int64(H->:w) never fails { loop(0i64, 64i64, 1i64) { drop list_push(@w.l, 1i64); } pass 7i64; };
-func:fp = int64->(H->:q) never fails { pass @((<-q).l[0i64]); };
-func:fpl = int64->(List<int64>->:q) never fails { pass @((<-q)[0i64]); };
-func:fa = int64->(S->:q) never fails { pass @((<-q).a); };
-func:idp = int64->(int64->:q) never fails { pass q; };
-func:idh = H->(H->:q) never fails { pass q; };
-func:fp2 = int64->(int64:v, H->:q) never fails { pass @((<-q).l[0i64]); };
-func:fp2b = int64->(H->:q, int64:v) never fails { pass @((<-q).l[0i64]); };
-func:rd2 = int64(int64->:e, int64:z) never fails { pass <-e; };
-impl:H = { func:first = int64->(H->:self) never fails { pass @((<-self).l[0i64]); }; };
-impl:K = { func:sel = int64->(K:self, H->:q) never fails { pass @((<-q).l[0i64]); }; };
-struct:HA = { H->[2]:arr; int64:z; };
-struct:HH = { H2->:hq; int64:z; };
-func:pick1 = H->(H->[2]:a) never fails { pass a[1i64]; };
-func:inner_of = H->(H2->:p) never fails { pass @((<-p).inner); };
-struct:OP = { H->?:o; int64:z; };
-struct:HOO = { H->?:lp; List<int64>:own; };
-enum:EOO = { A(HOO); Z; };
-func:g = int64(move EOO:q, H->:hz, int64:n) never fails {
-    int64->:e = raw fp(hz);
-    pick (move(q)) {
-        (EOO.A(m)) {
-            e = raw fp(m.lp ??! E5_zk2c_ok);
-        },
-        (EOO.Z) { }
-    }
-    pass (<-e) + 6i64;
-};
-func:f = int64(int64:n) never fails {
-    H:hz = raw mkh();
-    H:h0 = raw mkh();
-    H->?:oo = @h0;
-    EOO:q0 = EOO.A(HOO{ lp: oo, own: raw mk() });
-    pass raw g(move(q0), @hz, n);
-};
-pub func:cell_main = int32(int64:alen) never fails { pass (((raw f(alen)) + 60i64) =>! int32); };
-};
-mod:zk3c_ok = {
-error:E5_zk3c_ok;
-struct:K = { int64:k; };
-struct:H = { List<int64>:l; int64:k; K:kk; };
-struct:H2 = { H:inner; int64:z; };
-struct:HP = { H->:lp; int64:z; };
-struct:W = { H->:hp; int64:z; };
-struct:S = { int64:a; int64:b; };
-struct:PE = { int64->:p; int64:z; };
-enum:EK = { A(int64->); Z; };
-func:rdk = int64(EK:e) never fails { int64:v = 0i64; pick (e) { (EK.A(q)) { v = <-q; }, (EK.Z) { v = 0i64; } } pass v; };
-func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
-func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64, kk: K{ k: 3i64 } }; };
-func:growh = int64(H->:w) never fails { loop(0i64, 64i64, 1i64) { drop list_push(@w.l, 1i64); } pass 7i64; };
-func:fp = int64->(H->:q) never fails { pass @((<-q).l[0i64]); };
-func:fpl = int64->(List<int64>->:q) never fails { pass @((<-q)[0i64]); };
-func:fa = int64->(S->:q) never fails { pass @((<-q).a); };
-func:idp = int64->(int64->:q) never fails { pass q; };
-func:idh = H->(H->:q) never fails { pass q; };
-func:fp2 = int64->(int64:v, H->:q) never fails { pass @((<-q).l[0i64]); };
-func:fp2b = int64->(H->:q, int64:v) never fails { pass @((<-q).l[0i64]); };
-func:rd2 = int64(int64->:e, int64:z) never fails { pass <-e; };
-impl:H = { func:first = int64->(H->:self) never fails { pass @((<-self).l[0i64]); }; };
-impl:K = { func:sel = int64->(K:self, H->:q) never fails { pass @((<-q).l[0i64]); }; };
-struct:HA = { H->[2]:arr; int64:z; };
-struct:HH = { H2->:hq; int64:z; };
-func:pick1 = H->(H->[2]:a) never fails { pass a[1i64]; };
-func:inner_of = H->(H2->:p) never fails { pass @((<-p).inner); };
-struct:OP = { H->?:o; int64:z; };
-enum:ER2 = { A(Result<H->>); Z; };
-func:g = int64(ER2:q, H->:hz, int64:n) never fails {
-    int64->:e = raw fp(hz);
-    pick (q) {
-        (ER2.A(m)) {
-            e = raw fp(m ?! E5_zk3c_ok);
-        },
-        (ER2.Z) { }
-    }
-    pass (<-e) + 6i64;
-};
-func:f = int64(int64:n) never fails {
-    H:hz = raw mkh();
-    H:h0 = raw mkh();
-    Result<H->>:oo = Result{ value: @h0 };
-    ER2:q0 = ER2.A(oo);
-    pass raw g(q0, @hz, n);
-};
-pub func:cell_main = int32(int64:alen) never fails { pass (((raw f(alen)) + 60i64) =>! int32); };
-};
 mod:zn10_callee_unwraps_takec_ok = {
 error:E5_zn10_callee_unwraps_takec_ok;
 struct:K = { int64:k; };
@@ -5120,9 +4972,6 @@ func:main = int32(cstring[]:argv) {
     if ((raw zd64rc_ok.cell_main(argv.len)) != 67i32) { exit 103i32; }
     if ((raw zf1c_ok.cell_main(argv.len)) != 67i32) { exit 104i32; }
     if ((raw zf2c_ok.cell_main(argv.len)) != 67i32) { exit 105i32; }
-    if ((raw zk1c_ok.cell_main(argv.len)) != 67i32) { exit 106i32; }
-    if ((raw zk2c_ok.cell_main(argv.len)) != 67i32) { exit 107i32; }
-    if ((raw zk3c_ok.cell_main(argv.len)) != 67i32) { exit 108i32; }
     if ((raw zn10_callee_unwraps_takec_ok.cell_main(argv.len)) != 67i32) { exit 109i32; }
     if ((raw zn11c_ok.cell_main(argv.len)) != 67i32) { exit 110i32; }
     if ((raw zn11lc_ok.cell_main(argv.len)) != 67i32) { exit 111i32; }
@@ -5258,9 +5107,6 @@ func:failsafe = int32(Error:e) {
         (list_ptr_through_wrapper_ok.E5_zd64rc_ok) { exit 75i32; },
         (list_ptr_through_wrapper_ok.E5_zf1c_ok) { exit 75i32; },
         (list_ptr_through_wrapper_ok.E5_zf2c_ok) { exit 75i32; },
-        (list_ptr_through_wrapper_ok.E5_zk1c_ok) { exit 75i32; },
-        (list_ptr_through_wrapper_ok.E5_zk2c_ok) { exit 75i32; },
-        (list_ptr_through_wrapper_ok.E5_zk3c_ok) { exit 75i32; },
         (list_ptr_through_wrapper_ok.E5_zn10_callee_unwraps_takec_ok) { exit 75i32; },
         (list_ptr_through_wrapper_ok.E5_zn11c_ok) { exit 75i32; },
         (list_ptr_through_wrapper_ok.E5_zn11lc_ok) { exit 75i32; },
@@ -5376,3 +5222,6 @@ func:failsafe = int32(Error:e) {
     }
     exit 9i32;
 };
+// 2026-12-09 (landing 177d2q, DEF-298's row `sFK`; rulings l.58832 item 3): `zk1c_ok`, `zk2c_ok` and `zk3c_ok` moved to
+// `tests/analysis/rejection/list_ptr_through_wrapper_def298_prices.npk`, `_ok` off their names: right lines the row refuses (BORROW-015). Every other
+// cell runs here as before.
