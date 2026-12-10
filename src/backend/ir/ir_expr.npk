@@ -4128,13 +4128,48 @@ func:emit_tfp_cast = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n, IrVal:v,
                                       raw cat3(want.text, " ", wsh2))));
                 pass (raw iv(move(want.text), move(res), wid));
             }
-            // NARROW: shift down at the source width (precision loss the
-            // `=>!` acknowledged), then range-check into the target; ERR and
-            // out-of-range land on the target's sentinel.
+            // NARROW (D-386): round to NEAREST, TIES TO EVEN, by integer
+            // arithmetic at the source width (the precision loss the `=>!`
+            // acknowledged), then range-check into the target; ERR and
+            // out-of-range land on the target's sentinel. `nq` is the floor
+            // of the scale-down by the F difference k, `nrm` the dropped
+            // part (0 <= nrm < 2^k): the value rounds up past half, and at
+            // exactly half when `nq` is odd. `nq + 1` can't wrap, since
+            // |nq| <= 2^(sb-1-k) and k >= 16. A value that rounds past the
+            // target's range is out of range below: +max + 1/2 LSB rounds to
+            // +max + 1, and -max - 1/2 LSB to its even neighbour -max - 1,
+            // the target's ERR raw, so each gives ERR, never a valid value.
+            string:nk_s = int_to_string(((sb - db) / 2i32) => int64);
+            string:nq = raw irw_temp(x.fe.w);
+            drop irw_line(x.fe.w, raw cat5(nq, " = ashr ", v.ll, " ",
+                              raw cat3(v.ref, ", ", nk_s)));
+            string:nqs = raw irw_temp(x.fe.w);
+            drop irw_line(x.fe.w, raw cat5(nqs, " = shl ", v.ll, " ",
+                              raw cat3(nq, ", ", nk_s)));
+            string:nrm = raw irw_temp(x.fe.w);
+            drop irw_line(x.fe.w, raw cat5(nrm, " = sub ", v.ll, " ",
+                              raw cat3(v.ref, ", ", nqs)));
+            string:nhf = raw irw_temp(x.fe.w);
+            drop irw_line(x.fe.w, raw cat5(nhf, " = shl ", v.ll, " 1, ",
+                              int_to_string((((sb - db) / 2i32) - 1i32) => int64)));
+            string:ngt = raw irw_temp(x.fe.w);
+            drop irw_line(x.fe.w, raw cat5(ngt, " = icmp ugt ", v.ll, " ",
+                              raw cat3(nrm, ", ", nhf)));
+            string:neq = raw irw_temp(x.fe.w);
+            drop irw_line(x.fe.w, raw cat5(neq, " = icmp eq ", v.ll, " ",
+                              raw cat3(nrm, ", ", nhf)));
+            string:nod = raw irw_temp(x.fe.w);
+            drop irw_line(x.fe.w, raw cat5(nod, " = trunc ", v.ll, " ",
+                              string_concat(nq, " to i1")));
+            string:nte = raw irw_temp(x.fe.w);
+            drop irw_line(x.fe.w, raw cat5(nte, " = and i1 ", neq, ", ", nod));
+            string:nup = raw irw_temp(x.fe.w);
+            drop irw_line(x.fe.w, raw cat5(nup, " = or i1 ", ngt, ", ", nte));
+            string:nuz = raw irw_temp(x.fe.w);
+            drop irw_line(x.fe.w, raw cat5(nuz, " = zext i1 ", nup, " to ", v.ll));
             string:nsh = raw irw_temp(x.fe.w);
-            drop irw_line(x.fe.w, raw cat5(nsh, " = ashr ", v.ll, " ",
-                              raw cat4(v.ref, ", ",
-                                  int_to_string(((sb - db) / 2i32) => int64), "")));
+            drop irw_line(x.fe.w, raw cat5(nsh, " = add ", v.ll, " ",
+                              raw cat3(nq, ", ", nuz)));
             string:mx_d = raw tbb_max_decimal(db);
             string:hi = raw irw_temp(x.fe.w);
             drop irw_line(x.fe.w, raw cat5(hi, " = icmp sgt ", v.ll, " ",
@@ -4159,6 +4194,31 @@ func:emit_tfp_cast = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n, IrVal:v,
         // LEAVING the family: the taint has no image — trap, both spellings.
         drop tbb_trap_if(x, err, id.index, n.span);
         if (dk == (raw TY_FLOAT())) {
+            // → flt32 ROUNDS ONCE (DEF-770, rulings l.28183, l.57981): the
+            // exact value raw × 2^-F to `float`, to nearest, ties to even.
+            // Through `double` first it rounded twice wherever the raw has
+            // more than 53 significant bits: the 53-bit rounding could make
+            // a tie that the 24-bit one then sent to even. `tfp64`: `sitofp`
+            // of the raw to `float` is the one rounding, and the scale by
+            // 2^-32 is exact (a nonzero result is at least 2^-32, normal).
+            // `tfp256`: `emit_tfp_wide_flt32`, since a raw of 2^128 or more
+            // is past `float`'s range. `tfp32` keeps the `double` road, where
+            // the 31-bit raw converts exactly and `fptrunc` is the one
+            // rounding; `tfp128` keeps it too, unlinked (`__floattidf`,
+            // DEF-764's family).
+            if ((raw string_eq(want.text, "float")) && (sb == 64i32)) {
+                string:fr = raw irw_temp(x.fe.w);
+                drop irw_line(x.fe.w, raw cat5(fr, " = sitofp ", v.ll, " ",
+                                  string_concat(v.ref, " to float")));
+                string:frs = raw irw_temp(x.fe.w);
+                drop irw_line(x.fe.w, raw cat5(frs, " = fmul float ", fr, ", ",
+                                  raw pow2_double_text(0i32 - (sb / 2i32))));
+                pass (raw iv(move(want.text), move(frs), wid));
+            }
+            if ((raw string_eq(want.text, "float")) && (sb == 256i32)) {
+                string:fw = raw emit_tfp_wide_flt32(x, v.ref, sb);
+                pass (raw iv(move(want.text), move(fw), wid));
+            }
             string:fv = raw irw_temp(x.fe.w);
             drop irw_line(x.fe.w, raw cat5(fv, " = sitofp ", v.ll, " ",
                               string_concat(v.ref, " to double")));
@@ -5280,6 +5340,84 @@ func:emit_i2f_wide = string(ExprEmitter->:x, string:v, int32:bits, bool:signed, 
     drop irw_line(x.fe.w, raw cat5(r, " = select i1 ", neg, ", ",
                       raw cat5(fty, " ", fn, ", ", raw cat3(fty, " ", f))));
     pass r;
+};
+
+// A `tfp` RAW WIDER THAN 64 BITS TO `flt32`, ROUNDED ONCE (DEF-770): the
+// value is raw × 2^-F, and `sitofp` of the raw to `float` is past the format
+// for a raw of 2^128 or more (every `tfp256` value of 1.0 or more). So the raw
+// is read as `emit_i2f_wide` reads an integer: its magnitude under a select,
+// its significant bits by `llvm.ctlz`; past 64 of them, the top 64 with the
+// STICKY bit -- any discarded bit set -- OR'd into the lowest (a rounding to
+// odd at 64 bits, after which the rounding to nearest-even at 24 is the full
+// value's), converted to `float` ONCE. The scale 2^(s - F) is applied in
+// `double`, exactly (a 24-bit significand, an exponent field 1023 + s - F
+// that `double` holds), and the `fptrunc` back is exact too: the scaled value
+// is a `flt32` value, normal unless the magnitude is 1, 2 or 3, where it is a
+// multiple of 2^-149 at `tfp256`, a subnormal. ERR never reaches here: leaving
+// the family traps it first. The sign is reapplied in `double`.
+func:emit_tfp_wide_flt32 = string(ExprEmitter->:x, string:v, int32:bits) never fails {
+    string:it = string_concat("i", int_to_string(bits => int64));
+    string:bw = int_to_string(bits => int64);
+    string:ng = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(ng, " = icmp slt ", it, " ", string_concat(v, ", 0")));
+    string:nv = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(nv, " = sub ", it, " 0, ", v));
+    string:mag = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(mag, " = select i1 ", ng, ", ",
+                      raw cat5(it, " ", nv, ", ", raw cat3(it, " ", v))));
+    drop llctx_note_decl(x.fe.ctx, raw cat5("declare ", it, " @llvm.ctlz.", it,
+                      raw cat3("(", it, ", i1)")));
+    string:lz = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(lz, " = call ", it, " @llvm.ctlz.",
+                      raw cat5(it, "(", it, " ", raw cat3(mag, ", i1 false)", ""))));
+    string:nb = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(nb, " = sub ", it, " ", raw cat3(bw, ", ", lz)));
+    string:fits = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(fits, " = icmp ule ", it, " ", string_concat(nb, ", 64")));
+    string:s0 = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(s0, " = sub ", it, " ", string_concat(nb, ", 64")));
+    string:sc = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(sc, " = select i1 ", fits, ", ",
+                      raw cat5(it, " 0, ", it, " ", s0)));
+    string:sh = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(sh, " = lshr ", it, " ", raw cat3(mag, ", ", sc)));
+    string:t1 = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(t1, " = trunc ", it, " ", string_concat(sh, " to i64")));
+    string:one = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(one, " = shl ", it, " 1, ", sc));
+    string:mask = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(mask, " = sub ", it, " ", string_concat(one, ", 1")));
+    string:low = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(low, " = and ", it, " ", raw cat3(mag, ", ", mask)));
+    string:st = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(st, " = icmp ne ", it, " ", string_concat(low, ", 0")));
+    string:st64 = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat3(st64, " = zext i1 ", string_concat(st, " to i64")));
+    string:t2 = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(t2, " = or i64 ", t1, ", ", st64));
+    string:f1 = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat3(f1, " = uitofp i64 ", string_concat(t2, " to float")));
+    string:fdb = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat3(fdb, " = fpext float ", string_concat(f1, " to double")));
+    string:s64 = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(s64, " = trunc ", it, " ", string_concat(sc, " to i64")));
+    string:eb = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(eb, " = add i64 ", s64, ", ",
+                      int_to_string((1023i32 - (bits / 2i32)) => int64)));
+    string:pb = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat3(pb, " = shl i64 ", string_concat(eb, ", 52")));
+    string:p = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat3(p, " = bitcast i64 ", string_concat(pb, " to double")));
+    string:fm = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(fm, " = fmul double ", fdb, ", ", p));
+    string:fn = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat3(fn, " = fneg double ", fm));
+    string:fr = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(fr, " = select i1 ", ng, ", double ",
+                      raw cat3(fn, ", double ", fm)));
+    string:res = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat3(res, " = fptrunc double ", string_concat(fr, " to float")));
+    pass res;
 };
 
 func:emit_cast = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never fails {

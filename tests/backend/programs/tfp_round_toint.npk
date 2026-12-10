@@ -1,0 +1,97 @@
+// expect-exit: 0
+//
+// TYPE_REFERENCE §5's Rounding list at TODAY's rules (rulings l.57811's table, l.57882 item 3): the integer exit `tfp =>! int32` truncates toward zero (D-374), here in range.
+// Each sign at 1/4, 1/2, 3/4, 1, 3/2 and 5/2 of the result's unit, computed at run time from argv; the 1/2 and 3/4 rows tell
+// floor, toward zero, nearest-even, nearest-away and half-up apart, so a later change to DEF-802 (ii), (iii) or (v) shows here.
+mod:tfp_round_toint;
+func:main = int32(cstring[]:argv) {
+    int32:z = (argv.len =>! int32) - 1i32;
+    tfp64:z64 = (z =>! int16) => tfp64;
+    tfp128:z128 = z64 => tfp128;
+    tfp256:z256 = z64 => tfp256;
+    tfp32:z32 = (z =>! int8) => tfp32;
+    flt64:zf = z64 =>! flt64;
+    tfp32:i1a = 0.25tfp32 + z32;
+    int32:i1 = i1a =>! int32;
+    if (i1 != 0i32) { exit 1i32; }
+    tfp32:i2a = (-0.25tfp32) + z32;
+    int32:i2 = i2a =>! int32;
+    if (i2 != 0i32) { exit 2i32; }
+    tfp32:i3a = 0.5tfp32 + z32;
+    int32:i3 = i3a =>! int32;
+    if (i3 != 0i32) { exit 3i32; }
+    tfp32:i4a = (-0.5tfp32) + z32;
+    int32:i4 = i4a =>! int32;
+    if (i4 != 0i32) { exit 4i32; }
+    tfp32:i5a = 0.75tfp32 + z32;
+    int32:i5 = i5a =>! int32;
+    if (i5 != 0i32) { exit 5i32; }
+    tfp32:i6a = (-0.75tfp32) + z32;
+    int32:i6 = i6a =>! int32;
+    if (i6 != 0i32) { exit 6i32; }
+    tfp32:i7a = 1.0tfp32 + z32;
+    int32:i7 = i7a =>! int32;
+    if (i7 != 1i32) { exit 7i32; }
+    tfp32:i8a = (-1.0tfp32) + z32;
+    int32:i8 = i8a =>! int32;
+    if (i8 != (0i32 - 1i32)) { exit 8i32; }
+    tfp32:i9a = 1.5tfp32 + z32;
+    int32:i9 = i9a =>! int32;
+    if (i9 != 1i32) { exit 9i32; }
+    tfp32:i10a = (-1.5tfp32) + z32;
+    int32:i10 = i10a =>! int32;
+    if (i10 != (0i32 - 1i32)) { exit 10i32; }
+    tfp32:i11a = 2.5tfp32 + z32;
+    int32:i11 = i11a =>! int32;
+    if (i11 != 2i32) { exit 11i32; }
+    tfp32:i12a = (-2.5tfp32) + z32;
+    int32:i12 = i12a =>! int32;
+    if (i12 != (0i32 - 2i32)) { exit 12i32; }
+    tfp64:i13a = 0.25tfp64 + z64;
+    int32:i13 = i13a =>! int32;
+    if (i13 != 0i32) { exit 13i32; }
+    tfp64:i14a = (-0.25tfp64) + z64;
+    int32:i14 = i14a =>! int32;
+    if (i14 != 0i32) { exit 14i32; }
+    tfp64:i15a = 0.5tfp64 + z64;
+    int32:i15 = i15a =>! int32;
+    if (i15 != 0i32) { exit 15i32; }
+    tfp64:i16a = (-0.5tfp64) + z64;
+    int32:i16 = i16a =>! int32;
+    if (i16 != 0i32) { exit 16i32; }
+    tfp64:i17a = 0.75tfp64 + z64;
+    int32:i17 = i17a =>! int32;
+    if (i17 != 0i32) { exit 17i32; }
+    tfp64:i18a = (-0.75tfp64) + z64;
+    int32:i18 = i18a =>! int32;
+    if (i18 != 0i32) { exit 18i32; }
+    tfp64:i19a = 1.0tfp64 + z64;
+    int32:i19 = i19a =>! int32;
+    if (i19 != 1i32) { exit 19i32; }
+    tfp64:i20a = (-1.0tfp64) + z64;
+    int32:i20 = i20a =>! int32;
+    if (i20 != (0i32 - 1i32)) { exit 20i32; }
+    tfp64:i21a = 1.5tfp64 + z64;
+    int32:i21 = i21a =>! int32;
+    if (i21 != 1i32) { exit 21i32; }
+    tfp64:i22a = (-1.5tfp64) + z64;
+    int32:i22 = i22a =>! int32;
+    if (i22 != (0i32 - 1i32)) { exit 22i32; }
+    tfp64:i23a = 2.5tfp64 + z64;
+    int32:i23 = i23a =>! int32;
+    if (i23 != 2i32) { exit 23i32; }
+    tfp64:i24a = (-2.5tfp64) + z64;
+    int32:i24 = i24a =>! int32;
+    if (i24 != (0i32 - 2i32)) { exit 24i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow) { exit 91i32; }, (TbbErr) { exit 92i32; }, (DivByZero) { exit 93i32; },
+        (DivOverflow) { exit 93i32; }, (ShiftRange) { exit 93i32; }, (OutOfBounds) { exit 94i32; },
+        (HeapBadRequest) { exit 95i32; }, (HeapOom) { exit 95i32; }, (CastRange) { exit 96i32; }, (Unreachable) { exit 90i32; },
+        (WildLeak) { exit 97i32; }, (StackExhausted) { exit 98i32; }, (MachineFault) { exit 98i32; },
+        (DecreasesViolated) { exit 98i32; }, (*) { exit 99i32; }
+    }
+    exit 99i32;
+};

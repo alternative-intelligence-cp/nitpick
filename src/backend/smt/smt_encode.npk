@@ -2060,8 +2060,9 @@ func:wrap_word = Term(Encoder->:e, int32:to, Term:v, int32:need) never fails {
 // A CAST WITHIN A FAMILY (D-144 as amended, D-195, D-197): the sentinel
 // maps across widths (`(ite (= a MIN_s) MIN_d v)`); a narrowing `=>` traps a
 // valid value outside the target's range (the row: ERR, or in range) and
-// `=>!` absorbs it as ERR; a `tfp` widens by 2^dF and narrows by the floor
-// of the scale-down, out-of-range ERR under both spellings.
+// `=>!` absorbs it as ERR; a `tfp` widens by 2^dF and narrows to the nearest
+// value of the scale-down, ties to even (D-386, `emit_tfp_cast`'s shape),
+// out-of-range ERR under both spellings.
 func:twisted_within = Term(Encoder->:e, Term:a, int32:from, int32:to, bool:unchecked,
                            int32:site, Span:at) never fails {
     int32:sk = raw type_kind(e.types, from);
@@ -2076,7 +2077,23 @@ func:twisted_within = Term(Encoder->:e, Term:a, int32:from, int32:to, bool:unche
             pass (raw tw_pick(e, to, iserr, up));
         }
         if (db < sb) {
-            Term:down = raw term_app2("div", a, raw term_lit(raw pow2_decimal(((sb - db) / 2i32) => int64), false), false);
+            // D-386: `q` the floor of the scale-down by 2^k (`div` by a
+            // positive numeral, as the emission's `ashr`), `r` the dropped
+            // part (`mod`, 0 <= r < 2^k); up past half, and at half when `q`
+            // is odd. Each is NAMED once before the tests read it.
+            int32:nk = (sb - db) / 2i32;
+            Term:an = raw term_name(e, a, "");
+            if (!an.ok) { pass (raw term_none()); }
+            Term:qn = raw term_name(e, raw term_app2("div", an, raw term_lit(raw pow2_decimal(nk => int64), false), false), "");
+            Term:rn = raw term_name(e, raw term_app2("mod", an, raw term_lit(raw pow2_decimal(nk => int64), false), false), "");
+            if (!(qn.ok && rn.ok)) { pass (raw term_none()); }
+            Term:hf = raw term_lit(raw pow2_decimal((nk - 1i32) => int64), false);
+            Term:odd = raw term_app2("=", raw term_app2("mod", qn, raw term_lit("2", false), false), raw term_lit("1", false), true);
+            Term:up = raw term_app2("or", raw term_app2(">", rn, hf, true),
+                                    raw term_app2("and", raw term_app2("=", rn, hf, true), odd, true), true);
+            Term:down = Term{ ok: true, is_bool: false,
+                              text: raw smt_app3("ite", up.text, raw smt_app2("+", qn.text, "1"), qn.text),
+                              syms: raw syms_union(up.syms, qn.syms) };
             pass (raw tw_sat(e, to, iserr, down));
         }
         pass (raw term_copy(a));
