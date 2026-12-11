@@ -1348,6 +1348,7 @@ func:decode_path = NIL(Alias->:x, int32:path, List<Step>->:out) never fails {
 func:decode_step = NIL(Alias->:x, fixed uint8[]:b, int64:lo, int64:hi, List<Step>->:out) never fails {
     if (lo >= hi) { pass NIL; }
     uint8:c = b[lo];
+    if (c == 68u8) { pass NIL; }   // 'D' (DEF-935): the pointee of the pointer the steps have reached, whole: no step of its own
     if (c == 102u8) {   // 'f'
         drop list_push(out, Step{ kind: 0i32, name: (raw decode_int(b, lo + 1i64, hi)) =>! int32, index: raw expr_none(), numeral: false, value: 0i64, hi: 0i64 });
         pass NIL;
@@ -3211,7 +3212,11 @@ func:check_hop_written_s = bool(Alias->:x, ExprId:place, int32:path, Span:at, in
         ExprId:tq = ExprId{ index: vr.place };
         ExprNode:tqn = raw ast_expr(x.ast, tq);
         if (tqn.kind == ExprKind.ExprAddressOfExpr) { tq = raw expr_operand(tqn); }
-        if (raw check_pointer_targets(x, tq, tp, raw ACC_WRITE(), at, mode)) { pass true; }
+        // DEF-935: A HOP'S POINTEE WRITTEN WHOLE (the rest is the empty path) THAT IS ITSELF A POINTER'S SLOT is re-pointed, not written through: the callee
+        // holds a pointer TO the slot (`(<-((<-p).pp)) = q`, pp `T->->`), where `check_pointer_targets` reads a pointer place a summary's path ends at as its pointee
+        int32:tqt = raw exprtypes_get(x.etypes, tq);
+        bool:slotw = pointee && (hs[1i64] == 0i32) && (tqt != 0i32) && ((raw type_kind(x.types, tqt)) == (raw TY_POINTER()));
+        if ((!slotw) && (raw check_pointer_targets(x, tq, tp, raw ACC_WRITE(), at, mode))) { pass true; }
         if (pointee && (vr.kind == (raw REF_ADDR())) && (vr.path == 0i32)) {
             ExprId:tpl = ExprId{ index: vr.place };
             ExprNode:tpn = raw ast_expr(x.ast, tpl);

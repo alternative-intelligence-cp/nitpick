@@ -6,8 +6,8 @@ mod:list_ptr_through_param_ok;
 // `l.items`; `xo1b` a member; `xo1c` an index); a copy of the parameter, which is no pointer into it (`xo4`); a pointee that holds no `List` (`xm11`, `xq6`, and
 // `xo5` an enum holder over one); the element read before the growth and not after (`xq7`), another pointee grown (`xq8`), a value member (`xq9`), a store read
 // back through the parameter (`xp1l`); a pointer TO the struct as a temporary (`xk7`; a `dyn` temporary over a pointee with no `List`, `xk5`, is in `list_ptr_from_call_dyn_ok.npk`, DEF-463); THE PARAMETER'S OWN
-// REASSIGNMENT, which leaves its old pointee alone (`xr6`, `xr7`, and `xr8` in a later argument's arm while the temporary is live); an enum pointee's price not paid
-// in the parameter form (`xg3`; its local twin is DEF-575's price); A `wild` SLOT'S VALUE, WHICH ASKS NOTHING (`xw1`, the wild vector's `#wild_slice` idiom: manual
+// REASSIGNMENT, which leaves its old pointee alone (`xr6`, `xr7`, and `xr8` in a later argument's arm while the temporary is live);
+// A `wild` SLOT'S VALUE, WHICH ASKS NOTHING (`xw1`, the wild vector's `#wild_slice` idiom: manual
 // storage is the author's to keep); and the `any->` price's two neighbours, its local twin (`xpr1l`) and the same casts with nothing written (`xpr1c`).
 error:Bad;
 mod:xb1c_param_struct_holder = {
@@ -706,46 +706,6 @@ func:f = int64(int64:n) never fails {
 };
 pub func:cell_main = int32(int64:alen) never fails { pass (((raw f(alen)) + 60i64) =>! int32); };
 };
-mod:xg3_enum_pointee_price = {
-error:E5_xg3_enum_pointee_price;
-struct:K = { int64:k; };
-struct:H = { List<int64>:l; int64:k; K:kk; };
-struct:H2 = { H:inner; int64:z; };
-struct:HP = { H->:lp; int64:z; };
-struct:W = { H->:hp; int64:z; };
-struct:S = { int64:a; int64:b; };
-struct:PE = { int64->:p; int64:z; };
-enum:EK = { A(int64->); Z; };
-func:rdk = int64(EK:e) never fails { int64:v = 0i64; pick (e) { (EK.A(q)) { v = <-q; }, (EK.Z) { v = 0i64; } } pass v; };
-func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
-func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64, kk: K{ k: 3i64 } }; };
-func:growh = int64(H->:w) never fails { loop(0i64, 64i64, 1i64) { drop list_push(@w.l, 1i64); } pass 7i64; };
-func:fp = int64->(H->:q) never fails { pass @((<-q).l[0i64]); };
-func:fpl = int64->(List<int64>->:q) never fails { pass @((<-q)[0i64]); };
-func:fa = int64->(S->:q) never fails { pass @((<-q).a); };
-func:idp = int64->(int64->:q) never fails { pass q; };
-func:idh = H->(H->:q) never fails { pass q; };
-func:fp2 = int64->(int64:v, H->:q) never fails { pass @((<-q).l[0i64]); };
-func:fp2b = int64->(H->:q, int64:v) never fails { pass @((<-q).l[0i64]); };
-func:rd2 = int64(int64->:e, int64:z) never fails { pass <-e; };
-impl:H = { func:first = int64->(H->:self) never fails { pass @((<-self).l[0i64]); }; };
-impl:K = { func:sel = int64->(K:self, H->:q) never fails { pass @((<-q).l[0i64]); }; };
-enum:EH = { A(int64); Z; };
-struct:EP = { EH->:ep; int64:z; };
-func:fe2 = int64->(EH->:q, int64->:d) never fails { pass d; };
-func:g = int64(EP->:hp, int64:n) never fails {
-    int64:d = 61i64;
-    int64->:e = raw fe2(hp.ep, @d);
-    <-(hp.ep) = EH.Z;
-    pass (<-e) + 6i64;
-};
-func:f = int64(int64:n) never fails {
-    EH:e0 = EH.A(1i64);
-    EP:h = EP{ ep: @e0, z: 0i64 };
-    pass raw g(@h, n);
-};
-pub func:cell_main = int32(int64:alen) never fails { pass (((raw f(alen)) + 60i64) =>! int32); };
-};
 mod:xw1_wild_slice_idiom_ok = {
 error:E5_xw1_wild_slice_idiom_ok;
 struct:K = { int64:k; };
@@ -1295,7 +1255,6 @@ func:main = int32(cstring[]:argv) {
     if ((raw xq8l_ptr_member_other_grows_ok.cell_main(argv.len)) != 127i32) { exit 118i32; }
     if ((raw xq9_value_member_ok.cell_main(argv.len)) != 127i32) { exit 119i32; }
     if ((raw xq9l_value_member_ok.cell_main(argv.len)) != 127i32) { exit 120i32; }
-    if ((raw xg3_enum_pointee_price.cell_main(argv.len)) != 127i32) { exit 121i32; }
     if ((raw xw1_wild_slice_idiom_ok.cell_main(argv.len)) != 127i32) { exit 122i32; }
     if ((raw xk1c_target_index_through_getter_ok.cell_main(argv.len)) != 67i32) { exit 123i32; }
     if ((raw xk1cl_target_index_through_getter_ok.cell_main(argv.len)) != 67i32) { exit 124i32; }
@@ -1350,7 +1309,6 @@ func:failsafe = int32(Error:e) {
         (list_ptr_through_param_ok.E5_xq8l_ptr_member_other_grows_ok) { exit 75i32; },
         (list_ptr_through_param_ok.E5_xq9_value_member_ok) { exit 75i32; },
         (list_ptr_through_param_ok.E5_xq9l_value_member_ok) { exit 75i32; },
-        (list_ptr_through_param_ok.E5_xg3_enum_pointee_price) { exit 75i32; },
         (list_ptr_through_param_ok.E5_xw1_wild_slice_idiom_ok) { exit 75i32; },
         (list_ptr_through_param_ok.E5_xk1c_target_index_through_getter_ok) { exit 75i32; },
         (list_ptr_through_param_ok.E5_xk1cl_target_index_through_getter_ok) { exit 75i32; },

@@ -1,0 +1,119 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 34:20
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 55:20
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 76:20
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 96:20
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 115:20
+// 2026-12-11 (landing 177d2s, r4: DEF-935's row). THE STEP `D` BESIDE AN OWNER FIELD NAMED LIKE A `List`'s HEADER (rulings l.62059 items 2, 3
+// and 6): the whole store two pointers below a field under a view into an owner field named `count` (`gc1_count`; `gc5_count_f` one pointer below),
+// `cap` (`gc2_cap`) or `items` (`gc3_items`), each a freed read on main fbcb186f (236, 97 under the detector), and `gc4_count1` (the row on a
+// pointer-to-pointer parameter), which main refuses too. With `decode_step`'s `D` arm out (the plant `c4pg`) the step reads as opaque and the
+// `List` header rule, which decides by the field's NAME (`header_field_disjoint`), reads it as disjoint: the first three and `gc4_count1` read freed
+// memory. This file is that arm's guard. The right twin `gc1r_count` runs in `tests/backend/programs/callee_pointee_whole_store_ok.npk`.
+mod:callee_pointee_whole_store_list_header;
+mod:gc1_count = {
+struct:H = { List<int64>:l; int64:k; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64 }; };
+struct:HPO = { H->:lp; List<int64>:own; };
+struct:TH = { HPO->:h; int64:k; };
+struct:TO = { HPO->?:h; int64:k; };
+struct:HPC = { H->:lp; List<int64>:count; };
+struct:TPC = { HPC->->:ppp; int64:k; };
+func:g3 = int64(TPC->:p, H->:v) never fails { (<-(<-((<-p).ppp))) = HPC{ lp: v, count: raw mk() }; pass 7i64; };
+func:g = int64(H->:h0p, H->:hq, int64:n) never fails {
+    HPC:hd = HPC{ lp: h0p, count: raw mk() };
+    HPC:hd3 = HPC{ lp: h0p, count: raw mk() };
+    HPC->:hs = @hd;
+    TPC:t3 = TPC{ ppp: @hs, k: 0i64 };
+    int64->:e = @(hd.count[0i64]);
+    discard(raw g3(@t3, hq));
+    pass (<-e) + 6i64;
+};
+func:f = int64(int64:n) never fails { H:h0 = raw mkh(); H:h2 = raw mkh(); pass raw g(@h0, @h2, n); };
+};
+mod:gc2_cap = {
+struct:H = { List<int64>:l; int64:k; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64 }; };
+struct:HPO = { H->:lp; List<int64>:own; };
+struct:TH = { HPO->:h; int64:k; };
+struct:TO = { HPO->?:h; int64:k; };
+struct:HPC = { H->:lp; List<int64>:cap; };
+struct:TPC = { HPC->->:ppp; int64:k; };
+func:g3 = int64(TPC->:p, H->:v) never fails { (<-(<-((<-p).ppp))) = HPC{ lp: v, cap: raw mk() }; pass 7i64; };
+func:g = int64(H->:h0p, H->:hq, int64:n) never fails {
+    HPC:hd = HPC{ lp: h0p, cap: raw mk() };
+    HPC:hd3 = HPC{ lp: h0p, cap: raw mk() };
+    HPC->:hs = @hd;
+    TPC:t3 = TPC{ ppp: @hs, k: 0i64 };
+    int64->:e = @(hd.cap[0i64]);
+    discard(raw g3(@t3, hq));
+    pass (<-e) + 6i64;
+};
+func:f = int64(int64:n) never fails { H:h0 = raw mkh(); H:h2 = raw mkh(); pass raw g(@h0, @h2, n); };
+};
+mod:gc3_items = {
+struct:H = { List<int64>:l; int64:k; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64 }; };
+struct:HPO = { H->:lp; List<int64>:own; };
+struct:TH = { HPO->:h; int64:k; };
+struct:TO = { HPO->?:h; int64:k; };
+struct:HPC = { H->:lp; List<int64>:items; };
+struct:TPC = { HPC->->:ppp; int64:k; };
+func:g3 = int64(TPC->:p, H->:v) never fails { (<-(<-((<-p).ppp))) = HPC{ lp: v, items: raw mk() }; pass 7i64; };
+func:g = int64(H->:h0p, H->:hq, int64:n) never fails {
+    HPC:hd = HPC{ lp: h0p, items: raw mk() };
+    HPC:hd3 = HPC{ lp: h0p, items: raw mk() };
+    HPC->:hs = @hd;
+    TPC:t3 = TPC{ ppp: @hs, k: 0i64 };
+    int64->:e = @(hd.items[0i64]);
+    discard(raw g3(@t3, hq));
+    pass (<-e) + 6i64;
+};
+func:f = int64(int64:n) never fails { H:h0 = raw mkh(); H:h2 = raw mkh(); pass raw g(@h0, @h2, n); };
+};
+mod:gc5_count_f = {
+struct:H = { List<int64>:l; int64:k; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64 }; };
+struct:HPO = { H->:lp; List<int64>:own; };
+struct:TH = { HPO->:h; int64:k; };
+struct:TO = { HPO->?:h; int64:k; };
+struct:HPC = { H->:lp; List<int64>:count; };
+struct:THC = { HPC->:h; int64:k; };
+func:w1 = int64(THC->:p, H->:v) never fails { (<-((<-p).h)) = HPC{ lp: v, count: raw mk() }; pass 7i64; };
+func:g = int64(H->:h0p, H->:hq, int64:n) never fails {
+    HPC:hd = HPC{ lp: h0p, count: raw mk() };
+    HPC:hd3 = HPC{ lp: h0p, count: raw mk() };
+    THC:x = THC{ h: @hd, k: 1i64 };
+    int64->:e = @(hd.count[0i64]);
+    discard(raw w1(@x, hq));
+    pass (<-e) + 6i64;
+};
+func:f = int64(int64:n) never fails { H:h0 = raw mkh(); H:h2 = raw mkh(); pass raw g(@h0, @h2, n); };
+};
+mod:gc4_count1 = {
+struct:H = { List<int64>:l; int64:k; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64 }; };
+struct:HPO = { H->:lp; List<int64>:own; };
+struct:TH = { HPO->:h; int64:k; };
+struct:TO = { HPO->?:h; int64:k; };
+struct:HPC = { H->:lp; List<int64>:count; };
+func:Wz = int64(HPC->->:pp, H->:v) never fails { (<-(<-pp)) = HPC{ lp: v, count: raw mk() }; pass 7i64; };
+func:g = int64(H->:h0p, H->:hq, int64:n) never fails {
+    HPC:hd = HPC{ lp: h0p, count: raw mk() };
+    HPC:hd3 = HPC{ lp: h0p, count: raw mk() };
+    HPC->:hs = @hd;
+    int64->:e = @(hd.count[0i64]);
+    discard(raw Wz(@hs, hq));
+    pass (<-e) + 6i64;
+};
+func:f = int64(int64:n) never fails { H:h0 = raw mkh(); H:h2 = raw mkh(); pass raw g(@h0, @h2, n); };
+};

@@ -243,6 +243,7 @@ pub struct:Escape = {
     List<int32>:rb_mh;   // ... the hop's pointer type (0: no hop)
     List<int32>:rb_mp;   // ... the prefix through the hop
     List<int32>:rb_mr;   // ... the rest below its pointee
+    List<int32>:dn_e;    // DEF-935: by path, whether its text ends in the pointee step `D` (1 yes, 2 no, 0 not asked yet)
     List<int64>:th_h;    // CD (DEF-716): `escape_type_holds`' struct answers, by type id: its last entry (-1: none)
     List<int32>:th_w;    // ... an entry's wanted type
     List<int32>:th_f;    // ... its fuel
@@ -412,7 +413,7 @@ pub func:escape_init = Escape(Ast->:ast, SymbolTable->:tab, TypeTable->:types,
                        fv_next: raw list_init::<int32>(64i64),
                        flow_pass: fpmem =>! wild int32->,
                        call_pval: false, mt_on: false, mt_j: raw list_init::<int32>(4i64), mt_p: raw list_init::<int32>(4i64), hv_depth: 0i32, hv_seen: raw list_init::<int32>(8i64), imp_id: 0i32, imp_fn: 0i32 - 1i32, imp_cal: 0i32,
-                       s1_mt: raw list_init::<int32>(16i64), s1_pt: raw list_init::<int32>(64i64), s1_ps: raw list_init::<int32>(64i64), s1_po: raw list_init::<int32>(64i64), s1_pn: raw list_init::<int32>(64i64), s1_pe: raw list_init::<int32>(64i64), s1_to: raw list_init::<int32>(16i64), s1_tn: raw list_init::<int32>(16i64), s1_te: raw list_init::<int32>(16i64), rb_mt: raw list_init::<int32>(64i64), rb_mh: raw list_init::<int32>(64i64), rb_mp: raw list_init::<int32>(64i64), rb_mr: raw list_init::<int32>(64i64),
+                       s1_mt: raw list_init::<int32>(16i64), s1_pt: raw list_init::<int32>(64i64), s1_ps: raw list_init::<int32>(64i64), s1_po: raw list_init::<int32>(64i64), s1_pn: raw list_init::<int32>(64i64), s1_pe: raw list_init::<int32>(64i64), s1_to: raw list_init::<int32>(16i64), s1_tn: raw list_init::<int32>(16i64), s1_te: raw list_init::<int32>(16i64), rb_mt: raw list_init::<int32>(64i64), rb_mh: raw list_init::<int32>(64i64), rb_mp: raw list_init::<int32>(64i64), rb_mr: raw list_init::<int32>(64i64), dn_e: raw list_init::<int32>(64i64),
                        th_h: raw list_init::<int64>(64i64), th_w: raw list_init::<int32>(64i64), th_f: raw list_init::<int32>(64i64), th_a: raw list_init::<int32>(64i64), th_n: raw list_init::<int64>(64i64),
                        mu_head: mumem =>! wild int32->,
                        mu_param: raw list_init::<int32>(64i64),
@@ -3777,6 +3778,7 @@ func:escape_path_end_walk = int32(Escape->:x, int32:t0, int32:path) never fails 
         bool:run = ((k == (raw TY_ARRAY())) || (k == (raw TY_SLICE())));
         bool:lst = raw type_is_list(x.tr, t);
         uint8:c = b[i];
+        if (c == 68u8) { i = j + 1i64; continue; }   // 'D' (DEF-935): the pointee, whole: the look-through above is the step
         if (c == 102u8) {   // 'f': a field, by its name's intern index
             if ((k != (raw TY_STRUCT())) || lst) { pass 0i32; }
             int64:nm = 0i64;
@@ -4781,6 +4783,63 @@ func:record_mut_slot_whole = NIL(Escape->:x, ExprId:dp) never fails {
     pass NIL;
 };
 
+// DEF-935 (a3a1's FOUND-4; rulings l.60933): THE STEP `D`, THE POINTEE OF THE POINTER A PATH HAS REACHED, WHOLE. A path keeps no `<-` (`path_rel_compute`:
+// the step after a pointer looks through it), so a store whose place ENDS in a dereference, `(<-((<-p2).ev.hp)) = HPO{…}`, had no step to say so and was
+// filed with the text of the slot store `(<-p2).ev.hp = q` (`f<ev>/f<hp>`): the caller's hop walk found no step after `hp`, read the slot as re-pointed, and
+// never met its view below the old pointee (`c3_par`: 236, 97 under the detector, by every road that composes the row). The path below `pl`, the operand of
+// a written place's outer `<-`, with nothing written below the place: one `D` for that `<-` and one for each `<-` `pl` itself ends in, less the one a bare
+// pointer name's own row already means (`(<-p) = v` is the empty path below `p`'s pointee, as before). Casts are stepped: below a pointee-changing one the
+// row is the whole, as before (`escape_place_crosses_cast`). The walk's end fails closed: a place it can't count is refused.
+func:escape_end_derefs = int32(Escape->:x, ExprId:pl) never fails {
+    int32:d = raw path_intern(x, "D");
+    int32:out = d;
+    ExprId:cur = pl;
+    for (int32:hop in 0i32...(raw ast_expr_count(x.ast))) {
+        ExprNode:n = raw ast_expr(x.ast, cur);
+        if ((n.kind == ExprKind.ExprCastExpr) || (n.kind == ExprKind.ExprUncheckedCastExpr)) { cur = raw expr_operand(n); continue; }
+        if (n.kind == ExprKind.ExprDerefExpr) { out = raw path_join(x, out, d); cur = raw expr_operand(n); continue; }
+        if (n.kind != ExprKind.ExprIdentifierExpr) { pass out; }
+        if (out == d) { pass 0i32; }
+        pass (raw escape_path_below(x, out, d));
+    }
+    drop escape_err(x, raw BORROW_UNTRACKED(), "a store through a place that ends in more dereferences and casts than the escape analysis follows, so where it lands can't be read -- hold the pointer in a local and store through it", (raw ast_expr(x.ast, pl)).span);
+    pass out;
+};
+// DEF-935: DOES A PATH'S TEXT END IN THE POINTEE STEP? Asked of every recorded row and answered once per path (`dn_e`): the text is a copy.
+func:escape_path_ends_d = bool(Escape->:x, int32:path) never fails {
+    if (path == 0i32) { pass false; }
+    int64:pi = path => int64;
+    for (int64:g in x.dn_e.count...(pi + 1i64)) { drop list_push(@x.dn_e, 0i32); }
+    if (x.dn_e[pi] == 0i32) {
+        string:txt = raw path_text(x, path);
+        x.dn_e[pi] = 2i32;
+        if ((txt.len > 0i64) && (txt.ptr[txt.len - 1i64] == 68u8)) { x.dn_e[pi] = 1i32; }   // 'D'
+    }
+    pass (x.dn_e[pi] == 1i32);
+};
+// DEF-935: A `D` IS KEPT ONLY AFTER A POINTER. Where the step before a path's last `D` (the base `t0` for a first step) is typed and is no pointer, nor an
+// `Optional` or a `Result` around one, the pointee step names the place itself and is dropped (a target that IS the pointee, `record_mut_below_value`; a
+// pointer parameter's own pointee): a row's text moves only where a pointer's pointee is written whole. A step this can't type keeps its `D`.
+func:escape_path_d_norm = int32(Escape->:x, int32:t0, int32:path) never fails {
+    int32:p = path;
+    for (int32:hop in 0i32...(raw PATH_MAX_STEPS())) {
+        string:txt = raw path_text(x, p);
+        int64:n = txt.len;
+        if (n == 0i64) { pass p; }
+        if (txt.ptr[n - 1i64] != 68u8) { pass p; }   // 'D'
+        int32:pre = 0i32;
+        if (n > 1i64) {
+            if (txt.ptr[n - 2i64] != 47u8) { pass p; }   // '/'
+            pre = raw path_intern(x, string_slice(txt, 0i64, n - 2i64) ?! ProvenSlice);
+        }
+        int32:et = raw escape_path_end_type(x, t0, pre);
+        if (et == 0i32) { pass p; }
+        if ((raw type_kind(x.types, raw type_unwrapped(x.types, et))) == (raw TY_POINTER())) { pass p; }
+        p = pre;
+    }
+    pass p;
+};
+
 // A WRITE-CAPABLE ACCESS of a place rooted at a pointer parameter of the current
 // function, `sub` the path written below the place (0: the place itself),
 // recorded in the mutation summary.
@@ -4803,20 +4862,24 @@ func:record_mut_of_place_u = NIL(Escape->:x, ExprId:place, int32:sub, bool:wun) 
     // `(<-p)[i]` and `(<-p).f` root at `p` too; the peel stays, harmless.
     ExprId:pl = place;
     ExprNode:pn0 = raw ast_expr(x.ast, pl);
-    if (pn0.kind == ExprKind.ExprDerefExpr) { pl = raw expr_operand(pn0); }
+    int32:sd = sub;   // DEF-935: the path written below the place, with the place's own ending dereferences
+    if (pn0.kind == ExprKind.ExprDerefExpr) {
+        pl = raw expr_operand(pn0);
+        if (sub == 0i32) { sd = raw escape_end_derefs(x, pl); }
+    }
     ExprId:rid = raw root_ident_id(x, pl);
     bool:un = wun;
     // DEF-671's write face: a place rooted at a parameter's unwrap (`@((<-(r ??! E5)).own)` handed to `list_push`, `b_ow`), as `fold_flow_into_param` reads it
     if (raw expr_is_none(rid)) { rid = raw escape_unwrap_root(x, pl); un = true; }
-    if (raw expr_is_none(rid)) { drop record_mut_below_step(x, pl, sub); pass NIL; }   // D348b R2: a rootless place (a call's result, a temporary's)
+    if (raw expr_is_none(rid)) { drop record_mut_below_step(x, pl, sd); pass NIL; }   // D348b R2: a rootless place (a call's result, a temporary's)
     ExprNode:rn = raw ast_expr(x.ast, rid);
     int32:k = raw param_index_of(x, rn.a);
     // DEF-348 (C1), THE EARLY-OUT (rulings l.57405 item 2): with `k >= 0` the root is a declaration's symbol and no loop binding, and its type a pointer's or
     // the call returns at its first test, so `walk_chain_key`'s only arm left is `predef`'s: a parameter the body never re-pointed has no key, and the call
     // would return after three scans of the parameter list. The test changes no record.
-    if ((!un) && ((k < 0i32) || x.predef[(raw symtab_get(x.tab, rn.a)).origin => int64])) { drop record_mut_at_chain_targets(x, pl, rid, sub); }   // DEF-348 (C1): a pointer local's or a re-pointed parameter's targets take the path
+    if ((!un) && ((k < 0i32) || x.predef[(raw symtab_get(x.tab, rn.a)).origin => int64])) { drop record_mut_at_chain_targets(x, pl, rid, sd); }   // DEF-348 (C1): a pointer local's or a re-pointed parameter's targets take the path
     if (k < 0i32) {
-        drop record_mut_below_step(x, pl, sub);   // D348b R2: a store or a slot address through a holder's pointer step (an Option local's `??` too)
+        drop record_mut_below_step(x, pl, sd);   // D348b R2: a store or a slot address through a holder's pointer step (an Option local's `??` too)
         // THROUGH A SLICE NO RANGE NAMES (DEF-297, landing 159): a write through a
         // slice local or field over a parameter's run (`t = sl; t[0i64].o = v`) is
         // a write of that parameter's storage.
@@ -4828,7 +4891,7 @@ func:record_mut_of_place_u = NIL(Escape->:x, ExprId:place, int32:sub, bool:wun) 
     // A SUB-PATH BELOW A POINTEE-CHANGING CAST IS THE CAST TARGET'S (DEF-346's second road,
     // landing 167 build 16): `path_rel` of `(<-(q =>! S->))` is the whole (build 15), and the
     // second callee's `f<x>` joined below it would name S's field on q again -- the whole.
-    int32:sub2 = sub;
+    int32:sub2 = sd;
     if ((sub2 != 0i32) && (raw escape_place_crosses_cast(x, pl))) { sub2 = 0i32; }
     int32:wrel = raw path_rel(x, pl);
     // R4-9 (DEF-671's `.value` face): below the pointee of a `Result` parameter's `.value` (`(<-(r.value)).own`, `@((<-(r.value)).own)`: `b_rwa`, `b_rwv`) is
@@ -4838,6 +4901,13 @@ func:record_mut_of_place_u = NIL(Escape->:x, ExprId:place, int32:sub, bool:wun) 
         if (!(raw expr_is_none(vu))) { un = true; wrel = raw escape_path_below(x, wrel, raw path_rel(x, vu)); }
     }
     int32:wp = raw path_join(x, wrel, sub2);
+    // DEF-935: THE ROW'S NORMAL FORM. The base a row's path is laid on: the pointee of a pointer parameter (of the pointer a wrapped one holds), the value of any other.
+    if (raw escape_path_ends_d(x, wp)) {
+        int32:bt = rt;
+        if (un) { bt = raw type_unwrapped(x.types, rt); }
+        if ((bt != 0i32) && ((raw type_kind(x.types, bt)) == (raw TY_POINTER()))) { bt = raw type_elem(x.types, bt); }
+        wp = raw escape_path_d_norm(x, bt, wp);
+    }
     // A SLICE PARAMETER'S ELEMENTS ARE THE CALLER'S STORAGE (DEF-289's second
     // face, landing 157): a write at a path below the slice -- `sl[i].o = v`,
     // `move(sl[i].o)`, `@sl[i]` handed to a writer -- is a write of what the
@@ -4898,6 +4968,7 @@ func:escape_path_hop_calc = int32(Escape->:x, int32:t0, int32:path, List<int32>-
         if (pt == 0i32) { pass 0i32; }
         if ((raw type_kind(x.types, pt)) != (raw TY_POINTER())) { continue; }
         drop list_push(out, pre);
+        if (((txt.len - i) == 2i64) && (txt.ptr[i + 1i64] == 68u8)) { drop list_push(out, 0i32); pass pt; }   // DEF-935: the rest is `D` alone, the hop's pointee whole: the empty path
         drop list_push(out, raw path_intern(x, string_slice(txt, i + 1i64, txt.len) ?! ProvenSlice));
         pass pt;
     }
