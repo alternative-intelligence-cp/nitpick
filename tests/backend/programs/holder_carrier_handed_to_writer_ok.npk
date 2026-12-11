@@ -1,0 +1,56 @@
+// expect-exit: 0
+// 2026-12-11 (landing 177d2s, r2: DEF-930's S1, row 2 of 2). WHAT STAYS LEGAL beside `tests/analysis/rejection/holder_carrier_handed_to_writer.npk`:
+// the carrier's right twins, the view taken after the call (`c_bv_ok`, a by-value struct parameter; `c_fv_ok`, a variadic position). Each
+// gives 7; a cell that gives other exits with its position in `main`'s list.
+mod:holder_carrier_handed_to_writer_ok;
+mod:c_bv_ok = {
+// S1a cell c_bv_ok: c_bv's right twin: the view is taken after the call; right 7
+struct:SH = { string[]:s; int64:k; };
+func:wsh = int64(SH->:h) never fails { string->:p = @((<-h).s[0i64]); <-p = string_concat("wx", "yz"); pass 7i64; };
+func:wr = int64(SH:hv) never fails { SH:h = hv; discard(raw wsh(@h)); pass 7i64; };
+pub func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    discard(raw wr(SH{ s: arr[0i64...2i64], k: 1i64 }));
+    string:junk = string_concat("qq", "qq");
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    pass (vw[0i64] => int64) - 112i64;
+};
+};
+mod:c_fv_ok = {
+// S1a cell c_fv_ok: c_fv's right twin: the view is taken after the call; try 2
+struct:SH = { string[]:s; int64:k; };
+struct:SW2 = { SH->:p; int64:z; };
+func:kv = int64(int64:n, ..*SW2->[]:vs) never fails { string->:q = @((<-((<-(vs[0i64])).p)).s[0i64]); <-q = string_concat("wx", "yz"); pass 7i64; };
+func:wr = int64(SH->:sp) never fails { SW2:w = SW2{ p: sp, z: 0i64 }; discard(raw kv(1i64, @w)); pass 7i64; };
+pub func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    SH:h = SH{ s: arr[0i64...2i64], k: 1i64 };
+    discard(raw wr(@h));
+    string:junk = string_concat("qq", "qq");
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    pass (vw[0i64] => int64) - 112i64;
+};
+};
+func:main = int32(cstring[]:_~argv) {
+    if ((raw c_bv_ok.g()) != 7i64) { exit 1i32; }
+    if ((raw c_fv_ok.g()) != 7i64) { exit 2i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

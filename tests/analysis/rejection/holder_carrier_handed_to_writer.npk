@@ -1,0 +1,205 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 42:30
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 54:27
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 68:30
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 83:20
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 98:20
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 113:20
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 129:20
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 142:30
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 157:20
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 171:20
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 185:20
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 201:21
+// 2026-12-11 (landing 177d2s, r2: DEF-930's S1, row 2 of 2). S1b's mend (c): A CARRIER IS SKIPPED ONLY WHERE RB-1 RUNS. Row 1 skipped every
+// parameter-rooted carrier a holder's value carries, as RB-1's (`escape_hop_mut`). RB-1 runs only where the callee is known, the argument
+// is no slice and no cast is crossed; elsewhere the carrier is now recorded, as the direct hand-on's own row (`mu_add_target`, (j, 0)).
+// THE FACES (7), each a freed read on main and on row 1 (23, 97 under the detector), refused here: a by-value struct parameter copied into a
+// frame holder and written through a pointer to it (`c_bv`, `c_bv_p`, `c_bv_w`), and a pointer parameter carried in a holder at a function
+// value (`c_fn`), a variadic position (`c_fv`), a slice argument (`c_sl`) or across a crossed cast (`c_x`). THE DIRECT FORMS main already
+// refuses (`c_bv_ctl`, `c_fv_ctl`, `c_fn_d`, `c_fv_d`, `c_sl_d`) are here as their twins. Right twins: `c_bv_ok`, `c_fv_ok`, in
+// `tests/backend/programs/holder_carrier_handed_to_writer_ok.npk`. Rulings l.61187 item 5, l.61985.
+mod:holder_carrier_handed_to_writer;
+mod:c_bv = {
+// S1a cell c_bv: read 9g mend (c) face 1: a by-value struct parameter copied into a frame holder, handed by address to a writer; right 7, freed 23 plain / 97 det
+struct:SH = { string[]:s; int64:k; };
+func:wsh = int64(SH->:h) never fails { string->:p = @((<-h).s[0i64]); <-p = string_concat("wx", "yz"); pass 7i64; };
+func:wr = int64(SH:hv) never fails { SH:h = hv; discard(raw wsh(@h)); pass 7i64; };
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    discard(raw wr(SH{ s: arr[0i64...2i64], k: 1i64 }));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:c_bv_p = {
+// S1a cell c_bv_p: read 9g mend (c) face 1 with g's slice a parameter (c_shptr's form)
+struct:SH = { string[]:s; int64:k; };
+func:wsh = int64(SH->:h) never fails { string->:p = @((<-h).s[0i64]); <-p = string_concat("wx", "yz"); pass 7i64; };
+func:wr = int64(SH:hv) never fails { SH:h = hv; discard(raw wsh(@h)); pass 7i64; };
+func:g = int64(string[]:sl) never fails {
+    fixed uint8[]:vw = string_bytes(sl[0i64]);
+    discard(raw wr(SH{ s: sl, k: 1i64 }));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:c_bv_w = {
+// S1a cell c_bv_w: read 9g mend (c) face 1, the wrapped form: SW{ h: hv } in a frame holder, the writer storing through (<-w).h.s
+struct:SH = { string[]:s; int64:k; };
+struct:SW = { SH:h; int64:z; };
+func:wsw = int64(SW->:w) never fails { string->:p = @((<-w).h.s[0i64]); <-p = string_concat("wx", "yz"); pass 7i64; };
+func:wr = int64(SH:hv) never fails { SW:w = SW{ h: hv, z: 0i64 }; discard(raw wsw(@w)); pass 7i64; };
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    discard(raw wr(SH{ s: arr[0i64...2i64], k: 1i64 }));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:c_fn = {
+// S1a cell c_fn: read 9g mend (c) face 2's sibling: the carrier handed to a FUNCTION VALUE (the -2 branch, an unknown callee)
+struct:SH = { string[]:s; int64:k; };
+struct:SW2 = { SH->:p; int64:z; };
+func:kw = int64(SW2->:w) never fails { string->:q = @((<-((<-w).p)).s[0i64]); <-q = string_concat("wx", "yz"); pass 7i64; };
+func:wr = int64(SH->:sp, func int64(SW2->) never fails:f) never fails { SW2:w = SW2{ p: sp, z: 0i64 }; pass (raw f(@w)); };
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    SH:h = SH{ s: arr[0i64...2i64], k: 1i64 };
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    discard(raw wr(@h, kw));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:c_fv = {
+// S1a cell c_fv: read 9g mend (c) face 2: a pointer parameter carried in a frame holder handed at a VARIADIC position (the -2 branch); try 2: the tail is written `..*SW2->[]`
+struct:SH = { string[]:s; int64:k; };
+struct:SW2 = { SH->:p; int64:z; };
+func:kv = int64(int64:n, ..*SW2->[]:vs) never fails { string->:q = @((<-((<-(vs[0i64])).p)).s[0i64]); <-q = string_concat("wx", "yz"); pass 7i64; };
+func:wr = int64(SH->:sp) never fails { SW2:w = SW2{ p: sp, z: 0i64 }; discard(raw kv(1i64, @w)); pass 7i64; };
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    SH:h = SH{ s: arr[0i64...2i64], k: 1i64 };
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    discard(raw wr(@h));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:c_sl = {
+// S1a cell c_sl: read 9g mend (c) face 2's sibling: the carrier inside an array handed as a RANGE (sl_arg: RB-1 doesn't run)
+struct:SH = { string[]:s; int64:k; };
+struct:SW2 = { SH->:p; int64:z; };
+func:ksl = int64(SW2[]:s) never fails { string->:q = @((<-(s[0i64].p)).s[0i64]); <-q = string_concat("wx", "yz"); pass 7i64; };
+func:wr = int64(SH->:sp) never fails { SW2[1]:a = [SW2{ p: sp, z: 0i64 }]; discard(raw ksl(a[0i64...1i64])); pass 7i64; };
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    SH:h = SH{ s: arr[0i64...2i64], k: 1i64 };
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    discard(raw wr(@h));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:c_x = {
+// S1a cell c_x: read 9g mend (c) face 2's sibling: the carrier's address CROSSES a pointee-changing cast on its way to the callee (spelling 1: through any->)
+struct:SH = { string[]:s; int64:k; };
+struct:SW2 = { SH->:p; int64:z; };
+struct:SW3 = { SH->:p; int64:z; };
+func:kx = int64(SW3->:w) never fails { string->:q = @((<-((<-w).p)).s[0i64]); <-q = string_concat("wx", "yz"); pass 7i64; };
+func:wr = int64(SH->:sp) never fails { SW2:w = SW2{ p: sp, z: 0i64 }; discard(raw kx(((@w) =>! any->) =>! SW3->)); pass 7i64; };
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    SH:h = SH{ s: arr[0i64...2i64], k: 1i64 };
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    discard(raw wr(@h));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:c_bv_ctl = {
+// S1a cell c_bv_ctl: read 9g mend (c) face 1's control: the writer is handed the by-value parameter's own address, wsh(@hv) (DEF-390's road)
+struct:SH = { string[]:s; int64:k; };
+func:wsh = int64(SH->:h) never fails { string->:p = @((<-h).s[0i64]); <-p = string_concat("wx", "yz"); pass 7i64; };
+func:wr = int64(SH:hv) never fails { discard(raw wsh(@hv)); pass 7i64; };
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    discard(raw wr(SH{ s: arr[0i64...2i64], k: 1i64 }));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:c_fv_ctl = {
+// S1a cell c_fv_ctl: c_fv's control: the same carrier handed by address to a KNOWN callee at a plain position (RB-1 runs)
+struct:SH = { string[]:s; int64:k; };
+struct:SW2 = { SH->:p; int64:z; };
+func:kw = int64(SW2->:w) never fails { string->:q = @((<-((<-w).p)).s[0i64]); <-q = string_concat("wx", "yz"); pass 7i64; };
+func:wr = int64(SH->:sp) never fails { SW2:w = SW2{ p: sp, z: 0i64 }; discard(raw kw(@w)); pass 7i64; };
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    SH:h = SH{ s: arr[0i64...2i64], k: 1i64 };
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    discard(raw wr(@h));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:c_fn_d = {
+// S1a cell c_fn_d: design cell: the pointer parameter handed STRAIGHT to a function value (no frame holder): what does the direct hand-on record?
+struct:SH = { string[]:s; int64:k; };
+func:wsh = int64(SH->:h) never fails { string->:p = @((<-h).s[0i64]); <-p = string_concat("wx", "yz"); pass 7i64; };
+func:wr = int64(SH->:sp, func int64(SH->) never fails:f) never fails { pass (raw f(sp)); };
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    SH:h = SH{ s: arr[0i64...2i64], k: 1i64 };
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    discard(raw wr(@h, wsh));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:c_fv_d = {
+// S1a cell c_fv_d: design cell: the pointer parameter handed STRAIGHT at a variadic position
+struct:SH = { string[]:s; int64:k; };
+func:kv = int64(int64:n, ..*SH->[]:vs) never fails { string->:q = @((<-(vs[0i64])).s[0i64]); <-q = string_concat("wx", "yz"); pass 7i64; };
+func:wr = int64(SH->:sp) never fails { discard(raw kv(1i64, sp)); pass 7i64; };
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    SH:h = SH{ s: arr[0i64...2i64], k: 1i64 };
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    discard(raw wr(@h));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:c_sl_d = {
+// S1a cell c_sl_d: design cell: a slice parameter of carriers handed straight on to a known callee (no frame holder): ksl writes below s[0].p
+struct:SH = { string[]:s; int64:k; };
+struct:SW2 = { SH->:p; int64:z; };
+func:ksl = int64(SW2[]:s) never fails { string->:q = @((<-(s[0i64].p)).s[0i64]); <-q = string_concat("wx", "yz"); pass 7i64; };
+func:wr = int64(SW2[]:ws) never fails { pass (raw ksl(ws)); };
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    SH:h = SH{ s: arr[0i64...2i64], k: 1i64 };
+    SW2[1]:a = [SW2{ p: @h, z: 0i64 }];
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    discard(raw wr(a[0i64...1i64]));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
