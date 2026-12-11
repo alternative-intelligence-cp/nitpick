@@ -15,7 +15,6 @@ pub struct:H = { string:s; int64:n; };
 pub struct:Vec<T: Copy> = { wild T->:items; int64:count; int64:cap; };
 func:resetg = int64(int64[2]->:p) never fails { (<-p) = [1i64, 2i64]; pass 9i64; };
 func:resetsg = string(string[2]->:p) never fails { (<-p) = [string_concat("wx", "yz"), string_concat("st", "uv")]; pass string_concat("klmno", ""); };
-func:repoint = int64(int64[]->:p, int64[]:other) never fails { (<-p) = other; pass 9i64; };
 func:reseth = int64(H->:q) never fails { (<-q) = H{ s: string_concat("wx", ""), n: 5i64 }; pass 9i64; };
 func:bump = int64(int64->:p) never fails { (<-p) = (<-p) + 1i64; pass (<-p) * 2i64; };
 func:peek = int64(List<int64>->:p) never fails { pass (<-p)[1i64] + 1i64; };
@@ -55,14 +54,6 @@ func:garrs_addr = int64() never fails {
     string[2]:sg = [string_concat("a", "bc"), string_concat("d", "ef")];
     sg[0i64] = raw resetsg(@sg);
     pass sg[0i64].len + sg[1i64].len;
-};
-// 6. a slice parameter's element, the value re-pointing the slice: the store goes to the new storage
-func:sl_store = int64(int64[]:sl, int64[]:other) never fails { sl[0i64] = raw repoint(@sl, other); pass sl[0i64]; };
-func:slice_addr = int64() never fails {
-    int64[4]:a = [1i64, 2i64, 3i64, 4i64];
-    int64[4]:b = [5i64, 6i64, 7i64, 8i64];
-    int64:r = raw sl_store(a[0i64...4i64], b[0i64...4i64]);
-    pass r + a[0i64];
 };
 // 7. a field through a held pointer, the value reassigning the pointee through `@h`
 func:fieldp_reset = int64() never fails {
@@ -142,7 +133,6 @@ func:main = int32(cstring[]:_~argv) {
     if ((raw garr_mclaim()) != 9i64)            { exit 13i32; }
     if ((raw garr_mclaim_compound()) != 16i64)  { exit 14i32; }
     if ((raw garrs_addr()) != 9i64)             { exit 15i32; }
-    if ((raw slice_addr()) != 14i64)            { exit 16i32; }
     if ((raw fieldp_reset()) != 11i64)          { exit 17i32; }
     if ((raw list_iclaim()) != 9i64)            { exit 18i32; }
     if ((raw list_iclaim_compound()) != 16i64)  { exit 19i32; }

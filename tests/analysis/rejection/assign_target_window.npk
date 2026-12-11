@@ -184,3 +184,12 @@ func:failsafe = int32(Error:e) {
     }
     exit 9i32;
 };
+// PRICED REFUSAL (landing 177d2r; rulings l.60451 item 3: hdr_sl, l.60388 item 2). This cell was case 6 of
+// tests/backend/programs/assign_target_window_ok.npk (`sl_store`), a right program that main accepts: the value re-points the target's slice
+// by a call handed `@sl` beside the new slice. The callee only replaces the header, but its row reads as whole, so the call is refused
+// against the view of the slice argument beside it. No other spelling is accepted by main (BORROW-009, ASSIGN-005). The later precision
+// "a header-only replacement apart from a write below" (l.60451 item 5 (i)) turns it back.
+func:repoint_priced = int64(int64[]->:p, int64[]:other) never fails { (<-p) = other; pass 9i64; };
+func:sl_store_priced = int64(int64[]:sl, int64[]:other) never fails { sl[0i64] = raw repoint_priced(@sl, other); pass sl[0i64]; };
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 193:102
