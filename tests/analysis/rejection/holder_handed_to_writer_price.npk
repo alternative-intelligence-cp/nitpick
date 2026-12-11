@@ -1,0 +1,48 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 19:78
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 34:24
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 43:78
+// 2026-12-11 (landing 177d2s, r1: DEF-930's S1, row 1 of 2). THE PRICE, ruled at l.60654 (and l.61275 item 8): an EMPTY view of the written
+// array handed beside the holder that writes it. The workshop's `png_inflate.npk:277` (`inflate(src, out[0i64...0i64], out)`) is this
+// shape, and it is S1's intended refusal: main refuses the direct form with the same text (`ws_dir_v`, `ws_dir_loop`, `ws_dir_hp`). Each of
+// the three runs right on main and is refused here, BORROW-015. The re-spelling, an empty range of ANOTHER array (`ws_hold_lit`), and the
+// data argument over a different array (`ws_hold_dj`) run, in `tests/backend/programs/holder_handed_to_writer_ok.npk`. A constant empty
+// range views nothing, and a later rule may know it (the planning list, l.61187 item 10); until then this file holds the price.
+mod:holder_handed_to_writer_price;
+mod:ws_hold = {
+// S1a cell ws_hold: step 3, the workshop's site as it stands: the callee writes out through a frame holder Output{ bytes: out } handed by address (png_inflate.npk l.246, l.91); inf(out[0...0], out)
+struct:Output = { uint8[]:bytes; int64:pos; };
+func:emit = NIL(Output->:o, uint8:value) never fails { o.bytes[o.pos] = value; o.pos += 1i64; pass NIL; };
+func:inf = int64(uint8[]:data, uint8[]:out) never fails { Output:o = Output{ bytes: out, pos: 0i64 }; drop emit(@o, 7u8); pass data.len; };
+func:strm = int64(uint8[]:out) never fails { pass (raw inf(out[0i64...0i64], out)); };
+func:g = int64() never fails {
+    uint8[4]:o = [1u8, 2u8, 3u8, 4u8];
+    int64:n = raw strm(o[0i64...4i64]);
+    pass (o[0i64] => int64) + n;
+};
+};
+mod:ws_hold_l = {
+// S1a cell ws_hold_l: ws_hold with the caller's view held by a LOCAL across the call (not an argument)
+struct:Output = { uint8[]:bytes; int64:pos; };
+func:emit = NIL(Output->:o, uint8:value) never fails { o.bytes[o.pos] = value; o.pos += 1i64; pass NIL; };
+func:inf = int64(uint8[]:out) never fails { Output:o = Output{ bytes: out, pos: 0i64 }; drop emit(@o, 7u8); pass 0i64; };
+func:g = int64() never fails {
+    uint8[4]:o = [1u8, 2u8, 3u8, 4u8];
+    uint8[]:vw = o[0i64...1i64];
+    int64:n = raw inf(o[0i64...4i64]);
+    pass (vw[0i64] => int64) + n;
+};
+};
+mod:ws_hold_ne = {
+// S1a cell ws_hold_ne: ws_hold with a NON-empty view: inf(out[0...1], out), the store through the frame holder
+struct:Output = { uint8[]:bytes; int64:pos; };
+func:emit = NIL(Output->:o, uint8:value) never fails { o.bytes[o.pos] = value; o.pos += 1i64; pass NIL; };
+func:inf = int64(uint8[]:data, uint8[]:out) never fails { Output:o = Output{ bytes: out, pos: 0i64 }; drop emit(@o, 7u8); pass (data[0i64] => int64); };
+func:strm = int64(uint8[]:out) never fails { pass (raw inf(out[0i64...1i64], out)); };
+func:g = int64() never fails {
+    uint8[4]:o = [1u8, 2u8, 3u8, 4u8];
+    pass (raw strm(o[0i64...4i64]));
+};
+};

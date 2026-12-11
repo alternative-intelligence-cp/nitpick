@@ -1,0 +1,36 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 18:13
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 31:23
+// 2026-12-11 (landing 177d2s, r1: DEF-930's S1, row 1 of 2). S1b's mend (a): A PATH THAT ENDS AT A `List`'s HEADER IS CUT THERE
+// (`escape_list_header_cut`), and the `List`'s buffer is asked for only where a pointer comes before the `List`. These two must stay
+// refused under the cut: `v_lstw`, a `List` holder handed to a writer that stores through the slice the `List` holds, and `a_sll`, a `List`
+// that sits in a slice's run, grown by the callee. Each was a freed read on main. The right twins the cut keeps running (`v_lst`, `v_lst2`,
+// `a_lown`, and main's `variadic_tail_whole_ok.npk` l.69-71) are in `tests/backend/programs/holder_handed_to_writer_ok.npk`.
+mod:holder_list_slice_run;
+mod:v_lstw = {
+// S1a cell v_lstw: step 3 twin (must be refused by a build with S1): the List holder handed to a writer that stores through the slice it holds
+func:wl = NIL(List<int32[]>->:l) never fails { (<-l)[0i64][0i64] = 23i32; pass NIL; };
+func:k = NIL(int32[]:keep) never fails { List<int32[]>:l = raw list_init::<int32[]>(2i64); drop list_push(@l, keep); drop wl(@l); pass NIL; };
+func:g = int64() never fails {
+    int32[1]:o = [7i32];
+    int32[]:v = o[0i64...1i64];
+    drop k(o[0i64...1i64]);
+    pass (v[0i64] => int64);
+};
+};
+mod:a_sll = {
+// S1a cell a_sll: mend (a) twin that must be refused: the List sits in a SLICE's run the frame holder holds (a slice, not a pointer, before the List); the callee grows it
+struct:HS = { List<int64>[]:s; int64:z; };
+func:grow = int64(HS->:h) never fails { for (int64:i in 0i64...64i64) { drop list_push(@((<-h).s[0i64]), i); } pass 7i64; };
+func:wr = int64(List<int64>[]:ls) never fails { HS:h = HS{ s: ls, z: 0i64 }; discard(raw grow(@h)); pass 7i64; };
+func:g = int64() never fails {
+    List<int64>[1]:arr = [raw list_init::<int64>(1i64)];
+    drop list_push(@(arr[0i64]), 5i64);
+    int64[]:v = arr[0i64][0i64...1i64];
+    discard(raw wr(arr[0i64...1i64]));
+    List<int64>:j = raw list_init::<int64>(1i64);
+    drop list_push(@j, 21i64);
+    pass v[0i64] + 2i64;
+};
+};

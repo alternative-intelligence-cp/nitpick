@@ -1,0 +1,257 @@
+// expect-exit: 0
+// 2026-12-11 (landing 177d2s, r1: DEF-930's S1, row 1 of 2). WHAT STAYS LEGAL beside `tests/analysis/rejection/holder_handed_to_writer.npk`,
+// `holder_generic_slice_field.npk`, `holder_list_slice_run.npk` and `holder_handed_to_writer_price.npk`: S1a's right twins, each giving 7.
+// The view taken after the call (`a_sll_ok`, `m_doubt_ok`, `m_g2_ok`, `b_ptloc_ok`, `a_lste_ok`, `a_lsth_ok`, `c_sl_o_ok`); a `List` the
+// holder stores or owns, kept running by mend (a)'s cut (`v_lst`, `v_lst2`, `a_lown`); a write to a non-slice field (`v_fld`); the
+// workshop's site re-spelt or over another array (`ws_hold_lit`, `ws_hold_dj`), written direct (`ws_dir`, `ws_dir_w`), or with its read
+// side handed (`ws_in`, `ws_in_r`). A cell that gives other than 7 exits with its position in `main`'s list.
+mod:holder_handed_to_writer_ok;
+mod:a_lown = {
+// S1a cell a_lown: mend (a) right twin: a frame holder OWNS its List by value and a callee grows it by a field path (`f<l>/f<count>`, no pointer before the List); the caller's view is of the slice the holder merely stores beside it
+struct:HO = { List<int64>:l; int32[]:keep; };
+func:grow = int64(HO->:h) never fails { for (int64:i in 0i64...64i64) { drop list_push(@((<-h).l), i); } pass 7i64; };
+func:wr = int64(int32[]:keep) never fails { HO:h = HO{ l: raw list_init::<int64>(1i64), keep: keep }; discard(raw grow(@h)); pass 7i64; };
+pub func:g = int64() never fails {
+    int32[2]:o = [7i32, 8i32];
+    int32[]:v = o[0i64...1i64];
+    discard(raw wr(o[0i64...2i64]));
+    pass (v[0i64] => int64);
+};
+};
+mod:v_lst = {
+// S1a cell v_lst: step 3, variadic_tail_whole_ok l.69's kernel: a slice parameter pushed into a frame-owned List; list_push writes the List, never the slice's elements; the caller views the array across the call; right 7
+func:k = NIL(int32[]:keep) never fails { List<int32[]>:l = raw list_init::<int32[]>(2i64); drop list_push(@l, keep); pass NIL; };
+pub func:g = int64() never fails {
+    int32[1]:o = [7i32];
+    int32[]:v = o[0i64...1i64];
+    drop k(o[0i64...1i64]);
+    pass (v[0i64] => int64);
+};
+};
+mod:v_lst2 = {
+// S1a cell v_lst2: step 3: the same with the slice inside a struct element, List<SVK>
+struct:SVK = { int32[]:s; int64:z; };
+func:k = NIL(int32[]:keep) never fails { List<SVK>:l = raw list_init::<SVK>(2i64); drop list_push(@l, SVK{ s: keep, z: 0i64 }); pass NIL; };
+pub func:g = int64() never fails {
+    int32[1]:o = [7i32];
+    int32[]:v = o[0i64...1i64];
+    drop k(o[0i64...1i64]);
+    pass (v[0i64] => int64);
+};
+};
+mod:v_fld = {
+// S1a cell v_fld: step 3 control: a frame holder of the slice handed to a writer of a NON-slice field (a typed path that crosses no slice)
+struct:SVK = { int32[]:s; int64:z; };
+func:touch = NIL(SVK->:p) never fails { (<-p).z = 1i64; pass NIL; };
+func:k = NIL(int32[]:keep) never fails { SVK:h = SVK{ s: keep, z: 0i64 }; drop touch(@h); pass NIL; };
+pub func:g = int64() never fails {
+    int32[1]:o = [7i32];
+    int32[]:v = o[0i64...1i64];
+    drop k(o[0i64...1i64]);
+    pass (v[0i64] => int64);
+};
+};
+mod:a_sll_ok = {
+// S1a cell a_sll_ok: a_sll's right twin: the view of the buffer is taken after the call
+struct:HS = { List<int64>[]:s; int64:z; };
+func:grow = int64(HS->:h) never fails { for (int64:i in 0i64...64i64) { drop list_push(@((<-h).s[0i64]), i); } pass 7i64; };
+func:wr = int64(List<int64>[]:ls) never fails { HS:h = HS{ s: ls, z: 0i64 }; discard(raw grow(@h)); pass 7i64; };
+pub func:g = int64() never fails {
+    List<int64>[1]:arr = [raw list_init::<int64>(1i64)];
+    drop list_push(@(arr[0i64]), 5i64);
+    discard(raw wr(arr[0i64...1i64]));
+    int64[]:v = arr[0i64][0i64...1i64];
+    pass v[0i64] + 2i64;
+};
+};
+mod:m_doubt_ok = {
+// S1a cell m_doubt_ok: the DOUBT cell's right twin (direct form): the view is taken after the call
+struct:G<T> = { T:v; int64:k; };
+struct:OG = { G<string[]>:g; int64:z; };
+func:wo = int64(OG->:p) never fails { string->:q = @((<-p).g.v[0i64]); <-q = string_concat("wx", "yz"); pass 7i64; };
+func:wr = int64(string[]:sl) never fails { OG:o = OG{ g: G{ v: sl, k: 1i64 }, z: 0i64 }; discard(raw wo(@o)); pass 7i64; };
+pub func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    discard(raw wr(arr[0i64...2i64]));
+    string:junk = string_concat("qq", "qq");
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    pass (vw[0i64] => int64) - 112i64;
+};
+};
+mod:m_g2_ok = {
+// S1a cell m_g2_ok: m_g2's right twin: the view is taken after the call
+struct:G<T> = { T:v; int64:k; };
+func:wgi = int64(G<int64>->:p) never fails { (<-p).v = 3i64; pass 7i64; };
+func:wgs = int64(G<string[]>->:p) never fails { string->:q = @((<-p).v[0i64]); <-q = string_concat("wx", "yz"); pass 7i64; };
+func:wr = int64(string[]:sl) never fails { G<int64>:a = G{ v: 1i64, k: 0i64 }; discard(raw wgi(@a)); G<string[]>:b = G{ v: sl, k: 1i64 }; discard(raw wgs(@b)); pass 7i64; };
+pub func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    discard(raw wr(arr[0i64...2i64]));
+    string:junk = string_concat("qq", "qq");
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    pass (vw[0i64] => int64) - 112i64;
+};
+};
+mod:b_ptloc_ok = {
+// S1a cell b_ptloc_ok: b_ptloc's right twin: the view is taken after the call
+struct:SH = { string[]:s; int64:k; };
+struct:SW = { SH:h; int64:z; };
+func:wsh = int64(SH->:h) never fails { string->:p = @((<-h).s[0i64]); <-p = string_concat("wx", "yz"); pass 7i64; };
+func:wr = int64(SW->:sp) never fails { SH->:q = @((<-sp).h); discard(raw wsh(q)); pass 7i64; };
+pub func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    SW:w = SW{ h: SH{ s: arr[0i64...2i64], k: 1i64 }, z: 0i64 };
+    discard(raw wr(@w));
+    string:junk = string_concat("qq", "qq");
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    pass (vw[0i64] => int64) - 112i64;
+};
+};
+mod:ws_hold_dj = {
+// S1a cell ws_hold_dj: ws_hold's right twin: the data argument views a different array
+struct:Output = { uint8[]:bytes; int64:pos; };
+func:emit = NIL(Output->:o, uint8:value) never fails { o.bytes[o.pos] = value; o.pos += 1i64; pass NIL; };
+func:inf = int64(uint8[]:data, uint8[]:out) never fails { Output:o = Output{ bytes: out, pos: 0i64 }; drop emit(@o, 7u8); pass data.len; };
+func:strm = int64(uint8[]:d, uint8[]:out) never fails { pass (raw inf(d[0i64...0i64], out)); };
+pub func:g = int64() never fails {
+    uint8[4]:o = [1u8, 2u8, 3u8, 4u8];
+    uint8[4]:d = [1u8, 2u8, 3u8, 4u8];
+    int64:n = raw strm(d[0i64...4i64], o[0i64...4i64]);
+    pass (o[0i64] => int64) + n;
+};
+};
+mod:ws_hold_lit = {
+// S1a cell ws_hold_lit: the workshop's site re-spelt: the unused data argument is an empty array literal's range, not a range of out
+struct:Output = { uint8[]:bytes; int64:pos; };
+func:emit = NIL(Output->:o, uint8:value) never fails { o.bytes[o.pos] = value; o.pos += 1i64; pass NIL; };
+func:inf = int64(uint8[]:data, uint8[]:out) never fails { Output:o = Output{ bytes: out, pos: 0i64 }; drop emit(@o, 7u8); pass data.len; };
+func:strm = int64(uint8[]:out) never fails { uint8[1]:none = [0u8]; pass (raw inf(none[0i64...0i64], out)); };
+pub func:g = int64() never fails {
+    uint8[4]:o = [1u8, 2u8, 3u8, 4u8];
+    int64:n = raw strm(o[0i64...4i64]);
+    pass (o[0i64] => int64) + n;
+};
+};
+mod:ws_dir = {
+// S1a cell ws_dir: step 3, the workshop's site with the write made DIRECT: inf(out[0...0], out) where the callee stores out[0]; right 7
+func:inf = int64(uint8[]:data, uint8[]:out) never fails { out[0i64] = 7u8; pass data.len; };
+pub func:g = int64() never fails {
+    uint8[4]:o = [1u8, 2u8, 3u8, 4u8];
+    int64:n = raw inf(o[0i64...0i64], o[0i64...4i64]);
+    pass (o[0i64] => int64) + n;
+};
+};
+mod:ws_dir_w = {
+// S1a cell ws_dir_w: ws_dir with the caller's array behind a slice parameter, as the workshop's inflate_stream(src, out) has it: inf(out[0...0], out)
+func:inf = int64(uint8[]:data, uint8[]:out) never fails { out[0i64] = 7u8; pass data.len; };
+func:strm = int64(uint8[]:out) never fails { pass (raw inf(out[0i64...0i64], out)); };
+pub func:g = int64() never fails {
+    uint8[4]:o = [1u8, 2u8, 3u8, 4u8];
+    int64:n = raw strm(o[0i64...4i64]);
+    pass (o[0i64] => int64) + n;
+};
+};
+mod:ws_in = {
+// S1a cell ws_in: step 3: is the READ side written too? a frame holder Input{ data, window } handed to a writer of its inline window and its cursor only (png_inflate.npk l.34); the caller views the data array across the call
+struct:Input = { uint8[]:data; uint8[8]:window; int64:pos; };
+func:refill = NIL(Input->:s) never fails { s.window[0i64] = s.data[s.pos]; s.pos += 1i64; pass NIL; };
+func:inf = int64(uint8[]:data) never fails { Input:s = Input{ data: data, window: [], pos: 0i64 }; drop refill(@s); pass (s.window[0i64] => int64); };
+pub func:g = int64() never fails {
+    uint8[4]:a = [7u8, 2u8, 3u8, 4u8];
+    uint8[]:vw = a[0i64...1i64];
+    int64:n = raw inf(a[0i64...4i64]);
+    pass n + (vw[0i64] => int64) - 7i64;
+};
+};
+mod:ws_in_r = {
+// S1a cell ws_in_r: ws_in with the writer storing into a RANGE of the inline window handed on (png_inflate.npk l.38: pull(…, s.window[unread...8192]))
+struct:Input = { uint8[]:data; uint8[8]:window; int64:pos; };
+func:pull = int64(uint8[]:data, int64:start, uint8[]:dst) never fails { dst[0i64] = data[start]; pass 1i64; };
+func:refill = NIL(Input->:s) never fails { int64:n = raw pull(s.data, s.pos, s.window[0i64...8i64]); s.pos += n; pass NIL; };
+func:inf = int64(uint8[]:data) never fails { Input:s = Input{ data: data, window: [], pos: 0i64 }; drop refill(@s); pass (s.window[0i64] => int64); };
+pub func:g = int64() never fails {
+    uint8[4]:a = [7u8, 2u8, 3u8, 4u8];
+    uint8[]:vw = a[0i64...1i64];
+    int64:n = raw inf(a[0i64...4i64]);
+    pass n + (vw[0i64] => int64) - 7i64;
+};
+};
+mod:a_lste_ok = {
+// S1a cell a_lste_ok: a_lste's right twin: the view is taken after the call (9 - 2)
+struct:HL = { List<int64>->:l; int64:z; };
+func:setall = int64(HL[]:s) never fails { (<-(s[0i64].l))[0i64] = 9i64; pass 7i64; };
+func:wr = int64(List<int64>->:lp) never fails { HL[1]:a = [HL{ l: lp, z: 0i64 }]; discard(raw setall(a[0i64...1i64])); pass 7i64; };
+pub func:g = int64() never fails {
+    List<int64>:l = raw list_init::<int64>(1i64);
+    drop list_push(@l, 5i64);
+    discard(raw wr(@l));
+    int64[]:v = l[0i64...1i64];
+    pass v[0i64] - 2i64;
+};
+};
+mod:a_lsth_ok = {
+// S1a cell a_lsth_ok: a_lsth's right twin: the view is taken after the call
+struct:HL = { List<int64>->:l; int64:z; };
+func:growall = int64(HL[]:s) never fails { for (int64:i in 0i64...64i64) { drop list_push(s[0i64].l, i); } pass 7i64; };
+func:wr = int64(List<int64>->:lp) never fails { HL[1]:a = [HL{ l: lp, z: 0i64 }]; discard(raw growall(a[0i64...1i64])); pass 7i64; };
+pub func:g = int64() never fails {
+    List<int64>:l = raw list_init::<int64>(1i64);
+    drop list_push(@l, 5i64);
+    discard(raw wr(@l));
+    List<int64>:j = raw list_init::<int64>(1i64);
+    drop list_push(@j, 21i64);
+    int64[]:v = l[0i64...1i64];
+    pass v[0i64] + 2i64;
+};
+};
+mod:c_sl_o_ok = {
+// S1a cell c_sl_o_ok: c_sl_o's right twin: the view is taken after the call
+struct:SO = { string:name; int64:k; };
+struct:SW2 = { SO->:p; int64:z; };
+func:ksl = int64(SW2[]:s) never fails { (<-(s[0i64].p)).name = string_concat("wx", "yz"); pass 7i64; };
+func:wr = int64(SO->:sp) never fails { SW2[1]:a = [SW2{ p: sp, z: 0i64 }]; discard(raw ksl(a[0i64...1i64])); pass 7i64; };
+pub func:g = int64() never fails {
+    SO:h = SO{ name: string_concat("ab", "cde"), k: 1i64 };
+    discard(raw wr(@h));
+    fixed uint8[]:vw = string_bytes(h.name);
+    pass (vw[0i64] => int64) - 112i64;
+};
+};
+func:main = int32(cstring[]:_~argv) {
+    if ((raw a_lown.g()) != 7i64) { exit 1i32; }
+    if ((raw v_lst.g()) != 7i64) { exit 2i32; }
+    if ((raw v_lst2.g()) != 7i64) { exit 3i32; }
+    if ((raw v_fld.g()) != 7i64) { exit 4i32; }
+    if ((raw a_sll_ok.g()) != 7i64) { exit 5i32; }
+    if ((raw m_doubt_ok.g()) != 7i64) { exit 6i32; }
+    if ((raw m_g2_ok.g()) != 7i64) { exit 7i32; }
+    if ((raw b_ptloc_ok.g()) != 7i64) { exit 8i32; }
+    if ((raw ws_hold_dj.g()) != 7i64) { exit 9i32; }
+    if ((raw ws_hold_lit.g()) != 7i64) { exit 10i32; }
+    if ((raw ws_dir.g()) != 7i64) { exit 11i32; }
+    if ((raw ws_dir_w.g()) != 7i64) { exit 12i32; }
+    if ((raw ws_in.g()) != 7i64) { exit 13i32; }
+    if ((raw ws_in_r.g()) != 7i64) { exit 14i32; }
+    if ((raw a_lste_ok.g()) != 7i64) { exit 15i32; }
+    if ((raw a_lsth_ok.g()) != 7i64) { exit 16i32; }
+    if ((raw c_sl_o_ok.g()) != 7i64) { exit 17i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

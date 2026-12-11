@@ -1,0 +1,73 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 25:23
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 40:23
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 54:23
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 68:23
+// 2026-12-11 (landing 177d2s, r1: DEF-930's S1, row 1 of 2). S1's TYPE QUESTION IS KEPT PER TYPE (`s1_mt`, read 9g's mend (d)): can a value of
+// this type hold a non-`fixed` slice at all? A struct whose only slice sits in a GENERIC field is asked about before its one generic literal
+// is met (`m_doubt`, the early function; `m_doubt_d`, the direct form; `m_doubt_mk`, a maker declared last) or after another instance of the
+// same generic (`m_g2`: `G<int64>`, then `G<string[]>`). The kept answer is the type's own, so each holder is still seen to carry a slice,
+// and the caller's view across the write is refused, BORROW-015. Each was a freed read on main (23, 97 under the detector). Right twins:
+// `m_g2_ok`, `m_doubt_ok` in `tests/backend/programs/holder_handed_to_writer_ok.npk`.
+mod:holder_generic_slice_field;
+mod:m_g2 = {
+// S1a cell m_g2: read 9g mend (d) control: G<int64> then G<string[]> handed to writers in one function; the second must be refused on a build with S1; try 2: a generic literal is written bare, `G{ … }`
+struct:G<T> = { T:v; int64:k; };
+func:wgi = int64(G<int64>->:p) never fails { (<-p).v = 3i64; pass 7i64; };
+func:wgs = int64(G<string[]>->:p) never fails { string->:q = @((<-p).v[0i64]); <-q = string_concat("wx", "yz"); pass 7i64; };
+func:wr = int64(string[]:sl) never fails { G<int64>:a = G{ v: 1i64, k: 0i64 }; discard(raw wgi(@a)); G<string[]>:b = G{ v: sl, k: 1i64 }; discard(raw wgs(@b)); pass 7i64; };
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    discard(raw wr(arr[0i64...2i64]));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:m_doubt = {
+// S1a cell m_doubt: read 9g mend (d) DOUBT cell: a struct whose only slice sits in a generic field; the struct is asked about (early, a writer over a pointer parameter) before the one G literal is met; try 2: bare literal
+struct:G<T> = { T:v; int64:k; };
+struct:OG = { G<string[]>:g; int64:z; };
+func:wo = int64(OG->:p) never fails { string->:q = @((<-p).g.v[0i64]); <-q = string_concat("wx", "yz"); pass 7i64; };
+func:early = int64(OG->:p) never fails { OG->:p2 = p; pass (raw wo(p2)); };
+func:wr = int64(string[]:sl) never fails { OG:o = OG{ g: G{ v: sl, k: 1i64 }, z: 0i64 }; discard(raw early(@o)); pass 7i64; };
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    discard(raw wr(arr[0i64...2i64]));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:m_doubt_d = {
+// S1a cell m_doubt_d: the DOUBT cell, direct form: the frame holder handed straight to the writer, no early function
+struct:G<T> = { T:v; int64:k; };
+struct:OG = { G<string[]>:g; int64:z; };
+func:wo = int64(OG->:p) never fails { string->:q = @((<-p).g.v[0i64]); <-q = string_concat("wx", "yz"); pass 7i64; };
+func:wr = int64(string[]:sl) never fails { OG:o = OG{ g: G{ v: sl, k: 1i64 }, z: 0i64 }; discard(raw wo(@o)); pass 7i64; };
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    discard(raw wr(arr[0i64...2i64]));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:m_doubt_mk = {
+// S1a cell m_doubt_mk: the DOUBT cell, second form: the frame holder comes from a maker declared LAST, so the function that asks about OG stands before the one G literal in the file; try 2: bare literal
+struct:G<T> = { T:v; int64:k; };
+struct:OG = { G<string[]>:g; int64:z; };
+func:wo = int64(OG->:p) never fails { string->:q = @((<-p).g.v[0i64]); <-q = string_concat("wx", "yz"); pass 7i64; };
+func:wr = int64(string[]:sl) never fails { OG:o = raw mko(sl); discard(raw wo(@o)); pass 7i64; };
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    discard(raw wr(arr[0i64...2i64]));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+func:mko = OG(string[]:sl) never fails { pass OG{ g: G{ v: sl, k: 1i64 }, z: 0i64 }; };
+};
