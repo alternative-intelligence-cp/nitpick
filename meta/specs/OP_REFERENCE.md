@@ -108,7 +108,7 @@ Highest to lowest. Adopted from `FORMAL_DRAFT` 04 §4.2 with corrections.
   Rust's error-propagation, while Nitpick's fallback yields a value, and `?|` is
   the deliberate two-character `?`-family form (`?|` / `??` / `?!`). A bare `?`
   and the word `defaults` are refused by name (`NITPICK-PARSE-011`).
-- **`++` / `--` are struck (D-174, 1.0.9d).** The prototype had the C increment (postfix yields the old value, prefix the new, both mutating). As a statement `x++` is just `x += 1`; the value form hides a write inside an expression — the blueprint philosophy forbids that, and it is pure comfort. `x += 1` / `x -= 1` are the spellings. The parser still reads the old form and refuses it by name (`NITPICK-PARSE-010`).
+- **`++` / `--` are struck (D-174, 1.0.9d).** The prototype had the C increment (postfix yields the old value, prefix the new, both mutating). As a statement `x++` is just `x += 1`; the value form hides a write inside an expression — the blueprint philosophy forbids that, and it is pure comfort. `x += 1` / `x -= 1` are the spellings. The parser still reads the postfix form `x++` / `x--` and refuses it by name (`NITPICK-PARSE-010`); a prefix `++x` was never parsed (D-174) and is refused as a malformed expression (`NITPICK-PARSE-002`).
 
 ---
 
@@ -119,9 +119,9 @@ Highest to lowest. Adopted from `FORMAL_DRAFT` 04 §4.2 with corrections.
 | `+` | Add | Safe addition. | `a + b` |
 | `-` | Subtract | Safe subtraction. | `a - b` |
 | `*` | Multiply | Safe multiplication. | `a * b` |
-| `/` | Divide | Safe division. Divide-by-zero behavior is **type-directed** — see below. | `a / b` |
-| `%` | Modulo | Remainder operation. Same divide-by-zero rule as `/`. | `a % b` |
-| `**` | Power | Exponentiation (Standard Library expansion). | `2 ** 8` |
+| `/` | Divide | Safe division, rounding toward zero: `-7 / 2` is `-3`. Divide-by-zero behavior is **type-directed** — see below. | `a / b` |
+| `%` | Modulo | Remainder operation; the result takes the dividend's sign: `-7 % 2` is `-1`. Same divide-by-zero rule as `/`. | `a % b` |
+| `**` | Power — **none** | There is no power operator: `2 ** 8` does not parse (`NITPICK-PARSE-002`). | — |
 | `+%` | Add, wrapping | Addition **modulo 2^N**: it cannot trap (D-312). Plain integers and `simd` integer lanes only. | `h +% 1u64` |
 | `-%` | Subtract, wrapping | Subtraction modulo 2^N. | `h -% 1u64` |
 | `*%` | Multiply, wrapping | Multiplication modulo 2^N — a hash's mix step, a PRNG, a checksum. | `h *% 1099511628211u64` |
@@ -155,8 +155,8 @@ result at all.
 | Operand type | **Overflow / underflow** | **Divide by zero** | Intended for |
 |---|---|---|---|
 | `tbb8`…`tbb256` | yields **ERR** — sticky, propagates, checkable | yields **ERR** | control loops, actuator paths, anything that must degrade rather than stop |
-| `int32`, `uint64`, … | **wraps** — defined, no check, no trap | **traps to `failsafe`** | ordinary code, parsing, setup, tooling |
-| `flt32`…`flt512` | **IEEE 754** — `inf` / `nan`, no trap | **IEEE 754** — `inf` / `nan` | numeric work |
+| `int32`, `uint64`, … | **traps `IntOverflow`** (D-210); the wrapping forms `+% -% *%` wrap modulo 2^N, no trap (D-312) | **traps to `failsafe`** | ordinary code, parsing, setup, tooling |
+| `flt32`, `flt64` (`flt256`/`flt512` are reserved words, not types: `NITPICK-TYPE-001`, D-143) | **IEEE 754** — `inf` / `nan`, no trap | **IEEE 754** — `inf` / `nan` | numeric work |
 
 > ⚠️ **Corrected.** A previous revision of this table gave one column for
 > "divide by zero / overflow" and had plain integers **trapping on overflow**.
@@ -172,11 +172,12 @@ result at all.
 > the declaration, visible at every use.
 
 > **Corrected again (D-210, 1.4.2b; the note written 2026-09-10 at 1.5.4b's
-> close).** The plain-integer row above is superseded: `+ - *` on `intN`/
+> close).** The plain-integer row above read "wraps" until 2026-12-11: `+ - *` on `intN`/
 > `uintN` TRAP `IntOverflow` on overflow since 1.4.2b — the coverage audit's
 > evidence, that silent wraparound under the type nobody opts into is the
-> Therac 255→0 shape — and deliberate modular arithmetic is spelled
-> widen–compute–truncate with `=>!` at the narrowing (TYPE_REFERENCE §1.2).
+> Therac 255→0 shape — and deliberate modular arithmetic, spelled
+> widen–compute–truncate with `=>!` at the narrowing (TYPE_REFERENCE §1.2) until
+> D-312, is the wrapping family `+% -% *%` (§1's table); the long spelling still works.
 > The `tbb` row and the float row stand. A `simd` integer lane traps as its
 > scalar does since 1.5.4e (D-284); it had wrapped, measured at 1.5.4b
 > (DEF-38).
@@ -210,7 +211,8 @@ step 2).**
 
 ERR is **absorbing and overrides identities**: `ERR * 0` is `ERR`, not `0`; so is
 `ERR - ERR`. Once a value is ERR, no arithmetic yields a non-ERR result from it.
-Only an explicit check (`is_err`) or a fallback (`?`) leaves the state.
+Only an explicit check (`is_err`) or a `pick` with an `ERR:` arm leaves the state;
+the fallback `?|` takes a `Result`, not a `tbb` (`NITPICK-TYPE-007`).
 *(`ok()` was listed here and is removed — D-097.)*
 
 Because `bool` has exactly two values and cannot represent ERR, **comparing or
@@ -242,8 +244,8 @@ value is ERR, so the taint cannot cross silently. See D-008.
 | `&=` | Bitwise AND & Assign | `x &= m` IS `x = x & m`. | `flags &= mask;` |
 | `\|=` | Bitwise OR & Assign | | `flags \|= bit;` |
 | `^=` | Bitwise XOR & Assign | | `flags ^= bit;` |
-| `<<=` | Shift left & Assign | The amount is held to `<<`'s rule (D-277, §4). | `x <<= 2u8;` |
-| `>>=` | Shift right & Assign | | `x >>= 2u8;` |
+| `<<=` | Shift left & Assign | The amount is held to `<<`'s rule (D-277, §4). | `x <<= 2i32;` |
+| `>>=` | Shift right & Assign | | `x >>= 2i32;` |
 
 **An assignment's order (DEF-571, DEF-572, 1.6.1e landing 177d2b2).** The target runs first (its index, its pointer, its bounds check), then the value, then the store; a compound assignment loads the old value before its value. **While the value runs, the names the target read stand still.** The value may not move one (`NITPICK-MOVE-001`) or free one (`NITPICK-MOVE-002`), and may not assign one or `$$m`-claim one (`NITPICK-ASSIGN-005`) unless it's an inline array or struct that can't drop; a compound's name counts as read, and a compound of a name that isn't assigned is `NITPICK-ASSIGN-001`. Each is refused where the value does it. The remedy is to bind the value first. **Why the exemption:** assigning or claiming an aggregate that can't drop frees nothing, so the address the target already formed stays good, and a pointer or an index it read out of the aggregate keeps the value it had, by this order. So `<-(s.p) = pick (n) { (*) { s = S{ p: @v }; give 7i64; } };` stores to the old pointee, on purpose; a pointee a `wild` pointer in the aggregate names, freed by a callee, is DEF-579's. **The rule's limit:** it stands for what the value moves, frees or assigns by name and for a `$$m` claim of a name the target read, and it says nothing of `@l` handed to a callee: a pointer a call returned, at the target, with the `List` grown in the value, is DEF-575. The prover doesn't read this order yet (DEF-573, a verified build only).
 
@@ -282,7 +284,8 @@ value is ERR, so the taint cannot cross silently. See D-008.
 > literal, a `fixed` constant the folder knows — is `NITPICK-TYPE-070` at the
 > shift, both operators and the compound spellings `<<=`/`>>=`; a computed
 > amount is checked at run time by one unsigned compare on its carrier (a
-> negative amount reads as huge) and traps `ShiftRange` (−4115), which the
+> negative amount reads as huge) and traps `ShiftRange` (−4115 in the trap: the
+> prelude declares `4115i32` and a system code is stored negated, D-179), which the
 > reach analysis arms wherever a computed shift exists and every `failsafe`
 > must therefore name; the check is the `shift-range` obligation
 > (VERIFICATION_REFERENCE §7b, §7c), elided into one `llvm.assume` where z3
@@ -445,7 +448,7 @@ value is ERR, so the taint cannot cross silently. See D-008.
 
 | Operator | Name | Description | Example |
 |---|---|---|---|
-| `is` | Ternary Conditional | Ternary branching. `is cond : then : else` | `is x > 0 : 1 : -1` |
+| `is` | Ternary Conditional | Ternary branching. `is (cond) : then : else` — the parentheses are required (`NITPICK-PARSE-001` without them) | `is (x > 0) : 1 : -1` |
 | `..` | Inclusive Range | Inclusive range `[a, b]`. Used in `for` and `pick`. | `0..10` |
 | `...` | Exclusive Range | Exclusive range `[a, b)`. Used in `for` and `pick`. | `0...10` |
 | `\|>` | Pipe Forward — **struck (D-362)** | Refused by name (`NITPICK-PARSE-014`): a pipe was a second spelling of a call. Until landing 133 this row read it as the first argument's insertion and TYPE_REFERENCE as `f(v)`; the compiler did neither everywhere (S-139). | write `func(val)` |

@@ -36,7 +36,7 @@ store i8 1, ptr %x
 
 ; if (x) { ... }
 %val = load i8, ptr %x
-%cond = trunc i8 %val to i1
+%cond = icmp ne i8 %val, 0
 br i1 %cond, label %then, label %else
 ```
 
@@ -73,10 +73,11 @@ br i1 %cond, label %then, label %else
     AMOUNT is checked** (D-277, 1.5.4b): `x << n` and `x >> n` are defined
     for `0 ≤ n < width(x)` only — a known amount outside it is TYPE-070 at
     the shift (both spellings), a computed one is guarded by one unsigned
-    compare and traps `ShiftRange` (−4115), the `shift-range` obligation
+    compare and traps `ShiftRange` (−4115 in the trap; the prelude declares
+    `4115i32`, a system code stored negated, D-179), the `shift-range` obligation
     (VERIFICATION_REFERENCE §7b, §7c) eliding the guard where proven.
-  - **`/` and `%` by zero still trap** (D-007), and signed `/` adds the
-    `INT_MIN / -1` case. On `tbb` both yield ERR.
+  - **`/` and `%` by zero still trap** (D-007), and signed `/` and `%` add the
+    `INT_MIN / -1` and `INT_MIN % -1` case (`DivOverflow`). On `tbb` both yield ERR.
   - **There are no sub-byte widths.** `int1`/`int2`/`int4` and their unsigned
     twins were STRUCK at D-231 (1.4.7b): measured unused everywhere, with no
     layout, and with their meanings owned elsewhere — `bool`, `trit` and `nit`
@@ -141,8 +142,9 @@ do_div:
   %q = sdiv i32 %a, %b
 ```
 
-*(`tbb` uses the same intrinsics and does something else with the bit: it
-saturates to ERR rather than trapping — see §6.)*
+*(`tbb` saturates to ERR through a `select` rather than trapping — see §6: `+`
+and `-` are a plain `add`/`sub` with the overflow read from the sign bits, `*`
+keeps `llvm.smul.with.overflow`, and each tests both operands against ERR.)*
 
 ### 1.3 Unsigned Integers
 
@@ -332,7 +334,8 @@ would be `NITPICK-EMIT-002`, never an infinity or a zero written in silence.
 - Assignment: `char8:c = 'A';` or `char8:c = 65char8;`
 - Indexing into char arrays: `char8[]:arr; char8:c = arr[0];`
 
-**Behaviors — CONVERSION functions (Tier 1, written in Nitpick):**
+**Behaviors — CONVERSION functions (Tier 1, written in Nitpick) — PLANNED: none of
+these twelve names resolves today (`NITPICK-RESOLVE-002`):**
 
 | Function | Signature | Description |
 |---|---|---|
@@ -466,13 +469,14 @@ Nitpick includes several domain-specific native primitives designed for aggressi
 
 **PERMITTED operations:**
 - Concatenation: `string:c = a + b;` → allocates new buffer, copies both
-- Comparison: `a.eq(b)` (the prelude's `string: Eq`) or `string_eq(a, b)` →
+- Comparison: `a.eq(b)` (the prelude's `string: Eq`) or `string_equals(a, b)` →
   byte-by-byte. **`==` and `!=` are REFUSED on a `string`** (`NITPICK-TYPE-034`;
   D-169, D-250: an owning or named type compares by call, never by operator) —
   the table read `==` here until 1.5.3's doc-sync, found by the library
   workbench (`nitpick-time`, 2026-09-05).
 - Ordering: `a.cmp(b)` (the prelude's `string: Ord`, D-257) → lexicographic;
-  the operators are refused as `==` is.
+  the operators `<` `<=` `>` `>=` are refused, `NITPICK-TYPE-008` (`string` has
+  no ordering) — not `==`'s TYPE-034.
 - Indexing: `uint8:b = string_bytes(s)[0i64];` → the byte at that index
   (bounds-checked through the byte slice, D-070); a `string` is not indexed
   directly, and a character is a decoding question the prelude answers
@@ -481,9 +485,12 @@ Nitpick includes several domain-specific native primitives designed for aggressi
   4 — DEF-133, the library listener's F-017)
 
 **Standard functions (Tier 1, written in Nitpick)** — `nlibc`'s PLANNED
-surface, not the prelude's: none of these names is a builtin or a prelude
-function today (1.6.1d step 4, DEF-133); the prelude's string surface is the
-`string_*` family of BUILTIN_REFERENCE and the traits of TRAITS_REFERENCE.
+surface, not the prelude's: none of these names but `to_cstring` is a builtin or
+a prelude function today (1.6.1d step 4, DEF-133; each other is
+`NITPICK-RESOLVE-002`); `to_cstring` is a builtin (BUILTIN_REFERENCE §2b). Of
+BUILTIN_REFERENCE §2's 28 `string_*` names four resolve — `string_concat`
+(§2b), `string_equals`, `string_byte_length` and `string_is_empty` (§2c) — and
+the traits of TRAITS_REFERENCE are the rest of the string surface.
 
 | Function | Signature | Description |
 |---|---|---|
@@ -502,7 +509,6 @@ function today (1.6.1d step 4, DEF-133); the prelude's string surface is the
 | `toCharArray` | `(string, char8[]:dest) → Result<int64>` | Copy into a caller-owned destination; returns elements written. *(Previously `(string) → char8[]`, which is ill-formed under D-070 — the copy needs an owner and a `T[]` view cannot be one.)* |
 | `fromCharArray` | `(char8[]) → string` | Convert char array to string (copy) |
 | `to_cstring` | `(string) → Result<cstring>` | **Builtin**: NUL-terminated `cstring` (D-049). **Fails on an interior NUL** |
-| `to_string` | `(cstring) → string` | **Builtin**: copies out of a `cstring` |
 
 ### 3.2.1 `cstring` — the kernel-bound string type (D-049)
 
@@ -542,8 +548,10 @@ This literal-checked-at-compile-time mechanism was shared with `fmt` (D-045)
 until D-053 removed that type; `cstring` is now its only consumer.
 
 `cstring` is immutable: mutation could break the terminator invariant, and
-construction is `string`'s job. `cstring` → `string` is an explicit `to_string`,
-since it copies.
+construction is `string`'s job. `cstring` → `string` has no `to_string`
+(`NITPICK-RESOLVE-002`; as a method, `NITPICK-TYPE-019`): `string_from_bytes(c.ptr,
+c.len)` wraps the bytes as a view, cap 0, with no cast, and `string_concat` of
+that view and `""` is the owned copy.
 
 **A derived `Clone` copies a `cstring` member** (D-385, the author's decision of
 2026-12-09, amending D-384 and D-258; D-328 read with it): member-wise, through
@@ -832,15 +840,16 @@ excluded from the numeric range. What remains is symmetric about zero — the
 | `tbb16` | `i16` | 2 bytes | 2 | `-32768` | `-32767 .. 32767` |
 | `tbb32` | `i32` | 4 bytes | 4 | `INT32_MIN` | `-(2^31-1) .. 2^31-1` |
 | `tbb64` | `i64` | 8 bytes | 8 | `INT64_MIN` | `-(2^63-1) .. 2^63-1` |
-| `tbb128` | `i128` | 16 bytes | 8 | `INT128_MIN` | `-(2^127-1) .. 2^127-1` |
-| `tbb256` | `i256` | 32 bytes | 8 | `INT256_MIN` | `-(2^255-1) .. 2^255-1` |
+| `tbb128` | `i128` | 16 bytes | 16 | `INT128_MIN` | `-(2^127-1) .. 2^127-1` |
+| `tbb256` | `i256` | 32 bytes | 16 | `INT256_MIN` | `-(2^255-1) .. 2^255-1` |
 
 *(A previous revision listed `tbb8` as `-128..127 (balanced)`. That is the
 asymmetric two's-complement range and contradicted the sentinel rule stated
 immediately below it. Corrected per D-008.)*
 
 **Why balanced.** Excluding the most negative value makes negation and absolute
-value **total**: `abs(x)` and `x * -1` are representable for every valid `x`, and
+value **total**: `-x` and `x * -1` are representable for every valid `x` (there
+is no `abs` function: `abs(x)` is `NITPICK-RESOLVE-002`), and
 `INT_MIN / -1` — which faults in hardware on x86 — cannot arise, because
 `INT_MIN` is ERR and rejected by the operand pre-check. An entire family of
 asymmetry bugs is eliminated structurally.
@@ -860,7 +869,8 @@ asymmetry bugs is eliminated structurally.
   (`~127i8` is `-128`) or destroy it (`ERR & 0` is `0`).
 - **Casts are never straight bit operations.** The sentinel differs at every
   width, so sign-extending `tbb8` ERR yields a *valid* `tbb32` value. See
-  D-008 §6. `FORMAL_DRAFT` 2.3.1 names a `tbb_widen<T>()` intrinsic for this.
+  D-008 §6. `FORMAL_DRAFT` 2.3.1 names a `tbb_widen<T>()` intrinsic for this;
+  none exists (`tbb_widen` is `NITPICK-RESOLVE-002`).
 - **A cast OUT of the family traps on an ERR operand under BOTH spellings**
   (D-144 as amended at 1.3.2, one rule with `tfp`): `=>!` acknowledges the
   VALUE's loss, and ERR is not a value — no acknowledgment converts a taint.
@@ -874,8 +884,10 @@ asymmetry bugs is eliminated structurally.
   read-before-write at compile time, which is stronger than any default (D-010).
   Assignment *replaces* a value, so an ERR taint is cleared by `x = 5i32`;
   stickiness governs computation, not storage.
-- Used for function error codes, the `failsafe` signature, and any arithmetic
-  that must degrade rather than trap.
+- Used for any arithmetic that must degrade rather than trap. Function error
+  codes and `failsafe`'s parameter are `Error` since D-179: a `Result`'s `err`
+  read as `tbb32` is `NITPICK-TYPE-007`, and `failsafe(tbb32:e)` is
+  `NITPICK-TYPE-044`.
 
 > **To the verifier (D-278, 1.5.4b step 2; one model for `tbb`, `tfp`,
 > `dim256` and the ternary kinds).** A twisted value is an unbounded `Int`
@@ -1094,7 +1106,7 @@ binding, all four families — in `tests/backend/programs/flags_basic.npk`.
 ### 9.1 Structs
 
 ```nitpick
-struct MyStruct = { int32:x; int64:y; bool:flag; };
+struct:MyStruct = { int32:x; int64:y; bool:flag; };
 ```
 
 ```llvm
@@ -1109,9 +1121,9 @@ struct MyStruct = { int32:x; int64:y; bool:flag; };
 
 **Field access:**
 ```llvm
-; val = obj.y
-%field_ptr = getelementptr %MyStruct, ptr %obj, i32 0, i32 1
-%val = load i64, ptr %field_ptr
+; val = obj.y      (obj a MyStruct->: the struct is loaded whole)
+%s   = load %MyStruct, ptr %obj
+%val = extractvalue %MyStruct %s, 1
 ```
 
 ### 9.1.1 Who may touch a field: `sealed` and `hidden` (D-313, D-314; 1.5.8b step 1)
@@ -1475,8 +1487,8 @@ identical.
 > runtime metadata would pay twice — at the cost of C ABI compatibility, two to
 > three words per pointer on the numeric hot path, and turning part of
 > `--verify-memory` into a runtime guarantee rather than a static one.
-> `--guard-pages` remains available for overrun detection around `wild`
-> allocations without changing the representation.
+> No `--guard-pages` option exists for overrun detection around `wild`
+> allocations: `npkc` refuses the argument (`unknown argument`).
 
 **Indexing a pointer** (`p[i]`) is the i-th `T` in memory from `p`: pointer
 arithmetic, unchecked, since a thin pointer carries no bound. **So it belongs to
@@ -1649,10 +1661,9 @@ struct<T>:Result = {
 > a notice, is a success value carrying its own warning field. The row is removed and the `fail` desugar respelt.
 
 > **The suffixes here read `0i32` in an earlier revision**, from before D-069
-> settled the field as a `tbb32`. The struct definition directly above already
-> said `tbb32:error`, so the table was contradicting it two lines later — and
-> `0i32` is not assignable to a `tbb32`, there being no implicit conversion
-> between them (D-092, corrected). Corrected to `0tbb32`.
+> settled the field as a `tbb32`, and then `0tbb32`. D-179 typed the field
+> `Error` (the struct definition above), so neither suffix is the zero: the rows
+> omit `err` for it, and a `tbb32` reading `.err` is `NITPICK-TYPE-007`.
 
 **Either field may be omitted**, and each defaults to the zero for its side. That
 is not a convenience: it is what makes the two desugars above expressible as
@@ -1694,21 +1705,21 @@ The compiler WILL NOT allow accessing `.value` without first checking `.is_error
 
 | Operator | Syntax | Shorthand | Behavior |
 |---|---|---|---|
-| Safe unwrap | `expr ? defaultVal` | — | If error, use default value |
+| Fallback | `expr ?\| defaultVal` | — | If error, use default value (a bare `?` is `NITPICK-PARSE-011`, D-175) |
 | Null coalesce | `expr ?? defaultVal` | — | **On an `Optional`, not a `Result`** — if it is `NIL`, use the default (D-099) |
 | Emphatic unwrap | `expr ?! errCode` | — | If error, triggers failsafe (Layer 3) |
 | Emphatic coalesce | `expr ??! Ident` | — | **On an `Optional`** -- if it is `NIL`, triggers failsafe with the named identity (D-360, 1.6.1e landing 120) |
-| Raw unwrap | `raw(expr)` or `raw expr` | `_!` | Extract `.value` WITHOUT checking error (unsafe, auditable "TOS keyword") |
-| Drop | `drop(expr)` or `drop expr` | `_?` | Discard the entire Result, don't care about value or error |
+| Raw unwrap | `raw(expr)` or `raw expr` | `_!` | Extract `.value` of a `never fails` call; on a may-fail call it is `NITPICK-TYPE-042` (D-163) |
+| Drop | `drop(expr)` or `drop expr` | `_?` | Run a `never fails` call for its effect; on a may-fail call it is `NITPICK-TYPE-042` (D-163) |
 | Discard | `discard(param)` | `_~` | For unused variables/params — semantically different from `drop` |
 
 > **`raw` vs `drop` vs `discard`:** These are three DISTINCT concepts:
 > - `raw` = unwrap a `Result<T>`'s value. **D-163 (settled; the licence is ON — `NITPICK-TYPE-042`)**: licensed only
 >   on a call whose callee is `never fails` — a checked, zero-cost unwrap, not a
->   bypass. A may-fail call uses `relay` / `?!` / `? d` / `is_err`.
+>   bypass. A may-fail call uses `relay` / `?!` / `?| d` / `is_err`.
 > - `drop` = the "void call": run a `never fails` function whose success type is
 >   `NIL` (D-163). It no longer discards an error — a may-fail call is `relay`ed,
->   `?!`-trapped, or `? NIL`-swallowed; a never-failing VALUE is `discard(raw f())`.
+>   `?!`-trapped, or `?| NIL`-swallowed; a never-failing VALUE is `discard(raw f())`.
 > - `discard` = "I have this value/param and will not use it" — takes a VALUE,
 >   never a `Result` (D-089/D-163).
 >
@@ -1761,9 +1772,10 @@ extern:"storage_driver" = {
 ### 12.2 arena\<T\>->
 
 ```llvm
-; arena<T>-> is a pointer to a slab: { T* data, i64 count, i64 capacity }
-; Allocated via alloc() and cast: alloc(N) => arena<T>->
-%Arena = type { ptr, i64, i64 }
+; arena<T> is made by arena_make(cap), its element taken from the annotation
+; (BUILTIN_REFERENCE §1): arena<int64>:a = arena_make(4i64);
+; the runtime returns the arena by value:
+declare { ptr, ptr, i64, i64, i64 } @npk_arena_make(i64, i64)   ; (stride, cap)
 ```
 
 ---
@@ -1865,9 +1877,9 @@ define { i32, i32 } @add(i32 %a, i32 %b) {   ; D-069: {value, error} — the sto
   ; See §11.2; the {T, void*, i8} form is rejected (D-005).
 }
 
-; When Result elision proves function is infallible:
-define i32 @add_elided(i32 %a, i32 %b) {
-  ; Returns raw i32
+; A `never fails` function keeps the same return: no Result elision is emitted.
+; func:add_nf = int32(int32:a, int32:b) never fails { ... };
+define { i32, i32 } @add_nf(i32 %a, i32 %b) {
 }
 ```
 
@@ -2050,7 +2062,7 @@ complex<flt64>:z = complex(3.0f64, 4.0f64);  // 3 + 4i (this line spelled `3.0fl
   `.abs()` on FLOAT elements only (`llvm.sqrt` is an instruction there; a
   fixed-point square root has no consumer). `.abs2()` is the total
   magnitude-squared everywhere.
-- **`ToString`**: "3+4i" / "3-4i" via the element's own rendering; a tfp
+- **`ToString`**: "3.0+4.0i" / "3.0-4.0i" for `complex<flt64>`, via the element's own rendering; a tfp
   ERR pair renders "ERR".
 - **The arithmetic is the PRELUDE'S**, per element type, in Nitpick — the
   tfp bodies get Q scaling, saturation and stickiness from the operators
@@ -2407,7 +2419,9 @@ Everything below follows from that one sentence, and nothing beyond it is part o
 - "void functions" DO NOT EXIST in Nitpick — they return `Result<NIL>` instead
 - `pass(NIL)` desugars to `return Result{value: NIL}` [corrected 2026-10-30, landing 171: written `return Result{ value:
   NIL, err: 0i32 }` -- the both form DEF-373 retired (`NITPICK-TYPE-101`), with a pre-D-179 integer error]
-- To call a NIL-returning function without checking: `drop(myFunc());`
+- To call a `never fails` NIL-returning function: `drop(myFunc());` — on a
+  may-fail one `drop` is `NITPICK-TYPE-042` (D-163); swallow its error with
+  `myFunc() ?| NIL;`
 - **`NIL` is zero-sized** (D-084). Its only value carries no information, so it
   occupies nothing: a `NIL` struct field takes no space and `pass(NIL)` moves
   nothing. In an aggregate the emitter lowers a `NIL` member as the zero-sized
@@ -2523,8 +2537,8 @@ Everything below follows from that one sentence, and nothing beyond it is part o
 ### `void` — C Interop Only
 
 - ONLY valid inside `extern { }` blocks, for functions that return C `void`
-- **Forbidden everywhere else** — type checker error with diagnostic:
-  `"'void' is reserved for extern blocks; use 'NIL' for Nitpick functions returning nothing"`
+- **Forbidden everywhere else** — there is no type named `void` outside an
+  `extern` block (`NITPICK-TYPE-001`): write `NIL` for a function returning nothing
 - IR: maps to LLVM `void` return type in the extern function's `declare`
 
 ### `any` — Type-Erased Pointer
@@ -2587,13 +2601,13 @@ level, because `q.x` does.
 ### Arithmetic
 | Operator | Meaning | IR | Notes |
 |---|---|---|---|
-| `+` | add | `add`/`fadd` | |
-| `-` | subtract | `sub`/`fsub` | |
-| `*` | multiply | `mul`/`fmul` | |
-| `/` | divide | `sdiv`/`fdiv` | div-by-zero → failsafe |
-| `%` | remainder | `srem`/`frem` | |
-| `**` | power | library call | Tier 1 |
-| `<=>` | spaceship | `icmp`+select | Returns -1/0/1 (`int32`). Lowered since 1.6.1d step 4 (DEF-131: every form was EMIT-002 before) for an integer, a `char` and the twisted kinds — the operands evaluated once, `<` and `>` composed, a twisted pair's ERR guard once (`err-exit`); the folder folds a constant pair and the encoder reads `(ite (< a b) -1 (ite (> a b) 1 0))`. **Refused on floats** (`NITPICK-TYPE-088`, D-330: no total order — NaN is neither below, above nor equal, and `0` would say "equal") and on a frac (its order is the exact core's); `<`, `==` and `>` stay. |
+| `+` | add | `llvm.sadd.with.overflow` / `llvm.uadd.with.overflow` + `br` to `npk_trap` / `fadd` | an overflow traps `IntOverflow` (D-210) |
+| `-` | subtract | `llvm.ssub.with.overflow` / `llvm.usub.with.overflow` + `br` / `fsub` | as `+` |
+| `*` | multiply | `llvm.smul.with.overflow` / `llvm.umul.with.overflow` + `br` / `fmul` | as `+` |
+| `/` | divide | `sdiv`/`udiv`/`fdiv` | div-by-zero → failsafe |
+| `%` | remainder | `srem`/`urem`/`frem` | |
+| `**` | power — **none** | — | `2 ** 8` does not parse (`NITPICK-PARSE-002`) |
+| `<=>` | spaceship | `icmp`+select | Returns -1/0/1 (`int32`). Lowered since 1.6.1d step 4 (DEF-131: every form was EMIT-002 before) for an integer, a `char` and the twisted kinds but `tbb` (`NITPICK-TYPE-008` on a `tbb`: D-093, it compares and does not sort) — the operands evaluated once, `<` and `>` composed, a twisted pair's ERR guard once (`err-exit`); the folder folds a constant pair and the encoder reads `(ite (< a b) -1 (ite (> a b) 1 0))`. **Refused on floats** (`NITPICK-TYPE-088`, D-330: no total order — NaN is neither below, above nor equal, and `0` would say "equal") and on a frac (its order is the exact core's); `<`, `==` and `>` stay. |
 
 ### Bitwise
 | Operator | Meaning | IR | Notes |
@@ -2608,12 +2622,12 @@ level, because `q.x` does.
 ### Comparison
 | Operator | Meaning | IR | Notes |
 |---|---|---|---|
-| `==` | equal | `icmp eq`/`fcmp oeq` | Scalars, pointers, and an `Optional` against `NIL`. **A struct, array, `Result`, `string` or `dyn` does not compare with `==`** (D-169; refused at the checker from 1.0.9c, a named rung until then) — implement `Eq` and call `a.eq(b)`; `string_eq` for strings. |
+| `==` | equal | `icmp eq`/`fcmp oeq` | Scalars, pointers, and an `Optional` against `NIL`. **A struct, array, `Result`, `string` or `dyn` does not compare with `==`** (D-169; refused at the checker from 1.0.9c, a named rung until then) — implement `Eq` and call `a.eq(b)`; `string_equals` for strings. |
 | `!=` | not equal | `icmp ne`/`fcmp une` | `une`, not `one`: `!=` is the negation of `==` (whose `oeq` is false on NaN), so NaN != NaN is TRUE — §1.4's rule, 0.9.4/D-143; the row read `one` until 1.6.1d step 4 (DEF-133) |
-| `<` | less than | `icmp slt`/`fcmp olt` | |
-| `<=` | less or equal | `icmp sle`/`fcmp ole` | |
-| `>` | greater than | `icmp sgt`/`fcmp ogt` | |
-| `>=` | greater or equal | `icmp sge`/`fcmp oge` | |
+| `<` | less than | `icmp slt`/`icmp ult`/`fcmp olt` | |
+| `<=` | less or equal | `icmp sle`/`icmp ule`/`fcmp ole` | |
+| `>` | greater than | `icmp sgt`/`icmp ugt`/`fcmp ogt` | |
+| `>=` | greater or equal | `icmp sge`/`icmp uge`/`fcmp oge` | |
 
 ### Logical
 | Operator | Meaning | IR | Notes |
@@ -2628,17 +2642,17 @@ level, because `q.x` does.
 | `@val` | address-of | returns alloca ptr | val must be lvalue; a `fixed` binding has no address (D-287, TYPE-071) |
 | `$$i val` / `$$m val` | shared / exclusive claim | the same address | the claim is checked by the aliasing analysis (D-286, VERIFICATION §2.1); one pointer type, no mutability in it |
 | `<-ptr` | dereference | `load T, ptr %ptr` | ptr must be pointer type |
-| `ptr->field` | member via ptr | `getelementptr` + `load` | ptr must be struct ptr |
-| `val.field` | direct member | `getelementptr` + `load` | val must be struct value |
+| `ptr.field` | member via ptr | `load` of the struct + `extractvalue` | ptr must be struct ptr; `(<-ptr).field` is the same read; `ptr->field` is `NITPICK-PARSE-001` |
+| `val.field` | direct member | `extractvalue` | val must be struct value |
 
 ### Result / Safety
 | Operator | Meaning | IR | Notes |
 |---|---|---|---|
-| `?` | safe unwrap with default | branch + select | `res ? default` |
+| `?\|` | fallback | branch on the error field, the value merged | `res ?\| default`; a bare `?` is `NITPICK-PARSE-011` (D-175) |
 | `?!` | emphatic unwrap | branch → failsafe | No default |
 | `??` | null coalesce | branch + select | `opt ?? default` |
 | `??!` | emphatic coalesce | branch → failsafe | `opt ??! Ident` (D-360): the tag tested, `npk_raise` on the empty path |
-| `?.\|` | safe navigation | branch + select | `opt?.field` |
+| `?.` | safe navigation | branch on the tag, the field read on the present side | `opt?.field`; `?.\|` is `NITPICK-PARSE-001` |
 | `\|>` | pipe forward — **struck (D-362)** | — | `NITPICK-PARSE-014`: write the call `f(v)` |
 | `<\|` | pipe backward — **struck (D-362)** | — | `NITPICK-PARSE-014`: write the call `f(v)` |
 

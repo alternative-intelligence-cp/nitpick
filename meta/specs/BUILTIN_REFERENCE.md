@@ -2,7 +2,7 @@
 
 Nitpick provides a set of compiler intrinsics (built-ins) that are available globally without needing to `use` any external modules. These built-ins map directly to LLVM instructions or safe runtime shims.
 
-> **Note on Data Structures:** Built-in collections (like stacks, lists, and hash tables) from early language prototypes have been moved to the Standard Library. You must explicitly import them via the `collections` module.
+> **Note on Data Structures:** Built-in collections (like stacks, lists, and hash tables) from early language prototypes are gone. The list is the prelude's `List<T>` (`list_init`, `list_push`), used with no import; there is no `collections` module (`use "collections.npk"` is `NITPICK-RESOLVE-005`).
 
 ---
 
@@ -192,7 +192,7 @@ never true of the native API — the prototype's own type checker knows exactly
 The `nlibc` string surface as planned, by family — UNCLAIMED today: no library
 in the ecosystem builds it (measured 2026-09-03). None of these names resolves
 in a program today unless it also has a row in a marked table — `string_concat`,
-`string_slice`, `string_bytes` and `string_from_bytes` in §1, and §2c's three
+`string_slice`, `string_bytes` and `string_from_bytes` in §2b, and §2c's three
 comptime-foldable names — and the rest are the library's to write over those
 (the workbench's O-N12 read this list as the builtin set: an earlier line here
 called them "fast compiler intrinsics", which they never were).
@@ -299,7 +299,7 @@ The three string names the compiler EVALUATES during `comptime` folding
 
 | Built-in | Signature | Notes | Fails | Pure | Views |
 |---|---|---|---|---|---|
-| `string_equals` | `(string, string) → bool` | Folds at comptime; `nlibc` provides the runtime body. | **never fails** (traps on misuse) | pure | — |
+| `string_equals` | `(string, string) → bool` | Folds at comptime; the runtime provides the body, `npk_string_equals` in `npkrt`. | **never fails** (traps on misuse) | pure | — |
 | `string_byte_length` | `string → int64` | Folds at comptime. **ABI:** inline | **never fails** (traps on misuse) | pure | — |
 | `string_is_empty` | `string → bool` | Folds at comptime. **ABI:** inline | **never fails** (traps on misuse) | pure | — |
 
@@ -380,8 +380,8 @@ Direct access to operating system syscalls.
 > Restricting which syscalls a binary may make is **`--seccomp`**'s job: a
 > kernel-enforced allowlist that cannot be bypassed by choosing a different
 > spelling in source. Argument-level constraints belong in the **typed API** —
-> `io_set_nonblocking` and its siblings have no slot for an arbitrary `ioctl`
-> request code, which is a stronger guarantee than a primitive that rejects one
+> a typed call has no slot for an arbitrary `ioctl` request code (the example
+> this note named, `io_set_nonblocking`, does not exist: `NITPICK-RESOLVE-002`), which is a stronger guarantee than a primitive that rejects one
 > at runtime.
 >
 > `--extra-picky=no-sys` bans direct syscalls in high-level application code, the
@@ -437,7 +437,9 @@ compiler rather than the runtime (D-020). Two syntactic positions, one meaning:
 
 ## 5. Inline Assembly
 
-Nitpick supports direct inline assembly for `x86_64` and `aarch64` targets.
+**Not built.** D-046 named an inline-assembly form for `x86_64` and `aarch64`;
+none exists today: `asm<T>(…)` does not parse (`NITPICK-PARSE-002`). The table
+and example below are the design, not a working form.
 
 | Built-in | Return | Description |
 |---|---|---|
@@ -447,7 +449,7 @@ Nitpick supports direct inline assembly for `x86_64` and `aarch64` targets.
 > assembly returning an unwrapped value is precisely where an unchecked failure
 > is most dangerous. The surviving form is spelled **`asm`** (D-046).
 
-**Example:**
+**Example (the design — refused today, `NITPICK-PARSE-002`):**
 ```nitpick
 // Executing x86_64 assembly, returning a Result<int32>
 Result<int32>:val = asm<int32>(
