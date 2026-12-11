@@ -1338,9 +1338,11 @@ pointer field read their true size. A size that depends on itself, directly or t
   field rule, `limit<ListLen>` on `count` and `cap` (D-308 §6), checked after
   every write inside the prelude and a fact at every read; a program that
   reaches those writes names `(LimitViolated)` in its `failsafe`.
-- **A slice is a second-class borrow** (D-004): it passes down the call stack and
-  never up, cannot outlive the storage it views, and cannot cross a thread spawn
-  or an `await`.
+- **A slice is a second-class borrow** (D-004): it passes down the call stack,
+  and up only when rooted at a parameter (D-138 (2); a slice of a local
+  returned is `NITPICK-BORROW-001`); it cannot outlive the storage it views,
+  and cannot cross a thread spawn (`NITPICK-BORROW-004`), though it may be held
+  across an `await` or passed to an awaited call (D-180).
 - **`fixed T[]` is the READ-ONLY VIEW** (D-348 (ii), D-350, D-351; 1.6.1e landing
   103): the same `{ ptr, i64 }`, the same borrow, fewer rights. A plain `T[]`
   converts to it wherever one is expected -- an argument, a field, a return, a
@@ -1730,10 +1732,14 @@ The compiler WILL NOT allow accessing `.value` without first checking `.is_error
 **Driver-interface (`extern`) behavior (D-149):**
 ```nitpick
 extern:"storage_driver" = {
-    opaque struct:DbHandle;
-    func:open = DbHandle(int8[]:path);
+    func:db_open = int64(Bridge->:b, int8[]:path, Duration:within);
 };
 ```
+A method takes `Bridge->` first and its `Duration` deadline last (D-055), and
+returns `NIL`, `int32` or `int64`, the v1 wire vocabulary (D-190). The `opaque`
+wire-handle tier is reserved (`NITPICK-EXTERN-001`), and a builtin's name, such
+as `open`, cannot name a method (`NITPICK-RESOLVE-001`).
+
 > **ALL functions (including `extern` driver methods), except `main` and
 > `failsafe`, return `Result<T>`** — and for driver methods no per-function
 > contract is written, because the WIRE has a universal failure convention:
@@ -2146,9 +2152,10 @@ The surface, exactly (1.3.7 landed this MINIMALLY):
   readable, writable (`b[i] = v`, `b[i] += v`), claimable (`$$m b[i]`) --
   bounds-checked against `len` with the slice's guard (`OutOfBounds`, one
   unsigned compare) and the slice's `bounds` row (a length read off a binding is
-  one term, so a loop over `b.len` proves its accesses); `b[lo...hi]` (and the
-  inclusive `b[lo..hi]`) is the `uint8[]` VIEW of bytes `lo…hi-1`, checked
-  `lo <= hi && hi <= len`, borrowing the buffer (D-249) and freezing it for the
+  one term, so a loop over `b.len` proves its accesses); `b[lo...hi]` is the
+  `uint8[]` VIEW of bytes `lo…hi-1`, checked `lo <= hi && hi <= len` (the
+  inclusive `b[lo..hi]` views bytes `lo…hi`, and its `hi` must be below `len`),
+  borrowing the buffer (D-249) and freezing it for the
   view's lifetime (D-325); a `fixed` buffer's range is the read-only view
   `fixed uint8[]` (§9.2.1) and its element is written by nothing (TYPE-086); a
   plain by-value `buffer` parameter is lent, so its element is not written
@@ -2534,12 +2541,13 @@ Everything below follows from that one sentence, and nothing beyond it is part o
   effect (2026-10-25, the author through `nitpick-fuzz_4`: "if option b doesn't actually
   allow anything unsafe to occur then that seems the best option").
 
-### `void` — C Interop Only
+### `void` — not a type
 
-- ONLY valid inside `extern { }` blocks, for functions that return C `void`
-- **Forbidden everywhere else** — there is no type named `void` outside an
-  `extern` block (`NITPICK-TYPE-001`): write `NIL` for a function returning nothing
-- IR: maps to LLVM `void` return type in the extern function's `declare`
+- **Valid nowhere.** Outside an `extern` block there is no type named `void`
+  (`NITPICK-TYPE-001`): write `NIL` for a function returning nothing.
+- Inside an `extern` block a driver method returns `NIL`, `int32` or `int64`
+  (the v1 wire vocabulary, D-190), so `void` there is `NITPICK-EXTERN-001`.
+  In-process C FFI does not exist (the `extern` note above).
 
 ### `any` — Type-Erased Pointer
 
@@ -2650,7 +2658,7 @@ level, because `q.x` does.
 |---|---|---|---|
 | `?\|` | fallback | branch on the error field, the value merged | `res ?\| default`; a bare `?` is `NITPICK-PARSE-011` (D-175) |
 | `?!` | emphatic unwrap | branch → failsafe | No default |
-| `??` | null coalesce | branch + select | `opt ?? default` |
+| `??` | null coalesce | branch on the tag, the value merged; the default is evaluated only on the `NIL` side | `opt ?? default` |
 | `??!` | emphatic coalesce | branch → failsafe | `opt ??! Ident` (D-360): the tag tested, `npk_raise` on the empty path |
 | `?.` | safe navigation | branch on the tag, the field read on the present side | `opt?.field`; `?.\|` is `NITPICK-PARSE-001` |
 | `\|>` | pipe forward — **struck (D-362)** | — | `NITPICK-PARSE-014`: write the call `f(v)` |

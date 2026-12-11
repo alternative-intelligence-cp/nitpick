@@ -202,6 +202,15 @@ and reuse the escape analysis that is already specified.
 Passing a borrow downward as a function argument is always safe and needs no
 annotation, because the callee's frame is strictly inner.
 
+*[2026-12-11, 1.6.1e — a dated note (DEF-780 (e); rulings l.61841 item 5).]* Rules 2 and 4 are
+narrowed by later decisions, which the checker follows. Rule 2, by D-138 (2): a borrow rooted at
+a parameter may travel up one frame, returned alone or in a value carrying only such borrows,
+because it points into the caller's frame or older; if the caller returns it again, the
+caller's own return check proves the next hop. A borrow of a local still may not be returned
+(`NITPICK-BORROW-001`). Rule 4, by D-180: its `await` half narrows to the spawn. A borrow of a
+local may be held across an `await` or passed to an awaited call; one handed to a spawned task
+is still refused (`NITPICK-BORROW-004`). A record of what the checker already does, not a language change.
+
 ### What replaces `gc` for returning references
 
 `FORMAL_DRAFT/09` §9.2.3 justifies `gc` as needed "when returning references that
@@ -551,6 +560,10 @@ symmetric about zero — the "balanced" in Twisted Balanced Binary.
 > (balanced)`. That range is the asymmetric two's-complement one and contradicts
 > the sentinel rule stated two lines below it. Correct ranges are above.
 
+*[2026-12-11, 1.6.1e — a dated note (DEF-805).]* The table's carriers for `tbb128` and `tbb256`
+are not the compiler's: they are `i128` and `i256`, as TYPE_REFERENCE §4 and §6 give them and as
+a function's `tbb128` or `tbb256` parameter is emitted.
+
 ### 2. Why balanced — the design pays for itself
 
 Excluding the most negative value makes **negation and absolute value total**:
@@ -643,6 +656,11 @@ Non-trapping ways to inspect an ERR value:
 | `x ? default` | `T` | safe unwrap; substitutes the default when ERR |
 | ~~`ok(x)`~~ | — | REMOVED (see D-096's own retelling below): `ok()` tested a user-writable `unknown` that no longer exists; the taint discipline is `is_error` + `raw`. Row kept struck-through by the 0.9.8 doc-sync so a reader is not sent to build it. |
 
+*[2026-12-11, 1.6.1e — a dated note (DEF-805).]* The `x ? default` row is not the language: a
+bare `?` is `NITPICK-PARSE-011` (D-175), and the fallback `?|` takes a `Result`, not a `tbb`
+(`NITPICK-TYPE-007`). The looks at ERR that do not trap are `is_err(x)` and a `pick` with an
+`ERR:` arm (§5.1, D-144).
+
 ### 5.1 `pick` and the `ERR:` arm
 
 `AST_REFERENCE.md` §2 documents an `ERR:` match label on `PICK_CASE` with no
@@ -680,6 +698,10 @@ give wrong answers.
 `=>` remains compile-error-on-possible-loss per `SPEC_GAPS` §2; `=>!` opts out
 and, for `tbb`, must still be defined — recommend `=>!` preserve the ERR *state*
 rather than the bit pattern, so unchecked casts cannot launder a taint either.
+
+*[2026-12-11, 1.6.1e — a dated note (DEF-805).]* The narrowing row is D-144's cast matrix since
+0.9.5: a valid value outside the target's range has no image, so `=>` traps (`TbbErr`) and `=>!`
+saturates it to the target's ERR; an ERR maps to the target's ERR under both spellings.
 
 ### 7. LLVM lowering sketch
 
@@ -5283,6 +5305,12 @@ non-owning view.**
   or an `await`. That is what makes a non-owning view safe without a generation
   counter, and it is the same rule every other borrow follows.
 
+*[2026-12-11, 1.6.1e — a dated note (DEF-780 (e); rulings l.61841 item 5).]* The bullet above is
+narrowed as D-004's rules 2 and 4 are: a slice rooted at a parameter may be returned (D-138 (2)),
+where a slice of a local returned is `NITPICK-BORROW-001`; and a slice may be held across an
+`await` or passed to an awaited call (D-180), where one handed to a spawned task is
+`NITPICK-BORROW-004`. A record of what the checker already does, not a language change.
+
 ### Why the bounds belong here rather than on the pointer
 
 This is the distinction Part W missed. A pointer is *one address*; there is no
@@ -6959,6 +6987,11 @@ written and names what was found.
 D-042 says the five kernel identifiers "compare and do not add", and D-008 says
 the same of `tbb`. Neither says whether *comparison* includes `<`. It does not.
 
+*[2026-12-11, 1.6.1e — a dated note (DEF-805).]* D-008 does not say this of `tbb`: its §5 asks
+what `a < b` means when `a` is ERR and rules that the comparison traps. The refusal of ordering
+on a `tbb` (`NITPICK-TYPE-008`) is this section's own rule, as D-144 records ("Ordering on tbb
+was already a compile error (D-093)").
+
 **Ordering (`< <= > >= <=>`) requires an ordered type: integers, floats, and
 characters. Equality (`== !=`) is available to every type that has one.**
 
@@ -6977,6 +7010,12 @@ this is the decision that keeps those two separate: D-005 bars `'a' * 2` without
 barring `'a' < 'b'`.
 
 Where the number really is what is meant, `=>` says so.
+
+*[2026-12-11, 1.6.1e — a dated note (DEF-780 (e); rulings l.61812).]* The list of ordered types
+above is older than D-330's landing note, which the checker follows: the twisted kinds that
+order, `tfp`, `dim256` and the ternary family, take `<`, `<=`, `>`, `>=` and `<=>`, and a `frac`
+takes `<`, `<=`, `>` and `>=` but not `<=>` (`NITPICK-TYPE-088`). Kernel identifiers keep
+equality only, as this section rules (`NITPICK-TYPE-008`). A record of what the checker already does, not a language change.
 
 ---
 
@@ -7126,6 +7165,10 @@ rule.** Out of range becomes ERR, exactly as the type's arithmetic saturates
 (D-008 §3). The loss is not silent — it is a sticky taint the program is forced
 to handle, which is the entire purpose of the type. Refusing it would force the
 programmer to hand-write the range check that produces the same ERR.
+
+*[2026-12-11, 1.6.1e — a dated note (DEF-805).]* "Out of range becomes ERR" holds for `=>!` only
+since D-144's cast matrix (0.9.5): under `=>`, a valid `tbb` value outside the target's range
+traps (`TbbErr`), and an ERR maps to the target's ERR under both spellings.
 
 `tbb => intN` and `tbb => flt` trap to `failsafe` on ERR — the controlled
 shutdown path, never a silent reinterpretation. `intN => tbb` traps on the value
@@ -23034,6 +23077,11 @@ frac are `NITPICK-TYPE-088` at the operator (the frac orders through its exact c
 `icmp`). The folder folds a constant pair to its `int32`; the encoder's term is
 `(ite (< a b) (- 1) (ite (> a b) 1 0))`; `tests/verify/spaceship.npk` discharges an `ensures`
 over it. The listener's three programs exit 0 at both legs.
+
+*[2026-12-11, 1.6.1e — a dated note (DEF-780 (e); rulings l.30150, l.61812).]* "A kernel
+identifier" in the decision's list and in the landing note's is superseded by D-093 §2: a kernel
+identifier has equality only, and `<` or `<=>` on one is `NITPICK-TYPE-008`, as D-042's note of
+2026-11-28 records. The other kinds stand as the landing note gives them. A record of what the checker already does, not a language change.
 
 ## D-331 — A certain constant division by zero, or `MIN / −1`, is refused wherever the folder decides the pair: D-310's reach extended to `/` and `%` — **SETTLED (user decision, 2026-09-26: "go with your recommendations on all four"; S-112, DEF-133's d7)**
 
