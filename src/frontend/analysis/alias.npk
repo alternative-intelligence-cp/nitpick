@@ -3474,7 +3474,8 @@ func:check_written_slice = NIL(Alias->:x, ExprId:a, int32:callee, int32:pos, Spa
     int32:e = raw escape_mut_first(x.esc, callee, pos);
     if (e == (0i32 - 2i32)) {
         if (raw check_access_reported(x, pl, 0i32, raw ACC_WRITE(), a, at, raw CHECK_VIEWS())) { pass NIL; }
-        if (!on_rng) { discard(raw check_slice_targets(x, a, a, raw ACC_WRITE(), at, raw CHECK_VIEWS())); }
+        if (!on_rng) { if (raw check_slice_targets(x, a, a, raw ACC_WRITE(), at, raw CHECK_VIEWS())) { pass NIL; } }
+        drop slice_elems_written(x, a, a, callee, pos, at);   // D930b piece D1: a callee no summary names writes through every run the elements hold (l.60255 (i))
         pass NIL;
     }
     while (e >= 0i32) decreases e + 1i32 {
@@ -3483,6 +3484,7 @@ func:check_written_slice = NIL(Alias->:x, ExprId:a, int32:callee, int32:pos, Spa
         if (raw check_access_reported(x, pl, wp, raw ACC_WRITE(), a, at, raw CHECK_VIEWS())) { pass NIL; }
         e = raw escape_mut_next(x.esc, e);
     }
+    drop slice_elems_written(x, a, a, callee, pos, at);   // D930b piece D1: what the callee writes through the slice's ELEMENTS
     pass NIL;
 };
 
@@ -3610,6 +3612,87 @@ func:slice_value_written = bool(Alias->:x, ExprId:v, ExprId:top) never fails {
     }
     pass (raw check_slice_targets(x, v, top, raw ACC_WRITE(), n.span, raw CHECK_VIEWS()));
 };
+// D930b piece D1 (DEF-298's writer face, a2y1's group 2, and DEF-930's nested slice; rulings l.60210, l.60255): WHAT A CALLEE WRITES THROUGH THE ELEMENTS OF A
+// SLICE. `wa(ps[0i64...1i64])` with `wa(SH->[]:ps)` storing through `(<-(ps[0i64])).s`'s element, `wn(o[0i64...1i64])` with `wn(string[][]:ss)` storing
+// through `ss[0i64]`'s: the callee's row (`i0/f<s>/i0`, `i0/i0`, or `R` where it copied the element to a local first) crosses a slice or a pointer
+// BELOW the slice's own elements, so the write lands in what the ELEMENTS hold, and the call judged the slice's own run alone
+// (`check_written_slice`, `slice_value_written`): the view of the inner run read freed bytes (23, 97 under the detector, on main). F298's rule for
+// a struct by value, applied to a slice: the rows are read on the slice's own type (`slice_row_elems`), and the slice's value is judged by its
+// type (`slice_elems_by_type`).
+// THE ROWS AT `pos` READ ON A SLICE TYPE `st`: the element types of the runs written through below the slice's own elements; for a callee no
+// summary names, the whole row and a path that cannot be typed, every one the element type can hold (`own`: the slice's own run with them,
+// for a slice a POINTER was handed to, whose whole row main reads as a store of the header). Not kept in `callee_run_elems`' memo: another
+// reading (l.60255 (h)).
+func:slice_row_elems = bool(Alias->:x, int32:st, int32:callee, int32:pos, List<int32>->:ets, bool:own) never fails {
+    int32:e = raw escape_mut_first(x.esc, callee, pos);
+    if (e == (0i32 - 1i32)) { pass false; }
+    int32:el = raw type_elem(x.types, st);
+    if ((!own) && (!(raw type_has_run(x, el)))) { pass false; }
+    bool:all = (e < 0i32);
+    while (e >= 0i32) decreases e + 1i32 {
+        int32:rp = raw escape_mut_path(x.esc, e);
+        if (rp == 0i32) { all = true; }
+        if (rp != 0i32) { if ((raw escape_path_run_elems(x.esc, st, rp, ets)) < 0i32) { all = true; } }
+        e = raw escape_mut_next(x.esc, e);
+    }
+    if (all) {
+        drop list_truncate(ets, 0i64);
+        List<int32>:sn = raw list_init::<int32>(4i64);
+        if (own) { drop escape_type_run_elems(x.esc, st, 8i32, ets, @sn); }
+        if (!own) { drop escape_type_run_elems(x.esc, el, 8i32, ets, @sn); }
+    }
+    pass (ets.count > 0i64);
+};
+// A SLICE-TYPED VALUE `v`, WRITTEN THROUGH AT THE RUNS OF `ets` ITS ELEMENTS HOLD. Elements that hold runs BY VALUE (a slice of slices, of structs,
+// of Optionals) are judged by the value's type (`runs_by_type`: it cannot pair a run with the element that views it, so an inline array's own
+// views are not skipped -- the price alpha, main's own rule for the same write made in the frame); elements that are POINTERS only by the
+// structs they point at (`pointees_by_type`), each with its own holder's parties skipped. The fuel's end refuses.
+func:slice_elems_by_type = bool(Alias->:x, ExprId:v, ExprId:top, List<int32>->:ets, Span:at, int32:fuel) never fails {
+    if (ets.count == 0i64) { pass false; }
+    if (fuel <= 0i32) {
+        drop alias_err(x, raw BORROW_TOO_DEEP(), "this argument nests deeper than the aliasing analysis will follow, so what the callee writes through the slices its elements hold cannot be checked (DEF-298)", at);
+        pass true;
+    }
+    int32:st = raw exprtypes_get(x.etypes, v);
+    if (st == 0i32) { pass false; }
+    if ((raw type_kind(x.types, st)) != (raw TY_SLICE())) { pass false; }
+    if ((raw type_kind(x.types, raw type_unwrapped(x.types, raw type_elem(x.types, st)))) != (raw TY_POINTER())) {
+        if (raw runs_by_type(x, v, top, ets, at)) { pass true; }
+    }
+    List<int32>:seen = raw list_init::<int32>(4i64);
+    pass (raw pointees_by_type(x, v, top, ets, at, fuel - 1i32, @seen));
+};
+// A SLICE-TYPED VALUE WRITTEN THROUGH BY A CALLEE THAT REACHED IT BELOW WHAT IT WAS HANDED (an array literal's element, a pointer's pointee): its own
+// run, whole, where the rows name its element type (`slice_value_written`), then what its elements hold.
+func:slice_through_written = bool(Alias->:x, ExprId:v, ExprId:top, List<int32>->:ets, Span:at, int32:fuel) never fails {
+    if (fuel <= 0i32) {
+        drop alias_err(x, raw BORROW_TOO_DEEP(), "this argument nests deeper than the aliasing analysis will follow, so what the callee writes through the slices it holds cannot be checked (DEF-298)", at);
+        pass true;
+    }
+    int32:st = raw exprtypes_get(x.etypes, v);
+    if (st == 0i32) { pass false; }
+    if (((raw type_kind(x.types, st)) != (raw TY_SLICE())) || (raw type_slice_fixed(x.types, st))) { pass false; }
+    if ((raw ets_has(ets, raw type_elem(x.types, st))) || (raw ets_has(ets, 0i32))) {
+        if (raw slice_value_written(x, v, top)) { pass true; }
+    }
+    pass (raw slice_elems_by_type(x, v, top, ets, at, fuel - 1i32));
+};
+// A SLICE ARGUMENT `v` OF THE CALL: the rows read, and the elements judged. Said after the slice's own judgment, where that said nothing; it
+// reports only against a view, a lend, an element address or a target, so with none live it has nothing to say (`any_view_party`, around
+// this piece's own work alone: l.60255 (f)).
+func:slice_elems_written = NIL(Alias->:x, ExprId:v, ExprId:top, int32:callee, int32:pos, Span:at) never fails {
+    if (!(raw any_view_party(x))) { pass NIL; }
+    int32:st = raw exprtypes_get(x.etypes, v);
+    if (st == 0i32) { pass NIL; }
+    if (((raw type_kind(x.types, st)) != (raw TY_SLICE())) || (raw type_slice_fixed(x.types, st))) { pass NIL; }
+    List<int32>:ets = raw list_init::<int32>(4i64);
+    if (!(raw slice_row_elems(x, st, callee, pos, @ets, false))) { pass NIL; }
+    int32:was = x.via_field;
+    x.via_field = 0i32 - 2i32;
+    discard(raw slice_elems_by_type(x, v, top, @ets, at, raw ALIAS_DEPTH()));
+    x.via_field = was;
+    pass NIL;
+};
 // A VALUE JUDGED BY ITS TYPE: it says nothing of which part holds which run, so every run of an element type of `ets` it holds
 // (`escape_holder_runs`) is written, each whole, as main judges a direct write through a struct's slice field (`check_slice_targets`); the
 // holder's own parties are skipped only where its type carries one view alone (`escape_holder_own`). A value whose runs cannot all be read is
@@ -3617,6 +3700,10 @@ func:slice_value_written = bool(Alias->:x, ExprId:v, ExprId:top) never fails {
 func:runs_by_type = bool(Alias->:x, ExprId:v, ExprId:top, List<int32>->:ets, Span:at) never fails {
     int32:hr = raw escape_holder_own(x.esc, v);
     if (hr == 0i32) { hr = raw escape_guard_own(x.esc, v); }   // F298d piece G: a guard's own parties
+    if (hr == 0i32) {   // D930b piece D1: a slice-typed value is its own holder where main's direct write says so (`escape_slice_own_holder`: a slice local or parameter; a range of an inline array answers 0)
+        int32:hvt = raw exprtypes_get(x.etypes, v);
+        if (hvt != 0i32) { if ((raw type_kind(x.types, hvt)) == (raw TY_SLICE())) { hr = raw escape_slice_own_holder(x.esc, v); } }
+    }
     int32:was = x.via_field;
     if (was == 0i32) { x.via_field = 0i32 - 1i32; }
     for (int64:q in 0i64...ets.count) {
@@ -3669,7 +3756,11 @@ func:holder_value_written = bool(Alias->:x, ExprId:v, ExprId:top, List<int32>->:
             }
             bool:hd = (ft == 0i32) || (raw escape_holder_type(x.esc, ft));
             bool:pv = (ft != 0i32) && ((raw type_kind(x.types, raw type_unwrapped(x.types, ft))) == (raw TY_POINTER()));   // F298b piece (e): a pointer field, read for the structs it reaches
-            if (named && (sl || hd || pv)) {
+            bool:sle = false;   // D930b piece D1: a slice field whose ELEMENTS hold runs
+            if ((ft != 0i32) && ((raw type_kind(x.types, ft)) == (raw TY_SLICE()))) {
+                if (!(raw type_slice_fixed(x.types, ft))) { sle = raw type_has_run(x, raw type_elem(x.types, ft)); }
+            }
+            if (named && (sl || hd || pv || sle)) {
                 int64:mark = x.live.count;
                 int32:j = 1i32;
                 while (j < cnt) decreases cnt - j {
@@ -3680,6 +3771,7 @@ func:holder_value_written = bool(Alias->:x, ExprId:v, ExprId:top, List<int32>->:
                 int32:was = x.via_field;
                 x.via_field = fname;
                 if (sl) { hit = raw slice_value_written(x, fv, top); }
+                if (sle && (!hit)) { hit = raw slice_elems_by_type(x, fv, top, ets, at, fuel - 1i32); }   // D930b piece D1
                 if (hd) { hit = raw holder_value_written(x, fv, top, ets, @nof, at, fuel - 1i32); }
                 if (pv) {   // F298b piece (e)
                     List<int32>:psn = raw list_init::<int32>(4i64);
@@ -4527,7 +4619,9 @@ func:acc_call = NIL(Alias->:x, ExprId:id, ExprNode:n, ExprId:recv, int32:start, 
             if (((raw type_kind(x.types, at2)) == (raw TY_SLICE())) && (!(raw is_place_chain(x, a2)))) {
                 if (!(raw type_slice_fixed(x.types, at2))) {
                     if (((raw escape_mut_first(x.esc, callee_fn, pos_base + j)) >= 0i32) || (((raw escape_mut_first(x.esc, callee_fn, pos_base + j)) == (0i32 - 2i32)) && ((callee_fn <= 0i32) || (raw carries_pointer_type(x.types, raw type_elem(x.types, at2)))))) {
-                        discard(raw check_slice_targets(x, a2, a2, raw ACC_WRITE(), (raw ast_expr(x.ast, a2)).span, raw CHECK_VIEWS()));
+                        if (!(raw check_slice_targets(x, a2, a2, raw ACC_WRITE(), (raw ast_expr(x.ast, a2)).span, raw CHECK_VIEWS()))) {
+                            drop slice_elems_written(x, a2, a2, callee_fn, pos_base + j, (raw ast_expr(x.ast, a2)).span);   // D930b piece D1
+                        }
                     }
                 }
             }
@@ -4846,7 +4940,7 @@ func:rejudge_earlier = NIL(Alias->:x, ExprId:snap, ExprId:id, ExprId:recv, int32
             if (raw is_place_chain(x, e)) {
                 drop check_written_slice(x, e, fn, base + k, sp);
             } else {
-                if ((raw escape_mut_first(x.esc, fn, base + k)) != (0i32 - 1i32)) { discard(raw check_slice_targets(x, e, e, raw ACC_WRITE(), sp, raw CHECK_VIEWS())); }
+                if ((raw escape_mut_first(x.esc, fn, base + k)) != (0i32 - 1i32)) { if (!(raw check_slice_targets(x, e, e, raw ACC_WRITE(), sp, raw CHECK_VIEWS()))) { drop slice_elems_written(x, e, e, fn, base + k, sp); } }   // D930b piece D1
             }
         }
         if (raw row_reads(x, id, base + k)) {   // F298d piece R

@@ -624,22 +624,6 @@ func:nov = int32[]() never fails { #unreachable(); };
 func:g = int32[](int32:a, ..*int32[][]:vs) never fails { pass vs[1i64]; };
 pub func:f = int32() never fails { List<int32>:l = raw mkl(); List<int32>:l2 = raw mkl(); int32[]:r = raw g(1i32, l2[0i64...1i64], l[0i64...1i64]); int32:got = r[0i64]; pass got; };
 };
-mod:v_n1d_variadic_spread_ok = {
-error:E5_v_n1d_variadic_spread_ok;
-func:mkl = List<int32>() never fails { List<int32>:n = raw list_init::<int32>(4i64); drop list_push(@n, 7i32); pass move(n); };
-enum:EV = { A(int32[]); Z; };
-struct:SV = { int32[]:s; };
-struct:HS = { int32[][]:ps; };
-struct:HE = { EV:e; };
-enum:EE = { W(EV); Z; };
-enum:EO = { A(string, int32[]); Z; };
-func:idss = int32[][](int32[][]:a) never fails { pass a; };
-func:ide = EV(EV:a) never fails { pass a; };
-func:ids = int32[](int32[]:a) never fails { pass a; };
-func:nov = int32[]() never fails { #unreachable(); };
-func:g = int32[](..*int32[][]:vs) never fails { pass vs[0i64]; };
-pub func:f = int32() never fails { List<int32>:l = raw mkl(); int32[][1]:arr = [l[0i64...1i64]]; int32[]:r = raw g(..^arr[0i64...1i64]); int32:got = r[0i64]; pass got; };
-};
 mod:v_n1f_variadic_two_level_ok = {
 error:E5_v_n1f_variadic_two_level_ok;
 func:mkl = List<int32>() never fails { List<int32>:n = raw list_init::<int32>(4i64); drop list_push(@n, 7i32); pass move(n); };
@@ -867,7 +851,6 @@ async func:main = int32(cstring[]:_~argv) {
     if ((raw v_n1_variadic_ok.f()) != 7i32) { exit 136i32; }
     if ((raw v_n1b_variadic_for_ok.f()) != 7i32) { exit 137i32; }
     if ((raw v_n1c_variadic_second_ok.f()) != 7i32) { exit 138i32; }
-    if ((raw v_n1d_variadic_spread_ok.f()) != 7i32) { exit 139i32; }
     if ((raw v_n1f_variadic_two_level_ok.f()) != 7i32) { exit 140i32; }
     if ((raw v_n1g_variadic_pointer_element_ok.f()) != 7i32) { exit 141i32; }
     if ((raw v_n2_local_no_initialiser_ok.f()) != 7i32) { exit 142i32; }

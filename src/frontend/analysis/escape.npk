@@ -4173,6 +4173,32 @@ func:escape_list_header_cut = int64(Escape->:x, int32:t0, int32:path, List<int32
     }
     pass (0i64 - 1i64);
 };
+// D930b, THE READER RULE's work: where `path`'s last step is a range, what the run's ELEMENTS can hold goes into `out` (`escape_type_run_elems`); the
+// end's pointers are looked through, and an end that is no slice, array or `List` adds nothing.
+func:path_range_end_elems = NIL(Escape->:x, int32:t0, int32:path, List<int32>->:out) never fails {
+    string:txt = raw path_text(x, path);
+    fixed uint8[]:b = string_bytes(txt);
+    int64:ls = 0i64;
+    for (int64:li in 0i64...b.len) { if (b[li] == 47u8) { ls = li + 1i64; } }
+    if (ls >= b.len) { pass NIL; }
+    if ((b[ls] != 82u8) && (b[ls] != 114u8)) { pass NIL; }   // 'R', 'r'
+    int32:wt = raw escape_path_end_type(x, t0, path);
+    // D930d (ruling l.60408): the end's pointer levels are peeled TO THE TYPE'S OWN DEPTH. A trip strips one layer, so the peel is exact and has no
+    // end: at a fuel of 8 a deeper end added nothing, which was main's answer and an open end.
+    while (wt != 0i32) unbounded {
+        if ((raw type_kind(x.types, wt)) != (raw TY_POINTER())) { break; }
+        wt = raw type_elem(x.types, wt);
+    }
+    if (wt == 0i32) { pass NIL; }
+    int32:we = 0i32;
+    int32:wk = raw type_kind(x.types, wt);
+    if ((wk == (raw TY_SLICE())) || (wk == (raw TY_ARRAY()))) { we = raw type_elem(x.types, wt); }
+    if (wk == (raw TY_STRUCT())) { if (raw type_is_list(x.tr, wt)) { we = raw list_elem_type(x.tr, wt); } }
+    if (we == 0i32) { pass NIL; }
+    List<int32>:wsn = raw list_init::<int32>(4i64);
+    drop escape_type_run_elems(x, we, 8i32, out, @wsn);
+    pass NIL;
+};
 pub func:escape_path_run_elems = int32(Escape->:x, int32:t0, int32:path, List<int32>->:out) never fails {
     if ((path == 0i32) || (t0 == 0i32)) { pass (0i32 - 1i32); }
     string:txt = raw path_text(x, path);
@@ -4205,6 +4231,12 @@ pub func:escape_path_run_elems = int32(Escape->:x, int32:t0, int32:path, List<in
             drop run_elem_add(out, raw type_elem(x.types, pt));
         }
     }
+    // D930b, THE READER RULE (DEF-930, DEF-298's writer face): A PATH WHOSE LAST STEP IS A RANGE (`R`, `r<lo>:<hi>`) WRITES THAT RUN WHOLE, AND WHAT ITS
+    // ELEMENTS HOLD. `R` is the summary's word for "a slice local's target, written at a level the callee's walk did not name"
+    // (`record_mut_of_slice_targets`: `wn(string[][]:ss)` copying `t = ss[0i64]` and storing through `t` is `R`, a2y1's `c_nest`), so the write may
+    // land in any run the run's elements carry: every slice element type they can hold is written (`escape_type_run_elems`). A plain
+    // `string[]` adds nothing, and an end that is no slice, array or `List` is read as it was.
+    if (lim == b.len) { drop path_range_end_elems(x, t0, path, out); }
     pass first;
 };
 // F298b piece (a): THE ELEMENT TYPE OF EVERY NON-`fixed` SLICE A VALUE OF TYPE `t` CAN HOLD, for a callee whose row is the whole or that no summary

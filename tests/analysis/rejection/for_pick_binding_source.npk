@@ -1378,3 +1378,25 @@ func:g = int32[](move EO:e, int32[]:o) never fails { pick (move(e)) { (EO.A(t, s
 pub func:f = int32() never fails { List<int32>:l = raw mkl(); EO:e = EO.A("t", l[0i64...1i64]); int32[]:r = raw g(move(e), l[0i64...1i64]); int32:got = r[0i64]; pass got; };
 };
 // (the header re-written for the module moved in, 2026-11-10)
+// PRICED REFUSAL (landing 177d2r; rulings l.60451 items 3 and 4: alpha AT A VARIADIC TAIL). This module was `v_n1d_variadic_spread_ok` of
+// tests/backend/programs/for_pick_binding_source_ok.npk, a right program that main accepts: a range of a local array of slices spread into a
+// variadic call. The callee only hands back an element, but a variadic tail's row reads as whole, so the call is refused against the view
+// its own holder carries, whatever the callee does. The later precision "exact variadic-tail rows" (l.60451 item 5 (ii)) turns it back.
+mod:v_n1d_variadic_spread_priced = {
+error:E5_v_n1d_variadic_spread_priced;
+func:mkl = List<int32>() never fails { List<int32>:n = raw list_init::<int32>(4i64); drop list_push(@n, 7i32); pass move(n); };
+enum:EV = { A(int32[]); Z; };
+struct:SV = { int32[]:s; };
+struct:HS = { int32[][]:ps; };
+struct:HE = { EV:e; };
+enum:EE = { W(EV); Z; };
+enum:EO = { A(string, int32[]); Z; };
+func:idss = int32[][](int32[][]:a) never fails { pass a; };
+func:ide = EV(EV:a) never fails { pass a; };
+func:ids = int32[](int32[]:a) never fails { pass a; };
+func:nov = int32[]() never fails { #unreachable(); };
+func:g = int32[](..*int32[][]:vs) never fails { pass vs[0i64]; };
+pub func:f = int32() never fails { List<int32>:l = raw mkl(); int32[][1]:arr = [l[0i64...1i64]]; int32[]:r = raw g(..^arr[0i64...1i64]); int32:got = r[0i64]; pass got; };
+};
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 1399:116
