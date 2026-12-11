@@ -3157,7 +3157,10 @@ func:record_refs_at_target_one = NIL(Escape->:x, ViewRef:pr, List<ViewRef>->:ref
             if (!(raw escape_slice_targets(x, csb, @ctg))) { drop escape_unresolved_slice(x, csb); }
             for (int64:ci in 0i64...ctg.count) {
                 int32:cj = raw param_index_of(x, ctg[ci].root);
-                if (cj >= 0i32) { drop record_matrix_at(x, cj, ctg[ci], refs); }
+                if (cj >= 0i32) {
+                    drop record_matrix_at(x, cj, ctg[ci], refs);
+                    if (!x.mt_on) { drop mu_add_run_below(x, cj, ctg[ci]); }   // D930b piece Q: the slice base was written below
+                }
             }
         }
     }
@@ -4428,6 +4431,26 @@ func:record_mut_through_slice = NIL(Escape->:x, ExprId:place, bool:below) never 
     pass NIL;
 };
 
+// D930b: ONE TARGET `r` OF A WRITTEN RUN, rooted at parameter `j`: its whole extent (`target_whole_path`).
+func:mu_add_target = NIL(Escape->:x, int32:j, ViewRef:r) never fails {
+    int32:wq = raw target_whole_path(x, r);
+    drop mu_add(x, j, wq);
+    drop mu_add_run_below(x, j, r);   // D930b piece Q: the run below a slice-typed target too
+    pass NIL;
+};
+// D930b piece Q (read 9e's Q8, rulings l.60299): THE TARGET `r` OF A WRITTEN SLICE IS A SLICE-TYPED PLACE BELOW PARAMETER `j` (`string[]->:q = @x.s;
+// string[]:t = <-q;` and a store through `t`: the ref ends at `x.s`). Its full path `f<s>` alone is the HEADER's (`x.s = v` records the same
+// text), and every reader took it for a header store, so the view of the run read freed bytes (`q8_ptr`, `q8_sl`: 23, 97 under the detector,
+// on main). The run BELOW the place is written too: `f<s>/R`, beside the row that was there. An added row; none is changed or removed.
+func:mu_add_run_below = NIL(Escape->:x, int32:j, ViewRef:r) never fails {
+    int32:wq = raw ref_full_path(x, r);
+    if (wq == 0i32) { pass NIL; }
+    int32:qt = raw escape_path_end_type(x, raw escape_target_root_type(x, r), wq);
+    if (qt == 0i32) { pass NIL; }
+    if (((raw type_kind(x.types, qt)) != (raw TY_SLICE())) || (raw type_slice_fixed(x.types, qt))) { pass NIL; }
+    drop mu_add(x, j, raw path_join(x, wq, raw path_intern(x, string_concat("R", ""))));
+    pass NIL;
+};
 // Each target of slice `sb` rooted at a PARAMETER is written: its WHOLE extent
 // (`target_whole_path`), never a path composed below it -- a target may be a
 // run the value carries transitively, at another level than the write's.
@@ -4438,7 +4461,7 @@ func:record_mut_of_slice_targets = NIL(Escape->:x, ExprId:sb) never fails {
         ViewRef:r = tg[i];
         int32:j = raw param_index_of(x, r.root);
         if (j < 0i32) { continue; }
-        drop mu_add(x, j, raw target_whole_path(x, r));
+        drop mu_add_target(x, j, r);   // D930b piece Q: the run below a slice-typed target too
     }
     pass NIL;
 };
