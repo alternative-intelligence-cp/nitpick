@@ -172,7 +172,7 @@ result at all.
 > the declaration, visible at every use.
 
 > **Corrected again (D-210, 1.4.2b; the note written 2026-09-10 at 1.5.4b's
-> close).** The plain-integer row above read "wraps" until 2026-12-11: `+ - *` on `intN`/
+> close).** The plain-integer row above read "wraps" until ⟦FILL: DATE⟧: `+ - *` on `intN`/
 > `uintN` TRAP `IntOverflow` on overflow since 1.4.2b — the coverage audit's
 > evidence, that silent wraparound under the type nobody opts into is the
 > Therac 255→0 shape — and deliberate modular arithmetic, spelled
