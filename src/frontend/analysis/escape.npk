@@ -1573,10 +1573,12 @@ func:dest_place = ExprId(Escape->:x, ExprId:a, bool:auto_ref) never fails {
     // views, which the CALLER names -- a range of a named place (`arr[lo...hi]`,
     // `l[lo...hi]`) is rooted where the place is, a slice binding or field at
     // that binding (its chain says what it views). The place itself. A `fixed`
-    // slice is read-only through it (D-348): no callee stores or writes there.
+    // slice is read-only through it for its OWN elements (D-348 (i)), and a callee
+    // still writes and stores through a pointer an element holds (DEF-937): its
+    // place is named where an element can hold one (`escape_fixed_reaches`).
     int32:st = raw exprtypes_get(x.etypes, a);
     if ((st != 0i32) && ((raw type_kind(x.types, st)) == (raw TY_SLICE()))) {
-        if (!(raw type_slice_fixed(x.types, st))) { pass (raw arg_place_chain(x, a)); }
+        if ((!(raw type_slice_fixed(x.types, st))) || (raw escape_fixed_reaches(x, st))) { pass (raw arg_place_chain(x, a)); }
     }
     pass (raw expr_none());
 };
@@ -3884,7 +3886,7 @@ func:escape_is_unnamed_slice = bool(Escape->:x, ExprId:a) never fails {
     int32:at = raw exprtypes_get(x.etypes, a);
     if (at == 0i32) { pass false; }
     if ((raw type_kind(x.types, at)) != (raw TY_SLICE())) { pass false; }
-    if (raw type_slice_fixed(x.types, at)) { pass false; }   // read-only through it (D-348)
+    if ((raw type_slice_fixed(x.types, at)) && (!(raw escape_fixed_reaches(x, at)))) { pass false; }   // read-only through it (D-348), unless an element can hold a pointer (DEF-937)
     pass (raw expr_is_none(raw arg_place_chain(x, a)));
 };
 
@@ -4279,6 +4281,33 @@ pub func:escape_path_run_elems = int32(Escape->:x, int32:t0, int32:path, List<in
     // `string[]` adds nothing, and an end that is no slice, array or `List` is read as it was.
     if (lim == b.len) { drop path_range_end_elems(x, t0, path, out); }
     pass first;
+};
+// DEF-937 (rulings l.60957): IS ANYTHING WRITTEN BELOW A `fixed` SLICE OF TYPE `st`? Its own elements are read-only through it (D-348 (i): an
+// element, a range, an address of one), and so is a run they hold BY VALUE (`place_fixed` walks through a slice base); but "pointers and
+// handles stay as D-287 has them: an address is not a view": through a POINTER an element can hold, a callee writes and stores, and that is
+// judged as it is for a plain slice (the rows that cross one: `escape_path_crosses_pointer`). An element that can hold none: nothing is.
+pub func:escape_fixed_reaches = bool(Escape->:x, int32:st) never fails {
+    if (st == 0i32) { pass true; }
+    pass (raw type_holds_pointer(x.types, raw type_elem(x.types, st), 8i32));
+};
+// DEF-937: DOES `path`, read below a place of type `t0`, CROSS A POINTER? A row below a `fixed` slice that crosses none names its own run
+// (`R`, `i0`) or a run its elements hold by value (`i0/i0` over `string[][]`), which the type checker refuses a write of (TYPE-086,
+// TYPE-071): the summary's closed reading of a level its walk did not name. One that crosses one (`i0/f<s>/i0` over `SH->[]`) writes
+// through the pointer. A prefix or an end this walk cannot type answers yes, the closed direction.
+pub func:escape_path_crosses_pointer = bool(Escape->:x, int32:t0, int32:path) never fails {
+    if (path == 0i32) { pass false; }
+    if (t0 == 0i32) { pass true; }
+    if ((raw escape_path_end_type(x, t0, path)) == 0i32) { pass true; }
+    string:txt = raw path_text(x, path);
+    fixed uint8[]:b = string_bytes(txt);
+    for (int64:i in 0i64...b.len) {
+        if (b[i] != 47u8) { continue; }   // '/': the prefix before it
+        int32:pre = raw path_intern(x, string_slice(txt, 0i64, i) ?! ProvenSlice);
+        int32:pt = raw escape_path_end_type(x, t0, pre);
+        if (pt == 0i32) { pass true; }
+        if ((raw type_kind(x.types, raw type_unwrapped(x.types, pt))) == (raw TY_POINTER())) { pass true; }
+    }
+    pass false;
 };
 // F298b piece (a): THE ELEMENT TYPE OF EVERY NON-`fixed` SLICE A VALUE OF TYPE `t` CAN HOLD, for a callee whose row is the whole or that no summary
 // names: a slice's own, and what its elements, an array's, a pointer's pointee, an `Optional`'s, a `Result`'s, a `List`'s and a struct's fields

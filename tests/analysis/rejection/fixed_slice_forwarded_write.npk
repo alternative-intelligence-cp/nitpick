@@ -1,0 +1,144 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 37:23
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 57:21
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 75:21
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 95:22
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 114:21
+// expect-error: NITPICK-BORROW-009
+// expect-error-at: 122:134
+// expect-error: NITPICK-BORROW-009
+// expect-error-at: 135:128
+// 2026-12-11 (landing 177d2s, r3: DEF-937's row). THE SAME HOLE ON THE SUMMARY'S ROAD (ruling l.61443 item 4): `dest_place` named no place for a
+// `fixed` slice argument, so a callee's writes and stores below it never reached ITS caller's summary. Refused here, each a freed read on
+// main: a plain range handed to a function that forwards it to a `fixed`-parameter writer (`z1_midplain`), the `fixed` local as a struct
+// literal's field (`z3_litf`), a ternary of it (`z4_tern`), a call's `raw idfx(x)` handed on (`z12_midcall`, `z13_call`), and a view of
+// the callee's local stored through the `fixed` slice's pointer element (`z2_store`, BORROW-009 as its plain twin `z2p_store`, which main
+// already refuses). Not here: `z11_midtern`, which main refuses by a report of its own that may be false (the precision list, l.61443
+// item 6), and to which this row adds the real one.
+mod:fixed_slice_forwarded_write;
+mod:z1_midplain = {
+struct:SH = { string[]:s; int64:k; };
+struct:HS = { string[][]:ss; int64:k; };
+struct:PO = { SH->:q; int64:k; };
+func:wn = int64(string[][]:ss) never fails { string->:zp = @(ss[0i64][0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:wsh = int64(SH->:h) never fails { string->:zp = @((<-h).s[0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:wh = int64(HS->:h) never fails { string->:zp = @((<-h).ss[0i64][0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:wfx = int64(fixed SH->[]:x) never fails { string->:zp = @((<-(x[0i64])).s[0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:mid = int64(fixed SH->[]:x) never fails { pass raw wfx(x); };
+
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    SH:sv = SH{ s: arr[0i64...2i64], k: 1i64 }; SH->[1]:pa = [@sv]; fixed SH->[]:fx = pa[0i64...1i64];
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    discard(raw mid(pa[0i64...1i64]));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:z3_litf = {
+struct:SH = { string[]:s; int64:k; };
+struct:HS = { string[][]:ss; int64:k; };
+struct:PO = { SH->:q; int64:k; };
+func:wn = int64(string[][]:ss) never fails { string->:zp = @(ss[0i64][0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:wsh = int64(SH->:h) never fails { string->:zp = @((<-h).s[0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:wh = int64(HS->:h) never fails { string->:zp = @((<-h).ss[0i64][0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:wfx = int64(fixed SH->[]:x) never fails { string->:zp = @((<-(x[0i64])).s[0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+struct:FH = { fixed SH->[]:f; int64:k; };
+func:wfh = int64(FH:h) never fails { string->:zp = @((<-(h.f[0i64])).s[0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    SH:sv = SH{ s: arr[0i64...2i64], k: 1i64 }; SH->[1]:pa = [@sv]; fixed SH->[]:fx = pa[0i64...1i64];
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    discard(raw wfh(FH{ f: fx, k: 1i64 }));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:z4_tern = {
+struct:SH = { string[]:s; int64:k; };
+struct:HS = { string[][]:ss; int64:k; };
+struct:PO = { SH->:q; int64:k; };
+func:wn = int64(string[][]:ss) never fails { string->:zp = @(ss[0i64][0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:wsh = int64(SH->:h) never fails { string->:zp = @((<-h).s[0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:wh = int64(HS->:h) never fails { string->:zp = @((<-h).ss[0i64][0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:wfx = int64(fixed SH->[]:x) never fails { string->:zp = @((<-(x[0i64])).s[0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    SH:sv = SH{ s: arr[0i64...2i64], k: 1i64 }; SH->[1]:pa = [@sv]; fixed SH->[]:fx = pa[0i64...1i64];
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    discard(raw wfx(is (vw.len > 0i64) : fx : fx));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:z12_midcall = {
+struct:SH = { string[]:s; int64:k; };
+struct:HS = { string[][]:ss; int64:k; };
+struct:PO = { SH->:q; int64:k; };
+func:wn = int64(string[][]:ss) never fails { string->:zp = @(ss[0i64][0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:wsh = int64(SH->:h) never fails { string->:zp = @((<-h).s[0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:wh = int64(HS->:h) never fails { string->:zp = @((<-h).ss[0i64][0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:wfx = int64(fixed SH->[]:x) never fails { string->:zp = @((<-(x[0i64])).s[0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:idfx = fixed SH->[](fixed SH->[]:y) never fails { pass y; };
+func:mid3 = int64(fixed SH->[]:x) never fails { pass raw wfx(raw idfx(x)); };
+
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    SH:sv = SH{ s: arr[0i64...2i64], k: 1i64 }; SH->[1]:pa = [@sv]; fixed SH->[]:fx = pa[0i64...1i64];
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    discard(raw mid3(fx));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:z13_call = {
+struct:SH = { string[]:s; int64:k; };
+struct:HS = { string[][]:ss; int64:k; };
+struct:PO = { SH->:q; int64:k; };
+func:wn = int64(string[][]:ss) never fails { string->:zp = @(ss[0i64][0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:wsh = int64(SH->:h) never fails { string->:zp = @((<-h).s[0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:wh = int64(HS->:h) never fails { string->:zp = @((<-h).ss[0i64][0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:wfx = int64(fixed SH->[]:x) never fails { string->:zp = @((<-(x[0i64])).s[0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:idfx = fixed SH->[](fixed SH->[]:y) never fails { pass y; };
+
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    SH:sv = SH{ s: arr[0i64...2i64], k: 1i64 }; SH->[1]:pa = [@sv]; fixed SH->[]:fx = pa[0i64...1i64];
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    discard(raw wfx(raw idfx(fx)));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:z2_store = {
+struct:SH = { string[]:s; int64:k; };
+func:st = int64(fixed SH->[]:x, string[]:v) never fails { (<-(x[0i64])).s = v; pass 7i64; };
+func:put = int64(fixed SH->[]:x) never fails { string[2]:loc = [string_concat("qq", "qqq"), string_concat("rr", "rrr")]; pass raw st(x, loc[0i64...2i64]); };
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    SH:sv = SH{ s: arr[0i64...2i64], k: 1i64 }; SH->[1]:pa = [@sv]; fixed SH->[]:fx = pa[0i64...1i64];
+    discard(raw put(fx));
+    string:junk = string_concat("zz", "zzz");
+    fixed uint8[]:vw = string_bytes(sv.s[0i64]);
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:z2p_store = {
+struct:SH = { string[]:s; int64:k; };
+func:st = int64(SH->[]:x, string[]:v) never fails { (<-(x[0i64])).s = v; pass 7i64; };
+func:put = int64(SH->[]:x) never fails { string[2]:loc = [string_concat("qq", "qqq"), string_concat("rr", "rrr")]; pass raw st(x, loc[0i64...2i64]); };
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    SH:sv = SH{ s: arr[0i64...2i64], k: 1i64 }; SH->[1]:pa = [@sv]; SH->[]:fx = pa[0i64...1i64];
+    discard(raw put(fx));
+    string:junk = string_concat("zz", "zzz");
+    fixed uint8[]:vw = string_bytes(sv.s[0i64]);
+    pass (vw[0i64] => int64) - 90i64;
+};
+};

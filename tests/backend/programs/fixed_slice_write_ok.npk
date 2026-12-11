@@ -1,0 +1,83 @@
+// expect-exit: 0
+// 2026-12-11 (landing 177d2s, r3: DEF-937's row). WHAT STAYS LEGAL beside `tests/analysis/rejection/fixed_slice_pointee_write.npk`,
+// `fixed_slice_forwarded_write.npk` and `fixed_slice_inner_view_write.npk`: a write the view doesn't see (`y20_ok`), two `fixed` views
+// live across a writer of another place (`z5b_twofx`), and a reader through the element's pointer (`z6_reader`). Each gives 7; a cell
+// that gives other exits with its position in `main`'s list.
+mod:fixed_slice_write_ok;
+mod:y20_ok = {
+struct:SH = { string[]:s; int64:k; };
+struct:HS = { string[][]:ss; int64:k; };
+struct:PO = { SH->:q; int64:k; };
+func:wn = int64(string[][]:ss) never fails { string->:zp = @(ss[0i64][0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:wsh = int64(SH->:h) never fails { string->:zp = @((<-h).s[0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:wh = int64(HS->:h) never fails { string->:zp = @((<-h).ss[0i64][0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:wfx = int64(fixed SH->[]:x) never fails { string->:zp = @((<-(x[0i64])).s[0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+pub func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")]; string[2]:arz = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    SH:sv = SH{ s: arr[0i64...2i64], k: 1i64 }; SH->[1]:pa = [@sv]; fixed SH->[]:fx = pa[0i64...1i64];
+    fixed uint8[]:vw = string_bytes(arz[0i64]);
+    discard(raw wfx(fx));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:z5b_twofx = {
+struct:SH = { string[]:s; int64:k; };
+struct:HS = { string[][]:ss; int64:k; };
+struct:PO = { SH->:q; int64:k; };
+func:wn = int64(string[][]:ss) never fails { string->:zp = @(ss[0i64][0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:wsh = int64(SH->:h) never fails { string->:zp = @((<-h).s[0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:wh = int64(HS->:h) never fails { string->:zp = @((<-h).ss[0i64][0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:wfx = int64(fixed SH->[]:x) never fails { string->:zp = @((<-(x[0i64])).s[0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+
+pub func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")]; string[2]:arz = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    SH:sv = SH{ s: arr[0i64...2i64], k: 1i64 }; SH->[1]:pa = [@sv]; fixed SH->[]:fx = pa[0i64...1i64]; fixed SH->[]:fy = pa[0i64...1i64];
+    fixed uint8[]:vw = string_bytes(arz[0i64]);
+    discard(raw wfx(fx)); discard(fy.len);
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:z6_reader = {
+struct:SH = { string[]:s; int64:k; };
+struct:HS = { string[][]:ss; int64:k; };
+struct:PO = { SH->:q; int64:k; };
+func:wn = int64(string[][]:ss) never fails { string->:zp = @(ss[0i64][0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:wsh = int64(SH->:h) never fails { string->:zp = @((<-h).s[0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:wh = int64(HS->:h) never fails { string->:zp = @((<-h).ss[0i64][0i64]); <-zp = string_concat("wx", "yz"); pass 7i64; };
+func:wfx = int64(fixed SH->[]:x) never fails { pass (<-(x[0i64])).k + 6i64; };
+
+pub func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    SH:sv = SH{ s: arr[0i64...2i64], k: 1i64 }; SH->[1]:pa = [@sv]; fixed SH->[]:fx = pa[0i64...1i64];
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    discard(raw wfx(fx));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+func:main = int32(cstring[]:_~argv) {
+    if ((raw y20_ok.g()) != 7i64) { exit 1i32; }
+    if ((raw z5b_twofx.g()) != 7i64) { exit 2i32; }
+    if ((raw z6_reader.g()) != 7i64) { exit 3i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};
