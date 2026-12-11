@@ -3180,6 +3180,12 @@ impl:<T>:M_nt_vm_ok<T> = {
     func:set = NIL(M_nt_vm_ok<T>->:self, int64:k, move T:v) { put_nt_vm_ok::<T>(#ptr_add<T>(is (k > 0i64) : ((@(self.bytes)) =>! wild T->) : (self =>! wild T->), k), move(v)) ?! E5; pass NIL; };
 };
 func:cell_main_nt_vm_ok = int32() { M_nt_vm_ok<int64>:m = mk_nt_vm_ok::<int64>(4i64) ?! E5; m.set(1i64, 7i64) ?! E5; pass (m.bytes[1i64] + 60i64) =>! int32; };
+// PRICE (DEF-348 root B, landing 177d2r, the core c1d; at parity with main's direct spelling): c1d files `c2c_c2c_ok`'s conditional store
+// `(<-(is (k > 0i64) : a : b)).lp = v` at `.lp` under both targets (`MUT k=0 f494`, `MUT k=1 f494`), so the call at l.3071 writes `mo2.lp`
+// while `e` holds its block-long view of `@mo2`; main refuses `mo2.lp = hq;` written by hand after that call, with the same report. A right
+// line: `g_c2c_ok` without l.3073 runs 67 on main. Placed here so that no expected line moves.
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 3071:34
 func:main = int32(cstring[]:argv) { exit 0i32; };
 func:failsafe = int32(Error:e) {
     pick (e) {
