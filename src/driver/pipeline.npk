@@ -624,7 +624,8 @@ func:front_run_passes = int32(Front->:f, string:root) never fails {
     // pass left it. The stack's in-walk replay (`pointer_targets_of`) writes `esc0`'s caches and `cur_fn` (w7ag/CENSUS.md, row 7), so running `al0`
     // first closes that and every other table to it (l.33275). Root B came through the marks, which the stack's walk wrote first (l.33185, l.33275).
     DiagList:da0 = raw diaglist_init();
-    Alias:al0 = raw alias_init(@f.g.ast, @f.g.tab, @f.types, @f.ets, @f.it, @da0, @tr, @esc0, @esc0);
+    AliasR3:r3al0 = raw alias_r3_init();   // D348h (d): R3a's fields of `al0`
+    Alias:al0 = raw alias_init(@f.g.ast, @f.g.tab, @f.types, @f.ets, @f.it, @da0, @tr, @esc0, @esc0, @r3al0);
     al0.m0 = true;
     int32:ya0 = 0i32;
     while (ya0 < nmods) decreases nmods - ya0 {
@@ -634,7 +635,8 @@ func:front_run_passes = int32(Front->:f, string:root) never fails {
     }
 
     // The stack's own walk, after `al0` (F11): its refusals go into `f.diags` directly, and `da0`'s join them at the function's end.
-    Alias:als = raw alias_init(@f.g.ast, @f.g.tab, @f.types, @f.ets, @f.it, @f.diags, @tr, @esc, @esc0);   // F8: `esc0`, main's own refs
+    AliasR3:r3als = raw alias_r3_init();   // D348h (d): R3a's fields of `als`
+    Alias:als = raw alias_init(@f.g.ast, @f.g.tab, @f.types, @f.ets, @f.it, @f.diags, @tr, @esc, @esc0, @r3als);   // F8: `esc0`, main's own refs
     int32:ya = 0i32;
     while (ya < nmods) decreases nmods - ya {
         ModuleEntry:ea = raw graph_at(@f.g, ya);
