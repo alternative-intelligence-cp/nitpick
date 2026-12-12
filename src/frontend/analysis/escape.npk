@@ -3983,7 +3983,7 @@ pub func:escape_path_end_type = int32(Escape->:x, int32:t0, int32:path) never fa
     pass x.pe_r;
 };
 func:escape_path_end_walk = int32(Escape->:x, int32:t0, int32:path) never fails {
-    string:txt = raw path_text(x, path);
+    string:txt = string_concat("", raw path_text(x, path));   // an owned copy: the walk resolves types through `x.tr`, a writer of the interner the text is read from
     fixed uint8[]:b = string_bytes(txt);
     int32:t = t0;
     int64:steps = 0i64;
@@ -4394,7 +4394,7 @@ func:run_elem_add = NIL(List<int32>->:out, int32:et) never fails {
 // the slot, which keeps the closed reading.
 func:escape_list_header_cut = int64(Escape->:x, int32:t0, int32:path, List<int32>->:out) never fails {
     if ((path == 0i32) || (t0 == 0i32)) { pass (0i64 - 1i64); }
-    string:txt = raw path_text(x, path);
+    string:txt = string_concat("", raw path_text(x, path));   // an owned copy: `path_intern` and the resolver below write the interner the text is read from
     fixed uint8[]:b = string_bytes(txt);
     int64:n = b.len;
     int64:i = 0i64;
@@ -4445,12 +4445,15 @@ func:escape_list_header_cut = int64(Escape->:x, int32:t0, int32:path, List<int32
 // D930b, THE READER RULE's work: where `path`'s last step is a range, what the run's ELEMENTS can hold goes into `out` (`escape_type_run_elems`); the
 // end's pointers are looked through, and an end that is no slice, array or `List` adds nothing.
 func:path_range_end_elems = NIL(Escape->:x, int32:t0, int32:path, List<int32>->:out) never fails {
-    string:txt = raw path_text(x, path);
-    fixed uint8[]:b = string_bytes(txt);
-    int64:ls = 0i64;
-    for (int64:li in 0i64...b.len) { if (b[li] == 47u8) { ls = li + 1i64; } }
-    if (ls >= b.len) { pass NIL; }
-    if ((b[ls] != 82u8) && (b[ls] != 114u8)) { pass NIL; }   // 'R', 'r'
+    bool:rng = false;   // is the last step a range? The text is a view of the interner's bytes: read in a block of its own, ended before the resolver is asked
+    {
+        string:txt = raw path_text(x, path);
+        fixed uint8[]:b = string_bytes(txt);
+        int64:ls = 0i64;
+        for (int64:li in 0i64...b.len) { if (b[li] == 47u8) { ls = li + 1i64; } }
+        if (ls < b.len) { rng = ((b[ls] == 82u8) || (b[ls] == 114u8)); }   // 'R', 'r'
+    }
+    if (!rng) { pass NIL; }
     int32:wt = raw escape_path_end_type(x, t0, path);
     // D930d (ruling l.60408): the end's pointer levels are peeled TO THE TYPE'S OWN DEPTH. A trip strips one layer, so the peel is exact and has no
     // end: at a fuel of 8 a deeper end added nothing, which was main's answer and an open end.
@@ -5773,11 +5776,15 @@ func:record_mut_of_call = NIL(Escape->:x, ExprId:call, ExprId:recv, bool:auto_re
     if (!(raw expr_is_none(recv))) { base = 1i32; }
     int32:total = base + count;
     // DEF-660: A FREE THROUGH A PARAMETER'S OWN VALUE goes into the summary (`pfrees`) where this function doesn't refuse it, and the call is asked at its caller.
-    string:fbn = raw bare_builtin_name(x, raw ast_expr(x.ast, call));
+    bool:fb_free = false;   // a bare `dalloc`, `ralloc` or `wildx_free`. The name is a view of the interner's bytes: read in a block of its own, ended before the calls below
+    {
+        string:fbn = raw bare_builtin_name(x, raw ast_expr(x.ast, call));
+        fb_free = (raw string_eq(fbn, "dalloc")) || (raw string_eq(fbn, "ralloc")) || (raw string_eq(fbn, "wildx_free"));
+    }
     for (int32:fj in 0i32...total) {
         ExprId:fa = recv;
         if (fj >= base) { fa = ExprId{ index: raw ast_id_at(x.ast, start, fj - base) }; }
-        bool:fr = ((fj == 0i32) && ((raw string_eq(fbn, "dalloc")) || (raw string_eq(fbn, "ralloc")) || (raw string_eq(fbn, "wildx_free"))))
+        bool:fr = ((fj == 0i32) && fb_free)
                   || ((callee > 0i32) && (raw sum_has(x.pfrees[callee => int64], fj)));
         if ((!fr) || (raw expr_is_none(fa)) || (raw escape_free_refused(x, fa, 8i32))) { continue; }
         bool:fwas = x.reporting;

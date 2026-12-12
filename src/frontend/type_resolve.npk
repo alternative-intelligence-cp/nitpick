@@ -2284,8 +2284,15 @@ func:fold_call = ConstVal(TypeResolver->:r, ExprNode:e, int32:scope, int32:fuel)
 
     // A BARE-NAME BUILTIN RESOLVES TO NO SYMBOL, so it is answered before the
     // lookup rather than after it fails.
-    string:cname = raw intern_get(r.interns, (raw expr_name(callee)) =>! int32);
-    if (raw is_builtin_name(cname)) {
+    // The name is a VIEW of the interner's bytes: it is asked in a block of its own, and COPIED where the builtin's fold needs it, because
+    // that fold is handed `r` to write and a view held across it is frozen storage under a writer (BORROW-015, where a carried pointer is read).
+    bool:bare = false;
+    {
+        string:vname = raw intern_get(r.interns, (raw expr_name(callee)) =>! int32);
+        bare = raw is_builtin_name(vname);
+    }
+    if (bare) {
+        string:cname = string_concat("", raw intern_get(r.interns, (raw expr_name(callee)) =>! int32));
         pass (raw fold_string_builtin(r, e, cname, scope, fuel - 1i32));
     }
 
