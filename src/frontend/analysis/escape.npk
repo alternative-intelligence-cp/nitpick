@@ -66,6 +66,13 @@ pub func:ESCAPE_DEPTH = int32() never fails { pass (raw AST_DEPTH_MAX()); };  //
 // behind ONE pointer field `r3`, so `Escape` itself is r4's fields plus one. At `llc -O0` a field read through `Escape->` loads the whole
 // struct, so every field added to it was paid at every read of the pass. The caller keeps this struct for the `Escape`'s life.
 pub struct:EscR3 = {
+    // D348e cut M: the replay memo (`rp_find`): `rp_t` the open-addressed table (an entry's index + 1; 0 empty), `rp_a1` (function * 2^32 + call),
+    // `rp_a2` (position * 4 + road), `rp_v` the callee chain's head replayed through in an earlier marking visit (-1 none), `rp_c` the callee then
+    List<int32>:rp_t;
+    List<int64>:rp_a1;
+    List<int32>:rp_a2;
+    List<int32>:rp_v;
+    List<int32>:rp_c;
     // D348e cut K: the keyed set beside the three summary chains (`chain_add_k`): `ck_t` the open-addressed table (an entry's index + 1; 0 empty),
     // `ck_a1` (slot * 4 + family), `ck_a2` (parameter), `ck_a3` (path) the keys in the order `chain_add` pushed them
     List<int32>:ck_t;
@@ -365,7 +372,12 @@ pub func:escape_xc_join = int32(int32:a, int32:b) never fails {
 
 // D348h (d): the moved fields, initialised as the `Escape` literal initialised them.
 pub func:escape_r3_init = EscR3(Ast->:ast) never fails {
-    pass EscR3{ ck_t: raw list_init::<int32>(16i64),
+    pass EscR3{ rp_t: raw list_init::<int32>(16i64),
+               rp_a1: raw list_init::<int64>(16i64),
+               rp_a2: raw list_init::<int32>(16i64),
+               rp_v: raw list_init::<int32>(16i64),
+               rp_c: raw list_init::<int32>(16i64),
+               ck_t: raw list_init::<int32>(16i64),
                ck_a1: raw list_init::<int64>(16i64),
                ck_a2: raw list_init::<int32>(16i64),
                ck_a3: raw list_init::<int32>(16i64) };
@@ -5485,6 +5497,88 @@ func:record_mut_below_holder = NIL(Escape->:x, ExprId:a, int32:mp) never fails {
     if (an.kind == ExprKind.ExprDerefExpr) { drop escape_hop_mut(x, pl, pl, mp); }
     pass NIL;
 };
+// D348e CUT M (R3a's row, rulings l.60711 item 6(a)): A REPLAY ALREADY MADE IS NOT MADE AGAIN. A visit of a call replays every entry of the
+// callee's mutation chain for an argument (`record_mut_of_place` on the destination, RB-1's `escape_hop_mut` beside it, or R3a's road), in every
+// marking round; R3a's rows make those chains long and add ten rounds. Where the argument's root is a pointer or slice PARAMETER the body never
+// re-pointed (`predef` false: `record_mut_of_place_u` walks no chain targets, and `walk_chain_key` answers -1, so `escape_hop_mut` walks nothing),
+// each replay's one lasting effect is `mu_add` into this function's own slot, a function of the place and the callee path alone. A chain only grows,
+// its entries never rewritten, a newer entry at the head with a larger index than any below it. So in a MARKING round such a call skips the entries
+// at or below the head it replayed through in an earlier visit: each would push only what it pushed then. Never while reporting (every report a
+// replay can make is made then, from the whole chain), never once `predef` is on (it only turns on; from then every visit replays the whole chain),
+// and only on these two roads. Exact: the same pushes, in the same order, as the whole replay's.
+func:rp_static = bool(Escape->:x, ExprId:place, bool:hop) never fails {
+    if (x.reporting) { pass false; }
+    ExprId:pl = place;
+    ExprNode:pn0 = raw ast_expr(x.ast, pl);
+    if (pn0.kind == ExprKind.ExprDerefExpr) { pl = raw expr_operand(pn0); }   // as `record_mut_of_place_u` peels it
+    ExprId:rid = raw root_ident_id(x, pl);
+    if (raw expr_is_none(rid)) { pass false; }
+    ExprNode:rn = raw ast_expr(x.ast, rid);
+    if ((raw param_index_of(x, rn.a)) < 0i32) { pass false; }
+    if (x.predef[(raw symtab_get(x.tab, rn.a)).origin => int64]) { pass false; }
+    if (hop) {   // as `escape_hop_mut` reads the destination's root
+        ExprId:rid1 = raw root_ident_id(x, place);
+        if (raw expr_is_none(rid1)) { pass false; }
+        if ((raw walk_chain_key(x, (raw ast_expr(x.ast, rid1)).a, raw exprtypes_get(x.etypes, rid1), true)) != (0i32 - 1i32)) { pass false; }
+    }
+    pass true;
+};
+
+// D348f (item 5): the probe's first cell, as fin's `rp_probe` computed it in place.
+func:rp_start = int64(int64:k1, int32:k2, int64:mask) never fails {
+    int64:h = (k1 *% 1099511628211i64) ^ ((k2 => int64) *% 1469598103934665603i64);
+    pass ((h ^ (h >> 29i64)) & mask);
+};
+func:rp_probe = int64(Escape->:x, int64:k1, int32:k2) never fails {
+    int64:cap = x.r3.rp_t.count;
+    if (cap < 1i64) { pass (0i64 - 1i64); }
+    int64:mask = cap - 1i64;
+    int64:at = raw rp_start(k1, k2, mask);
+    if ((at < 0i64) || (at >= cap)) { at = 0i64; }   // D348f (item 5): never taken (`& mask`, mask = cap - 1 >= 0): the start's bound by control flow
+    for (int64:i in 0i64...cap) {
+        int64:p = at + i;   // D348f (item 5): below 2 * cap
+        if (p >= cap) { p = p - cap; }   // = (at + i) & mask, cap a power of two (1024 cells, doubled)
+        int32:v = x.r3.rp_t[p];
+        if (v == 0i32) { pass p; }
+        int64:pe = (v => int64) - 1i64;
+        if ((x.r3.rp_a1[pe] == k1) && (x.r3.rp_a2[pe] == k2)) { pass p; }
+    }
+    pass (0i64 - 1i64);
+};
+
+// The memo's entry for (this function, call, position, road), made with no head (-1) when new or when the callee differs; -1 at the table's bound.
+func:rp_find = int64(Escape->:x, ExprId:call, int32:j, int32:road, int32:callee) never fails {
+    if ((x.cur_fn < 0i32) || (call.index < 0i32) || (j < 0i32) || (j > 65535i32)) { pass (0i64 - 1i64); }
+    int64:k1 = ((x.cur_fn => int64) * 4294967296i64) + (call.index => int64);
+    int32:k2 = (j * 4i32) + road;
+    int64:p = raw rp_probe(x, k1, k2);
+    if ((p >= 0i64) && (x.r3.rp_t[p] != 0i32)) {
+        int64:fe = (x.r3.rp_t[p] => int64) - 1i64;
+        if (x.r3.rp_c[fe] != callee) { x.r3.rp_c[fe] = callee; x.r3.rp_v[fe] = 0i32 - 1i32; }
+        pass fe;
+    }
+    int64:n = x.r3.rp_a1.count;
+    if (((n + 1i64) * 2i64) > x.r3.rp_t.count) {
+        int64:ncap = x.r3.rp_t.count * 2i64;
+        if (ncap < 1024i64) { ncap = 1024i64; }
+        if (ncap > 4194304i64) { pass (0i64 - 1i64); }
+        drop list_clear(@x.r3.rp_t);
+        for (int64:c in 0i64...ncap) { drop list_push(@x.r3.rp_t, 0i32); }
+        for (int64:re in 0i64...n) {
+            int64:q = raw rp_probe(x, x.r3.rp_a1[re], x.r3.rp_a2[re]);
+            if (q >= 0i64) { x.r3.rp_t[q] = (re + 1i64) =>! int32; }
+        }
+        p = raw rp_probe(x, k1, k2);
+    }
+    if (p < 0i64) { pass (0i64 - 1i64); }
+    drop list_push(@x.r3.rp_a1, k1);
+    drop list_push(@x.r3.rp_a2, k2);
+    drop list_push(@x.r3.rp_v, 0i32 - 1i32);
+    drop list_push(@x.r3.rp_c, callee);
+    x.r3.rp_t[p] = (n + 1i64) =>! int32;
+    pass n;
+};
+
 func:record_mut_of_call = NIL(Escape->:x, ExprId:call, ExprId:recv, bool:auto_ref, int32:start,
                               int32:count) never fails {
     if (raw call_is_builtin_method(x, call)) { pass NIL; }
@@ -5565,7 +5659,11 @@ func:record_mut_of_call = NIL(Escape->:x, ExprId:call, ExprId:recv, bool:auto_re
             if ((!aj_auto) && (raw escape_read_out_of_param(x, aj)) && (!((first == (0i32 - 2i32)) && (raw escape_call_named_unknown(x, call)) && (raw arg_is_header_ptr(x, aj, true))))) {
                 if (first == (0i32 - 2i32)) { drop record_mut_of_place(x, aj, 0i32); }
                 int32:r3e = first;
-                while (r3e >= 0i32) decreases r3e + 1i32 { drop record_mut_of_place(x, aj, x.mu_path[r3e => int64]); r3e = x.mu_next[r3e => int64]; }
+                int64:r3k = 0i64 - 1i64;   // D348e cut M: the memo's entry where the road is static, and the head replayed through before
+                int32:r3s = 0i32 - 1i32;
+                if ((first >= 0i32) && (raw rp_static(x, aj, false))) { r3k = raw rp_find(x, call, j, 1i32, callee); if (r3k >= 0i64) { r3s = x.r3.rp_v[r3k]; } }
+                while (r3e >= 0i32) decreases r3e + 1i32 { if (r3e <= r3s) { break; } drop record_mut_of_place(x, aj, x.mu_path[r3e => int64]); r3e = x.mu_next[r3e => int64]; }
+                if (r3k >= 0i64) { x.r3.rp_v[r3k] = first; }
             }
             if ((!aj_auto) && ((raw type_kind(x.types, raw exprtypes_get(x.etypes, aj))) == (raw TY_POINTER()))) {
                 List<ViewRef>:ptg = raw list_init::<ViewRef>(4i64);
@@ -5650,7 +5748,11 @@ func:record_mut_of_call = NIL(Escape->:x, ExprId:call, ExprId:recv, bool:auto_re
             continue;
         }
         int32:e = first;
+        int64:rpk = 0i64 - 1i64;   // D348e cut M: the memo's entry where the road is static, and the head replayed through before
+        int32:rps = 0i32 - 1i32;
+        if (raw rp_static(x, dp, (!crossed) && (!sl_arg))) { rpk = raw rp_find(x, call, j, 0i32, callee); if (rpk >= 0i64) { rps = x.r3.rp_v[rpk]; } }
         while (e >= 0i32) decreases e + 1i32 {
+            if (e <= rps) { break; }   // replayed in an earlier marking visit: each effect a duplicate now
             int32:mp = x.mu_path[e => int64];
             if (sl_range) { mp = raw escape_slice_rest_path(x, mp); }
             if (crossed) { mp = 0i32; }   // the whole (DEF-346, build 16)
@@ -5659,6 +5761,7 @@ func:record_mut_of_call = NIL(Escape->:x, ExprId:call, ExprId:recv, bool:auto_re
             e = x.mu_next[e => int64];
         }
         drop record_mut_runs_below(x, dp, aj, sl_arg, first, crossed);   // D930b piece S1: a frame-owned holder's runs, once per argument
+        if (rpk >= 0i64) { x.r3.rp_v[rpk] = first; }
     }
     pass NIL;
 };
