@@ -79,6 +79,22 @@ pub struct:EscR3 = {
     List<int64>:ck_a1;
     List<int32>:ck_a2;
     List<int32>:ck_a3;
+    // D348f (a), THE DIRTY-SET DRIVER (rulings l.61163 item 4(a)): a marking round walks a body again only where something its last walk read may
+    // have changed since that walk began. A walk reads the program's state in three places: its own (its marks, refs, chains and words, which its
+    // own walk writes, and a merge from an impl writes into a trait method's), the summaries of the callees it resolves (`call_callee_fn`,
+    // `escape_mut_first`, `escape_row_first`, `flow_pass_word`; each read is noted, `dr_note`), and the function-value record (`fv_cand_views`).
+    // Every writer only adds, so a walk whose reads are unchanged makes the writes its last walk made, all present: it changes nothing, and
+    // leaving it out leaves every round, every entry and its order as the full walk's. The reporting walk walks every body.
+    int64:dr_seq;          // the marking walks of a body begun so far
+    List<int64>:dr_last;   // per declaration: `dr_seq` at its last marking walk's start (-1: never walked)
+    List<int64>:dr_chg;    // per declaration: `dr_seq` of the last walk during which its state changed (-1: never)
+    List<int64>:dr_mark;   // per declaration: `dr_seq` of the walk that last noted reading it (one note per walk)
+    List<int32>:dr_head;   // per declaration: the last read it noted (-1: none), into `dr_dep` and `dr_next`; kept across walks
+    List<int32>:dr_dep;
+    List<int32>:dr_next;
+    List<int32>:dr_fvr;    // per declaration: 1 where a walk of it read the function-value record
+    int64:dr_fv;           // `dr_seq` of the last change to the function-value record (`fv_note`; -1: none)
+    int64:dr_all;          // `dr_seq` of the last change made outside a body's walk (a global's initialiser; -1: none): every body reads again
 };
 
 pub struct:Escape = {
@@ -372,6 +388,8 @@ pub func:escape_xc_join = int32(int32:a, int32:b) never fails {
 
 // D348h (d): the moved fields, initialised as the `Escape` literal initialised them.
 pub func:escape_r3_init = EscR3(Ast->:ast) never fails {
+    int64:dsize = (raw ast_decl_count(ast)) => int64;
+    if (dsize < 1i64) { dsize = 1i64; }
     pass EscR3{ rp_t: raw list_init::<int32>(16i64),
                rp_a1: raw list_init::<int64>(16i64),
                rp_a2: raw list_init::<int32>(16i64),
@@ -380,7 +398,17 @@ pub func:escape_r3_init = EscR3(Ast->:ast) never fails {
                ck_t: raw list_init::<int32>(16i64),
                ck_a1: raw list_init::<int64>(16i64),
                ck_a2: raw list_init::<int32>(16i64),
-               ck_a3: raw list_init::<int32>(16i64) };
+               ck_a3: raw list_init::<int32>(16i64),
+               dr_seq: 0i64,
+               dr_last: raw list_init::<int64>(dsize),
+               dr_chg: raw list_init::<int64>(dsize),
+               dr_mark: raw list_init::<int64>(dsize),
+               dr_head: raw list_init::<int32>(dsize),
+               dr_dep: raw list_init::<int32>(64i64),
+               dr_next: raw list_init::<int32>(64i64),
+               dr_fvr: raw list_init::<int32>(dsize),
+               dr_fv: 0i64 - 1i64,
+               dr_all: 0i64 - 1i64 };
 };
 
 pub func:escape_init = Escape(Ast->:ast, SymbolTable->:tab, TypeTable->:types,
@@ -520,6 +548,10 @@ pub func:escape_init = Escape(Ast->:ast, SymbolTable->:tab, TypeTable->:types,
         x.fv_head[m] = 0i32 - 1i32;
         x.flow_pass[m] = 0i32;
         x.mu_head[m] = 0i32 - 1i32;
+    }
+    for (int64:dj in 0i64...dsize) {   // D348f (a): the driver's tables, one entry per declaration
+        drop list_push(@x.r3.dr_last, 0i64 - 1i64); drop list_push(@x.r3.dr_chg, 0i64 - 1i64); drop list_push(@x.r3.dr_mark, 0i64 - 1i64);
+        drop list_push(@x.r3.dr_head, 0i32 - 1i32); drop list_push(@x.r3.dr_fvr, 0i32);
     }
     pass x;
 };
@@ -1032,6 +1064,55 @@ func:chain_add_k = bool(Escape->:x, int32:fam, int64:slot, int32:param, int32:pa
     pass added;
 };
 
+// D348f (a): A READ OF DECLARATION d's SUMMARY in a marking walk of the current function: noted once per walk, the notes kept across walks.
+func:dr_note = NIL(Escape->:x, int32:d) never fails {
+    if (x.reporting) { pass NIL; }
+    int32:f = x.cur_fn;
+    if ((f <= 0i32) || (f >= x.decl_count) || (d <= 0i32) || (d >= x.decl_count) || (d == f)) { pass NIL; }
+    if (x.r3.dr_mark[d => int64] == x.r3.dr_seq) { pass NIL; }
+    x.r3.dr_mark[d => int64] = x.r3.dr_seq;
+    int32:at = x.r3.dr_dep.count =>! int32;
+    drop list_push(@x.r3.dr_dep, d);
+    drop list_push(@x.r3.dr_next, x.r3.dr_head[f => int64]);
+    x.r3.dr_head[f => int64] = at;
+    pass NIL;
+};
+
+// D348f (a): the current function's marking walk read the function-value record (`fv_list`, `fv_type`).
+func:dr_note_fv = NIL(Escape->:x) never fails {
+    if (x.reporting) { pass NIL; }
+    if ((x.cur_fn <= 0i32) || (x.cur_fn >= x.decl_count)) { pass NIL; }
+    x.r3.dr_fvr[x.cur_fn => int64] = 1i32;
+    pass NIL;
+};
+
+// D348f (a): MAY A MARKING WALK OF f CHANGE ANYTHING? Yes where f was never walked, or where its own state, a summary it read, the function-value
+// record it read, or anything outside a body's walk changed during or after its last walk's start. No otherwise: every read would answer as it did.
+func:dr_dirty = bool(Escape->:x, int32:f) never fails {
+    int64:s = x.r3.dr_last[f => int64];
+    if (s < 0i64) { pass true; }
+    if ((x.r3.dr_chg[f => int64] >= s) || (x.r3.dr_all >= s)) { pass true; }
+    if ((x.r3.dr_fvr[f => int64] != 0i32) && (x.r3.dr_fv >= s)) { pass true; }
+    int32:e = x.r3.dr_head[f => int64];
+    while (e >= 0i32) decreases e + 1i32 {
+        if (x.r3.dr_chg[x.r3.dr_dep[e => int64] => int64] >= s) { pass true; }
+        e = x.r3.dr_next[e => int64];
+    }
+    pass false;
+};
+
+// D348f (a): a marking walk of f's body begins: its number, and f's earlier notes marked, so this walk adds none of them twice.
+func:dr_begin = NIL(Escape->:x, int32:f) never fails {
+    if (x.r3.dr_seq < 9223372036854775807i64) { x.r3.dr_seq = x.r3.dr_seq + 1i64; }
+    x.r3.dr_last[f => int64] = x.r3.dr_seq;
+    int32:e = x.r3.dr_head[f => int64];
+    while (e >= 0i32) decreases e + 1i32 {
+        x.r3.dr_mark[x.r3.dr_dep[e => int64] => int64] = x.r3.dr_seq;
+        e = x.r3.dr_next[e => int64];
+    }
+    pass NIL;
+};
+
 // --- the summaries' readers and writers ----------------------------------------------
 
 // THE SUMMARY OF A TRAIT'S METHOD IS THE UNION OF ITS IMPLS' (D-325, 1.6.1 step
@@ -1128,6 +1209,7 @@ func:mu_add = NIL(Escape->:x, int32:k, int32:path) never fails {
 pub func:escape_mut_first = int32(Escape->:x, int32:callee, int32:k) never fails {
     if (callee <= 0i32) { pass (0i32 - 2i32); }
     if (callee >= x.decl_count) { pass (0i32 - 2i32); }
+    drop dr_note(x, callee);   // D348f (a)
     // A VARIADIC ELEMENT IS ON NO POSITION OF THE SUMMARY (V of 177a; management_12's ruling of 2026-11-01 10:31): `vsw(s, @s)`, the callee writing `<-rest[0]`, read as a callee that writes nothing (83 on 175, 176b and n4): the position is written WHOLE, unread (`v3_read_only` over-refused, the post-180 list).
     DeclNode:vfd = raw ast_decl(x.ast, DeclId{ index: callee });
     if ((vfd.kind == DeclKind.DeclFunctionDecl) && (k >= (raw fn_param_count(x.ast, vfd))) && (!(raw decl_is_none(raw fn_variadic(x.ast, vfd))))) { pass (0i32 - 2i32); }
@@ -1143,6 +1225,7 @@ pub func:escape_row_is_tail = bool(Escape->:x, int32:callee, int32:k) never fail
     pass ((vfd.kind == DeclKind.DeclFunctionDecl) && (k >= (raw fn_param_count(x.ast, vfd))) && (!(raw decl_is_none(raw fn_variadic(x.ast, vfd)))));
 };
 pub func:escape_row_first = int32(Escape->:x, int32:callee, int32:k) never fails {
+    drop dr_note(x, callee);   // D348f (a)
     if (raw escape_row_is_tail(x, callee, k)) { pass x.mu_head[raw flow_slot(callee, 31i32)]; }
     pass (raw escape_mut_first(x, callee, k));
 };
@@ -1608,7 +1691,7 @@ func:call_callee_fn = int32(Escape->:x, ExprId:call) never fails {
     // The call graph's edge (1.5.8c step 4) names every resolved callee --
     // direct, method, qualified, awaited, spawned; the method-call record is
     // the older second source.
-    if ((x.imp_id != 0i32) && (call.index == x.imp_id)) { pass x.imp_cal; }   // DEF-392's template face: a template's implicit `to_string` (`escape_expr`'s template arm)
+    if ((x.imp_id != 0i32) && (call.index == x.imp_id)) { drop dr_note(x, x.imp_cal); pass x.imp_cal; }   // DEF-392's template face: a template's implicit `to_string` (`escape_expr`'s template arm)
     int32:c = raw exprtypes_call_to(x.etypes, call);
     if (c <= 0i32) { c = raw exprtypes_callee(x.etypes, call); }
     if (c <= 0i32) { pass 0i32; }
@@ -1617,6 +1700,7 @@ func:call_callee_fn = int32(Escape->:x, ExprId:call) never fails {
     if (d.kind != DeclKind.DeclFunctionDecl) { pass 0i32; }
     // A TRAIT'S OWN METHOD is a known callee whose summary is the UNION of its
     // impls' and its default's (`override_of`, `merge_summary`).
+    drop dr_note(x, c);   // D348f (a): every reader of a call's summary resolves its callee here
     pass c;
 };
 
@@ -1633,6 +1717,7 @@ func:flow_slot = int64(int32:fn, int32:j) never fails {
 func:flow_pass_word = int32(Escape->:x, int32:callee, int32:j) never fails {
     if (callee <= 0i32) { pass (0i32 - 1i32); }
     if (callee >= x.decl_count) { pass (0i32 - 1i32); }
+    drop dr_note(x, callee);   // D348f (a)
     pass x.flow_pass[raw flow_slot(callee, j)];
 };
 
@@ -6489,7 +6574,7 @@ func:fv_note = NIL(Escape->:x, ExprId:id, ExprNode:n) never fails {
     int32:was = x.fv_type[d => int64];
     if ((ft == 0i32) || ((was != 0i32) && (was != ft))) { ft = 0i32 - 1i32; }
     if (was == 0i32) { drop list_push(@x.fv_list, d); }
-    if (was != ft) { x.fv_type[d => int64] = ft; x.changed = true; }
+    if (was != ft) { x.fv_type[d => int64] = ft; x.changed = true; x.r3.dr_fv = x.r3.dr_seq; }   // D348f (a): `dr_fv`
     pass NIL;
 };
 // DO TWO FUNCTION TYPES AGREE, as the checker's `func_types_equal` asks: the result and each parameter the same type, a function type inside one by the
@@ -6526,11 +6611,13 @@ func:fv_met = bool(List<int32>->:l, int32:v) never fails {
     pass false;
 };
 func:fv_cand_views = NIL(Escape->:x, ExprId:call, int32:k, ExprId:a, bool:a_auto, int32:depth, List<ViewRef>->:out) never fails {
+    drop dr_note_fv(x);   // D348f (a)
     if (x.fv_list.count == 0i64) { pass NIL; }
     int32:ft = raw exprtypes_callee_ft(x.etypes, call);
     List<int32>:paths = raw list_init::<int32>(4i64);
     for (int64:ci in 0i64...x.fv_list.count) {
         int32:c = x.fv_list[ci];
+        drop dr_note(x, c);   // D348f (a)
         int32:ct = x.fv_type[c => int64];
         if ((ft != 0i32) && (ct != (0i32 - 1i32)) && (!(raw fv_ty1(x, ct, ft, 8i32)))) { continue; }
         int32:e = x.sv_head[c => int64];
@@ -7010,15 +7097,24 @@ func:escape_decl = NIL(Escape->:x, DeclId:id, int32:scope) never fails {
     if (d.kind == DeclKind.DeclFunctionDecl) {
         StmtId:body = raw fn_body(x.ast, d);
         if (!(raw stmt_is_none(body))) {
+            // D348f (a): A MARKING WALK OF A BODY WHOSE READS ARE UNCHANGED since its last walk began is not made (`dr_dirty`). A walk that is made
+            // records whether it changed anything, and so does the merge into its trait method, and the round's `changed` is the full walk's.
+            bool:dr = (!x.reporting) && (id.index > 0i32) && (id.index < x.decl_count);
+            if (dr && (!(raw dr_dirty(x, id.index)))) { pass NIL; }
+            bool:dwas = x.changed;
+            if (dr) { drop dr_begin(x, id.index); x.changed = false; }
             int32:saved_fn = x.cur_fn;
             x.cur_fn = id.index;
             drop escape_stmt(x, body);
             x.cur_fn = saved_fn;
+            if (dr && x.changed) { x.r3.dr_chg[id.index => int64] = x.r3.dr_seq; dwas = true; x.changed = false; }
             // an impl's method: its summary joins its trait method's
             if ((id.index > 0i32) && (id.index < x.decl_count)) {
                 int32:ov = x.override_of[id.index => int64];
                 if (ov != 0i32) { drop merge_summary(x, id.index, ov); }
+                if (dr && x.changed && (ov > 0i32) && (ov < x.decl_count)) { x.r3.dr_chg[ov => int64] = x.r3.dr_seq; }
             }
+            if (dr) { x.changed = x.changed || dwas; }
         }
         pass NIL;
     }
@@ -7054,12 +7150,16 @@ func:escape_decl = NIL(Escape->:x, DeclId:id, int32:scope) never fails {
     if (d.kind == DeclKind.DeclGlobalDecl) {
         ExprId:init = raw global_init(d);
         if (!(raw expr_is_none(init))) {
+            bool:gwas = x.changed;   // D348f (a): a change outside a body's walk reads every body again (`dr_all`)
+            x.changed = false;
             if (raw verdict_borrowy(x, init,
                     raw escape_expr(x, init, raw ESCAPE_DEPTH()))) {
                 drop escape_err(x, raw BORROW_STORED(),
                     "a borrow cannot initialise a global: a global outlives every frame, so there is no frame that bounds it (D-004 rule 3)",
                     d.span);
             }
+            if (x.changed && (!x.reporting)) { x.r3.dr_all = x.r3.dr_seq; }
+            x.changed = x.changed || gwas;
         }
         pass NIL;
     }
