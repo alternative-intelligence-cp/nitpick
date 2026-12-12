@@ -1,0 +1,398 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 60:25
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 88:20
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 154:535
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 216:238
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 233:80
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 251:133
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 269:97
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 287:95
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 308:23
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 327:23
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 346:23
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 379:24
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 393:20
+// 2026-12-12 (landing 177d2t, c1: DEF-348's root B, R3a's road; rulings l.62103 item 4, l.61179 item 6). A POINTER READ OUT OF A PARAMETER
+// and written through, by the callee or by a callee it hands the pointer to, is a write the caller's view of the pointee sees. Thirteen freed reads
+// from safe code on main (the D348 seats' r3a13 list: two jw3 chains, at 13 and at 4 nodes, as `jw3_p13` and `jw3_p4`), each accepted by main with
+// a wrong exit and refused here, BORROW-015. Right twins: `ff_hand_name_ok` and `b1_n_dbl0_ok` in tests/backend/programs/param_pointer_read_ok.npk,
+// and `a_lsth_ok` in tests/backend/programs/holder_handed_to_writer_ok.npk.
+mod:param_pointer_read;
+mod:ff_hand_name = {
+// DEF-348 R3a face cell ff_hand_name (D348 T/in/f348_cells/f925c_field/ff_hand_name.npk)
+struct:K = { int64:k; };
+struct:H = { List<int64>:l; int64:k; K:kk; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64, kk: K{ k: 3i64 } }; };
+func:growh = int64(H->:w) never fails { loop(0i64, 64i64, 1i64) { drop list_push(@w.l, 1i64); } pass 7i64; };
+func:fp = int64->(H->:q) never fails { pass @((<-q).l[0i64]); };
+struct:HPO = { H->:lp; List<int64>:own; };
+func:wown = int64(HPO->:p) never fails { p.own = raw mk(); pass 7i64; };
+struct:TS = { HPO->:hp; int64:z; };
+func:W1d = int64(TS->:p) never fails { (<-((<-p).hp)).own = raw mk(); pass 7i64; };
+func:W1 = int64(TS->:p) never fails { discard(raw wown(@(<-((<-p).hp)))); pass 7i64; };
+func:G2 = int64(TS->:p) never fails { discard(raw W1(p)); pass 7i64; };
+func:Wd = int64(TS->->:pp, H->:v) never fails { (<-((<-(<-pp)).hp)).own = raw mk(); pass 7i64; };
+func:W = int64(TS->->:pp, H->:v) never fails { discard(raw wown(@(<-((<-(<-pp)).hp)))); pass 7i64; };
+func:G2p = int64(TS->->:pp, H->:v) never fails { discard(raw W(pp, v)); pass 7i64; };
+func:gx = int64(TS->:pp, TS->:p2, TS->:p3, H->:v, int64:n) never fails { discard(raw wown((<-p2).hp)); pass 7i64; };
+func:g = int64(H->:h0p, H->:hq, H->:hz, int64:n) never fails {
+    HPO:hd = HPO{ lp: h0p, own: raw mk() };
+    HPO:hd0 = HPO{ lp: h0p, own: raw mk() };
+    HPO:hd3 = HPO{ lp: h0p, own: raw mk() };
+    TS:m = TS{ hp: @hd, z: 1i64 };
+    TS:m0 = TS{ hp: @hd0, z: 1i64 };
+    TS:m3 = TS{ hp: @hd3, z: 1i64 };
+    int64->:e = raw fp(hz);
+    e = @(hd.own[0i64]);
+    discard(raw gx(@m0, @m, @m3, hq, n));
+    pass (<-e) + 6i64;
+};
+func:f = int64(int64:n) never fails {
+    H:hz = raw mkh(); H:h0 = raw mkh(); H:h2 = raw mkh();
+    pass raw g(@h0, @h2, @hz, n);
+};
+};
+mod:b1_n_dbl0 = {
+// DEF-348 R3a face cell b1_n_dbl0 (D348 T/in/f925_cells/b1/b1_n_dbl0.npk)
+struct:K = { int64:k; };
+struct:H = { List<int64>:l; int64:k; K:kk; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64, kk: K{ k: 3i64 } }; };
+func:growh = int64(H->:w) never fails { loop(0i64, 64i64, 1i64) { drop list_push(@w.l, 1i64); } pass 7i64; };
+func:fp = int64->(H->:q) never fails { pass @((<-q).l[0i64]); };
+struct:HPO = { H->:lp; List<int64>:own; };
+func:wown = int64(HPO->:p) never fails { p.own = raw mk(); pass 7i64; };
+struct:TN = { List<int64>:own; int64:z; };
+func:wn = int64(TN->:p) never fails { p.own = raw mk(); pass 7i64; };
+func:WN = int64(TN->->:pp, H->:v) never fails { discard(raw wn(<-pp)); pass 7i64; };
+func:gx = int64(TN->:pp, TN->:p2, TN->:p3, H->:v, int64:n) never fails { TN->->:r = @pp; discard(raw WN(r, v)); pass 7i64; };
+func:g = int64(H->:h0p, H->:hq, H->:hz, int64:n) never fails {
+    TN:m = TN{ own: raw mk(), z: 1i64 };
+    TN:m0 = TN{ own: raw mk(), z: 1i64 };
+    TN:m3 = TN{ own: raw mk(), z: 1i64 };
+    int64->:e = raw fp(hz);
+    e = @(m.own[0i64]);
+    discard(raw gx(@m, @m0, @m3, hq, n));
+    pass (<-e) + 6i64;
+};
+func:f = int64(int64:n) never fails {
+    H:hz = raw mkh(); H:h0 = raw mkh(); H:h2 = raw mkh();
+    pass raw g(@h0, @h2, @hz, n);
+};
+};
+mod:jw3_p13 = {
+// DEF-348 R3a face cell jw3_p (D348 T/in/other/a392t_all/jw3_p.npk)
+// A392T gen4 (2026-11-28): DIRECT road: helper calls repo(<-hh).
+// WRONG: expect A refuses; if accepted, 236/97 is a finding
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+struct:HO = { List<int64>:own; int64:z; };
+struct:N = { N->?:nx; HO->:oq; };
+func:repo = int64(HO->:r) never fails { (<-r).own = raw mk(); pass 7i64; };
+func:setq = int64(N->:p, HO->:h) never fails { (<-p).oq = h; pass 0i64; };
+struct:BX = { HO->:b; int64:z; };
+struct:CU = { N->:c; int64:z; };
+struct:CW = { CU:i; int64:z; };
+func:idh = HO->(HO->:h) never fails { pass h; };
+func:fp = int64->(HO->:h) never fails { pass @((<-h).own[0i64]); };
+func:adv = int64(N->->:pc) never fails { <-pc = ((<-(<-pc)).nx) ?? (<-pc); pass 0i64; };
+func:adv2 = int64(CU->:u) never fails { (<-u).c = ((<-((<-u).c)).nx) ?? ((<-u).c); pass 0i64; };
+func:nxt = N->(N->:p) never fails { pass ((<-p).nx) ?? p; };
+func:walkp = HO->(N->:p) never fails { N->:c = p; loop(0i64, 13i64, 1i64) { c = ((<-c).nx) ?? c; } pass (<-c).oq; };
+func:walku = HO->(CU->:u) never fails { N->:c = (<-u).c; loop(0i64, 13i64, 1i64) { c = ((<-c).nx) ?? c; } pass (<-c).oq; };
+func:walkw = HO->(CW->:w) never fails { N->:c = (<-w).i.c; loop(0i64, 13i64, 1i64) { c = ((<-c).nx) ?? c; } pass (<-c).oq; };
+func:walk = HO->(N->:p) never fails { N->:c = p; loop(0i64, 13i64, 1i64) { c = ((<-c).nx) ?? c; } pass (<-c).oq; };
+struct:PQ = { N->:dst; HO->:h; int64:k; };
+impl:PQ:ToString = { func:to_string = string(PQ:self) never fails { (<-(self.dst)).oq = self.h; pass "t"; }; };
+struct:IQ = { N->:dst; HO->:h; int64:k; };
+impl:IQ:Iterator = { assoc:Item = int64; func:next = int64?(IQ->:self) never fails { (<-(self.dst)).oq = self.h; if (self.k >= 1i64) { pass NIL; } self.k = self.k + 1i64; pass self.k; }; };
+struct:PV = { N->:dst; HO->:h; int64:k; };
+func:setv = int64(PV:v) never fails { (<-(v.dst)).oq = v.h; pass 0i64; };
+func:hlp = int64(N->:d, HO->:h) never fails { PQ:pq = PQ{ dst: d, h: h, k: 0i64 }; string:t = `&{ pq }`; pass 0i64; };
+func:hlv = int64(N->:d, HO->:h) never fails { pass raw setv(PV{ dst: d, h: h, k: 0i64 }); };
+trait:TW = { func:w = int64(Self:self) never fails { pass 1i64; }; };
+struct:PW = { N->:dst; HO->:h; int64:k; };
+impl:PW:TW = { func:w = int64(PW:self) never fails { (<-(self.dst)).oq = self.h; pass 1i64; }; };
+func:gw<T: TW> = int64(T:t) never fails { pass raw t.w(); };
+struct:PD = { N->:dst; HO->:h; int64:k; };
+trait:TD = { func:gd = N->(Self:self) never fails; func:gh = HO->(Self:self) never fails; func:wd = int64(Self:self) never fails { pass raw setq(raw self.gd(), raw self.gh()); }; };
+impl:PD:TD = { func:gd = N->(PD:self) never fails { pass self.dst; }; func:gh = HO->(PD:self) never fails { pass self.h; }; };
+struct:PVT = { PV:v; int64:k; };
+impl:PVT:ToString = { func:to_string = string(PVT:self) never fails { discard(raw setv(self.v)); pass "t"; }; };
+struct:PJ4 = { HO->->:hh; int64:k; };
+impl:PJ4:ToString = { func:to_string = string(PJ4:self) never fails { (<-(<-(self.hh))).own = raw mk(); pass "t"; }; };
+struct:PJ3 = { HO->->:hh; int64:k; };
+impl:PJ3:ToString = { func:to_string = string(PJ3:self) never fails { discard(raw repo(<-(self.hh))); pass "t"; }; };
+func:setj4 = int64(PJ4:v) never fails { (<-(<-(v.hh))).own = raw mk(); pass 0i64; };
+func:hw4 = int64(HO->->:hh) never fails { PJ4:p = PJ4{ hh: hh, k: 0i64 }; string:t = `&{ p }`; pass 0i64; };
+func:hw3 = int64(HO->->:hh) never fails { PJ3:p = PJ3{ hh: hh, k: 0i64 }; string:t = `&{ p }`; pass 0i64; };
+func:hw4v = int64(HO->->:hh) never fails { pass raw setj4(PJ4{ hh: hh, k: 0i64 }); };
+func:hwp = int64(HO->->:hh) never fails { (<-(<-hh)).own = raw mk(); pass 0i64; };
+func:hwp3 = int64(HO->->:hh) never fails { pass raw repo(<-hh); };
+struct:PP5 = { N->->:pp; HO->:h; int64:k; };
+impl:PP5:ToString = { func:to_string = string(PP5:self) never fails { (<-(<-(self.pp))).oq = self.h; pass "t"; }; };
+func:hd = int64(N->->:pp, HO->:h) never fails { PQ:q = PQ{ dst: <-pp, h: h, k: 0i64 }; string:t = `&{ q }`; pass 0i64; };
+func:hdv = int64(N->->:pp, HO->:h) never fails { pass raw setv(PV{ dst: <-pp, h: h, k: 0i64 }); };
+func:hdp = int64(N->->:pp, HO->:h) never fails { pass raw setq(<-pp, h); };
+func:hg<T: ToString> = int64(T:v) never fails { string:t = `&{ v }`; pass 0i64; };
+func:hgk = int64(N->->:pp, HO->:h) never fails { pass raw hg(PP5{ pp: pp, h: h, k: 0i64 }); };
+struct:HK = { N->->:pp; int64:z; };
+impl:HK = { func:go = int64(HK->:self, HO->:h) never fails { PP5:p = PP5{ pp: (<-self).pp, h: h, k: 0i64 }; string:t = `&{ p }`; pass 0i64; }; };
+func:hm2 = int64(N->->:pp, HO->->:hh) never fails { PP5:p = PP5{ pp: pp, h: <-hh, k: 0i64 }; string:t = `&{ p }`; pass 0i64; };
+func:g2 = int64(HO->:h1, HO->:hq, int64:n) never fails { N:n0 = N{ nx: NIL, oq: h1 }; N:n1 = N{ nx: @n0, oq: h1 }; N:n2 = N{ nx: @n1, oq: h1 }; N:n3 = N{ nx: @n2, oq: h1 }; N:n4 = N{ nx: @n3, oq: h1 }; N:n5 = N{ nx: @n4, oq: h1 }; N:n6 = N{ nx: @n5, oq: h1 }; N:n7 = N{ nx: @n6, oq: h1 }; N:n8 = N{ nx: @n7, oq: h1 }; N:n9 = N{ nx: @n8, oq: h1 }; N:n10 = N{ nx: @n9, oq: h1 }; N:n11 = N{ nx: @n10, oq: h1 }; N:n12 = N{ nx: @n11, oq: h1 }; N:n13 = N{ nx: @n12, oq: h1 }; HO->:hl = hq; int64->:e = @((<-hq).own[0i64]); discard(raw hwp3(@hl)); pass (<-e) + 6i64; };
+func:g = int64(int64:n) never fails { HO:a = HO{ own: raw mk(), z: 1i64 }; HO:b = HO{ own: raw mk(), z: 1i64 }; pass raw g2(@a, @b, n); };
+func:f = int64(int64:n) never fails { pass raw g(n); };
+};
+mod:jw3_p4 = {
+// DEF-348 R3a face cell jw3_p (D348 T/in/other/sh_a392t_all/jw3_p.npk)
+// A392T gen4 (2026-11-28): DIRECT road: helper calls repo(<-hh).
+// WRONG: expect A refuses; if accepted, 236/97 is a finding
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+struct:HO = { List<int64>:own; int64:z; };
+struct:N = { N->?:nx; HO->:oq; };
+func:repo = int64(HO->:r) never fails { (<-r).own = raw mk(); pass 7i64; };
+func:setq = int64(N->:p, HO->:h) never fails { (<-p).oq = h; pass 0i64; };
+struct:BX = { HO->:b; int64:z; };
+struct:CU = { N->:c; int64:z; };
+struct:CW = { CU:i; int64:z; };
+func:idh = HO->(HO->:h) never fails { pass h; };
+func:fp = int64->(HO->:h) never fails { pass @((<-h).own[0i64]); };
+func:adv = int64(N->->:pc) never fails { <-pc = ((<-(<-pc)).nx) ?? (<-pc); pass 0i64; };
+func:adv2 = int64(CU->:u) never fails { (<-u).c = ((<-((<-u).c)).nx) ?? ((<-u).c); pass 0i64; };
+func:nxt = N->(N->:p) never fails { pass ((<-p).nx) ?? p; };
+func:walkp = HO->(N->:p) never fails { N->:c = p; loop(0i64, 13i64, 1i64) { c = ((<-c).nx) ?? c; } pass (<-c).oq; };
+func:walku = HO->(CU->:u) never fails { N->:c = (<-u).c; loop(0i64, 13i64, 1i64) { c = ((<-c).nx) ?? c; } pass (<-c).oq; };
+func:walkw = HO->(CW->:w) never fails { N->:c = (<-w).i.c; loop(0i64, 13i64, 1i64) { c = ((<-c).nx) ?? c; } pass (<-c).oq; };
+func:walk = HO->(N->:p) never fails { N->:c = p; loop(0i64, 13i64, 1i64) { c = ((<-c).nx) ?? c; } pass (<-c).oq; };
+struct:PQ = { N->:dst; HO->:h; int64:k; };
+impl:PQ:ToString = { func:to_string = string(PQ:self) never fails { (<-(self.dst)).oq = self.h; pass "t"; }; };
+struct:IQ = { N->:dst; HO->:h; int64:k; };
+impl:IQ:Iterator = { assoc:Item = int64; func:next = int64?(IQ->:self) never fails { (<-(self.dst)).oq = self.h; if (self.k >= 1i64) { pass NIL; } self.k = self.k + 1i64; pass self.k; }; };
+struct:PV = { N->:dst; HO->:h; int64:k; };
+func:setv = int64(PV:v) never fails { (<-(v.dst)).oq = v.h; pass 0i64; };
+func:hlp = int64(N->:d, HO->:h) never fails { PQ:pq = PQ{ dst: d, h: h, k: 0i64 }; string:t = `&{ pq }`; pass 0i64; };
+func:hlv = int64(N->:d, HO->:h) never fails { pass raw setv(PV{ dst: d, h: h, k: 0i64 }); };
+trait:TW = { func:w = int64(Self:self) never fails { pass 1i64; }; };
+struct:PW = { N->:dst; HO->:h; int64:k; };
+impl:PW:TW = { func:w = int64(PW:self) never fails { (<-(self.dst)).oq = self.h; pass 1i64; }; };
+func:gw<T: TW> = int64(T:t) never fails { pass raw t.w(); };
+struct:PD = { N->:dst; HO->:h; int64:k; };
+trait:TD = { func:gd = N->(Self:self) never fails; func:gh = HO->(Self:self) never fails; func:wd = int64(Self:self) never fails { pass raw setq(raw self.gd(), raw self.gh()); }; };
+impl:PD:TD = { func:gd = N->(PD:self) never fails { pass self.dst; }; func:gh = HO->(PD:self) never fails { pass self.h; }; };
+struct:PVT = { PV:v; int64:k; };
+impl:PVT:ToString = { func:to_string = string(PVT:self) never fails { discard(raw setv(self.v)); pass "t"; }; };
+struct:PJ4 = { HO->->:hh; int64:k; };
+impl:PJ4:ToString = { func:to_string = string(PJ4:self) never fails { (<-(<-(self.hh))).own = raw mk(); pass "t"; }; };
+struct:PJ3 = { HO->->:hh; int64:k; };
+impl:PJ3:ToString = { func:to_string = string(PJ3:self) never fails { discard(raw repo(<-(self.hh))); pass "t"; }; };
+func:setj4 = int64(PJ4:v) never fails { (<-(<-(v.hh))).own = raw mk(); pass 0i64; };
+func:hw4 = int64(HO->->:hh) never fails { PJ4:p = PJ4{ hh: hh, k: 0i64 }; string:t = `&{ p }`; pass 0i64; };
+func:hw3 = int64(HO->->:hh) never fails { PJ3:p = PJ3{ hh: hh, k: 0i64 }; string:t = `&{ p }`; pass 0i64; };
+func:hw4v = int64(HO->->:hh) never fails { pass raw setj4(PJ4{ hh: hh, k: 0i64 }); };
+func:hwp = int64(HO->->:hh) never fails { (<-(<-hh)).own = raw mk(); pass 0i64; };
+func:hwp3 = int64(HO->->:hh) never fails { pass raw repo(<-hh); };
+struct:PP5 = { N->->:pp; HO->:h; int64:k; };
+impl:PP5:ToString = { func:to_string = string(PP5:self) never fails { (<-(<-(self.pp))).oq = self.h; pass "t"; }; };
+func:hd = int64(N->->:pp, HO->:h) never fails { PQ:q = PQ{ dst: <-pp, h: h, k: 0i64 }; string:t = `&{ q }`; pass 0i64; };
+func:hdv = int64(N->->:pp, HO->:h) never fails { pass raw setv(PV{ dst: <-pp, h: h, k: 0i64 }); };
+func:hdp = int64(N->->:pp, HO->:h) never fails { pass raw setq(<-pp, h); };
+func:hg<T: ToString> = int64(T:v) never fails { string:t = `&{ v }`; pass 0i64; };
+func:hgk = int64(N->->:pp, HO->:h) never fails { pass raw hg(PP5{ pp: pp, h: h, k: 0i64 }); };
+struct:HK = { N->->:pp; int64:z; };
+impl:HK = { func:go = int64(HK->:self, HO->:h) never fails { PP5:p = PP5{ pp: (<-self).pp, h: h, k: 0i64 }; string:t = `&{ p }`; pass 0i64; }; };
+func:hm2 = int64(N->->:pp, HO->->:hh) never fails { PP5:p = PP5{ pp: pp, h: <-hh, k: 0i64 }; string:t = `&{ p }`; pass 0i64; };
+func:g2 = int64(HO->:h1, HO->:hq, int64:n) never fails { N:n0 = N{ nx: NIL, oq: h1 }; N:n1 = N{ nx: @n0, oq: h1 }; N:n2 = N{ nx: @n1, oq: h1 }; N:n3 = N{ nx: @n2, oq: h1 }; HO->:hl = hq; int64->:e = @((<-hq).own[0i64]); discard(raw hwp3(@hl)); pass (<-e) + 6i64; };
+func:g = int64(int64:n) never fails { HO:a = HO{ own: raw mk(), z: 1i64 }; HO:b = HO{ own: raw mk(), z: 1i64 }; pass raw g2(@a, @b, n); };
+func:f = int64(int64:n) never fails { pass raw g(n); };
+};
+mod:w_pp = {
+// DEF-348 R3a face cell w_pp (D348 T/in/a2y1/a2b/w_pp.npk)
+struct:SH = { string[]:s; int64:k; };
+struct:PO = { SH->:q; int64:k; };
+struct:S2 = { SH:inner; int64:z; };
+enum:EH = { A(SH); B(int64); };
+func:setp = int64(string->:p) never fails { <-p = string_concat("wx", "yz"); pass 7i64; };
+func:wsv = int64(SH:h) never fails { string->:p = @h.s[0i64]; <-p = string_concat("wx", "yz"); pass 7i64; };
+func:wsp = int64(SH->:h) never fails { string->:p = @((<-h).s[0i64]); <-p = string_concat("wx", "yz"); pass 7i64; };
+func:wpp = int64(SH->->:pp) never fails { pass raw wsp(<-pp); };
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    SH:sv = SH{ s: arr[0i64...2i64], k: 1i64 }; SH->:p1 = @sv; discard(raw wpp(@p1));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:x_listp = {
+// DEF-348 R3a face cell x_listp (D348 T/in/a2y1/a2c/x_listp.npk)
+struct:SH = { string[]:s; int64:k; };
+struct:PO = { SH->:q; int64:k; };
+struct:S2 = { SH:inner; int64:z; };
+enum:EH = { A(SH); B(int64); };
+func:setp = int64(string->:p) never fails { <-p = string_concat("wx", "yz"); pass 7i64; };
+func:wsv = int64(SH:h) never fails { string->:p = @h.s[0i64]; <-p = string_concat("wx", "yz"); pass 7i64; };
+func:wsp = int64(SH->:h) never fails { string->:p = @((<-h).s[0i64]); <-p = string_concat("wx", "yz"); pass 7i64; };
+func:wa = int64(List<SH->>->:l) never fails { pass raw wsp((<-l)[0i64]); };
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    SH:sv = SH{ s: arr[0i64...2i64], k: 1i64 }; List<SH->>:l = raw list_init::<SH->>(1i64); drop list_push(@l, @sv); discard(raw wa(@l));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:x_pp3 = {
+// DEF-348 R3a face cell x_pp3 (D348 T/in/a2y1/a2c/x_pp3.npk)
+struct:SH = { string[]:s; int64:k; };
+struct:PO = { SH->:q; int64:k; };
+struct:S2 = { SH:inner; int64:z; };
+enum:EH = { A(SH); B(int64); };
+func:setp = int64(string->:p) never fails { <-p = string_concat("wx", "yz"); pass 7i64; };
+func:wsv = int64(SH:h) never fails { string->:p = @h.s[0i64]; <-p = string_concat("wx", "yz"); pass 7i64; };
+func:wsp = int64(SH->:h) never fails { string->:p = @((<-h).s[0i64]); <-p = string_concat("wx", "yz"); pass 7i64; };
+func:wpp = int64(SH->->->:ppp) never fails { pass raw wsp(<-(<-ppp)); };
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    SH:sv = SH{ s: arr[0i64...2i64], k: 1i64 }; SH->:p1 = @sv; SH->->:p2 = @p1; discard(raw wpp(@p2));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:x_ppstp = {
+// DEF-348 R3a face cell x_ppstp (D348 T/in/a2y1/a2c/x_ppstp.npk)
+struct:SH = { string[]:s; int64:k; };
+struct:PO = { SH->:q; int64:k; };
+struct:S2 = { SH:inner; int64:z; };
+enum:EH = { A(SH); B(int64); };
+func:setp = int64(string->:p) never fails { <-p = string_concat("wx", "yz"); pass 7i64; };
+func:wsv = int64(SH:h) never fails { string->:p = @h.s[0i64]; <-p = string_concat("wx", "yz"); pass 7i64; };
+func:wsp = int64(SH->:h) never fails { string->:p = @((<-h).s[0i64]); <-p = string_concat("wx", "yz"); pass 7i64; };
+func:wpp = int64(PO->:o) never fails { pass raw wsp((<-o).q); };
+func:g = int64() never fails {
+    string[2]:arr = [string_concat("ab", "cde"), string_concat("fg", "hij")];
+    fixed uint8[]:vw = string_bytes(arr[0i64]);
+    SH:sv = SH{ s: arr[0i64...2i64], k: 1i64 }; PO:o = PO{ q: @sv, k: 1i64 }; discard(raw wpp(@o));
+    string:junk = string_concat("qq", "qq");
+    pass (vw[0i64] => int64) - 90i64;
+};
+};
+mod:n_wown = {
+// DEF-348 R3a face cell n_wown (D348 T/in/a2z1/a1b/n_wown/n_wown.npk)
+// a2z1 a1b aim 1: no owned row; wown(b.hp)
+struct:HPO = { int64:k; List<int64>:own; };
+struct:TS = { buffer:s; int64:u; HPO->:hp; };
+struct:TT = { TS->:t; int64:z; };
+struct:TH = { HPO->:t; int64:z; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:wown = NIL(HPO->:p) never fails { p.own = raw mk(); pass NIL; };
+func:W1 = NIL(TS->:p) never fails { discard(raw wown(@(<-((<-p).hp)))); pass NIL; };
+func:idp = TS->(TS->:p) never fails { pass p; };
+func:put = NIL(TS->:b, int64:v) { discard(raw wown(b.hp)); pass NIL; };
+func:g = int64() {
+    HPO:hd = HPO{ k: 0i64, own: raw mk() };
+    TS:m = TS{ s: buffer_new(8i64), u: 0i64, hp: @hd };
+    int64->:e = @(hd.own[0i64]);
+    discard(relay put(@m, 65i64));
+    pass (<-e) + 6i64;
+};
+};
+mod:w_swhole = {
+// DEF-348 R3a face cell w_swhole (D348 T/in/a2z1/a1e/w_swhole/w_swhole.npk)
+// a2z1 a1e aim 1: b.s = buffer_new(4) whole (field written whole) + wown(b.hp)
+struct:HPO = { int64:k; List<int64>:own; string:nm; };
+struct:TS = { buffer:s; int64:u; HPO->:hp; };
+struct:TH = { HPO->:t; int64:z; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:wown = NIL(HPO->:p) never fails { p.own = raw mk(); pass NIL; };
+func:port = NIL(TS->:b, int64:v) { b.s[b.u] = v =>! uint8; b.u = b.u + 1i64; pass NIL; };
+
+func:put = NIL(TS->:b, int64:v) { b.s = buffer_new(4i64); discard(raw wown(b.hp)); pass NIL; };
+func:g = int64() {
+    HPO:hd = HPO{ k: 0i64, own: raw mk(), nm: string_concat("ab", "cde") };
+    TS:m = TS{ s: buffer_new(8i64), u: 0i64, hp: @hd };
+    int64->:e = @(hd.own[0i64]);
+    discard(relay put(@m, 65i64));
+    pass (<-e) + 6i64;
+};
+};
+mod:w_uonly = {
+// DEF-348 R3a face cell w_uonly (D348 T/in/a2z1/a1e/w_uonly/w_uonly.npk)
+// a2z1 a1e aim 1: b.u write only (row fu, no buffer row) + wown(b.hp): does MAIN refuse without the byte row?
+struct:HPO = { int64:k; List<int64>:own; string:nm; };
+struct:TS = { buffer:s; int64:u; HPO->:hp; };
+struct:TH = { HPO->:t; int64:z; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:wown = NIL(HPO->:p) never fails { p.own = raw mk(); pass NIL; };
+func:port = NIL(TS->:b, int64:v) { b.s[b.u] = v =>! uint8; b.u = b.u + 1i64; pass NIL; };
+
+func:put = NIL(TS->:b, int64:v) { b.u = b.u + 1i64; discard(raw wown(b.hp)); pass NIL; };
+func:g = int64() {
+    HPO:hd = HPO{ k: 0i64, own: raw mk(), nm: string_concat("ab", "cde") };
+    TS:m = TS{ s: buffer_new(8i64), u: 0i64, hp: @hd };
+    int64->:e = @(hd.own[0i64]);
+    discard(relay put(@m, 65i64));
+    pass (<-e) + 6i64;
+};
+};
+mod:p_n = {
+// DEF-348 R3a face cell p_n (D348 T/in/a2z1b/a8/p_n/p_n.npk)
+// a2z1 a8 aim 1: the same with b.u only (no byte row)
+struct:HPO = { int64:k; List<int64>:own; };
+struct:B = { buffer:s; int64:u; HPO->:hp; };
+struct:P = { List<B>:c; int64:k; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:wown = NIL(HPO->:p) never fails { p.own = raw mk(); pass NIL; };
+func:put = NIL(B->:b, int64:v) { b.u = b.u + 1i64; discard(raw wown(b.hp)); pass NIL; };
+func:bput = NIL(B->:b, int64:v) {
+    if (b.u >= 8i64) {
+        buffer:g = buffer_new(16i64);
+        b.s = move(g);
+    }
+    b.s[b.u] = v =>! uint8;
+    b.u = b.u + 1i64;
+    pass NIL;
+};
+func:chk = int64(int64:b) never fails {
+    if (b != 0i64) { pass 79i64; }
+    pass 1i64;
+};
+func:feed = NIL(P->:p) { discard(relay put(@p.c[0i64], 65i64)); pass NIL; };
+func:go = int64() {
+    HPO:hd = HPO{ k: 0i64, own: raw mk() };
+    List<B>:l = raw list_init::<B>(1i64);
+    drop list_push(@l, B{ s: buffer_new(8i64), u: 0i64, hp: @hd });
+    P:p = P{ c: move(l), k: 0i64 };
+    int64->:e = @(hd.own[0i64]);
+    discard(relay feed(@p));
+    pass (<-e);
+};
+};
+mod:a_lsth_ctl2 = {
+// DEF-348 R3a face cell a_lsth_ctl2 (D348 T/in/d348e/m147/s1a_9g/a_lsth_ctl2/a_lsth_ctl2.npk)
+// S1a cell a_lsth_ctl2: a_lsth's control 2: the carrier handed by ADDRESS to a known callee (RB-1 runs: a List through a pointer hop)
+struct:HL = { List<int64>->:l; int64:z; };
+func:growone = int64(HL->:h) never fails { for (int64:i in 0i64...64i64) { drop list_push((<-h).l, i); } pass 7i64; };
+func:wr = int64(List<int64>->:lp) never fails { HL:a = HL{ l: lp, z: 0i64 }; discard(raw growone(@a)); pass 7i64; };
+func:g = int64() never fails {
+    List<int64>:l = raw list_init::<int64>(1i64);
+    drop list_push(@l, 5i64);
+    int64[]:v = l[0i64...1i64];
+    discard(raw wr(@l));
+    List<int64>:j = raw list_init::<int64>(1i64);
+    drop list_push(@j, 21i64);
+    pass v[0i64] + 2i64;
+};
+};

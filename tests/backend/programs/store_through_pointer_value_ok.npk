@@ -4609,7 +4609,14 @@ struct:SA_gvr_ok = { any->:q; int64:z; };
 func:put2_gvr_ok = int64(SQ_gvr_ok->:p, H_gvr_ok->:v) never fails { (<-((<-p).q)).lp = v; pass 7i64; };
 func:getq_gvr_ok = HPO_gvr_ok->(SQ_gvr_ok->:w) never fails { pass (<-w).q; };
 func:putgrow_gvr_ok = int64(HPO_gvr_ok->:p, H_gvr_ok->:v) never fails { p.lp = v; loop(0i64, 64i64, 1i64) { drop list_push(@p.own, 1i64); } pass 7i64; };
-func:gv_gvr_ok = int64(SQ_gvr_ok->:w, H_gvr_ok->:v) never fails { discard(raw put_gvr_ok((<-w).q, ((v =>! any->) =>! H_gvr_ok->))); pass 7i64; };
+// PRICE RE-SPELT (DEF-348's R3a row, D348e; rulings l.60756, l.60800). Through R3a's parameter read, `g_gvr_ok`'s call `gv_gvr_ok(@s, hq)` below
+// is refused on DEF-585's retype (`s` holds the twice-cast `hq` for its block), at parity with main's direct spelling (D348d's `gvrdir`); the price
+// stays tested in tests/analysis/rejection/store_through_pointer_value.npk at 4657:24. Here `gv_gvr_ok` copies the pointer it reads out of `w`
+// into a local `p0` first. That spelling passes on `n_loc`'s OPEN road (DEF-348, rulings l.60306 item 3: a pointer read out of a parameter through
+// a local is not read), NOT because R3a proves the store: the store is unseen here, as it is on main. The later exact R3b/R3c row moves this site
+// and re-prices it. The file keeps running the store through a parameter pointer of a value retyped by two casts, with `e` reading element 0
+// after (D348e's cell `gvr_c5`: 67 on main and on R3a's build).
+func:gv_gvr_ok = int64(SQ_gvr_ok->:w, H_gvr_ok->:v) never fails { HPO_gvr_ok->:p0 = (<-w).q; discard(raw put_gvr_ok(p0, ((v =>! any->) =>! H_gvr_ok->))); pass 7i64; };
 func:g_gvr_ok = int64(H_gvr_ok->:h0p, H_gvr_ok->:hq, H_gvr_ok->:hz, int64:n) never fails {
     int64->:e = raw fp_gvr_ok(hz);
     HPO_gvr_ok:m = HPO_gvr_ok{ lp: h0p, own: raw mk_gvr_ok() }; SQ_gvr_ok:s = SQ_gvr_ok{ q: @m, z: 1i64 };

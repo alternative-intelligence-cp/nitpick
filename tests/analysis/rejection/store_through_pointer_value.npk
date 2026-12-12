@@ -7150,3 +7150,10 @@ func:failsafe = int32(Error:e) {
     }
     exit 9i32;
 };
+// PRICE (DEF-348's R3a row, D348e) through DEF-585's retype, at parity with main's direct spelling (rulings l.60711 item 6(d), l.60756). R3a reads
+// `gv_gvr`'s store `put_gvr((<-w).q, ((v =>! any->) =>! H_gvr->))` out of its parameter (a `MUT k=0` row, exact: the store lands at `m.lp`), and
+// the value is `hq` retyped by two casts, which DEF-585 takes to point into any `List` under its place: so `s` holds `@hq` for its block, against the
+// call's own access of `hq` at 4657. Main refuses the store spelt directly with the same report (D348d's `gvrdir`). The `_ok` twin
+// (tests/backend/programs/store_through_pointer_value_ok.npk, its g_gvr_ok) is re-spelt in this row. Placed here so that no expected line moves.
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 4657:24

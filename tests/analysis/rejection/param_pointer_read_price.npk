@@ -1,0 +1,253 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 32:93
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 44:98
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 88:16
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 132:24
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 181:27
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 240:14
+// 2026-12-12 (landing 177d2t, c1: DEF-348's root B, R3a's road). THE PRICES, weighed and taken at rulings l.62103 item 4 (with l.61179 item 6,
+// l.60743 (d), l.60756 and l.60800). Each right program here runs on main and is refused here, BORROW-015:
+// - `mg2_name`, `mg2_target`: src/frontend/module_graph.npk's three re-spelt sites (l.876, l.916, l.920 on main), reduced by this seat: a view of
+//   the interner held across a call that writes the interner through a pointer read out of its parameter (here element 1 is replaced; the view
+//   reads element 0). The sites are re-spelt in c1, the view in a block of its own or a copy;
+// - `xg5_n`: tests/analysis/rejection/list_ptr_through_param.npk 3541:16's price, at parity with main's direct spelling `xg5_dn`, kept beside it;
+// - `gvr`: tests/backend/programs/store_through_pointer_value_ok.npk l.4616 as main spells it, the price at 4657:24 of
+//   tests/analysis/rejection/store_through_pointer_value.npk, at parity through DEF-585's retype with main's direct spelling `gvrdir`, kept beside
+//   it. l.4616 is re-spelt in c1 onto n_loc's open road (rulings l.60756, l.60800), until R3b and R3c's exact row moves it.
+mod:param_pointer_read_price;
+mod:mg2_name = {
+// R177w cell mg2_name (R177w H/cells/mg2_name/mg2_name.npk)
+// R177w cell mg2_name: module_graph.npk l.893 (graph_load_file_module) reduced: `name` views element 0 of `g.interns` across `gload(g, name)`, which replaces element 1 through `g.interns` (a pointer read out of the parameter)
+struct:Tab = { List<string>:v; int64:k; };
+func:iget = string(Tab->:t, int64:i) never fails { pass (string_from_bytes(t.v[i].ptr, t.v[i].len)); };
+func:iset = int64(Tab->:t, int64:i, move string:text) never fails { t.v[i] = move(text); pass 7i64; };
+func:mktab = Tab() never fails { Tab:t = Tab{ v: raw list_init::<string>(2i64), k: 0i64 }; drop list_push(@t.v, string_concat("ab", "cde")); drop list_push(@t.v, string_concat("fg", "hij")); pass t; };
+struct:G = { Tab->:interns; int64:n; };
+func:gload = int64(G->:g, string:p) never fails { pass raw iset(g.interns, 1i64, string_concat(p, "x")); };
+func:f = int64(G->:g) never fails { string:name = raw iget(g.interns, 0i64); pass raw gload(g, name); };
+func:g = int64() never fails { Tab:t = raw mktab(); G:gg = G{ interns: @t, n: 0i64 }; pass raw f(@gg); };
+};
+mod:mg2_target = {
+// R177w cell mg2_target (R177w H/cells/mg2_target/mg2_target.npk)
+// R177w cell mg2_target: module_graph.npk l.870 (graph_load_use) reduced: `target` views element 0 of `g.interns` and is read after `gload(g, 1)`, which replaces element 1 through `g.interns`
+struct:Tab = { List<string>:v; int64:k; };
+func:iget = string(Tab->:t, int64:i) never fails { pass (string_from_bytes(t.v[i].ptr, t.v[i].len)); };
+func:iset = int64(Tab->:t, int64:i, move string:text) never fails { t.v[i] = move(text); pass 7i64; };
+func:mktab = Tab() never fails { Tab:t = Tab{ v: raw list_init::<string>(2i64), k: 0i64 }; drop list_push(@t.v, string_concat("ab", "cde")); drop list_push(@t.v, string_concat("fg", "hij")); pass t; };
+struct:G = { Tab->:interns; int64:n; };
+func:gload = int64(G->:g, int64:k) never fails { pass raw iset(g.interns, k, string_concat("x", "y")); };
+func:f = int64(G->:g) never fails { string:target = raw iget(g.interns, 0i64); discard(raw gload(g, 1i64)); pass target.len + 2i64; };
+func:g = int64() never fails { Tab:t = raw mktab(); G:gg = G{ interns: @t, n: 0i64 }; pass raw f(@gg); };
+};
+mod:xg5_n = {
+// D348e cell xg5_n (D348 T/cells_d348e/fx2/xg5_n/xg5_n.npk)
+// D348e: xg5, g the growth alone (right twin, no view); by tools_d348e/mk_fxcells4.py.
+struct:K = { int64:k; };
+struct:H = { List<int64>:l; int64:k; K:kk; };
+struct:H2 = { H:inner; int64:z; };
+struct:HP = { H->:lp; int64:z; };
+struct:W = { H->:hp; int64:z; };
+struct:S = { int64:a; int64:b; };
+struct:PE = { int64->:p; int64:z; };
+enum:EK = { A(int64->); Z; };
+func:rdk = int64(EK:e) never fails { int64:v = 0i64; pick (e) { (EK.A(q)) { v = <-q; }, (EK.Z) { v = 0i64; } } pass v; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64, kk: K{ k: 3i64 } }; };
+func:growh = int64(H->:w) never fails { loop(0i64, 64i64, 1i64) { drop list_push(@w.l, 1i64); } pass 7i64; };
+func:fp = int64->(H->:q) never fails { pass @((<-q).l[0i64]); };
+func:fpl = int64->(List<int64>->:q) never fails { pass @((<-q)[0i64]); };
+func:fa = int64->(S->:q) never fails { pass @((<-q).a); };
+func:idp = int64->(int64->:q) never fails { pass q; };
+func:idh = H->(H->:q) never fails { pass q; };
+func:fp2 = int64->(int64:v, H->:q) never fails { pass @((<-q).l[0i64]); };
+func:fp2b = int64->(H->:q, int64:v) never fails { pass @((<-q).l[0i64]); };
+func:rd2 = int64(int64->:e, int64:z) never fails { pass <-e; };
+impl:H = { func:first = int64->(H->:self) never fails { pass @((<-self).l[0i64]); }; };
+impl:K = { func:sel = int64->(K:self, H->:q) never fails { pass @((<-q).l[0i64]); }; };
+trait:Rc = { func:first = int64->(Self->:self) never fails; func:grow = int64(Self->:self) never fails; };
+impl:H:Rc = {
+    func:first = int64->(H->:self) never fails { pass @((<-self).l[0i64]); };
+    func:grow = int64(H->:self) never fails { pass raw growh(self); };
+};
+struct:DW = { dyn Rc:d; int64:z; };
+struct:DP = { DW->:wp; int64:z; };
+func:dfirst = int64->(DW->:q) never fails { pass raw q.d.first(); };
+func:dgrow = int64(DW->:q) never fails { pass raw q.d.grow(); };
+func:g = int64(DP->:hp, int64:n) never fails {
+    discard(raw dgrow(hp.wp));
+    pass 7i64;
+};
+func:f = int64(int64:n) never fails {
+    DW:w0 = DW{ d: (raw mkh()) => dyn Rc, z: 0i64 };
+    DP:h = DP{ wp: @w0, z: 0i64 };
+    pass raw g(@h, n);
+};
+};
+mod:xg5_dn = {
+// D348e cell xg5_dn (D348 T/cells_d348e/fx2/xg5_dn/xg5_dn.npk)
+// D348e: xg5_n, f growing by dgrow(h.wp) itself, h read after; by tools_d348e/mk_fxcells4.py.
+struct:K = { int64:k; };
+struct:H = { List<int64>:l; int64:k; K:kk; };
+struct:H2 = { H:inner; int64:z; };
+struct:HP = { H->:lp; int64:z; };
+struct:W = { H->:hp; int64:z; };
+struct:S = { int64:a; int64:b; };
+struct:PE = { int64->:p; int64:z; };
+enum:EK = { A(int64->); Z; };
+func:rdk = int64(EK:e) never fails { int64:v = 0i64; pick (e) { (EK.A(q)) { v = <-q; }, (EK.Z) { v = 0i64; } } pass v; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64, kk: K{ k: 3i64 } }; };
+func:growh = int64(H->:w) never fails { loop(0i64, 64i64, 1i64) { drop list_push(@w.l, 1i64); } pass 7i64; };
+func:fp = int64->(H->:q) never fails { pass @((<-q).l[0i64]); };
+func:fpl = int64->(List<int64>->:q) never fails { pass @((<-q)[0i64]); };
+func:fa = int64->(S->:q) never fails { pass @((<-q).a); };
+func:idp = int64->(int64->:q) never fails { pass q; };
+func:idh = H->(H->:q) never fails { pass q; };
+func:fp2 = int64->(int64:v, H->:q) never fails { pass @((<-q).l[0i64]); };
+func:fp2b = int64->(H->:q, int64:v) never fails { pass @((<-q).l[0i64]); };
+func:rd2 = int64(int64->:e, int64:z) never fails { pass <-e; };
+impl:H = { func:first = int64->(H->:self) never fails { pass @((<-self).l[0i64]); }; };
+impl:K = { func:sel = int64->(K:self, H->:q) never fails { pass @((<-q).l[0i64]); }; };
+trait:Rc = { func:first = int64->(Self->:self) never fails; func:grow = int64(Self->:self) never fails; };
+impl:H:Rc = {
+    func:first = int64->(H->:self) never fails { pass @((<-self).l[0i64]); };
+    func:grow = int64(H->:self) never fails { pass raw growh(self); };
+};
+struct:DW = { dyn Rc:d; int64:z; };
+struct:DP = { DW->:wp; int64:z; };
+func:dfirst = int64->(DW->:q) never fails { pass raw q.d.first(); };
+func:dgrow = int64(DW->:q) never fails { pass raw q.d.grow(); };
+func:g = int64(DP->:hp, int64:n) never fails {
+    discard(raw dgrow(hp.wp));
+    pass 7i64;
+};
+func:f = int64(int64:n) never fails {
+    DW:w0 = DW{ d: (raw mkh()) => dyn Rc, z: 0i64 };
+    DP:h = DP{ wp: @w0, z: 0i64 };
+    discard(raw dgrow(h.wp));
+    pass h.z + 7i64;
+};
+};
+mod:gvr = {
+// D348d cell gvr (D348 T/cells_d348d/r3tw/gvr.npk)
+// D348d: store_through_pointer_value_ok.npk l.4574-4624 (585e0e41) verbatim; by tools_d348d/mk_r3tw.py.
+struct:K_gvr_ok = { int64:k; };
+struct:H_gvr_ok = { List<int64>:l; int64:k; K_gvr_ok:kk; };
+func:mk_gvr_ok = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh_gvr_ok = H_gvr_ok() never fails { pass H_gvr_ok{ l: raw mk_gvr_ok(), k: 2i64, kk: K_gvr_ok{ k: 3i64 } }; };
+func:growh_gvr_ok = int64(H_gvr_ok->:w) never fails { loop(0i64, 64i64, 1i64) { drop list_push(@w.l, 1i64); } pass 7i64; };
+func:growl_gvr_ok = int64(List<int64>->:l) never fails { loop(0i64, 64i64, 1i64) { drop list_push(l, 1i64); } pass 7i64; };
+func:fp_gvr_ok = int64->(H_gvr_ok->:q) never fails { pass @((<-q).l[0i64]); };
+func:idh_gvr_ok = H_gvr_ok->(H_gvr_ok->:q) never fails { pass q; };
+func:getl_gvr_ok = List<int64>->(H_gvr_ok->:w) never fails { pass @w.l; };
+struct:HPO_gvr_ok = { H_gvr_ok->:lp; List<int64>:own; };
+struct:SQ_gvr_ok = { HPO_gvr_ok->:q; int64:z; };
+struct:SR_gvr_ok = { SQ_gvr_ok->:sq; int64:z; };
+struct:SL_gvr_ok = { List<int64>->:l; int64:z; };
+struct:SL2_gvr_ok = { SL_gvr_ok:s; int64:z; };
+struct:SLP_gvr_ok = { SL_gvr_ok->:sp; int64:z; };
+struct:SQB_gvr_ok = { HPO_gvr_ok->:q; int64:z; };
+struct:HPB_gvr_ok = { H_gvr_ok->:lp; List<int64>:own; };
+struct:PV_gvr_ok = { H_gvr_ok->:p; int64:v; };
+struct:HPV_gvr_ok = { H_gvr_ok->:lp; List<PV_gvr_ok>:own; };
+struct:SLV_gvr_ok = { List<PV_gvr_ok>->:l; int64:z; };
+struct:SQV_gvr_ok = { HPV_gvr_ok->:q; int64:z; };
+func:getown_gvr_ok = List<int64>->(HPO_gvr_ok->:w) never fails { pass @w.own; };
+func:getownv_gvr_ok = List<PV_gvr_ok>->(HPV_gvr_ok->:w) never fails { pass @w.own; };
+func:mkv_gvr_ok = List<PV_gvr_ok>(H_gvr_ok->:h) never fails { List<PV_gvr_ok>:l = raw list_init::<PV_gvr_ok>(1i64); drop list_push(@l, PV_gvr_ok{ p: h, v: 1i64 }); pass l; };
+func:idp_gvr_ok = HPO_gvr_ok->(HPO_gvr_ok->:w) never fails { pass w; };
+func:cvq_gvr_ok = SQ_gvr_ok->(SQB_gvr_ok->:b) never fails { pass ((b =>! any->) =>! SQ_gvr_ok->); };
+func:put_gvr_ok = int64(HPO_gvr_ok->:p, H_gvr_ok->:v) never fails { p.lp = v; pass 7i64; };
+struct:SR2_gvr_ok = { SQ_gvr_ok->:sq; int64:z; };
+struct:ST_gvr_ok = { SR_gvr_ok->:sr; int64:z; };
+struct:SPP_gvr_ok = { HPO_gvr_ok->->:qq; int64:z; };
+struct:SPPP_gvr_ok = { HPO_gvr_ok->->->:qqq; int64:z; };
+struct:SQX_gvr_ok = { HPB_gvr_ok->:q; int64:z; };
+struct:HN_gvr_ok = { int64:a; int64:b; };
+struct:SN_gvr_ok = { HN_gvr_ok->:q; int64:z; };
+struct:SA_gvr_ok = { any->:q; int64:z; };
+func:put2_gvr_ok = int64(SQ_gvr_ok->:p, H_gvr_ok->:v) never fails { (<-((<-p).q)).lp = v; pass 7i64; };
+func:getq_gvr_ok = HPO_gvr_ok->(SQ_gvr_ok->:w) never fails { pass (<-w).q; };
+func:putgrow_gvr_ok = int64(HPO_gvr_ok->:p, H_gvr_ok->:v) never fails { p.lp = v; loop(0i64, 64i64, 1i64) { drop list_push(@p.own, 1i64); } pass 7i64; };
+func:gv_gvr_ok = int64(SQ_gvr_ok->:w, H_gvr_ok->:v) never fails { discard(raw put_gvr_ok((<-w).q, ((v =>! any->) =>! H_gvr_ok->))); pass 7i64; };
+func:g_gvr_ok = int64(H_gvr_ok->:h0p, H_gvr_ok->:hq, H_gvr_ok->:hz, int64:n) never fails {
+    int64->:e = raw fp_gvr_ok(hz);
+    HPO_gvr_ok:m = HPO_gvr_ok{ lp: h0p, own: raw mk_gvr_ok() }; SQ_gvr_ok:s = SQ_gvr_ok{ q: @m, z: 1i64 };
+    discard(raw gv_gvr_ok(@s, hq));
+    e = raw fp_gvr_ok(m.lp);
+    pass (<-e) + 6i64;
+};
+func:f_gvr_ok = int64(int64:n) never fails {
+    H_gvr_ok:hz = raw mkh_gvr_ok(); H_gvr_ok:h0 = raw mkh_gvr_ok(); H_gvr_ok:h2 = raw mkh_gvr_ok();
+    pass raw g_gvr_ok(@h0, @h2, @hz, n);
+};
+func:cell_main_gvr_ok = int32() never fails { pass (((raw f_gvr_ok(1i64)) + 60i64) =>! int32); };
+// 2026-12-09 (landing 177d2q, DEF-298's row `sFK`; rulings l.58832 item 3): `fvb_ok`, `fvt_ok` and `fvn_ok` moved to
+// `tests/analysis/rejection/store_through_pointer_value_def298_prices.npk`, `_ok` off their names: right lines the row refuses (BORROW-015). Every
+// other cell runs here as before.
+// `g_waf_ok` reads its pointer after the call through a fresh local `e2` (F298e's r1): no party the row reads is live at the call.
+};
+mod:gvrdir = {
+// D348d cell gvrdir (D348 T/cells_d348d/r3tw/gvrdir.npk)
+// D348d: store_through_pointer_value_ok.npk l.4574-4624 (585e0e41), l.4616 call replaced by its store spelt directly; by tools_d348d/mk_r3tw.py.
+struct:K_gvr_ok = { int64:k; };
+struct:H_gvr_ok = { List<int64>:l; int64:k; K_gvr_ok:kk; };
+func:mk_gvr_ok = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh_gvr_ok = H_gvr_ok() never fails { pass H_gvr_ok{ l: raw mk_gvr_ok(), k: 2i64, kk: K_gvr_ok{ k: 3i64 } }; };
+func:growh_gvr_ok = int64(H_gvr_ok->:w) never fails { loop(0i64, 64i64, 1i64) { drop list_push(@w.l, 1i64); } pass 7i64; };
+func:growl_gvr_ok = int64(List<int64>->:l) never fails { loop(0i64, 64i64, 1i64) { drop list_push(l, 1i64); } pass 7i64; };
+func:fp_gvr_ok = int64->(H_gvr_ok->:q) never fails { pass @((<-q).l[0i64]); };
+func:idh_gvr_ok = H_gvr_ok->(H_gvr_ok->:q) never fails { pass q; };
+func:getl_gvr_ok = List<int64>->(H_gvr_ok->:w) never fails { pass @w.l; };
+struct:HPO_gvr_ok = { H_gvr_ok->:lp; List<int64>:own; };
+struct:SQ_gvr_ok = { HPO_gvr_ok->:q; int64:z; };
+struct:SR_gvr_ok = { SQ_gvr_ok->:sq; int64:z; };
+struct:SL_gvr_ok = { List<int64>->:l; int64:z; };
+struct:SL2_gvr_ok = { SL_gvr_ok:s; int64:z; };
+struct:SLP_gvr_ok = { SL_gvr_ok->:sp; int64:z; };
+struct:SQB_gvr_ok = { HPO_gvr_ok->:q; int64:z; };
+struct:HPB_gvr_ok = { H_gvr_ok->:lp; List<int64>:own; };
+struct:PV_gvr_ok = { H_gvr_ok->:p; int64:v; };
+struct:HPV_gvr_ok = { H_gvr_ok->:lp; List<PV_gvr_ok>:own; };
+struct:SLV_gvr_ok = { List<PV_gvr_ok>->:l; int64:z; };
+struct:SQV_gvr_ok = { HPV_gvr_ok->:q; int64:z; };
+func:getown_gvr_ok = List<int64>->(HPO_gvr_ok->:w) never fails { pass @w.own; };
+func:getownv_gvr_ok = List<PV_gvr_ok>->(HPV_gvr_ok->:w) never fails { pass @w.own; };
+func:mkv_gvr_ok = List<PV_gvr_ok>(H_gvr_ok->:h) never fails { List<PV_gvr_ok>:l = raw list_init::<PV_gvr_ok>(1i64); drop list_push(@l, PV_gvr_ok{ p: h, v: 1i64 }); pass l; };
+func:idp_gvr_ok = HPO_gvr_ok->(HPO_gvr_ok->:w) never fails { pass w; };
+func:cvq_gvr_ok = SQ_gvr_ok->(SQB_gvr_ok->:b) never fails { pass ((b =>! any->) =>! SQ_gvr_ok->); };
+func:put_gvr_ok = int64(HPO_gvr_ok->:p, H_gvr_ok->:v) never fails { p.lp = v; pass 7i64; };
+struct:SR2_gvr_ok = { SQ_gvr_ok->:sq; int64:z; };
+struct:ST_gvr_ok = { SR_gvr_ok->:sr; int64:z; };
+struct:SPP_gvr_ok = { HPO_gvr_ok->->:qq; int64:z; };
+struct:SPPP_gvr_ok = { HPO_gvr_ok->->->:qqq; int64:z; };
+struct:SQX_gvr_ok = { HPB_gvr_ok->:q; int64:z; };
+struct:HN_gvr_ok = { int64:a; int64:b; };
+struct:SN_gvr_ok = { HN_gvr_ok->:q; int64:z; };
+struct:SA_gvr_ok = { any->:q; int64:z; };
+func:put2_gvr_ok = int64(SQ_gvr_ok->:p, H_gvr_ok->:v) never fails { (<-((<-p).q)).lp = v; pass 7i64; };
+func:getq_gvr_ok = HPO_gvr_ok->(SQ_gvr_ok->:w) never fails { pass (<-w).q; };
+func:putgrow_gvr_ok = int64(HPO_gvr_ok->:p, H_gvr_ok->:v) never fails { p.lp = v; loop(0i64, 64i64, 1i64) { drop list_push(@p.own, 1i64); } pass 7i64; };
+func:gv_gvr_ok = int64(SQ_gvr_ok->:w, H_gvr_ok->:v) never fails { discard(raw put_gvr_ok((<-w).q, ((v =>! any->) =>! H_gvr_ok->))); pass 7i64; };
+func:g_gvr_ok = int64(H_gvr_ok->:h0p, H_gvr_ok->:hq, H_gvr_ok->:hz, int64:n) never fails {
+    int64->:e = raw fp_gvr_ok(hz);
+    HPO_gvr_ok:m = HPO_gvr_ok{ lp: h0p, own: raw mk_gvr_ok() }; SQ_gvr_ok:s = SQ_gvr_ok{ q: @m, z: 1i64 };
+    (<-(s.q)).lp = ((hq =>! any->) =>! H_gvr_ok->);
+    e = raw fp_gvr_ok(m.lp);
+    pass (<-e) + 6i64;
+};
+func:f_gvr_ok = int64(int64:n) never fails {
+    H_gvr_ok:hz = raw mkh_gvr_ok(); H_gvr_ok:h0 = raw mkh_gvr_ok(); H_gvr_ok:h2 = raw mkh_gvr_ok();
+    pass raw g_gvr_ok(@h0, @h2, @hz, n);
+};
+func:cell_main_gvr_ok = int32() never fails { pass (((raw f_gvr_ok(1i64)) + 60i64) =>! int32); };
+// 2026-12-09 (landing 177d2q, DEF-298's row `sFK`; rulings l.58832 item 3): `fvb_ok`, `fvt_ok` and `fvn_ok` moved to
+// `tests/analysis/rejection/store_through_pointer_value_def298_prices.npk`, `_ok` off their names: right lines the row refuses (BORROW-015). Every
+// other cell runs here as before.
+// `g_waf_ok` reads its pointer after the call through a fresh local `e2` (F298e's r1): no party the row reads is live at the call.
+};

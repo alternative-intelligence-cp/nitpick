@@ -4149,12 +4149,12 @@ func:emit_function_body_subst = IrVal(ExprEmitter->:x, DeclId:did, DeclNode:d,
     int32:req_n = raw fn_requires_count(x, d);
 
     int32:name = raw decl_name(d);
-    string:fname = raw intern_get(x.interns, name);
+    string:fname = string_concat("", raw intern_get(x.interns, name));   // C177u PR: a copy, not a view of x.interns (l.63218)
     // A SPECIALIZATION CARRIES ITS INSTANTIATED NAME (1.0.2b) —
     // `extract<int32>`, the D-108 spelling — so two instantiations of one
     // declaration are two symbols. 0 means "not a specialization".
     if (mangled_name != 0i32) {
-        fname = raw intern_get(x.interns, mangled_name);
+        fname = string_concat("", raw intern_get(x.interns, mangled_name));   // C177u PR: a copy (l.63218)
     }
     FnSig:sg = raw fn_signature(x.tr, did, name, x.scope);
     int32:succ = sg.success;

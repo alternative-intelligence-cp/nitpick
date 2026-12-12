@@ -1,0 +1,46 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 25:160
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 43:203
+// 2026-12-12 (landing 177d2t, c1: R3a's road composed with 177d2s's S1). THE PRICE, ruled at l.63218 item 3 and widened at l.63324 item 4
+// (fail-closed): a frame holder built from a pointer parameter's fields is handed by place to a callee whose composed row S1's walk cannot
+// type (here R3a's row through `en.c`), and S1's fallback writes every run the holder can hold. `pr_v1` reduces
+// src/backend/ir/ir_rules.npk:83:19 (`obl_rule`'s `Encoder`, built from `x`'s fields, handed to `enc_param`); `pr_v3` writes below a by-value
+// field of the holder, as `diaglist_push(@en.dl, d)`. Each runs on main (exit 67) and is refused here, BORROW-015. The ruling's other cause, a
+// callee no summary names (`first-2`), is met in our own source by the nine view copies in escape.npk (c9); ir_rules.npk's and ir_stmt.npk's
+// three statements are re-spelt in c1.
+mod:holder_untyped_row_price;
+mod:pr_v1 = {
+// R177w cell pr_v1 (R177w H/cells/pr_v1/pr_v1.npk)
+// R177w cell pr_v1: ir_rules.npk:83:19 reduced (emit_rule_fn -> obl_rule -> enc_param): the holder carries `x.c`, and enc_param writes through it
+struct:Tab = { List<string>:v; int64:k; };
+func:iget = string(Tab->:t, int64:i) never fails { pass (string_from_bytes(t.v[i].ptr, t.v[i].len)); };
+func:iadd = int64(Tab->:t, move string:text) never fails { drop list_push(@t.v, move(text)); pass 7i64; };
+func:mktab = Tab() never fails { Tab:t = Tab{ v: raw list_init::<string>(2i64), k: 0i64 }; drop list_push(@t.v, string_concat("ab", "cde")); pass t; };
+struct:Ctx = { List<int64>:sites; int64:z; };
+func:cpush = int64(Ctx->:c, int64:v) never fails { drop list_push(@c.sites, v); pass 7i64; };
+struct:Em = { Tab->:interns; Ctx->:c; int64:q; };
+struct:Enc = { Tab->:interns; Ctx->:c; int64[]:own; };
+func:enc_param = int64(Enc->:en, int64:v) never fails { pass raw cpush(en.c, v); };
+func:obl = int64(Em->:x, string:sym) never fails { int64[1]:a = [1i64]; Enc:en = Enc{ interns: x.interns, c: x.c, own: a[0i64...1i64] }; discard(raw enc_param(@en, sym.len)); pass 7i64; };
+func:emit = int64(Em->:x) never fails { string:rname = raw iget(x.interns, 0i64); pass raw obl(x, rname); };
+func:g = int64() never fails { Tab:t = raw mktab(); Ctx:c = Ctx{ sites: raw list_init::<int64>(1i64), z: 0i64 }; Em:x = Em{ interns: @t, c: @c, q: 0i64 }; pass raw emit(@x); };
+};
+mod:pr_v3 = {
+// R177w cell pr_v3 (R177w H/cells/pr_v3/pr_v3.npk)
+// R177w cell pr_v3: as pr_v1, the write below a by-value field of the holder (enc_param -> dlpush(@en.dl), as diaglist_push(@en.dl, d))
+struct:Tab = { List<string>:v; int64:k; };
+func:iget = string(Tab->:t, int64:i) never fails { pass (string_from_bytes(t.v[i].ptr, t.v[i].len)); };
+func:iadd = int64(Tab->:t, move string:text) never fails { drop list_push(@t.v, move(text)); pass 7i64; };
+func:mktab = Tab() never fails { Tab:t = Tab{ v: raw list_init::<string>(2i64), k: 0i64 }; drop list_push(@t.v, string_concat("ab", "cde")); pass t; };
+struct:Ctx = { List<int64>:sites; int64:z; };
+func:cpush = int64(Ctx->:c, int64:v) never fails { drop list_push(@c.sites, v); pass 7i64; };
+struct:Em = { Tab->:interns; Ctx->:c; int64:q; };
+struct:DL = { List<int64>:l; Ctx->:c; };
+struct:Enc = { Tab->:interns; DL:dl; int64[]:own; };
+func:dlpush = int64(DL->:d, int64:v) never fails { pass raw cpush(d.c, v); };
+func:enc_param = int64(Enc->:en, int64:v) never fails { pass raw dlpush(@en.dl, v); };
+func:obl = int64(Em->:x, string:sym) never fails { int64[1]:a = [1i64]; Enc:en = Enc{ interns: x.interns, dl: DL{ l: raw list_init::<int64>(1i64), c: x.c }, own: a[0i64...1i64] }; discard(raw enc_param(@en, sym.len)); pass 7i64; };
+func:emit = int64(Em->:x) never fails { string:rname = raw iget(x.interns, 0i64); pass raw obl(x, rname); };
+func:g = int64() never fails { Tab:t = raw mktab(); Ctx:c = Ctx{ sites: raw list_init::<int64>(1i64), z: 0i64 }; Em:x = Em{ interns: @t, c: @c, q: 0i64 }; pass raw emit(@x); };
+};

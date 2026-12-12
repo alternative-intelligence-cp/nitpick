@@ -867,11 +867,16 @@ func:graph_load_import = NIL(ModuleGraph->:g, string:from, DeclNode:d) never fai
         // with the driver, which is what knows where the standard library is.
         pass NIL;
     }
-    string:target = raw intern_get(g.interns, path_idx);
-    Resolution:r = raw resolve_use(from, target, g.roots, g.stdlib);
-    if (r.status != (raw RESOLVED_OK())) {
-        drop report_resolution(g.diags, r, target, d.span);
-        pass NIL;
+    // THE VIEW'S BLOCK ENDS BEFORE THE LOAD (D-325; DEF-348 root B, rulings l.60348): `target` views
+    // `g.interns`, which `graph_load` adds strings to, so it lives in a block of its own.
+    Resolution:r = Resolution{ status: raw RESOLVED_NOT_FOUND(), path: "", second: "" };
+    {
+        string:target = raw intern_get(g.interns, path_idx);
+        r = raw resolve_use(from, target, g.roots, g.stdlib);
+        if (r.status != (raw RESOLVED_OK())) {
+            drop report_resolution(g.diags, r, target, d.span);
+            pass NIL;
+        }
     }
     discard(raw graph_load(g, r.path, d.span));
     pass NIL;
@@ -883,7 +888,9 @@ func:graph_load_import = NIL(ModuleGraph->:g, string:from, DeclNode:d) never fai
 // something the reader cannot see.
 func:graph_load_file_module = NIL(ModuleGraph->:g, string:from, DeclNode:d,
                                   DeclId:item) never fails {
-    string:name = raw intern_get(g.interns, raw decl_name(d));
+    // A COPY, NOT A VIEW (D-325; DEF-348 root B, rulings l.60348): `graph_load` below adds strings to
+    // `g.interns`, so no view of it may be live across the call.
+    string:name = string_concat(raw intern_get(g.interns, raw decl_name(d)), "");
     string:dir = raw path_dirname(from);
 
     string:flat = raw path_normalise(

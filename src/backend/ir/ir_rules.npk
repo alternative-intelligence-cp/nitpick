@@ -65,7 +65,7 @@ pub func:emit_rule_fn = IrVal(ExprEmitter->:x, DeclId:rd) never fails {
                         raw symtab_home_scope(x.tab, rd.index, x.scope));
     LlType:sl = raw ll_type(x.fe.ctx, subject);
     if (!(raw ll_is_ok(sl))) { pass (raw iv_from_ll_at(x, sl, subject, d.span)); }
-    string:rname = raw intern_get(x.interns, raw decl_name(d));
+    string:rname = string_concat("", raw intern_get(x.interns, raw decl_name(d)));   // C177u PR: a copy, not a view of x.interns (l.63218)
     LlType:rt = raw fnem_begin(x.fe, rname, rd.index, x.fe.ctx.types.t_bool, true);
     if (!(raw ll_is_ok(rt))) { pass (raw iv_from_ll_at(x, rt, x.fe.ctx.types.t_bool, d.span)); }
     // THE VERDICT IS THE LANGUAGE'S `bool` -- a byte (D-036), never a bare

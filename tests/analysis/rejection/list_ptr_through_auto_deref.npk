@@ -6510,3 +6510,10 @@ func:f = int64(int64:n) never fails {
     pass s[0i64] + 6i64;
 };
 };
+// TRUE FACE (DEF-348's R3a row, D348e), newly seen at the caller. In `yc5a_fn_field_value_param`, R3a reads `g`'s growth `growh(q.hp.lp)` out of its
+// parameter (a `MUT k=0` row through `hp.lp`), so the call `g(@fv)` at 2033 is seen to grow `h0`'s `List` while `g`'s own view `e` into it is live: the
+// conflict main reports inside `g` (2027:27), seen at its caller too, as main reports it for the pointer-parameter twins (2071:16, 2109:16). With `g`'s
+// view removed the cell is accepted and runs 67 on main and on R3a's build (D348e's `yc5a_n`, and `yc6a_n` for the twin). Placed here so that no
+// expected line moves.
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 2033:16

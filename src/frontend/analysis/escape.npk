@@ -4733,6 +4733,26 @@ func:record_mut_below_value = NIL(Escape->:x, ExprId:e, int32:r, bool:whole) nev
     pass NIL;
 };
 
+// D348b R3a (DEF-347 f2b, DEF-348's "a pointer read out of a parameter", l.59804; rulings l.60243): IS THE ARGUMENT `e` ITSELF A POINTER READ OUT OF A
+// POINTER PARAMETER'S POINTEE (a member, index or dereference chain below the parameter's name, no pointee-changing cast on it)? Such a pointer stands for
+// the parameter at the path it was read at: a write below it is the row the direct spelling `(<-(b.hp)).own` records (`MUT k f<hp>/f<own>`).
+func:escape_read_out_of_param = bool(Escape->:x, ExprId:e) never fails {
+    int32:et = raw exprtypes_get(x.etypes, e);
+    if ((et == 0i32) || ((raw type_kind(x.types, et)) != (raw TY_POINTER()))) { pass false; }
+    // D348e M1 (rulings l.60711 item 6(b)): THE ARGUMENT'S OWN KIND FIRST. An argument whose top node is no member, index or dereference (a cast,
+    // a call) answers false whatever the walks below find, so they are not asked: `root_ident_id`'s walk reports DEF-430's bound at the end of its
+    // hops (`esc_place_root`), a refusal from a read whose answer cannot matter (`free_container_storage_attack_ok.npk` l.216 and l.234). Every
+    // other test here is a pure read, so the answer is the same for every argument.
+    ExprNode:en = raw ast_expr(x.ast, e);
+    if ((en.kind != ExprKind.ExprMemberAccessExpr) && (en.kind != ExprKind.ExprIndexExpr) && (en.kind != ExprKind.ExprDerefExpr)) { pass false; }
+    if (raw escape_place_crosses_cast(x, e)) { pass false; }
+    ExprId:rid = raw root_ident_id(x, e);
+    if ((raw expr_is_none(rid)) || (rid.index == e.index)) { pass false; }
+    if ((raw param_index_of(x, (raw ast_expr(x.ast, rid)).a)) < 0i32) { pass false; }
+    int32:rt = raw exprtypes_get(x.etypes, rid);
+    pass ((rt != 0i32) && ((raw type_kind(x.types, rt)) == (raw TY_POINTER())));
+};
+
 // D348b R2: THE POINTER-TYPED STEP NEAREST THE ROOT on a place's own chain (member, index, dereference, a cast that keeps the pointee), never the root's
 // name itself, and none past a pointee-changing cast, whose outer steps are the cast target's (`path_rel_compute`'s rule). A rootless chain's last node counts.
 func:escape_ptr_step_near_root = ExprId(Escape->:x, ExprId:place) never fails {
@@ -5446,6 +5466,14 @@ func:record_mut_of_call = NIL(Escape->:x, ExprId:call, ExprId:recv, bool:auto_re
             // A POINTER WITH NO PLACE, of any kind (DEF-591, landing 177d2b4, rows 6 and 8, and 177d2b5, row 4; DEF-643): `growh(raw idh(q))` and `growh(is c : q : q)` recorded nothing, so the caller's `fp(hp)` read freed heap after `growi(hp)` (`zn11i`, `dq1`, `dq15`). Resolved by rule A (`escape_pointer_targets`), a
             // target is written WHOLE where its path ends at the pointer's type or its pointee's (a slice target, here and below, at its elements: `escape_slice_run_sub`). At neither end (a getter's `pass @w.l;`, row 4): a header's own `.ptr` handed to a call that names a builtin or an extern (`intern_get`'s
             // `string_from_bytes`) writes nothing, and so does a pointer neither crossed nor retyped whose pointee type the target can't hold; else a declared struct is written BY FIELD (each field that holds the pointee type), and any other holder, or a crossed or retyped pointer's, WHOLE (its claimed type is no evidence).
+            // D348b R3a (rulings l.60243): a pointer read out of a pointer parameter, handed with no place (`wown(b.hp)`), is written below at each callee
+            // path as the direct spelling `(<-(b.hp)).own` is: the row `k f<hp>/f<own>`, which the caller's hop walk re-resolves.
+            // D348c c2c: and MAIN's exemption below, a header's own `.ptr` handed to a call that names a builtin or an extern writes nothing.
+            if ((!aj_auto) && (raw escape_read_out_of_param(x, aj)) && (!((first == (0i32 - 2i32)) && (raw escape_call_named_unknown(x, call)) && (raw arg_is_header_ptr(x, aj, true))))) {
+                if (first == (0i32 - 2i32)) { drop record_mut_of_place(x, aj, 0i32); }
+                int32:r3e = first;
+                while (r3e >= 0i32) decreases r3e + 1i32 { drop record_mut_of_place(x, aj, x.mu_path[r3e => int64]); r3e = x.mu_next[r3e => int64]; }
+            }
             if ((!aj_auto) && ((raw type_kind(x.types, raw exprtypes_get(x.etypes, aj))) == (raw TY_POINTER()))) {
                 List<ViewRef>:ptg = raw list_init::<ViewRef>(4i64);
                 drop escape_pointer_targets(x, aj, @ptg);
