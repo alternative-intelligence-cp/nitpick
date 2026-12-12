@@ -1,0 +1,125 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 41:19
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 41:20
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 72:19
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 104:18
+// 2026-12-12 (landing 177d2t, c10, seat D348j; rulings l.63653 item 5). THE FOLD'S PRICE. Past R3a's row bound (R3A_FOLD_ROWS, 1024 rows
+// added to one function) a function is FOLDED: read as an unknown callee, its callers folded in turn, and every view live across a call
+// to it refused (BORROW-015). Each right program here runs and gives 7 on c9 and on main, and is refused here at its folded call:
+// a view the callee never reaches. Below the bound the same programs stay legal (tests/backend/programs/r3a_fold_ok.npk, below_bound_ok).
+mod:r3a_fold_price;
+mod:fold_keep = {
+// an element address into a List the callee never touches, across the folded call (runs and gives 7 on c9 and main)
+struct:T6 = { List<int64>:own; List<int64>:keep; int64:z; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:f6 = int64(T6->:p) never fails { p.own = raw mk(); pass 7i64; };
+struct:T5 = { T6->:c0; T6->:c1; T6->:c2; T6->:c3; int64:z; };
+func:f5 = int64(T5->:p) never fails { discard(raw f6((<-p).c0)); discard(raw f6((<-p).c1)); discard(raw f6((<-p).c2)); discard(raw f6((<-p).c3)); pass 7i64; };
+struct:T4 = { T5->:c0; T5->:c1; T5->:c2; T5->:c3; int64:z; };
+func:f4 = int64(T4->:p) never fails { discard(raw f5((<-p).c0)); discard(raw f5((<-p).c1)); discard(raw f5((<-p).c2)); discard(raw f5((<-p).c3)); pass 7i64; };
+struct:T3 = { T4->:c0; T4->:c1; T4->:c2; T4->:c3; int64:z; };
+func:f3 = int64(T3->:p) never fails { discard(raw f4((<-p).c0)); discard(raw f4((<-p).c1)); discard(raw f4((<-p).c2)); discard(raw f4((<-p).c3)); pass 7i64; };
+struct:T2 = { T3->:c0; T3->:c1; T3->:c2; T3->:c3; int64:z; };
+func:f2 = int64(T2->:p) never fails { discard(raw f3((<-p).c0)); discard(raw f3((<-p).c1)); discard(raw f3((<-p).c2)); discard(raw f3((<-p).c3)); pass 7i64; };
+struct:T1 = { T2->:c0; T2->:c1; T2->:c2; T2->:c3; int64:z; };
+func:f1 = int64(T1->:p) never fails { discard(raw f2((<-p).c0)); discard(raw f2((<-p).c1)); discard(raw f2((<-p).c2)); discard(raw f2((<-p).c3)); pass 7i64; };
+struct:T0 = { T1->:c0; T1->:c1; T1->:c2; T1->:c3; int64:z; };
+func:f0 = int64(T0->:p) never fails { discard(raw f1((<-p).c0)); discard(raw f1((<-p).c1)); discard(raw f1((<-p).c2)); discard(raw f1((<-p).c3)); pass 7i64; };
+pub func:f = int64() never fails {
+    T6:h6 = T6{ own: raw mk(), keep: raw mk(), z: 1i64 };
+    List<int64>:loc = raw mk();
+    T5:h5 = T5{ c0: @h6, c1: @h6, c2: @h6, c3: @h6, z: 0i64 };
+    T4:h4 = T4{ c0: @h5, c1: @h5, c2: @h5, c3: @h5, z: 0i64 };
+    T3:h3 = T3{ c0: @h4, c1: @h4, c2: @h4, c3: @h4, z: 0i64 };
+    T2:h2 = T2{ c0: @h3, c1: @h3, c2: @h3, c3: @h3, z: 0i64 };
+    T1:h1 = T1{ c0: @h2, c1: @h2, c2: @h2, c3: @h2, z: 0i64 };
+    T0:h0 = T0{ c0: @h1, c1: @h1, c2: @h1, c3: @h1, z: 0i64 };
+    int64->:e = @(h6.keep[0i64]);
+    discard(raw f0(@h0));
+    pass (<-e) + 6i64;
+};
+};
+mod:fold_unrel = {
+// an element address into a local List no pointer reaches, across the folded call (7 on c9 and main)
+struct:T6 = { List<int64>:own; List<int64>:keep; int64:z; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:f6 = int64(T6->:p) never fails { p.own = raw mk(); pass 7i64; };
+struct:T5 = { T6->:c0; T6->:c1; T6->:c2; T6->:c3; int64:z; };
+func:f5 = int64(T5->:p) never fails { discard(raw f6((<-p).c0)); discard(raw f6((<-p).c1)); discard(raw f6((<-p).c2)); discard(raw f6((<-p).c3)); pass 7i64; };
+struct:T4 = { T5->:c0; T5->:c1; T5->:c2; T5->:c3; int64:z; };
+func:f4 = int64(T4->:p) never fails { discard(raw f5((<-p).c0)); discard(raw f5((<-p).c1)); discard(raw f5((<-p).c2)); discard(raw f5((<-p).c3)); pass 7i64; };
+struct:T3 = { T4->:c0; T4->:c1; T4->:c2; T4->:c3; int64:z; };
+func:f3 = int64(T3->:p) never fails { discard(raw f4((<-p).c0)); discard(raw f4((<-p).c1)); discard(raw f4((<-p).c2)); discard(raw f4((<-p).c3)); pass 7i64; };
+struct:T2 = { T3->:c0; T3->:c1; T3->:c2; T3->:c3; int64:z; };
+func:f2 = int64(T2->:p) never fails { discard(raw f3((<-p).c0)); discard(raw f3((<-p).c1)); discard(raw f3((<-p).c2)); discard(raw f3((<-p).c3)); pass 7i64; };
+struct:T1 = { T2->:c0; T2->:c1; T2->:c2; T2->:c3; int64:z; };
+func:f1 = int64(T1->:p) never fails { discard(raw f2((<-p).c0)); discard(raw f2((<-p).c1)); discard(raw f2((<-p).c2)); discard(raw f2((<-p).c3)); pass 7i64; };
+struct:T0 = { T1->:c0; T1->:c1; T1->:c2; T1->:c3; int64:z; };
+func:f0 = int64(T0->:p) never fails { discard(raw f1((<-p).c0)); discard(raw f1((<-p).c1)); discard(raw f1((<-p).c2)); discard(raw f1((<-p).c3)); pass 7i64; };
+pub func:f = int64() never fails {
+    T6:h6 = T6{ own: raw mk(), keep: raw mk(), z: 1i64 };
+    List<int64>:loc = raw mk();
+    T5:h5 = T5{ c0: @h6, c1: @h6, c2: @h6, c3: @h6, z: 0i64 };
+    T4:h4 = T4{ c0: @h5, c1: @h5, c2: @h5, c3: @h5, z: 0i64 };
+    T3:h3 = T3{ c0: @h4, c1: @h4, c2: @h4, c3: @h4, z: 0i64 };
+    T2:h2 = T2{ c0: @h3, c1: @h3, c2: @h3, c3: @h3, z: 0i64 };
+    T1:h1 = T1{ c0: @h2, c1: @h2, c2: @h2, c3: @h2, z: 0i64 };
+    T0:h0 = T0{ c0: @h1, c1: @h1, c2: @h1, c3: @h1, z: 0i64 };
+    int64->:e = @(loc[0i64]);
+    discard(raw f0(@h0));
+    pass (<-e) + 6i64;
+};
+};
+mod:fold_wrap = {
+// the same through a wrapper h, folded in turn (7 on c9 and main)
+struct:T6 = { List<int64>:own; List<int64>:keep; int64:z; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:f6 = int64(T6->:p) never fails { p.own = raw mk(); pass 7i64; };
+struct:T5 = { T6->:c0; T6->:c1; T6->:c2; T6->:c3; int64:z; };
+func:f5 = int64(T5->:p) never fails { discard(raw f6((<-p).c0)); discard(raw f6((<-p).c1)); discard(raw f6((<-p).c2)); discard(raw f6((<-p).c3)); pass 7i64; };
+struct:T4 = { T5->:c0; T5->:c1; T5->:c2; T5->:c3; int64:z; };
+func:f4 = int64(T4->:p) never fails { discard(raw f5((<-p).c0)); discard(raw f5((<-p).c1)); discard(raw f5((<-p).c2)); discard(raw f5((<-p).c3)); pass 7i64; };
+struct:T3 = { T4->:c0; T4->:c1; T4->:c2; T4->:c3; int64:z; };
+func:f3 = int64(T3->:p) never fails { discard(raw f4((<-p).c0)); discard(raw f4((<-p).c1)); discard(raw f4((<-p).c2)); discard(raw f4((<-p).c3)); pass 7i64; };
+struct:T2 = { T3->:c0; T3->:c1; T3->:c2; T3->:c3; int64:z; };
+func:f2 = int64(T2->:p) never fails { discard(raw f3((<-p).c0)); discard(raw f3((<-p).c1)); discard(raw f3((<-p).c2)); discard(raw f3((<-p).c3)); pass 7i64; };
+struct:T1 = { T2->:c0; T2->:c1; T2->:c2; T2->:c3; int64:z; };
+func:f1 = int64(T1->:p) never fails { discard(raw f2((<-p).c0)); discard(raw f2((<-p).c1)); discard(raw f2((<-p).c2)); discard(raw f2((<-p).c3)); pass 7i64; };
+struct:T0 = { T1->:c0; T1->:c1; T1->:c2; T1->:c3; int64:z; };
+func:f0 = int64(T0->:p) never fails { discard(raw f1((<-p).c0)); discard(raw f1((<-p).c1)); discard(raw f1((<-p).c2)); discard(raw f1((<-p).c3)); pass 7i64; };
+func:h = int64(T0->:p) never fails { pass raw f0(p); };
+pub func:f = int64() never fails {
+    T6:h6 = T6{ own: raw mk(), keep: raw mk(), z: 1i64 };
+    List<int64>:loc = raw mk();
+    T5:h5 = T5{ c0: @h6, c1: @h6, c2: @h6, c3: @h6, z: 0i64 };
+    T4:h4 = T4{ c0: @h5, c1: @h5, c2: @h5, c3: @h5, z: 0i64 };
+    T3:h3 = T3{ c0: @h4, c1: @h4, c2: @h4, c3: @h4, z: 0i64 };
+    T2:h2 = T2{ c0: @h3, c1: @h3, c2: @h3, c3: @h3, z: 0i64 };
+    T1:h1 = T1{ c0: @h2, c1: @h2, c2: @h2, c3: @h2, z: 0i64 };
+    T0:h0 = T0{ c0: @h1, c1: @h1, c2: @h1, c3: @h1, z: 0i64 };
+    int64->:e = @(loc[0i64]);
+    discard(raw h(@h0));
+    pass (<-e) + 6i64;
+};
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

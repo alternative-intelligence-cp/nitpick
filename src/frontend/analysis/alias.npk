@@ -4910,6 +4910,10 @@ func:acc_call = NIL(Alias->:x, ExprId:id, ExprNode:n, ExprId:recv, int32:start, 
         if (!(raw expr_is_none(recv))) { drop rejudge_holder(x, recv, d0); }
         for (int32:h in 0i32...count) { drop rejudge_holder(x, ExprId{ index: raw ast_id_at(x.ast, start, h) }, d0); }
     }
+    // D348j c10 (rulings l.63653 item 5): A CALLEE WHOSE WRITES ARE FOLDED past R3a's bound (`escape_mut_folded`) has no rows to judge a view
+    // by: it may write anything an argument reaches, through any pointer it holds, so every live view, lend, element-address or target party
+    // not raised by the argument itself is refused here (BORROW-015), the closed direction: the fold's price, never met below the bound.
+    if (callee_fn > 0i32) { discard(raw check_folded_call(x, recv, start, count, pos_base, callee_fn, n.span)); }
     // Then each claim against the outer parties and the EARLIER claims of the
     // call -- one report per conflicting pair, at the later claim.
     drop list_truncate(@x.live, mark);
@@ -4975,7 +4979,44 @@ func:lend_spawn_args = NIL(Alias->:x, ExprId:id, int32:start, int32:count, int32
             drop check_written_mode(x, place, callee_fn, pos_base + i, an.span, raw CHECK_LENT());
         }
     }
+    // D348j c10: a spawned callee whose writes are folded (`escape_mut_folded`) may write what it was lent; the lend's own judgment reads rows.
+    if (raw escape_mut_folded(x.esc, callee_fn)) {
+        for (int64:li in 0i64...x.live.count) {
+            Party:lp = x.live[li];
+            if ((lp.site.index == id.index) && (lp.kind == (raw PARTY_LENT()))) {
+                drop alias_err(x, raw BORROW_VIEW_ROOT(), "a spawned call to a function whose writes are folded past R3a's row bound (D348j c10) may write what it was lent -- split the call tree so that no function composes so many written paths", (raw ast_expr(x.ast, id)).span);
+                pass NIL;
+            }
+        }
+    }
     pass NIL;
+};
+
+// D348j c10: THE FOLDED CALL'S JUDGMENT (`acc_call`): one report, at the call, at the first live party a position meets.
+func:check_folded_call = bool(Alias->:x, ExprId:recv, int32:start, int32:count, int32:pos_base, int32:callee, Span:at) never fails {
+    if (!(raw escape_mut_folded(x.esc, callee))) { pass false; }
+    for (int32:j in 0i32...(pos_base + count)) {
+        ExprId:aj = recv;
+        if (j >= pos_base) { aj = ExprId{ index: raw ast_id_at(x.ast, start, j - pos_base) }; }
+        for (int64:i in 0i64...x.live.count) {
+            Party:p = x.live[i];
+            if (p.site.index == aj.index) { continue; }
+            if (!(raw party_in_scope(x, p))) { continue; }
+            if ((p.kind != (raw PARTY_VIEW())) && (p.kind != (raw PARTY_LENT())) && (p.kind != (raw PARTY_ELEM_ADDR())) && (p.kind != (raw PARTY_TARGET()))) { continue; }
+            ExprNode:pn = raw ast_expr(x.ast, p.site);
+            string:m = string_concat("a call to a function whose writes are folded past R3a's row bound (D348j c10) may write anything its arguments reach, and conflicts with ", raw party_word(x, p));
+            m = string_concat(m, " `");
+            m = string_concat(m, raw party_spelling(x, p));
+            m = string_concat(m, "` at ");
+            m = string_concat(m, int_to_string(pn.span.line => int64));
+            m = string_concat(m, ":");
+            m = string_concat(m, int_to_string(pn.span.col => int64));
+            m = string_concat(m, " -- end the view before the call, or split the call tree so that no function composes so many written paths");
+            drop alias_err(x, raw BORROW_VIEW_ROOT(), move(m), at);
+            pass true;
+        }
+    }
+    pass false;
 };
 
 // A CROSSING LENT THROUGH A POINTER (DEF-306, landing 163): a spawn handed the
