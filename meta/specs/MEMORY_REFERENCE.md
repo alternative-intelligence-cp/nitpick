@@ -83,7 +83,7 @@ A list is used through two mechanisms:
   guard (`OutOfBounds`). It is a place: read it, write it, compound it, claim it
   (`$$i`, `$$m`), take its address, or `move` out of it. **Assigning over an
   owning element drops the old value**, as a managed array's element does; the
-  element is live or vacant after a move (S-26), never unowned.
+  element is live or vacant after a move (S-26), never unowned, and the list's binding is then invalid until it is assigned again (§1.1c, D-065): to take one element and go on using the list, update the slot in place.
   - `l[lo...hi]` is a checked `T[]` view of elements `lo…hi−1`. It borrows the
     list (D-249).
   - A list behind a pointer is `(<-p)[i]`. `p[i]` on a pointer to an array, a
