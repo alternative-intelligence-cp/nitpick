@@ -5846,7 +5846,9 @@ func:record_mut_of_call = NIL(Escape->:x, ExprId:call, ExprId:recv, bool:auto_re
                 int64:r3k = 0i64 - 1i64;   // D348e cut M: the memo's entry where the road is static, and the head replayed through before
                 int32:r3s = 0i32 - 1i32;
                 if ((first >= 0i32) && (raw rp_static(x, aj, false))) { r3k = raw rp_find(x, call, j, 1i32, callee); if (r3k >= 0i64) { r3s = x.r3.rp_v[r3k]; } }
-                while (r3e >= 0i32) decreases r3e + 1i32 { if (r3e <= r3s) { break; } drop record_mut_of_place(x, aj, x.mu_path[r3e => int64]); r3e = x.mu_next[r3e => int64]; }
+                // C177v PC2: DEF-935 coupling (D5/PLAN_D935a.md §5e). A callee path 0 (EMPTY: a by-value callee that stores its pointee whole) is
+                // replayed as the `D` path below the argument, so the row is `f494/f95/D` (then DEF-935 (c)), not the slot`s own text `f494/f95`.
+                while (r3e >= 0i32) decreases r3e + 1i32 { if (r3e <= r3s) { break; } int32:r3p = x.mu_path[r3e => int64]; if (r3p == 0i32) { r3p = raw path_intern(x, "D"); } drop record_mut_of_place(x, aj, r3p); r3e = x.mu_next[r3e => int64]; }
                 if (r3k >= 0i64) { x.r3.rp_v[r3k] = first; }
             }
             if ((!aj_auto) && ((raw type_kind(x.types, raw exprtypes_get(x.etypes, aj))) == (raw TY_POINTER()))) {

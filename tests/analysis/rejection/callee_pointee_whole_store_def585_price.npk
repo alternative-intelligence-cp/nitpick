@@ -1,0 +1,48 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 26:16
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 45:23
+// 2026-12-12 (landing 177d2t, c7: DEF-935's coupling). THE PRICE at parity with main's direct spelling through DEF-585's retype, l.60743 (d)'s
+// class, ruled at l.63324 item 3 with management_152's two twins: `tw585_ok2` (`xg2_any_member`'s `f` and `g`, `g` not reading `e`) runs 67 on
+// main and is refused here; `tw585_dir_ok`, the direct spelling `growh(@h0)` in `f` while `h` holds the cast pointer, is refused by main and here
+// with the same DEF-585 report. The site this price adds to tests/analysis/rejection/list_ptr_through_param.npk is 3379:16.
+mod:callee_pointee_whole_store_def585_price;
+mod:tw585_ok2 = {
+// management_152 twin tw585_ok2 (keep/2026-12-11/management_152/c177v_check/tw585_ok2.npk, b754b44a7c1fd8db)
+struct:K = { int64:k; };
+struct:H = { List<int64>:l; int64:k; K:kk; };
+struct:AP = { any->:ap; int64:z; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64, kk: K{ k: 3i64 } }; };
+func:growh = int64(H->:w) never fails { loop(0i64, 64i64, 1i64) { drop list_push(@w.l, 1i64); } pass 7i64; };
+func:growa = int64(any->:q) never fails { pass raw growh(q =>! H->); };
+func:g = int64(AP->:hp, int64:n) never fails {
+    discard(raw growa(hp.ap));
+    pass n + 6i64;
+};
+func:f = int64(int64:n) never fails {
+    H:h0 = raw mkh();
+    AP:h = AP{ ap: (@h0) =>! any->, z: 0i64 };
+    pass raw g(@h, n);
+};
+};
+mod:tw585_dir_ok = {
+// management_152 twin tw585_dir_ok (keep/2026-12-11/management_152/c177v_check/tw585_dir_ok.npk, 55cfbd290b1eaa18)
+struct:K = { int64:k; };
+struct:H = { List<int64>:l; int64:k; K:kk; };
+struct:AP = { any->:ap; int64:z; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64, kk: K{ k: 3i64 } }; };
+func:growh = int64(H->:w) never fails { loop(0i64, 64i64, 1i64) { drop list_push(@w.l, 1i64); } pass 7i64; };
+func:growa = int64(any->:q) never fails { pass raw growh(q =>! H->); };
+func:g = int64(AP->:hp, int64:n) never fails {
+    discard(raw growa(hp.ap));
+    pass n + 6i64;
+};
+func:f = int64(int64:n) never fails {
+    H:h0 = raw mkh();
+    AP:h = AP{ ap: (@h0) =>! any->, z: 0i64 };
+    discard(raw growh(@h0));
+    pass n + 6i64 + h.z;
+};
+};

@@ -1,0 +1,84 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 40:25
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 77:25
+// 2026-12-12 (landing 177d2t, c7: DEF-935's coupling with R3a's road; rulings l.61728 item 7, l.63324 item 5). A callee's whole store at a
+// pointee read out of a parameter, an EMPTY path below the parameter's pointer, is filed as that pointee written whole, so the caller's view
+// into it is refused. C177u's gate cells: `n01_fval` (a function's store) and `m02p_meth` (a method's), freed reads on main (exit 236 plain,
+// 97 under the detector), refused here, BORROW-015. Right twins, the view declared after the call, in
+// tests/backend/programs/callee_pointee_whole_store_coupling_ok.npk.
+mod:callee_pointee_whole_store_coupling;
+mod:n01_fval = {
+// C177u gate cell n01_fval (C177 HC/cells_u/gate/n1/n01_fval/n01_fval.npk)
+struct:K = { int64:k; };
+struct:H = { List<int64>:l; int64:k; K:kk; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64, kk: K{ k: 3i64 } }; };
+func:fp = int64->(H->:q) never fails { pass @((<-q).l[0i64]); };
+struct:HPO = { H->:lp; List<int64>:own; };
+func:wown = int64(HPO->:p) never fails { p.own = raw mk(); pass 7i64; };
+struct:VB = { HPO->:hp; int64:z; };
+struct:TS = { VB:ev; int64:z; };
+struct:TT = { TS->:t; int64:k; };
+struct:T2 = { TT->:tt; int64:k; };
+struct:TO = { TS->?:t; int64:k; };
+enum:EP = { A(TS->); Z; };
+func:W1d = int64(TS->:p) never fails { (<-((<-p).ev.hp)).own = raw mk(); pass 7i64; };
+func:W1 = int64(TS->:p) never fails { discard(raw wown(@(<-((<-p).ev.hp)))); pass 7i64; };
+func:Wd = int64(TS->->:pp, H->:v) never fails { (<-((<-(<-pp)).ev.hp)).own = raw mk(); pass 7i64; };
+func:gh = int64(HPO->:p, H->:v) never fails { (<-p) = HPO{ lp: v, own: raw mk() }; pass 7i64; };
+func:gx = int64(TS->:pp, TS->:p2, TS->:p3, H->:v, int64:n) never fails { discard(raw gh((<-p2).ev.hp, v)); pass 7i64; };
+func:g = int64(H->:h0p, H->:hq, H->:hz, int64:n) never fails {
+    HPO:hd = HPO{ lp: h0p, own: raw mk() };
+    HPO:hd0 = HPO{ lp: h0p, own: raw mk() };
+    HPO:hd3 = HPO{ lp: h0p, own: raw mk() };
+    TS:m = TS{ ev: VB{ hp: @hd, z: 0i64 }, z: 1i64 };
+    TS:m0 = TS{ ev: VB{ hp: @hd0, z: 0i64 }, z: 1i64 };
+    TS:m3 = TS{ ev: VB{ hp: @hd3, z: 0i64 }, z: 1i64 };
+    int64->:e = raw fp(hz);
+    e = @(hd.own[0i64]);
+    discard(raw gx(@m0, @m, @m3, hq, n));
+    pass (<-e) + 6i64;
+};
+func:f = int64(int64:n) never fails {
+    H:hz = raw mkh(); H:h0 = raw mkh(); H:h2 = raw mkh();
+    pass raw g(@h0, @h2, @hz, n);
+};
+};
+mod:m02p_meth = {
+// C177u gate cell m02p_meth (C177 HC/cells_u/gate/n7/m02p_meth/m02p_meth.npk)
+struct:K = { int64:k; };
+struct:H = { List<int64>:l; int64:k; K:kk; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64, kk: K{ k: 3i64 } }; };
+func:fp = int64->(H->:q) never fails { pass @((<-q).l[0i64]); };
+struct:HPO = { H->:lp; List<int64>:own; };
+func:wown = int64(HPO->:p) never fails { p.own = raw mk(); pass 7i64; };
+struct:VB = { HPO->:hp; int64:z; };
+struct:TS = { VB:ev; int64:z; };
+struct:TT = { TS->:t; int64:k; };
+struct:T2 = { TT->:tt; int64:k; };
+struct:TO = { TS->?:t; int64:k; };
+enum:EP = { A(TS->); Z; };
+func:W1d = int64(TS->:p) never fails { (<-((<-p).ev.hp)).own = raw mk(); pass 7i64; };
+func:W1 = int64(TS->:p) never fails { discard(raw wown(@(<-((<-p).ev.hp)))); pass 7i64; };
+func:Wd = int64(TS->->:pp, H->:v) never fails { (<-((<-(<-pp)).ev.hp)).own = raw mk(); pass 7i64; };
+impl:HPO = { func:reset = int64(HPO->:self, H->:v) never fails { (<-self) = HPO{ lp: v, own: raw mk() }; pass 7i64; }; func:renew = int64(HPO->:self) never fails { (<-self).own = raw mk(); pass 7i64; }; };
+func:gx = int64(TS->:pp, TS->:p2, TS->:p3, H->:v, int64:n) never fails { discard(raw (<-p2).ev.hp.reset(v)); pass 7i64; };
+func:g = int64(H->:h0p, H->:hq, H->:hz, int64:n) never fails {
+    HPO:hd = HPO{ lp: h0p, own: raw mk() };
+    HPO:hd0 = HPO{ lp: h0p, own: raw mk() };
+    HPO:hd3 = HPO{ lp: h0p, own: raw mk() };
+    TS:m = TS{ ev: VB{ hp: @hd, z: 0i64 }, z: 1i64 };
+    TS:m0 = TS{ ev: VB{ hp: @hd0, z: 0i64 }, z: 1i64 };
+    TS:m3 = TS{ ev: VB{ hp: @hd3, z: 0i64 }, z: 1i64 };
+    int64->:e = raw fp(hz);
+    e = @(hd.own[0i64]);
+    discard(raw gx(@m0, @m, @m3, hq, n));
+    pass (<-e) + 6i64;
+};
+func:f = int64(int64:n) never fails {
+    H:hz = raw mkh(); H:h0 = raw mkh(); H:h2 = raw mkh();
+    pass raw g(@h0, @h2, @hz, n);
+};
+};
