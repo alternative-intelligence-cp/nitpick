@@ -1846,7 +1846,8 @@ func:arg_place_chain = ExprId(Escape->:x, ExprId:a) never fails {
 // is a view of it, D-325), never a held pointer's.
 func:view_hop_suffix = int32(Escape->:x, int32:t0, int32:path) never fails {
     if (path == 0i32) { pass 0i32; }
-    string:txt = raw path_text(x, path);
+    // C177v ALLR (rulings l.63279 item 4): an owned copy, as S1's: the calls below are handed `x`, and the composed row writes `x.tr`'s pointee, the interner the text is read from.
+    string:txt = string_concat("", raw path_text(x, path));
     int64:n = txt.len;
     int64:cut = 0i64 - 1i64;
     int32:t = t0;
@@ -1890,7 +1891,8 @@ func:view_hop_suffix = int32(Escape->:x, int32:t0, int32:path) never fails {
 // callee cut above an unwrap (DEF-671's rest): `((o?.p) ??! E5).sv()` records `0:f161` over a `W4?` argument (`asp_d1qo_v`)
 func:view_first_unlaid = bool(Escape->:x, int32:t0, int32:path) never fails {
     if ((path == 0i32) || (t0 == 0i32)) { pass false; }
-    string:txt = raw path_text(x, path);
+    // C177v ALLR (rulings l.63279 item 4): an owned copy, as S1's: the calls below are handed `x`, and the composed row writes `x.tr`'s pointee, the interner the text is read from.
+    string:txt = string_concat("", raw path_text(x, path));
     if ((txt.len == 0i64) || (txt.ptr[0i64] != 102u8)) { pass false; }   // 'f'
     int64:j = 0i64;
     while (j < txt.len) decreases txt.len - j { if (txt.ptr[j] == 47u8) { break; } j = j + 1i64; }
@@ -4527,7 +4529,8 @@ pub func:escape_path_run_elems = int32(Escape->:x, int32:t0, int32:path, List<in
 };
 func:escape_path_run_elems_calc = int32(Escape->:x, int32:t0, int32:path, List<int32>->:out) never fails {
     if ((path == 0i32) || (t0 == 0i32)) { pass (0i32 - 1i32); }
-    string:txt = raw path_text(x, path);
+    // C177v ALLR (rulings l.63279 item 4): an owned copy, as S1's: the calls below are handed `x`, and the composed row writes `x.tr`'s pointee, the interner the text is read from.
+    string:txt = string_concat("", raw path_text(x, path));
     fixed uint8[]:b = string_bytes(txt);
     int32:first = 0i32;
     if (b.len > 1i64) {
@@ -4581,7 +4584,8 @@ pub func:escape_path_crosses_pointer = bool(Escape->:x, int32:t0, int32:path) ne
     if (path == 0i32) { pass false; }
     if (t0 == 0i32) { pass true; }
     if ((raw escape_path_end_type(x, t0, path)) == 0i32) { pass true; }
-    string:txt = raw path_text(x, path);
+    // C177v ALLR (rulings l.63279 item 4): an owned copy, as S1's: the calls below are handed `x`, and the composed row writes `x.tr`'s pointee, the interner the text is read from.
+    string:txt = string_concat("", raw path_text(x, path));
     fixed uint8[]:b = string_bytes(txt);
     for (int64:i in 0i64...b.len) {
         if (b[i] != 47u8) { continue; }   // '/': the prefix before it
@@ -4971,7 +4975,8 @@ func:sub_indirections = int64(Escape->:x, ExprId:place, int32:sub) never fails {
     int32:pk = raw type_kind(x.types, pt);
     if (pk == (raw TY_POINTER())) { n = n + 1i64; }
     if ((pk == (raw TY_SLICE())) && (!(raw escape_slice_is_range_of_storage(x, place)))) { n = n + 1i64; }
-    string:txt = raw path_text(x, sub);
+    // C177v ALLR (rulings l.63279 item 4): an owned copy, as S1's: the calls below are handed `x`, and the composed row writes `x.tr`'s pointee, the interner the text is read from.
+    string:txt = string_concat("", raw path_text(x, sub));
     fixed uint8[]:b = string_bytes(txt);
     for (int64:i in 0i64...b.len) {
         if (b[i] != 47u8) { continue; }   // '/': the prefix before it
@@ -5135,7 +5140,8 @@ func:escape_path_ends_d = bool(Escape->:x, int32:path) never fails {
 func:escape_path_d_norm = int32(Escape->:x, int32:t0, int32:path) never fails {
     int32:p = path;
     for (int32:hop in 0i32...(raw PATH_MAX_STEPS())) {
-        string:txt = raw path_text(x, p);
+        // C177v ALLR (rulings l.63279 item 4): an owned copy, as S1's: the calls below are handed `x`, and the composed row writes `x.tr`'s pointee, the interner the text is read from.
+        string:txt = string_concat("", raw path_text(x, p));
         int64:n = txt.len;
         if (n == 0i64) { pass p; }
         if (txt.ptr[n - 1i64] != 68u8) { pass p; }   // 'D'
@@ -5272,7 +5278,8 @@ pub func:escape_path_hop = int32(Escape->:x, int32:t0, int32:path, List<int32>->
 
 // RB-1m: the search itself, as RB-1 built it
 func:escape_path_hop_calc = int32(Escape->:x, int32:t0, int32:path, List<int32>->:out) never fails {
-    string:txt = raw path_text(x, path);
+    // C177v ALLR (rulings l.63279 item 4): an owned copy, as S1's: the calls below are handed `x`, and the composed row writes `x.tr`'s pointee, the interner the text is read from.
+    string:txt = string_concat("", raw path_text(x, path));
     for (int64:i in 0i64...txt.len) {
         if (txt.ptr[i] != 47u8) { continue; }   // '/': the prefix before it
         int32:pre = raw path_intern(x, string_slice(txt, 0i64, i) ?! ProvenSlice);
@@ -5386,7 +5393,8 @@ func:path_slices_walk = bool(Escape->:x, int32:t0, int32:path, List<int32>->:out
     int64:cut = raw escape_list_header_cut(x, t0, path, @le);
     if ((cut < 0i64) || (le.count != 1i64)) { pass false; }
     if (cut > 0i64) {
-        string:txt = raw path_text(x, path);
+        // C177v ALLR (rulings l.63279 item 4): an owned copy, as S1's: the calls below are handed `x`, and the composed row writes `x.tr`'s pointee, the interner the text is read from.
+        string:txt = string_concat("", raw path_text(x, path));
         if (!(raw path_slices_typed(x, t0, raw path_intern(x, string_slice(txt, 0i64, cut - 1i64) ?! ProvenSlice), out))) { pass false; }
     }
     int32:t1 = t0;
@@ -5397,7 +5405,8 @@ func:path_slices_walk = bool(Escape->:x, int32:t0, int32:path, List<int32>->:out
 };
 func:path_slices_typed = bool(Escape->:x, int32:t0, int32:path, List<int32>->:out) never fails {
     if ((raw escape_path_end_type(x, t0, path)) == 0i32) { pass false; }
-    string:txt = raw path_text(x, path);
+    // C177v ALLR (rulings l.63279 item 4): an owned copy, as S1's: the calls below are handed `x`, and the composed row writes `x.tr`'s pointee, the interner the text is read from.
+    string:txt = string_concat("", raw path_text(x, path));
     fixed uint8[]:b = string_bytes(txt);
     for (int64:i in 0i64...b.len) {
         if (b[i] != 47u8) { continue; }
@@ -5481,6 +5490,94 @@ func:runs_below_at = NIL(Escape->:x, ExprId:base, List<int32>->:ets, bool:rb1, L
     pass NIL;
 };
 // CAN A VALUE OF TYPE `t` HOLD A NON-`fixed` SLICE AT ALL? Asked once per type (`s1_mt`), as the aliasing pass's `type_has_run` is.
+// S1b mend (c2) (rulings l.60670): WHERE RB-1 WON'T RUN FOR AN ARGUMENT -- a callee no summary names, a variadic position, a crossed cast, a
+// range -- nobody walks the pointers a frame-owned holder carries, and S1 looked only for the slices below them: a pointee with an OWNER FIELD
+// and no slice (`c_fn_o`, `c_fv_o`, `c_sl_o`, `c_x_o`: a freed read on main) or a `List` behind the pointer (`a_lste`) went unrecorded. On
+// those roads every parameter's pointer the holder's value carries is recorded written, as its direct hand-on is (`c_fn_d`, `c_fv_d`).
+// IS A KEPT REF A PLAIN RUN -- typed, and at its end a non-`fixed` slice, an array or a `List` by value? A plain run is the element-type
+// road's (`runs_below_at`); anything else -- a pointer to anything, a struct by value, an end that cannot be typed -- is a carrier here.
+func:ref_is_plain_run = bool(Escape->:x, ViewRef:r) never fails {
+    int32:pt = raw exprtypes_get(x.etypes, ExprId{ index: r.place });
+    if (pt == 0i32) { pass false; }
+    int32:et = raw escape_path_end_type(x, pt, r.path);
+    if (et == 0i32) { pass false; }
+    int32:k = raw type_kind(x.types, et);
+    if (k == (raw TY_SLICE())) { pass true; }
+    if (k == (raw TY_ARRAY())) { pass true; }
+    if (k == (raw TY_STRUCT())) { pass (raw type_is_list(x.tr, et)); }
+    pass false;
+};
+// The parameter-rooted refs a frame binding carries, read through the frame's own carriers: a binding is entered once (`seen`), and past
+// the fuel the answer is UNRESOLVED (the caller refuses: BORROW-009).
+func:carried_chain_at = bool(Escape->:x, int32:root, int32:fuel, List<int32>->:seen, List<ViewRef>->:out) decreases fuel never fails {
+    if (root == 0i32) { pass true; }
+    for (int64:sn in 0i64...seen.count) { if ((<-seen)[sn] == root) { pass true; } }
+    drop list_push(seen, root);
+    if (fuel <= 0i32) { pass false; }
+    List<ViewRef>:crefs = raw list_init::<ViewRef>(4i64);
+    drop push_binding_refs(x, root, @crefs);
+    bool:resolved = true;
+    for (int64:i in 0i64...crefs.count) {
+        ViewRef:c = crefs[i];
+        if (c.root == 0i32) { continue; }
+        if ((raw param_index_of(x, c.root)) >= 0i32) { drop list_push(out, c); continue; }
+        if (!(raw carried_chain_at(x, c.root, fuel - 1i32, seen, out))) { resolved = false; }
+    }
+    pass resolved;
+};
+func:carried_below_at = NIL(Escape->:x, ExprId:base, List<int32>->:met, int32:fuel) decreases fuel never fails {
+    // S1d fuel mend, as `runs_below_at`: a place met again adds nothing, and no walk reaches the fuel's end.
+    for (int64:mi in 0i64...met.count) { if ((<-met)[mi] == base.index) { pass NIL; } }
+    // S1e (rulings l.61499 item 7): (c2)'s holder may carry a pointer and no slice, so both of its ends name the holder, not a slice.
+    if (fuel <= 0i32) { drop escape_unresolved_holder(x, base); pass NIL; }
+    drop list_push(met, base.index);
+    ExprId:rid = raw root_ident_id(x, base);
+    if (!(raw expr_is_none(rid))) {
+        if ((raw param_index_of(x, (raw ast_expr(x.ast, rid)).a)) >= 0i32) { pass NIL; }
+        int32:rt = raw exprtypes_get(x.etypes, rid);
+        bool:rptr = false;
+        if (rt != 0i32) { rptr = ((raw type_kind(x.types, raw type_unwrapped(x.types, rt))) == (raw TY_POINTER())); }
+        if (rptr) {   // a pointer local: its frame-owned targets, as `runs_below_at` follows it (a parameter's target is the direct road's)
+            List<ViewRef>:ptg = raw list_init::<ViewRef>(4i64);
+            drop escape_pointer_targets(x, rid, @ptg);
+            for (int64:pi in 0i64...ptg.count) {
+                ViewRef:pv = ptg[pi];
+                if (pv.root == 0i32) { continue; }
+                if ((raw param_index_of(x, pv.root)) >= 0i32) { continue; }
+                ExprId:tq = ExprId{ index: pv.place };
+                ExprNode:tn = raw ast_expr(x.ast, tq);
+                if (tn.kind == ExprKind.ExprAddressOfExpr) { tq = raw expr_operand(tn); }
+                drop carried_below_at(x, tq, met, fuel - 1i32);
+            }
+            pass NIL;
+        }
+    }
+    List<ViewRef>:refs = raw list_init::<ViewRef>(4i64);
+    drop collect_view_refs(x, base, raw ESCAPE_DEPTH(), @refs);
+    List<int32>:seen = raw list_init::<int32>(4i64);
+    List<ViewRef>:kept = raw list_init::<ViewRef>(4i64);
+    bool:resolved = true;
+    for (int64:i in 0i64...refs.count) {
+        ViewRef:r = refs[i];
+        if (r.root == 0i32) { continue; }
+        if ((raw param_index_of(x, r.root)) >= 0i32) { drop list_push(@kept, r); continue; }
+        // S1e fuel mend: `carried_chain_at` enters a binding once (`seen`), so its fuel is the node count, as the walks' own; 8 was a cut.
+        if (!(raw carried_chain_at(x, r.root, raw ast_expr_count(x.ast), @seen, @kept))) { resolved = false; }
+    }
+    if (!resolved) { drop escape_unresolved_holder(x, base); }
+    for (int64:q in 0i64...kept.count) {
+        ViewRef:c = kept[q];
+        if (raw ref_is_plain_run(x, c)) { continue; }
+        drop mu_add_target(x, raw param_index_of(x, c.root), c);
+    }
+    pass NIL;
+};
+// May a value of type `t` carry anything S1b records: a slice (`type_may_hold_slice`), or a pointer at all (memo state 3)?
+func:type_may_carry = bool(Escape->:x, int32:t) never fails {
+    if (t <= 0i32) { pass true; }
+    if (raw type_may_hold_slice(x, t)) { pass true; }
+    pass (x.s1_mt[t => int64] == 3i32);
+};
 func:type_may_hold_slice = bool(Escape->:x, int32:t) never fails {
     if (t <= 0i32) { pass true; }
     int64:ti = t => int64;
@@ -5491,6 +5588,7 @@ func:type_may_hold_slice = bool(Escape->:x, int32:t) never fails {
         drop escape_type_run_elems(x, t, 8i32, @es, @sn);
         x.s1_mt[ti] = 1i32;
         if (es.count > 0i64) { x.s1_mt[ti] = 2i32; }
+        else { if (raw type_holds_pointer(x.types, t, 8i32)) { x.s1_mt[ti] = 3i32; } }   // S1b mend (c2): no slice, but a pointer
     }
     pass (x.s1_mt[ti] == 2i32);
 };
@@ -5500,11 +5598,16 @@ func:type_may_hold_slice = bool(Escape->:x, int32:t) never fails {
 func:record_mut_runs_below = NIL(Escape->:x, ExprId:dp, ExprId:aj, bool:sl_arg, int32:first, bool:crossed) never fails {
     int32:ht = raw exprtypes_get(x.etypes, dp);
     if (sl_arg) { ht = raw exprtypes_get(x.etypes, aj); }
-    if (!(raw type_may_hold_slice(x, ht))) { pass NIL; }
+    bool:rb1 = (first >= 0i32) && (!crossed) && (!sl_arg);   // S1b mend (c): RB-1 (`escape_hop_mut`) runs for this argument's rows, each typed
+    if (rb1) { if (!(raw type_may_hold_slice(x, ht))) { pass NIL; } }
+    else { if (!(raw type_may_carry(x, ht))) { pass NIL; } }   // S1b mend (c2): where RB-1 won't run, a carried pointer is S1b's whatever it points at
     ExprId:rid = raw root_ident_id(x, dp);
     if (!(raw expr_is_none(rid))) {
         if ((raw param_index_of(x, (raw ast_expr(x.ast, rid)).a)) >= 0i32) { pass NIL; }
     }
+    int32:hpt = ht;   // S1b mend (c2): the type a row's path is read below, one pointer peeled (`escape_path_hop` reads no pointer root)
+    if ((hpt != 0i32) && ((raw type_kind(x.types, hpt)) == (raw TY_POINTER()))) { hpt = raw type_elem(x.types, hpt); }
+    bool:hop = false;
     List<int32>:ets = raw list_init::<int32>(4i64);
     bool:all = (first < 0i32) || crossed || (ht == 0i32);
     int32:e = first;
@@ -5512,22 +5615,33 @@ func:record_mut_runs_below = NIL(Escape->:x, ExprId:dp, ExprId:aj, bool:sl_arg, 
         int32:mp = x.mu_path[e => int64];
         if (mp == 0i32) { all = true; }
         if ((!all) && (mp != 0i32)) { if (!(raw path_slices_crossed(x, ht, mp, @ets))) { all = true; } }
+        if ((!rb1) && (!hop) && (mp != 0i32)) {
+            List<int32>:hs = raw list_init::<int32>(2i64);
+            if ((raw escape_path_hop(x, hpt, mp, @hs)) != 0i32) { hop = true; }
+        }
         e = x.mu_next[e => int64];
     }
-    bool:rb1 = (first >= 0i32) && (!crossed) && (!sl_arg);   // S1b mend (c): RB-1 (`escape_hop_mut`) runs for this argument's rows, each typed
     if (all) {
-        // S1b cut 1: every run the holder's type can hold is computed where it's asked for and nowhere else. It was computed at every call,
-        // and its `count == 0` return could never be taken: the gate above (`type_may_hold_slice`) asks the same function of the same type.
+        // S1b cut 1: every run the holder's type can hold is computed where it's asked for and nowhere else. It was computed at every call.
+        // Under RB-1's gate (`type_may_hold_slice`) it is never empty; where RB-1 won't run (c2) it is empty for a type that carries a pointer
+        // and no slice, and then there is no run to look for.
         List<int32>:tall = raw list_init::<int32>(4i64);
         drop type_run_elems_memo(x, ht, @tall);   // S1b cut 2
-        List<int32>:mta = raw list_init::<int32>(4i64);
-        drop runs_below_at(x, dp, @tall, false, @mta, raw ast_expr_count(x.ast));
+        if (tall.count > 0i64) {
+            List<int32>:mta = raw list_init::<int32>(4i64);
+            drop runs_below_at(x, dp, @tall, false, @mta, raw ast_expr_count(x.ast));
+        }
+        if (!rb1) {   // S1b mend (c2)
+            List<int32>:mca = raw list_init::<int32>(4i64);
+            drop carried_below_at(x, dp, @mca, raw ast_expr_count(x.ast));
+        }
         pass NIL;
     }
     if (ets.count > 0i64) {
         List<int32>:mte = raw list_init::<int32>(4i64);
         drop runs_below_at(x, dp, @ets, rb1, @mte, raw ast_expr_count(x.ast));
     }
+    if ((!rb1) && hop) { List<int32>:mcb = raw list_init::<int32>(4i64); drop carried_below_at(x, dp, @mcb, raw ast_expr_count(x.ast)); }   // S1b mend (c2): a typed row with a pointer on its path, and nobody to walk it
     pass NIL;
 };
 

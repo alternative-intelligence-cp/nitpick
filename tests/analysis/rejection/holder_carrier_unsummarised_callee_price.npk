@@ -1,0 +1,42 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 24:93
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 40:93
+// 2026-12-12 (landing 177d2t, c9: S1's row 4, (c2)). THE PRICE of (c2), S1's re-spelling-1 class, ruled at l.61239 item 7: a view of interned
+// or append-only storage held across a call that hands a function value a frame holder of parameter pointers. `s1r_v1` reduces
+// src/frontend/type_resolve.npk:2289 (`fold_call`'s `cname` across `fold_string_builtin`, whose `fold_builtin` hands its hook `lay(@lr, ...)` a
+// holder of `r`'s pointers); `s1r_v2` reads the function value out of the resolver. The hook writes nothing: each runs on main (exit 67) and is
+// refused here, BORROW-015. Our own site is re-spelt in c8 (S1's row 3, l.62226 item 6).
+mod:holder_carrier_unsummarised_callee_price;
+mod:s1r_v1 = {
+// R177w cell s1r_v1 (R177w H/cells/s1r_v1/s1r_v1.npk)
+// R177w cell s1r_v1: type_resolve.npk:2289 reduced (fold_call -> fold_string_builtin -> fold_builtin's hook `lay(@lr, ...)`): `cname` views `r.interns` across a call that hands a FUNCTION VALUE a frame holder of `r`'s pointers; the hook writes nothing
+struct:Tab = { List<string>:v; int64:k; };
+func:iget = string(Tab->:t, int64:i) never fails { pass (string_from_bytes(t.v[i].ptr, t.v[i].len)); };
+func:iadd = int64(Tab->:t, move string:text) never fails { drop list_push(@t.v, move(text)); pass 7i64; };
+func:mktab = Tab() never fails { Tab:t = Tab{ v: raw list_init::<string>(2i64), k: 0i64 }; drop list_push(@t.v, string_concat("ab", "cde")); pass t; };
+struct:Ast = { List<int64>:n; int64:z; };
+struct:R = { Tab->:interns; Ast->:ast; int64:k; };
+struct:L = { Ast->:ast; Tab->:interns; int64:z; };
+func:hk = int64(L->:l) never fails { pass 7i64; };
+func:fb = int64(R->:r, func int64(L->) never fails:h) never fails { L:lr = L{ ast: r.ast, interns: r.interns, z: 0i64 }; pass (raw h(@lr)); };
+func:fsb = int64(R->:r, string:n) never fails { pass (raw fb(r, hk)) + n.len - 5i64; };
+func:fc = int64(R->:r) never fails { string:cname = raw iget(r.interns, 0i64); pass raw fsb(r, cname); };
+func:g = int64() never fails { Tab:t = raw mktab(); Ast:a = Ast{ n: raw list_init::<int64>(1i64), z: 0i64 }; R:r = R{ interns: @t, ast: @a, k: 0i64 }; pass raw fc(@r); };
+};
+mod:s1r_v2 = {
+// R177w cell s1r_v2 (R177w H/cells/s1r_v2/s1r_v2.npk)
+// R177w cell s1r_v2: as s1r_v1, the function value read out of the resolver (`r.hook`)
+struct:Tab = { List<string>:v; int64:k; };
+func:iget = string(Tab->:t, int64:i) never fails { pass (string_from_bytes(t.v[i].ptr, t.v[i].len)); };
+func:iadd = int64(Tab->:t, move string:text) never fails { drop list_push(@t.v, move(text)); pass 7i64; };
+func:mktab = Tab() never fails { Tab:t = Tab{ v: raw list_init::<string>(2i64), k: 0i64 }; drop list_push(@t.v, string_concat("ab", "cde")); pass t; };
+struct:Ast = { List<int64>:n; int64:z; };
+struct:R = { Tab->:interns; Ast->:ast; func int64(L->) never fails:hook; };
+struct:L = { Ast->:ast; Tab->:interns; int64:z; };
+func:hk = int64(L->:l) never fails { pass 7i64; };
+func:fb = int64(R->:r) never fails { L:lr = L{ ast: r.ast, interns: r.interns, z: 0i64 }; func int64(L->) never fails:h = r.hook; pass (raw h(@lr)); };
+func:fsb = int64(R->:r, string:n) never fails { pass (raw fb(r)) + n.len - 5i64; };
+func:fc = int64(R->:r) never fails { string:cname = raw iget(r.interns, 0i64); pass raw fsb(r, cname); };
+func:g = int64() never fails { Tab:t = raw mktab(); Ast:a = Ast{ n: raw list_init::<int64>(1i64), z: 0i64 }; R:r = R{ interns: @t, ast: @a, hook: hk }; pass raw fc(@r); };
+};

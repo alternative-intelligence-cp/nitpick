@@ -1,0 +1,72 @@
+// expect-exit: 0
+// 2026-12-12 (landing 177d2t, c9: S1's row 4, (c2)). WHAT STAYS LEGAL beside tests/analysis/rejection/holder_carrier_unsummarised_callee.npk:
+// three of the five faces with the view taken after the call, as main's `c_sl_o_ok`, each giving 7. A twin that gives other than 7 exits with
+// its position in `main`'s list.
+mod:holder_carrier_unsummarised_callee_ok;
+mod:c_fn_o_ok = {
+// R177w twin cell c_fn_o_ok (R177w H/cells/c_fn_o_ok/c_fn_o_ok.npk)
+// R177w cell c_fn_o_ok (from S1a cell c_fn_o by tools/r177w_mkcells.py: the view taken after the call, as main's c_sl_o_ok; 119 - 112 = 7): the owner-field pointee, the carrier's holder handed to a FUNCTION VALUE
+struct:SO = { string:name; int64:k; };
+struct:SW2 = { SO->:p; int64:z; };
+func:kw = int64(SW2->:w) never fails { (<-((<-w).p)).name = string_concat("wx", "yz"); pass 7i64; };
+func:wr = int64(SO->:sp, func int64(SW2->) never fails:f) never fails { SW2:w = SW2{ p: sp, z: 0i64 }; pass (raw f(@w)); };
+pub func:g = int64() never fails {
+    SO:h = SO{ name: string_concat("ab", "cde"), k: 1i64 };
+    discard(raw wr(@h, kw));
+    fixed uint8[]:vw = string_bytes(h.name);
+    pass (vw[0i64] => int64) - 112i64;
+};
+};
+mod:c_fv_o_ok = {
+// R177w twin cell c_fv_o_ok (R177w H/cells/c_fv_o_ok/c_fv_o_ok.npk)
+// R177w cell c_fv_o_ok (from S1a cell c_fv_o by tools/r177w_mkcells.py: the view taken after the call, as main's c_sl_o_ok; 119 - 112 = 7): the owner-field pointee, the carrier's holder at a VARIADIC position
+struct:SO = { string:name; int64:k; };
+struct:SW2 = { SO->:p; int64:z; };
+func:kv = int64(int64:n, ..*SW2->[]:vs) never fails { (<-((<-(vs[0i64])).p)).name = string_concat("wx", "yz"); pass 7i64; };
+func:wr = int64(SO->:sp) never fails { SW2:w = SW2{ p: sp, z: 0i64 }; discard(raw kv(1i64, @w)); pass 7i64; };
+pub func:g = int64() never fails {
+    SO:h = SO{ name: string_concat("ab", "cde"), k: 1i64 };
+    discard(raw wr(@h));
+    fixed uint8[]:vw = string_bytes(h.name);
+    pass (vw[0i64] => int64) - 112i64;
+};
+};
+mod:c_x_o_ok = {
+// R177w twin cell c_x_o_ok (R177w H/cells/c_x_o_ok/c_x_o_ok.npk)
+// R177w cell c_x_o_ok (from S1a cell c_x_o by tools/r177w_mkcells.py: the view taken after the call, as main's c_sl_o_ok; 119 - 112 = 7): the owner-field pointee, the carrier's holder through a CROSSED cast to a known callee
+struct:SO = { string:name; int64:k; };
+struct:SW2 = { SO->:p; int64:z; };
+struct:SW3 = { SO->:p; int64:z; };
+func:kx = int64(SW3->:w) never fails { (<-((<-w).p)).name = string_concat("wx", "yz"); pass 7i64; };
+func:wr = int64(SO->:sp) never fails { SW2:w = SW2{ p: sp, z: 0i64 }; discard(raw kx(((@w) =>! any->) =>! SW3->)); pass 7i64; };
+pub func:g = int64() never fails {
+    SO:h = SO{ name: string_concat("ab", "cde"), k: 1i64 };
+    discard(raw wr(@h));
+    fixed uint8[]:vw = string_bytes(h.name);
+    pass (vw[0i64] => int64) - 112i64;
+};
+};
+func:main = int32(cstring[]:_~argv) {
+    if ((raw c_fn_o_ok.g()) != 7i64) { exit 1i32; }
+    if ((raw c_fv_o_ok.g()) != 7i64) { exit 2i32; }
+    if ((raw c_x_o_ok.g()) != 7i64) { exit 3i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};
