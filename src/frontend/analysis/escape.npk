@@ -62,6 +62,18 @@ use "./wild_places.npk".*;   // the one wild-provenance reading (D-223; 1.6.1d s
 // bound is reached — see `escape_expr`.
 pub func:ESCAPE_DEPTH = int32() never fails { pass (raw AST_DEPTH_MAX()); };  // the one bound (DEF-150's c2, 1.6.1e step 2)
 
+// D348h (d), rulings l.61728 item 4: R3a's added fields of `Escape` (those fz, (c2) and (c1) add to r4's), held
+// behind ONE pointer field `r3`, so `Escape` itself is r4's fields plus one. At `llc -O0` a field read through `Escape->` loads the whole
+// struct, so every field added to it was paid at every read of the pass. The caller keeps this struct for the `Escape`'s life.
+pub struct:EscR3 = {
+    // D348e cut K: the keyed set beside the three summary chains (`chain_add_k`): `ck_t` the open-addressed table (an entry's index + 1; 0 empty),
+    // `ck_a1` (slot * 4 + family), `ck_a2` (parameter), `ck_a3` (path) the keys in the order `chain_add` pushed them
+    List<int32>:ck_t;
+    List<int64>:ck_a1;
+    List<int32>:ck_a2;
+    List<int32>:ck_a3;
+};
+
 pub struct:Escape = {
     Ast->:ast;
     SymbolTable->:tab;
@@ -324,6 +336,7 @@ pub struct:Escape = {
     List<int64>:rr_s;
     int64:rm_ep;
     int64:rm_vc;
+    EscR3->:r3;   // D348h (d): R3a's added fields, in `EscR3` above
 };
 
 pub func:VIEW_DIRECT = int32() never fails    { pass 1i32; };   // a view-maker's or a range view's operand
@@ -350,9 +363,17 @@ pub func:escape_xc_join = int32(int32:a, int32:b) never fails {
     pass is ((a == b) || (b == 0i32)) : a : (is (a == 0i32) : b : (is ((a == (0i32 - 2i32)) || (b == (0i32 - 2i32))) : (0i32 - 2i32) : (0i32 - 1i32)));
 };
 
+// D348h (d): the moved fields, initialised as the `Escape` literal initialised them.
+pub func:escape_r3_init = EscR3(Ast->:ast) never fails {
+    pass EscR3{ ck_t: raw list_init::<int32>(16i64),
+               ck_a1: raw list_init::<int64>(16i64),
+               ck_a2: raw list_init::<int32>(16i64),
+               ck_a3: raw list_init::<int32>(16i64) };
+};
+
 pub func:escape_init = Escape(Ast->:ast, SymbolTable->:tab, TypeTable->:types,
                               ExprTypes->:etypes, DiagList->:diags,
-                              TypeResolver->:tr, ImplTable->:impls) never fails {
+                              TypeResolver->:tr, ImplTable->:impls, EscR3->:r3) never fails {
     int64:size = (raw ast_stmt_count(ast)) => int64;
     if (size < 1i64) { size = 1i64; }
     wild int8->:mem = alloc(size * #size_of<bool>());
@@ -425,7 +446,7 @@ pub func:escape_init = Escape(Ast->:ast, SymbolTable->:tab, TypeTable->:types,
                        unresolved: raw list_init::<int32>(4i64),
                        rr_q: raw list_init::<int64>(64i64), rr_x: raw list_init::<int64>(64i64), rr_m: raw list_init::<int64>(64i64),
                        rm_lo: raw list_init::<int64>(16i64), rm_n: raw list_init::<int64>(16i64), rm_refs: raw list_init::<ViewRef>(64i64),
-                       rr_call: 0i64, rr_ky: 0i32, rm_key: raw list_init::<int64>(16i64), rr_s: raw list_init::<int64>(64i64), rm_ep: 1i64, rm_vc: 0i64 - 1i64 };
+                       rr_call: 0i64, rr_ky: 0i32, rm_key: raw list_init::<int64>(16i64), rr_s: raw list_init::<int64>(64i64), rm_ep: 1i64, rm_vc: 0i64 - 1i64, r3: r3 };
     for (int64:i in 0i64...size) {
         x.holds[i] = false;
         x.redef[i] = false;
@@ -927,6 +948,78 @@ func:chain_add = bool(List<int32>->:params, List<int32>->:paths, List<int32>->:n
     pass true;
 };
 
+// D348e CUT K (R3a's row, rulings l.60711 item 6(a)): A KEYED SET BESIDE THE SUMMARY CHAINS. `chain_add` scans a slot's whole chain for a
+// duplicate before each push, R3a's rows make the chains long (the self-compile's mutation entries 53,290 -> 207,052, the sum of their squared
+// lengths x10), and nearly every add is a duplicate. The set holds each (family, slot, parameter, path) that `chain_add` has PUSHED, filled after
+// the push, and `chain_add` is the chains' one writer. So a hit is the scan's own answer, "present" (false), without the scan; a miss asks
+// `chain_add` itself, scan and push. Exact by construction: every answer and every push is `chain_add`'s. A set at its bound takes no more keys
+// and its misses scan: slower, never different. `fam`: 0 the view summary, 1 the store matrix, 2 the mutation summary.
+// D348f (item 5): the probe's first cell, as fin's `ck_probe` computed it in place.
+func:ck_start = int64(int64:k1, int32:k2, int32:k3, int64:mask) never fails {
+    int64:h = (k1 *% 1099511628211i64) ^ ((k2 => int64) *% 1469598103934665603i64) ^ ((k3 => int64) *% 7046029254386353131i64);
+    pass ((h ^ (h >> 29i64)) & mask);
+};
+func:ck_probe = int64(Escape->:x, int64:k1, int32:k2, int32:k3) never fails {
+    int64:cap = x.r3.ck_t.count;
+    if (cap < 1i64) { pass (0i64 - 1i64); }
+    int64:mask = cap - 1i64;
+    int64:at = raw ck_start(k1, k2, k3, mask);
+    if ((at < 0i64) || (at >= cap)) { at = 0i64; }   // D348f (item 5): never taken (`& mask`, mask = cap - 1 >= 0): the start's bound by control flow
+    for (int64:i in 0i64...cap) {
+        int64:p = at + i;   // D348f (item 5): below 2 * cap
+        if (p >= cap) { p = p - cap; }   // = (at + i) & mask, cap a power of two (1024 cells, doubled)
+        int32:v = x.r3.ck_t[p];
+        if (v == 0i32) { pass p; }   // the empty cell where the key would go
+        int64:ce = (v => int64) - 1i64;
+        if ((x.r3.ck_a1[ce] == k1) && (x.r3.ck_a2[ce] == k2) && (x.r3.ck_a3[ce] == k3)) { pass p; }
+    }
+    pass (0i64 - 1i64);
+};
+
+func:ck_has = bool(Escape->:x, int64:k1, int32:k2, int32:k3) never fails {
+    int64:p = raw ck_probe(x, k1, k2, k3);
+    if (p < 0i64) { pass false; }
+    pass (x.r3.ck_t[p] != 0i32);
+};
+
+// A key `chain_add` has just pushed. The table is kept at most half full, doubled from 1024 cells up to 4194304; past that it takes no keys.
+func:ck_put = NIL(Escape->:x, int64:k1, int32:k2, int32:k3) never fails {
+    int64:n = x.r3.ck_a1.count;
+    if (((n + 1i64) * 2i64) > x.r3.ck_t.count) {
+        int64:ncap = x.r3.ck_t.count * 2i64;
+        if (ncap < 1024i64) { ncap = 1024i64; }
+        if (ncap > 4194304i64) { pass NIL; }
+        drop list_clear(@x.r3.ck_t);
+        for (int64:c in 0i64...ncap) { drop list_push(@x.r3.ck_t, 0i32); }
+        for (int64:re in 0i64...n) {
+            int64:q = raw ck_probe(x, x.r3.ck_a1[re], x.r3.ck_a2[re], x.r3.ck_a3[re]);
+            if (q >= 0i64) { x.r3.ck_t[q] = (re + 1i64) =>! int32; }
+        }
+    }
+    int64:p = raw ck_probe(x, k1, k2, k3);
+    if (p < 0i64) { pass NIL; }
+    if (x.r3.ck_t[p] != 0i32) { pass NIL; }
+    drop list_push(@x.r3.ck_a1, k1);
+    drop list_push(@x.r3.ck_a2, k2);
+    drop list_push(@x.r3.ck_a3, k3);
+    x.r3.ck_t[p] = (n + 1i64) =>! int32;
+    pass NIL;
+};
+
+// `chain_add` for family `fam`, behind the set.
+func:chain_add_k = bool(Escape->:x, int32:fam, int64:slot, int32:param, int32:path) never fails {
+    bool:keyed = (slot >= 0i64) && (slot < 1099511627776i64);
+    int64:k1 = 0i64;
+    if (keyed) { k1 = (slot * 4i64) + (fam => int64); }
+    if (keyed && (raw ck_has(x, k1, param, path))) { pass false; }   // pushed before: the scan's own answer
+    bool:added = false;
+    if (fam == 0i32) { added = raw chain_add(@x.sv_param, @x.sv_path, @x.sv_next, x.sv_head, slot, param, path); }
+    if (fam == 1i32) { added = raw chain_add(@x.fv_param, @x.fv_path, @x.fv_next, x.fv_head, slot, param, path); }
+    if (fam == 2i32) { added = raw chain_add(@x.mu_param, @x.mu_path, @x.mu_next, x.mu_head, slot, param, path); }
+    if (added && keyed) { drop ck_put(x, k1, param, path); }
+    pass added;
+};
+
 // --- the summaries' readers and writers ----------------------------------------------
 
 // THE SUMMARY OF A TRAIT'S METHOD IS THE UNION OF ITS IMPLS' (D-325, 1.6.1 step
@@ -958,7 +1051,7 @@ func:merge_summary = NIL(Escape->:x, int32:from, int32:into) never fails {
     while (e >= 0i32) decreases e + 1i32 {
         int32:ep = x.sv_param[e => int64];
         int32:et = x.sv_path[e => int64];
-        if (raw chain_add(@x.sv_param, @x.sv_path, @x.sv_next, x.sv_head, into => int64, ep, et)) { x.changed = true; }
+        if (raw chain_add_k(x, 0i32, into => int64, ep, et)) { x.changed = true; }
         e = x.sv_next[e => int64];
     }
     for (int32:j in 0i32...32i32) {
@@ -973,13 +1066,13 @@ func:merge_summary = NIL(Escape->:x, int32:from, int32:into) never fails {
         while (f >= 0i32) decreases f + 1i32 {
             int32:fpar = x.fv_param[f => int64];
             int32:fpath = x.fv_path[f => int64];
-            if (raw chain_add(@x.fv_param, @x.fv_path, @x.fv_next, x.fv_head, ts, fpar, fpath)) { x.changed = true; }
+            if (raw chain_add_k(x, 1i32, ts, fpar, fpath)) { x.changed = true; }
             f = x.fv_next[f => int64];
         }
         int32:m = x.mu_head[fs];
         while (m >= 0i32) decreases m + 1i32 {
             int32:mpath = x.mu_path[m => int64];
-            if (raw chain_add(@x.mu_param, @x.mu_path, @x.mu_next, x.mu_head, ts, 0i32, mpath)) { x.changed = true; }
+            if (raw chain_add_k(x, 2i32, ts, 0i32, mpath)) { x.changed = true; }
             m = x.mu_next[m => int64];
         }
     }
@@ -992,7 +1085,7 @@ func:sv_add = NIL(Escape->:x, int32:k, int32:path) never fails {
     if (x.cur_fn >= x.decl_count) { pass NIL; }
     int32:kk = k;
     if (kk > 31i32) { kk = 31i32; }
-    if (raw chain_add(@x.sv_param, @x.sv_path, @x.sv_next, x.sv_head, x.cur_fn => int64, kk, path)) { x.changed = true; }
+    if (raw chain_add_k(x, 0i32, x.cur_fn => int64, kk, path)) { x.changed = true; }
     pass NIL;
 };
 
@@ -1003,7 +1096,7 @@ func:fv_add = NIL(Escape->:x, int32:j, int32:k, int32:path) never fails {
     if (x.cur_fn >= x.decl_count) { pass NIL; }
     int32:kk = k;
     if (kk > 31i32) { kk = 31i32; }
-    if (raw chain_add(@x.fv_param, @x.fv_path, @x.fv_next, x.fv_head, raw flow_slot(x.cur_fn, j), kk, path)) { x.changed = true; }
+    if (raw chain_add_k(x, 1i32, raw flow_slot(x.cur_fn, j), kk, path)) { x.changed = true; }
     pass NIL;
 };
 
@@ -1012,7 +1105,7 @@ func:fv_add = NIL(Escape->:x, int32:j, int32:k, int32:path) never fails {
 func:mu_add = NIL(Escape->:x, int32:k, int32:path) never fails {
     if (x.cur_fn < 0i32) { pass NIL; }
     if (x.cur_fn >= x.decl_count) { pass NIL; }
-    if (raw chain_add(@x.mu_param, @x.mu_path, @x.mu_next, x.mu_head, raw flow_slot(x.cur_fn, k), 0i32, path)) { x.changed = true; }
+    if (raw chain_add_k(x, 2i32, raw flow_slot(x.cur_fn, k), 0i32, path)) { x.changed = true; }
     pass NIL;
 };
 
