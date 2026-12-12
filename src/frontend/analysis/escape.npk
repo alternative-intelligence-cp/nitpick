@@ -76,6 +76,15 @@ pub struct:EscR3 = {
     // D348e cut K: the keyed set beside the three summary chains (`chain_add_k`): `ck_t` the open-addressed table (an entry's index + 1; 0 empty),
     // `ck_a1` (slot * 4 + family), `ck_a2` (parameter), `ck_a3` (path) the keys in the order `chain_add` pushed them
     List<int32>:ck_t;
+    // D348f (b2): the run walks' answers (`rq_find`): a chain per path id (`rq_ph`) and per type id (`rq_th`), newest first
+    List<int32>:rq_ph;
+    List<int32>:rq_th;
+    List<int32>:rq_k;      // an entry's other key: t0 (the path memo) or the fuel (the type memo)
+    List<int32>:rq_nx;     // the next older entry of its chain, -1 none
+    List<int32>:rq_r;      // escape_path_run_elems' answer (0 for the type memo)
+    List<int64>:rq_e0;     // the elements it added, rq_p[e0...e1]
+    List<int64>:rq_e1;
+    List<int32>:rq_p;
     List<int64>:ck_a1;
     List<int32>:ck_a2;
     List<int32>:ck_a3;
@@ -95,6 +104,8 @@ pub struct:EscR3 = {
     List<int32>:dr_fvr;    // per declaration: 1 where a walk of it read the function-value record
     int64:dr_fv;           // `dr_seq` of the last change to the function-value record (`fv_note`; -1: none)
     int64:dr_all;          // `dr_seq` of the last change made outside a body's walk (a global's initialiser; -1: none): every body reads again
+    List<int32>:pi_fn;     // D348g (c2): per declaration, the function (`cur_fn`) whose parameter index `pi_v` holds (-1: none)
+    List<int32>:pi_v;      // D348g (c2): per declaration, `param_decl_index_calc`'s answer for (pi_fn, the declaration)
 };
 
 pub struct:Escape = {
@@ -396,6 +407,14 @@ pub func:escape_r3_init = EscR3(Ast->:ast) never fails {
                rp_v: raw list_init::<int32>(16i64),
                rp_c: raw list_init::<int32>(16i64),
                ck_t: raw list_init::<int32>(16i64),
+               rq_ph: raw list_init::<int32>(16i64),
+               rq_th: raw list_init::<int32>(16i64),
+               rq_k: raw list_init::<int32>(16i64),
+               rq_nx: raw list_init::<int32>(16i64),
+               rq_r: raw list_init::<int32>(16i64),
+               rq_e0: raw list_init::<int64>(16i64),
+               rq_e1: raw list_init::<int64>(16i64),
+               rq_p: raw list_init::<int32>(16i64),
                ck_a1: raw list_init::<int64>(16i64),
                ck_a2: raw list_init::<int32>(16i64),
                ck_a3: raw list_init::<int32>(16i64),
@@ -408,7 +427,9 @@ pub func:escape_r3_init = EscR3(Ast->:ast) never fails {
                dr_next: raw list_init::<int32>(64i64),
                dr_fvr: raw list_init::<int32>(dsize),
                dr_fv: 0i64 - 1i64,
-               dr_all: 0i64 - 1i64 };
+               dr_all: 0i64 - 1i64,
+               pi_fn: raw list_init::<int32>(dsize),
+               pi_v: raw list_init::<int32>(dsize) };
 };
 
 pub func:escape_init = Escape(Ast->:ast, SymbolTable->:tab, TypeTable->:types,
@@ -552,6 +573,7 @@ pub func:escape_init = Escape(Ast->:ast, SymbolTable->:tab, TypeTable->:types,
     for (int64:dj in 0i64...dsize) {   // D348f (a): the driver's tables, one entry per declaration
         drop list_push(@x.r3.dr_last, 0i64 - 1i64); drop list_push(@x.r3.dr_chg, 0i64 - 1i64); drop list_push(@x.r3.dr_mark, 0i64 - 1i64);
         drop list_push(@x.r3.dr_head, 0i32 - 1i32); drop list_push(@x.r3.dr_fvr, 0i32);
+        drop list_push(@x.r3.pi_fn, 0i32 - 1i32); drop list_push(@x.r3.pi_v, 0i32 - 1i32);   // D348g (c2)
     }
     pass x;
 };
@@ -1347,7 +1369,19 @@ func:param_index_of = int32(Escape->:x, int32:sym) never fails {
 // The same index by the parameter's DECLARATION: its position among the current
 // function's parameters, the variadic slot as 31, or -1 when the declaration is
 // no parameter of the function being walked.
+// D348g (c2): THE PARAMETER INDEX, KEPT PER DECLARATION for the function last asked about. `param_decl_index_calc` reads only `cur_fn`,
+// the function's declaration node and its parameter window (`fn_param_count`, `fn_param`, `fn_variadic`), which macro expansion, derive and
+// bridge set before this pass begins and nothing sets after, so its answer for (cur_fn, decl) does not change in an Escape's life.
 func:param_decl_index = int32(Escape->:x, int32:decl) never fails {
+    if (x.cur_fn < 0i32) { pass (0i32 - 1i32); }
+    bool:kept = (decl >= 0i32) && (decl < x.decl_count) && ((decl => int64) < x.r3.pi_fn.count) && ((decl => int64) < x.r3.pi_v.count);
+    if (kept) { if (x.r3.pi_fn[decl => int64] == x.cur_fn) { pass x.r3.pi_v[decl => int64]; } }
+    int32:r = raw param_decl_index_calc(x, decl);
+    if (kept) { x.r3.pi_fn[decl => int64] = x.cur_fn; x.r3.pi_v[decl => int64] = r; }
+    pass r;
+};
+
+func:param_decl_index_calc = int32(Escape->:x, int32:decl) never fails {
     if (x.cur_fn < 0i32) { pass (0i32 - 1i32); }
     DeclNode:fdecl = raw ast_decl(x.ast, DeclId{ index: x.cur_fn });
     if (fdecl.kind != DeclKind.DeclFunctionDecl) { pass (0i32 - 1i32); }
@@ -4434,7 +4468,61 @@ func:path_range_end_elems = NIL(Escape->:x, int32:t0, int32:path, List<int32>->:
     drop escape_type_run_elems(x, we, 8i32, out, @wsn);
     pass NIL;
 };
+// D348f (b2), ruled by management_149 (03:16:51): THE RUN WALKS ANSWER BY THEIR KEY ALONE. `escape_path_run_elems(t0, path)` and a top-level
+// `escape_type_run_elems(t, fuel)` (an empty `seen`) read the type table, the path table, the resolver's field and element types, the AST and
+// the symbol table (tools_d348f/closure.py's census), none of which a reader changes once the escape walk is done, and they are called only
+// from the aliasing pass. What they add to the caller's list goes through `run_elem_add` and decides nothing, so an answer is kept as the
+// list a first call makes alone, and replayed by `run_elem_add`: the caller's list ends as the call itself would leave it. No report road.
+func:rq_find = int32(Escape->:x, int32:sel, int32:h, int32:k) never fails {
+    int32:e = 0i32 - 1i32;
+    if (h < 0i32) { pass e; }
+    if (sel == 0i32) { if ((h => int64) < x.r3.rq_ph.count) { e = x.r3.rq_ph[h => int64]; } }
+    if (sel != 0i32) { if ((h => int64) < x.r3.rq_th.count) { e = x.r3.rq_th[(h => int64)]; } }
+    while (e >= 0i32) decreases e + 1i32 {
+        if (x.r3.rq_k[e => int64] == k) { pass e; }
+        e = x.r3.rq_nx[e => int64];
+    }
+    pass e;
+};
+func:rq_put = NIL(Escape->:x, int32:sel, int32:h, int32:k, int32:r, List<int32>->:el) never fails {
+    if (h < 0i32) { pass NIL; }
+    int64:hi = h => int64;
+    int64:ne = x.r3.rq_k.count;
+    if (ne >= 2147483647i64) { pass NIL; }   // an entry's index is an int32: past it, nothing more is kept
+    int32:oh = 0i32 - 1i32;
+    if (sel == 0i32) {
+        for (int64:g in x.r3.rq_ph.count...(hi + 1i64)) { drop list_push(@x.r3.rq_ph, 0i32 - 1i32); }
+        oh = x.r3.rq_ph[hi];
+    }
+    if (sel != 0i32) {
+        for (int64:g in x.r3.rq_th.count...(hi + 1i64)) { drop list_push(@x.r3.rq_th, 0i32 - 1i32); }
+        oh = x.r3.rq_th[hi];
+    }
+    drop list_push(@x.r3.rq_k, k);
+    drop list_push(@x.r3.rq_nx, oh);
+    drop list_push(@x.r3.rq_r, r);
+    drop list_push(@x.r3.rq_e0, x.r3.rq_p.count);
+    for (int64:i in 0i64...el.count) { drop list_push(@x.r3.rq_p, (<-el)[i]); }
+    drop list_push(@x.r3.rq_e1, x.r3.rq_p.count);
+    if (sel == 0i32) { x.r3.rq_ph[hi] = ne =>! int32; }
+    if (sel != 0i32) { x.r3.rq_th[hi] = ne =>! int32; }
+    pass NIL;
+};
+func:rq_replay = NIL(Escape->:x, int32:e, List<int32>->:out) never fails {
+    for (int64:k in x.r3.rq_e0[e => int64]...x.r3.rq_e1[e => int64]) { drop run_elem_add(out, x.r3.rq_p[k]); }
+    pass NIL;
+};
 pub func:escape_path_run_elems = int32(Escape->:x, int32:t0, int32:path, List<int32>->:out) never fails {
+    if ((path == 0i32) || (t0 == 0i32)) { pass (0i32 - 1i32); }
+    int32:e = raw rq_find(x, 0i32, path, t0);
+    if (e >= 0i32) { drop rq_replay(x, e, out); pass x.r3.rq_r[e => int64]; }
+    List<int32>:tmp = raw list_init::<int32>(4i64);
+    int32:f = raw escape_path_run_elems_calc(x, t0, path, @tmp);
+    drop rq_put(x, 0i32, path, t0, f, @tmp);
+    for (int64:k in 0i64...tmp.count) { drop run_elem_add(out, tmp[k]); }
+    pass f;
+};
+func:escape_path_run_elems_calc = int32(Escape->:x, int32:t0, int32:path, List<int32>->:out) never fails {
     if ((path == 0i32) || (t0 == 0i32)) { pass (0i32 - 1i32); }
     string:txt = raw path_text(x, path);
     fixed uint8[]:b = string_bytes(txt);
@@ -4505,7 +4593,18 @@ pub func:escape_path_crosses_pointer = bool(Escape->:x, int32:t0, int32:path) ne
 // names: a slice's own, and what its elements, an array's, a pointer's pointee, an `Optional`'s, a `Result`'s, a `List`'s and a struct's fields
 // hold (a type already on the walk adds nothing: `seen`). A kind this walk cannot enumerate (an enum's payloads, a `dyn`, a `buffer`, `any`, a type
 // parameter), an unresolved field and the fuel's end push 0: every run the value carries (the closed direction).
-pub func:escape_type_run_elems = NIL(Escape->:x, int32:t, int32:fuel, List<int32>->:out, List<int32>->:seen) decreases fuel never fails {
+pub func:escape_type_run_elems = NIL(Escape->:x, int32:t, int32:fuel, List<int32>->:out, List<int32>->:seen) never fails {
+    if ((<-seen).count != 0i64) { drop escape_type_run_elems_w(x, t, fuel, out, seen); pass NIL; }   // D348f (b2): only a top-level call is kept
+    int32:e = raw rq_find(x, 1i32, t, fuel);
+    if (e >= 0i32) { drop rq_replay(x, e, out); pass NIL; }
+    List<int32>:tmp = raw list_init::<int32>(4i64);
+    List<int32>:sn = raw list_init::<int32>(4i64);
+    drop escape_type_run_elems_w(x, t, fuel, @tmp, @sn);
+    drop rq_put(x, 1i32, t, fuel, 0i32, @tmp);
+    for (int64:k in 0i64...tmp.count) { drop run_elem_add(out, tmp[k]); }
+    pass NIL;
+};
+func:escape_type_run_elems_w = NIL(Escape->:x, int32:t, int32:fuel, List<int32>->:out, List<int32>->:seen) decreases fuel never fails {
     if ((t == 0i32) || (fuel <= 0i32)) { drop run_elem_add(out, 0i32); pass NIL; }
     for (int64:s in 0i64...seen.count) { if ((<-seen)[s] == t) { pass NIL; } }
     drop list_push(seen, t);
@@ -4514,16 +4613,16 @@ pub func:escape_type_run_elems = NIL(Escape->:x, int32:t, int32:fuel, List<int32
     if (!(raw type_holds_pointer(x.types, t, 8i32))) { pass NIL; }
     if (k == (raw TY_SLICE())) {
         if (!(raw type_slice_fixed(x.types, t))) { drop run_elem_add(out, raw type_elem(x.types, t)); }
-        drop escape_type_run_elems(x, raw type_elem(x.types, t), fuel - 1i32, out, seen);
+        drop escape_type_run_elems_w(x, raw type_elem(x.types, t), fuel - 1i32, out, seen);
         pass NIL;
     }
     if ((k == (raw TY_ARRAY())) || (k == (raw TY_POINTER())) || (k == (raw TY_OPTIONAL())) || (k == (raw TY_RESULT()))) {
-        drop escape_type_run_elems(x, raw type_elem(x.types, t), fuel - 1i32, out, seen);
+        drop escape_type_run_elems_w(x, raw type_elem(x.types, t), fuel - 1i32, out, seen);
         pass NIL;
     }
     if (k == (raw TY_STRUCT())) {
         if (raw type_is_list(x.tr, t)) {
-            drop escape_type_run_elems(x, raw list_elem_type(x.tr, t), fuel - 1i32, out, seen);
+            drop escape_type_run_elems_w(x, raw list_elem_type(x.tr, t), fuel - 1i32, out, seen);
             pass NIL;
         }
         int32:sdi = raw type_decl(x.types, t);
@@ -4537,7 +4636,7 @@ pub func:escape_type_run_elems = NIL(Escape->:x, int32:t, int32:fuel, List<int32
             if (m.kind != DeclKind.DeclFieldDecl) { continue; }
             FieldInfo:fi = raw struct_field(x.tr, t, raw decl_name(m), home);
             if (!fi.found) { drop run_elem_add(out, 0i32); continue; }
-            drop escape_type_run_elems(x, fi.type_id, fuel - 1i32, out, seen);
+            drop escape_type_run_elems_w(x, fi.type_id, fuel - 1i32, out, seen);
         }
         pass NIL;
     }
