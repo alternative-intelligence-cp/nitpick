@@ -159,10 +159,12 @@ pub struct:Party = {
 pub struct:AliasR3 = {
     // D348f (b1): check_pointer_targets' resolution, kept per (place, step count, mode) for one check_written_mode call (`cm_find`)
     bool:cm_on;            // the memo answers only inside check_written_mode's row judgment
+    bool:adr;              // DEF-348's depth row (P-rp): the argument being judged is `@place`, handed as the place itself, one pointer below a named pointer's
     int64:ae_n;            // alias_err's calls, every one counted (a suppressed one too)
     List<CmEnt>:cm;        // the entries
     List<CmTg>:cm_tg;      // their targets, `t0...t1` of an entry
     List<Step>:cm_sp;      // the targets' own steps, `s0...s1` of a target
+    List<int32>:dsl;       // DEF-348's depth row: b1's slots to look through, triples (slot, steps below, levels below), a stack (`check_pointer_targets_d`)
     // D348h (c1): `decode_path`'s steps, kept per path id: `dp_st[dp_s0[id]...dp_s1[id]]` (dp_s0 -1: not kept)
     List<int64>:dp_s0;
     List<int64>:dp_s1;
@@ -235,11 +237,12 @@ pub struct:Alias = {
 
 // D348h (d): the moved fields, initialised as the `Alias` literal initialised them.
 pub func:alias_r3_init = AliasR3() never fails {
-    pass AliasR3{ cm_on: false,
+    pass AliasR3{ cm_on: false, adr: false,
                  ae_n: 0i64,
                  cm: raw list_init::<CmEnt>(8i64),
                  cm_tg: raw list_init::<CmTg>(8i64),
                  cm_sp: raw list_init::<Step>(16i64),
+                 dsl: raw list_init::<int32>(16i64),
                  dp_s0: raw list_init::<int64>(64i64),
                  dp_s1: raw list_init::<int64>(64i64),
                  dp_st: raw list_init::<Step>(64i64) };
@@ -1622,7 +1625,7 @@ func:check_access_reported = bool(Alias->:x, ExprId:place, int32:extra, int32:ak
             if ((plt0 != 0i32) && ((raw type_kind(x.types, raw type_unwrapped(x.types, plt0))) == (raw TY_POINTER()))) {
                 List<Step>:ap0 = raw list_init::<Step>(8i64);
                 drop decode_path(x, extra, @ap0);
-                if (raw check_pointer_targets(x, place, ap0, akind, at, mode)) { pass true; }
+                if (raw check_pointer_targets_d(x, place, ap0, akind, at, mode, raw path_d_levels_at(x, extra))) { pass true; }
             } else {
                 // A WRITE BELOW OR AT THE DEREFERENCE OF A ROOTLESS POINTER (DEF-309,
                 // landing 164): the written place is the POINTEE -- `(<-(raw idh(@h)))`
@@ -1645,7 +1648,7 @@ func:check_access_reported = bool(Alias->:x, ExprId:place, int32:extra, int32:ak
                         // the write is of the WHOLE pointee and the steps are dropped (f9g).
                         if (raw cast_changes_pointee(x, rb0)) { drop list_clear(@ap1); }
                         drop decode_path(x, extra, @ap1);
-                        if (raw check_pointer_targets(x, rb0, ap1, akind, at, mode)) { pass true; }
+                        if (raw check_pointer_targets_d(x, rb0, ap1, akind, at, mode, raw path_d_levels_at(x, extra))) { pass true; }
                     }
                 }
             }
@@ -1829,7 +1832,7 @@ func:check_access_reported = bool(Alias->:x, ExprId:place, int32:extra, int32:ak
     // name against views taken through a pointer at it. The claims keep D-286's
     // same-root rule (`mode != CHECK_CLAIMS`).
     if (((akind == (raw ACC_WRITE())) || (akind == (raw ACC_EXCLUSIVE()))) && (mode != (raw CHECK_CLAIMS()))) {
-        if (raw check_pointer_targets(x, place, ap, akind, at, mode)) { pass true; }
+        if (raw check_pointer_targets_d(x, place, ap, akind, at, mode, raw path_d_levels_at(x, extra))) { pass true; }
         if (raw check_pointer_view_parties(x, root, ap, akind, at, 0i32)) { pass true; }
     }
     pass false;
@@ -2347,10 +2350,12 @@ pub struct:CmEnt = {
     int32:place;
     int64:n;
     int32:mode;
+    int32:lv;     // DEF-348's depth row: b1d's level count, part of the key
     int32:st;     // 1: the arm answers false before its targets; 2: its targets, t0...t1
     int32:r;
     int32:own;
     bool:er;
+    bool:ds;      // DEF-348's depth row: `dslot`, a pointee that is itself a pointer with steps or levels below it
     int64:pre;
     int64:t0;
     int64:t1;
@@ -2373,13 +2378,13 @@ func:cm_mark = int64(Alias->:x) never fails {
     pass (x.r3.ae_n +% (raw diaglist_attempts(x.diags)) +% (raw diaglist_attempts(x.esc.diags)) +% (raw diaglist_attempts(x.esc0.diags))
           +% (raw diaglist_attempts(x.tr.diags)));
 };
-func:cm_find = int64(Alias->:x, int32:place, int64:n, int32:mode) never fails {
+func:cm_find = int64(Alias->:x, int32:place, int64:n, int32:mode, int32:lv) never fails {
     for (int64:i in 0i64...x.r3.cm.count) {
-        if ((x.r3.cm[i].place == place) && (x.r3.cm[i].n == n) && (x.r3.cm[i].mode == mode)) { pass i; }
+        if ((x.r3.cm[i].place == place) && (x.r3.cm[i].n == n) && (x.r3.cm[i].mode == mode) && (x.r3.cm[i].lv == lv)) { pass i; }
     }
     pass (0i64 - 1i64);
 };
-func:cm_put = int64(Alias->:x, ExprId:place, int64:n, int32:mode, int32:st, int32:r, int32:own, bool:er, int64:pre, ExprId:pe,
+func:cm_put = int64(Alias->:x, ExprId:place, int64:n, int32:mode, int32:lv, int32:st, int32:r, int32:own, bool:er, bool:ds, int64:pre, ExprId:pe,
                     List<ViewRef>:tgts, int64:mark) never fails {
     int64:t0 = x.r3.cm_tg.count;
     int64:sp0 = x.r3.cm_sp.count;
@@ -2401,11 +2406,11 @@ func:cm_put = int64(Alias->:x, ExprId:place, int64:n, int32:mode, int32:st, int3
         pass (0i64 - 1i64);
     }
     int64:mi = x.r3.cm.count;
-    drop list_push(@x.r3.cm, CmEnt{ place: place.index, n: n, mode: mode, st: st, r: r, own: own, er: er, pre: pre, t0: t0, t1: x.r3.cm_tg.count });
+    drop list_push(@x.r3.cm, CmEnt{ place: place.index, n: n, mode: mode, lv: lv, st: st, r: r, own: own, er: er, ds: ds, pre: pre, t0: t0, t1: x.r3.cm_tg.count });
     pass mi;
 };
 // The rooted arm's judgment from an entry: fin's loop below, each target's steps and pointee answer read from the entry.
-func:cm_judge = bool(Alias->:x, int64:mi, List<Step>:ap, int32:akind, Span:at, int32:mode) never fails {
+func:cm_judge = bool(Alias->:x, int64:mi, List<Step>:ap, int32:akind, Span:at, int32:mode, int32:lv, int64:b0) never fails {
     CmEnt:ce = x.r3.cm[mi];
     if (ce.st != 2i32) { pass false; }
     for (int64:j in ce.t0...ce.t1) {
@@ -2413,22 +2418,25 @@ func:cm_judge = bool(Alias->:x, int64:mi, List<Step>:ap, int32:akind, Span:at, i
         if (!g.ok) { continue; }
         List<Step>:tp = raw list_init::<Step>(8i64);
         for (int64:s in g.s0...g.s1) { drop list_push(@tp, x.r3.cm_sp[s]); }
-        if ((!ce.er) && g.pt) { for (int64:k in ce.pre...ap.count) { drop list_push(@tp, ap[k]); } }   // else WHOLE (DEF-591)
+        if ((!ce.er) && g.pt) {
+            for (int64:k in ce.pre...ap.count) { drop list_push(@tp, ap[k]); }
+            if (ce.ds && (g.vr.kind == (raw REF_ADDR())) && (g.vr.path == 0i32)) { drop deep_slot_push(x, b0, g.vr.place, ap.count - ce.pre, lv); }   // DEF-348's depth row: a HIT replays the push
+        }   // else WHOLE (DEF-591)
         if (raw check_view_parties_at(x, g.vr, tp, 0i32, ce.own, raw expr_none(), akind, at, mode)) { pass true; }
         if (raw check_pointer_view_parties(x, g.vr.root, tp, akind, at, ce.r)) { pass true; }
     }
     pass false;
 };
 
-func:check_pointer_targets = bool(Alias->:x, ExprId:place, List<Step>:ap, int32:akind, Span:at, int32:mode) never fails {
+func:check_pointer_targets_lv = bool(Alias->:x, ExprId:place, List<Step>:ap, int32:akind, Span:at, int32:mode, int32:lv, int64:b0) never fails {
     ExprNode:pn = raw ast_expr(x.ast, place);
     if ((pn.kind == ExprKind.ExprIdentifierExpr) && (ap.count == 0i64) && (mode == (raw CHECK_ALL()))) {
         if (raw root_ident_is_pointer(x, place)) { pass false; }
     }
     int64:cmk = 0i64;
     if (x.r3.cm_on) {
-        int64:cmi = raw cm_find(x, place.index, ap.count, mode);
-        if (cmi >= 0i64) { pass (raw cm_judge(x, cmi, ap, akind, at, mode)); }
+        int64:cmi = raw cm_find(x, place.index, ap.count, mode, lv);
+        if (cmi >= 0i64) { pass (raw cm_judge(x, cmi, ap, akind, at, mode, lv, b0)); }
         cmk = raw cm_mark(x);
     }
     ExprId:pe = raw ptr_write_base(x, place, ap.count);
@@ -2466,7 +2474,10 @@ func:check_pointer_targets = bool(Alias->:x, ExprId:place, List<Step>:ap, int32:
                 ViewRef:cvr = ctg[ci];
                 List<Step>:ctp = raw list_init::<Step>(8i64);
                 if (!(raw ptr_target_steps(x, cvr, @ctp))) { continue; }
-                if ((!erase) && (raw target_is_pointee(x, cvr, place))) { for (int64:ck in 0i64...ap.count) { drop list_push(@ctp, ap[ck]); } }   // else WHOLE (DEF-591)
+                if ((!erase) && (raw target_is_pointee(x, cvr, place))) {
+                    for (int64:ck in 0i64...ap.count) { drop list_push(@ctp, ap[ck]); }
+                    if (((ap.count > 0i64) || (lv > 0i32)) && (cvr.kind == (raw REF_ADDR())) && (cvr.path == 0i32) && ((raw type_kind(x.types, raw type_elem(x.types, raw type_unwrapped(x.types, plt)))) == (raw TY_POINTER()))) { drop deep_slot_push(x, b0, cvr.place, ap.count, lv); }   // DEF-348's depth row
+                }   // else WHOLE (DEF-591)
                 if (raw check_view_parties_at(x, cvr, ctp, 0i32, 0i32, raw expr_none(), akind, at, mode)) { pass true; }
                 if (raw check_pointer_view_parties(x, cvr.root, ctp, akind, at, 0i32)) { pass true; }
             }
@@ -2483,24 +2494,96 @@ func:check_pointer_targets = bool(Alias->:x, ExprId:place, List<Step>:ap, int32:
     List<Step>:pre = raw list_init::<Step>(8i64);
     List<ViewRef>:tgts = raw list_init::<ViewRef>(4i64);
     if ((!(raw path_steps(x, pe, raw expr_none(), @pre))) || (pre.count > ap.count)) {
-        if (x.r3.cm_on) { discard(raw cm_put(x, place, ap.count, mode, 1i32, r, own_r, erase, pre.count, pe, tgts, cmk)); }
+        if (x.r3.cm_on) { discard(raw cm_put(x, place, ap.count, mode, lv, 1i32, r, own_r, erase, false, pre.count, pe, tgts, cmk)); }
         pass false;
     }
     drop pointer_targets_of(x, at, pe, 8i32, @tgts);
     if (raw pointee_is_any(x, pe)) { erase = true; }
+    // DEF-348's depth row: steps go on below a pointer whose pointee is itself a pointer (the pointer under its casts and its wrapper, as `target_is_pointee` types it)
+    bool:dslot = ((ap.count > pre.count) || (lv > 0i32)) && ((raw type_kind(x.types, raw type_elem(x.types, raw type_unwrapped(x.types, raw exprtypes_get(x.etypes, raw peel_ptr_casts(x, pe)))))) == (raw TY_POINTER()));
     if (x.r3.cm_on) {
-        int64:cmj = raw cm_put(x, place, ap.count, mode, 2i32, r, own_r, erase, pre.count, pe, tgts, cmk);
-        if (cmj >= 0i64) { pass (raw cm_judge(x, cmj, ap, akind, at, mode)); }
+        int64:cmj = raw cm_put(x, place, ap.count, mode, lv, 2i32, r, own_r, erase, dslot, pre.count, pe, tgts, cmk);
+        if (cmj >= 0i64) { pass (raw cm_judge(x, cmj, ap, akind, at, mode, lv, b0)); }
     }
     for (int64:i in 0i64...tgts.count) {
         ViewRef:vr = tgts[i];
         List<Step>:tp = raw list_init::<Step>(8i64);
         if (!(raw ptr_target_steps(x, vr, @tp))) { continue; }
-        if ((!erase) && (raw target_is_pointee(x, vr, pe))) { for (int64:k in pre.count...ap.count) { drop list_push(@tp, ap[k]); } }   // else WHOLE (DEF-591)
+        if ((!erase) && (raw target_is_pointee(x, vr, pe))) {
+            for (int64:k in pre.count...ap.count) { drop list_push(@tp, ap[k]); }
+            if (dslot && (vr.kind == (raw REF_ADDR())) && (vr.path == 0i32)) { drop deep_slot_push(x, b0, vr.place, ap.count - pre.count, lv); }   // DEF-348's depth row
+        }   // else WHOLE (DEF-591)
         if (raw check_view_parties_at(x, vr, tp, 0i32, own_r, raw expr_none(), akind, at, mode)) { pass true; }
         if (raw check_pointer_view_parties(x, vr.root, tp, akind, at, r)) { pass true; }
     }
     pass false;
+};
+
+// DEF-348's depth row (FOUND-7; rulings l.61841, l.61921 item 5): THE STEPS BELOW A POINTER LIE BELOW EVERY POINTER LEVEL OF ITS TYPE. A callee's path
+// keeps no `<-` (`path_rel_compute`), so `(<-(<-(<-((<-p).ppp)))).own` is `f<ppp>/f<own>` whatever the count of dereferences, and the steps a summary lays
+// below a pointer place whose pointee is itself a pointer (`own` below `hss: HPO->->`) were laid on that pointer's targets, one look-through: on pointer
+// slots, where no party stands, and never on the struct two or more levels down (`te4f_ddd`, and with no struct at all `gw(s2, hq)` over `HPO->->:s2`: 236,
+// 97 under the detector). Each target that IS the pointee and is itself a pointer's slot (`deep`: the slot, and the count of steps below the pointer) is
+// looked through again with the same steps below it, level by level, by the one reader (`check_pointer_targets_lv`). A target taken whole stays whole
+// (DEF-591). A level's slots are one pointer shallower than the pointer they were read from and each is an expression met once, so the walk ends inside
+// the tree's expression count; the loop's end is the guard, and it refuses.
+func:deep_slot_push = NIL(Alias->:x, int64:b0, int32:slot, int64:rem, int32:lv) never fails {
+    for (int64:i in 0i64...((x.r3.dsl.count - b0) / 3i64)) { if (x.r3.dsl[b0 + (3i64 * i)] == slot) { pass NIL; } }
+    drop list_push(@x.r3.dsl, slot);
+    drop list_push(@x.r3.dsl, rem =>! int32);
+    drop list_push(@x.r3.dsl, is (lv > 0i32) : (lv - 1i32) : 0i32);   // the pointee steps still to go below this slot's targets
+    pass NIL;
+};
+func:check_pointer_targets = bool(Alias->:x, ExprId:place, List<Step>:ap, int32:akind, Span:at, int32:mode) never fails {
+    pass (raw check_pointer_targets_d(x, place, ap, akind, at, mode, 0i32));
+};
+// ... and over DEF-935's step: `lv`, THE POINTEE STEPS A WHOLE STORE ENDS IN (`path_d_levels`): a path that is `D`s alone lays no step, and each `D` is one
+// more pointer looked through below the one look-through this reader always made, the slots between judged whole on the way (`te4_ddd`, `te5_dddd`).
+// ... one less where the argument was `@place` (`x.r3.adr`): the place handed is then the pointee itself (P-rp, `rp_adr_d2D`)
+func:path_d_levels_at = int32(Alias->:x, int32:path) never fails {
+    int32:n = raw path_d_levels(x, path);
+    if (x.r3.adr && (n > 0i32)) { pass n - 1i32; }
+    pass n;
+};
+func:path_d_levels = int32(Alias->:x, int32:path) never fails {
+    if (path == 0i32) { pass 0i32; }
+    string:t = raw intern_get(x.it, path);
+    fixed uint8[]:b = string_bytes(t);
+    int32:n = 0i32;
+    for (int64:i in 0i64...b.len) {
+        if (b[i] == 47u8) { continue; }   // '/'
+        if ((b[i] != 68u8) || (n >= 64i32)) { pass 0i32; }   // 'D'
+        n = n + 1i32;
+    }
+    pass n;
+};
+// The slots are kept on the pass's stack `x.r3.dsl` (made once, with the memo's lists), from this call's base `b0`: an inner call keeps its own above
+// it and truncates back to its base before it answers, so this call's triples stay as it left them.
+func:check_pointer_targets_d = bool(Alias->:x, ExprId:place, List<Step>:ap, int32:akind, Span:at, int32:mode, int32:lv) never fails {
+    int64:b0 = x.r3.dsl.count;
+    bool:res = raw check_pointer_targets_dw(x, place, ap, akind, at, mode, lv, b0);
+    drop list_truncate(@x.r3.dsl, b0);
+    pass res;
+};
+func:check_pointer_targets_dw = bool(Alias->:x, ExprId:place, List<Step>:ap, int32:akind, Span:at, int32:mode, int32:lv, int64:b0) never fails {
+    if (raw check_pointer_targets_lv(x, place, ap, akind, at, mode, lv, b0)) { pass true; }
+    for (int64:di in 0i64...((raw ast_expr_count(x.ast)) => int64)) {
+        if ((b0 + (3i64 * di)) >= x.r3.dsl.count) { pass false; }
+        ExprId:q = ExprId{ index: x.r3.dsl[b0 + (3i64 * di)] };
+        int64:rem = x.r3.dsl[(b0 + (3i64 * di)) + 1i64] => int64;
+        int32:ql = x.r3.dsl[(b0 + (3i64 * di)) + 2i64];
+        ExprNode:qn = raw ast_expr(x.ast, q);
+        if (qn.kind == ExprKind.ExprAddressOfExpr) { q = raw expr_operand(qn); }
+        List<Step>:qs = raw list_init::<Step>(8i64);
+        if ((rem > ap.count) || (!(raw path_steps(x, q, raw expr_none(), @qs)))) { continue; }
+        for (int64:k in (ap.count - rem)...ap.count) { drop list_push(@qs, ap[k]); }
+        int64:c0 = (x.r3.dsl.count - b0) / 3i64;
+        if (raw check_pointer_targets_lv(x, q, qs, akind, at, mode, ql, b0)) { pass true; }
+        for (int64:j in c0...((x.r3.dsl.count - b0) / 3i64)) { x.r3.dsl[(b0 + (3i64 * j)) + 1i64] = rem =>! int32; }   // the steps below the pointer are the first call's, at every level
+    }
+    if ((b0 + (3i64 * ((raw ast_expr_count(x.ast)) => int64))) >= x.r3.dsl.count) { pass false; }
+    drop alias_err(x, raw BORROW_TOO_DEEP(), "checking this needs what a pointer to a pointer points at, level below level, and there are more such pointers than the aliasing analysis will follow (DEF-348), so this cannot be checked against the views and loans of what it reaches -- bind a nearer pointer to a local, and go through that", at);
+    pass true;
 };
 
 // THE POINTER `check_pointer_view_parties` READS PARTY `p` THROUGH at a write of `root` (`akind`, `skip` as its own), the party's steps in `pp` and the
@@ -3246,7 +3329,10 @@ func:admit_written = NIL(Alias->:x, ExprId:site, int32:callee, int32:pos) never 
         drop check_access_ex(x, place, 0i32, raw ACC_WRITE(), raw expr_none(), n.span, raw CHECK_VIEWS());
         pass NIL;
     }
+    bool:adr0 = x.r3.adr;
+    x.r3.adr = true;   // DEF-348's depth row (P-rp): the place is the operand of `@`, so its level count is one less
     drop check_written(x, place, callee, pos, n.span);
+    x.r3.adr = adr0;
     pass NIL;
 };
 
@@ -3377,7 +3463,8 @@ func:check_hop_written_s = bool(Alias->:x, ExprId:place, int32:path, Span:at, in
         // holds a pointer TO the slot (`(<-((<-p).pp)) = q`, pp `T->->`), where `check_pointer_targets` reads a pointer place a summary's path ends at as its pointee
         int32:tqt = raw exprtypes_get(x.etypes, tq);
         bool:slotw = pointee && (hs[1i64] == 0i32) && (tqt != 0i32) && ((raw type_kind(x.types, tqt)) == (raw TY_POINTER()));
-        if ((!slotw) && (raw check_pointer_targets(x, tq, tp, raw ACC_WRITE(), at, mode))) { pass true; }
+        int32:hdl = raw path_d_levels(x, hs[1i64]);
+        if ((!slotw) && (raw check_pointer_targets_d(x, tq, tp, raw ACC_WRITE(), at, mode, is (hdl > 2i32) : (hdl - 2i32) : 0i32))) { pass true; }
         if (pointee && (vr.kind == (raw REF_ADDR())) && (vr.path == 0i32)) {
             ExprId:tpl = ExprId{ index: vr.place };
             ExprNode:tpn = raw ast_expr(x.ast, tpl);

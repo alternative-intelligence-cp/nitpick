@@ -3899,7 +3899,12 @@ pub func:escape_pointer_targets = NIL(Escape->:x, ExprId:pe, List<ViewRef>->:out
         break;
     }
     // DEF-671: an Optional or `Result` pointer value points where the pointer it holds does (`putopt(raw mko(@m), hq)`, `b_carg`; a ternary, `b_targ`)
-    int32:pty = raw type_unwrapped(x.types, raw exprtypes_get(x.etypes, pu));
+    drop escape_pointer_targets_as(x, pe, raw type_unwrapped(x.types, raw exprtypes_get(x.etypes, pu)), false, out);
+    pass NIL;
+};
+// DEF-348's depth row (FOUND-2): THE SAME READ FOR A POINTER OF TYPE `pty` HELD IN THE VALUE `pe`: `pe` the pointer itself (rule A, above), or a frame
+// holder one of whose members it is (`record_mut_below_hop`): the holder's refs, each asked by type as the pointer's own are.
+func:escape_pointer_targets_as = NIL(Escape->:x, ExprId:pe, int32:pty, bool:held, List<ViewRef>->:out) never fails {
     if (pty == 0i32) { pass NIL; }
     if ((raw type_kind(x.types, pty)) != (raw TY_POINTER())) { pass NIL; }
     int32:pte = raw type_elem(x.types, pty);
@@ -3916,6 +3921,9 @@ pub func:escape_pointer_targets = NIL(Escape->:x, ExprId:pe, List<ViewRef>->:out
         if (tw >= 0i64) { if (dec[tw]) { dec[i] = true; drop list_push(out, r); } continue; }
         int32:pt = raw exprtypes_get(x.etypes, ExprId{ index: r.place });
         int32:et = raw escape_path_end_type(x, pt, r.path);
+        // 177d2u's cost (gate (g)): A HOLDER'S REF IS KEPT ONLY WHERE ITS CALLER KEEPS IT. `record_mut_below_value_as` drops a target whose path ends at
+        // neither the pointer's type nor its pointee, or one crossed by a cast (`xc`); asked here first, the type questions below are not asked for it
+        if (held && ((r.xc != 0i32) || (et == 0i32) || ((et != pty) && (et != pte)))) { continue; }
         bool:target = false;
         // A POINTER INTO THE ADDRESSED PLACE (DEF-330, landing 167): a getter `pass @q.sl;`
         // is summarised as passing its parameter through, so its result carries a
@@ -5012,8 +5020,13 @@ func:sub_indirections = int64(Escape->:x, ExprId:place, int32:sub) never fails {
 // path), and a target whose path ends at neither the pointer's type nor its pointee's keep main's own record alone: nothing places the path there. The
 // targets are read QUIETLY, as the free walk reads them: a refusal is not this read's to make.
 func:record_mut_below_value = NIL(Escape->:x, ExprId:e, int32:r, bool:whole) never fails {
+    if (raw expr_is_none(e)) { pass NIL; }
+    drop record_mut_below_value_as(x, e, raw exprtypes_get(x.etypes, e), r, whole, false);
+    pass NIL;
+};
+// DEF-348's depth row (FOUND-2): `et` the pointer's type; `held`: `e` is a frame holder the pointer is a member of, and its refs are read for it
+func:record_mut_below_value_as = NIL(Escape->:x, ExprId:e, int32:et, int32:r, bool:whole, bool:held) never fails {
     if (((r == 0i32) && (!whole)) || (raw expr_is_none(e))) { pass NIL; }
-    int32:et = raw exprtypes_get(x.etypes, e);
     if ((et == 0i32) || ((raw type_kind(x.types, et)) != (raw TY_POINTER()))) { pass NIL; }
     if (x.hv_depth >= 8i32) { drop escape_err(x, raw BORROW_TOO_DEEP(), "this write lands below a pointer held in a holder that is itself reached through a holder, 8 or more deep, past what the escape analysis will follow (DEF-348), so where it lands cannot be read -- bind a nearer pointer to a local and write through it", (raw ast_expr(x.ast, e)).span); pass NIL; }
     int32:ep = raw type_elem(x.types, et);
@@ -5022,7 +5035,7 @@ func:record_mut_below_value = NIL(Escape->:x, ExprId:e, int32:r, bool:whole) nev
     List<ViewRef>:tg = raw list_init::<ViewRef>(4i64);
     bool:hwas = x.reporting;
     x.reporting = false;
-    drop escape_pointer_targets(x, e, @tg);
+    if (held) { drop escape_pointer_targets_as(x, e, et, true, @tg); } else { drop escape_pointer_targets(x, e, @tg); }
     x.reporting = hwas;
     for (int64:ti in 0i64...tg.count) {
         if (((raw vr_twin_before(@tg, ti)) >= 0i64) || (tg[ti].xc != 0i32)) { continue; }
@@ -5092,9 +5105,25 @@ func:escape_ptr_step_near_root = ExprId(Escape->:x, ExprId:place) never fails {
 // `(<-(raw idts(p2))).ev…`): q1 (`record_mut_at_chain_targets`) names parameter targets only, and a rootless place returned before any record, so the path
 // was lost (`gxn` had no row at all). The path below the step nearest the root is recorded at that step's targets, under any root that is no parameter: a
 // pointer local's too (a frame holder q1 reaches is dropped: `xp = @x; (<-((<-xp).t)).ev…`), and an Option local's `??` (its unwrap root).
+// DEF-348's depth row (FOUND-2, a3a1; rulings l.60879 item 6): R2 GOES ON THROUGH A HOLDER TARGET'S POINTER MEMBERS. R2 read the next pointer off the
+// place's own expression, and a target it files a path at is a place with none (`@x`: the holder `x`), so a store below a pointer read through two or
+// more frame holders (`T2:y = T2{ tt: @x }`, `(<-((<-((<-(y.tt)).t)).ev.hp)).own = …`: the path `f<t>/f<ev>/f<hp>/f<own>` at `x`) was recorded nowhere: the
+// next pointer is a STEP OF THE PATH, `f<t>`. It is read off the types as the caller's hop walk reads it (`escape_path_hop`: the first pointer-typed step
+// below the place, and the rest below its pointee), and the rest is recorded at each place the holder's refs say such a pointer points at, by type, as
+// rule A asks the pointer's own (`escape_pointer_targets_as`). The walk is R1's (`record_mut_below_value_as`): one expansion per key, and the bound at 8.
+func:record_mut_below_hop = NIL(Escape->:x, ExprId:pl, int32:sub) never fails {
+    if ((sub == 0i32) || (raw escape_place_crosses_cast(x, pl))) { pass NIL; }   // q1's rule: a sub-path below a pointee-changing cast is the cast target's
+    int32:pt = raw exprtypes_get(x.etypes, pl);
+    if (pt == 0i32) { pass NIL; }
+    List<int32>:hs = raw list_init::<int32>(2i64);
+    int32:ht = raw escape_path_hop(x, pt, sub, @hs);
+    if (ht == 0i32) { pass NIL; }
+    drop record_mut_below_value_as(x, pl, ht, hs[1i64], false, true);
+    pass NIL;
+};
 func:record_mut_below_step = NIL(Escape->:x, ExprId:pl, int32:sub) never fails {
     ExprId:e = raw escape_ptr_step_near_root(x, pl);
-    if (raw expr_is_none(e)) { pass NIL; }   // THE EARLY-OUT: the record is made only through such a step, so a place with none records nothing new
+    if (raw expr_is_none(e)) { drop record_mut_below_hop(x, pl, sub); pass NIL; }   // THE EARLY-OUT: no pointer step on the place itself: the path's own first hop (DEF-348's depth row)
     int32:sub2 = sub;
     if ((sub2 != 0i32) && (raw escape_place_crosses_cast(x, pl))) { sub2 = 0i32; }   // q1's rule: a sub-path below a pointee-changing cast is the cast target's
     int32:r = raw path_join(x, raw escape_path_below(x, raw path_rel(x, pl), raw path_rel(x, e)), sub2);
