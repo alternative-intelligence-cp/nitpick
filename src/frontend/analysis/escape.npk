@@ -3173,7 +3173,9 @@ func:rrti_is_target = bool(Escape->:x, ViewRef:pr, int32:ind, bool:walone) never
             // reads it (`pcb2`: `sp`'s chain names `sb: SQB` for an `SQ->`; DEF-296's "HOW IT FAILS")
             bool:anyl = (pr.xc == (0i32 - 2i32)) || (raw escape_any_pointer_link(x, pt, pte));
             if (pr.kind == (raw REF_ADDR())) { target = anyl || ((pt != 0i32) && (pt == pte)); }
-            if (pr.kind == (raw REF_PASS())) { target = anyl || ((pt != 0i32) && (pt == ind)); }
+            // V2La6 (vii-b), 177d2v (l.65720 item 6, l.65693 item 1): A VALUE CARRIED THROUGH ITS UNWRAP (`M->:q = o ??! E5; <-q = v` over an Optional or
+            // `Result` parameter `o`): the PASS ref's place is the wrapper, whose type matched no pointer, so the write put no row in the summary (`wo2`).
+            if (pr.kind == (raw REF_PASS())) { target = anyl || ((pt != 0i32) && ((raw type_unwrapped(x.types, pt)) == ind)); }
             // THE WRITE ALONE TAKES A TARGET THAT HOLDS THE POINTEE (DEF-591, landing 177d2b4, row 6), as `escape_pointer_targets` and alias.npk's reader do: a
             // local holding what a getter returned (`s = raw getl(w)`, `pass @w.l`) carries a PASS ref of `w`, which matched neither type here, so
             // `list_push(s, …)` put nothing in the summary and the caller's `@h.l[0i64]` read freed heap (`xu10`, `xu10l`, `xu11l`). No refs are stored, so

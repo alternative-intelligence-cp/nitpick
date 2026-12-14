@@ -1,0 +1,51 @@
+// expect-error: NITPICK-BORROW-016
+// expect-error-at: 24:35
+// 2026-12-13 (landing 177d2v, row R1: (vii-b) with piece one; DEF-502's alias face, the lend through an unwrap). A WHOLE STORE INTO A MUTEX
+// A `thread` TASK HOLDS, THROUGH AN OPTIONAL PARAMETER'S UNWRAP: `run` lends `pa` to `tr` and, before the join, hands `pa` to a callee that
+// binds the unwrap (`q = o ??! E5`) and stores through it (`<-q = ...`). Main refuses the same store through a plain pointer parameter
+// with this code at this site, and accepted the unwrap's spelling. Cell `s_optd2_wr` (`s_optd2l_wr` is the same program). Refused statically: no verdict here rests on
+// timing. Control: `l177d2v_r1_s_optd2_ok` in tests/backend/programs (the callee is handed the other Mutex, `p9`, which no task holds).
+mod:l177d2v_r1_s_optd2;
+error:E5;
+fixed Duration:J2 = Duration{ ns: 2000000000i64 };
+struct:RM = { Mutex<int64, 1i32>->:p; };
+thread async func:tr = NIL(Mutex<int64, 1i32>->:p) joins J2 { pass NIL; };
+thread async func:taskrm = NIL(RM:r) joins J2 { pass NIL; };
+func:wo2 = int64(Mutex<int64, 1i32>->?:o) {
+    Mutex<int64, 1i32>->:q = o ??! E5; <-q = mutex(1i64) ?! E5;
+    pass 0i64;
+};
+async func:run = int64(bool:c) {
+    Mutex<int64, 1i32>:m = mutex(0i64) ?! E5;
+    Mutex<int64, 1i32>:m8 = mutex(0i64) ?! E5;
+    Mutex<int64, 1i32>:m9 = mutex(0i64) ?! E5;
+    Mutex<int64, 1i32>->:pa = @m;
+    Mutex<int64, 1i32>->:p9 = @m9;
+    { drop tr(pa); int64:z = (wo2(pa)) ?! E5; }
+    pass 0i64;
+};
+async func:main = int32(cstring[]:_~argv) {
+    int64:q = (await run(true)) ?! E5;
+    if (q != 0i64) { exit 1i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (DeadlineExceeded) { exit 87i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

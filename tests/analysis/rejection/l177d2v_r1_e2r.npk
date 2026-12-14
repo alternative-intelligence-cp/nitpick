@@ -1,0 +1,52 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 20:23
+// 2026-12-13 (landing 177d2v, row R1: (vii-b) with piece one; DEF-671's own-body face). A VIEW HELD ACROSS A CALL THAT GROWS ITS LIST, IN THE CALLEE'S OWN BODY,
+// WHERE THE VIEW'S ROAD WAS STORED THROUGH A PARAMETER'S UNWRAP: `g` unwraps its `Result` parameter (`q = o ?! E5`), stores `hq` into the pointee's `lp`, takes `e` into
+// the List `lp` now names, and grows `hq`'s List before reading `e`. Cell `v502n_e_e2r`. On main (4d4da390): accepted, and four links exit
+// 1/97/1/97 (a freed read; 97 is the detector). Refused here at the grow. Control: `l177d2v_r1_e2r_ok` in tests/backend/programs (no grow).
+mod:l177d2v_r1_e2r;
+error:E5;
+struct:K = { int64:k; };
+struct:H = { List<int64>:l; int64:k; K:kk; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64, kk: K{ k: 3i64 } }; };
+func:growh = int64(H->:w) never fails { loop(0i64, 64i64, 1i64) { drop list_push(@w.l, 1i64); } pass 7i64; };
+func:fp = int64->(H->:q) never fails { pass @((<-q).l[0i64]); };
+struct:HPO = { H->:lp; List<int64>:own; };
+func:g = int64(Result<HPO->>:o, H->:hq, int64:n) never fails {
+    HPO->:q = o ?! E5;
+    (<-q).lp = hq;
+    int64->:e = raw fp((<-q).lp);
+    discard(raw growh(hq));   // GROW
+    pass <-e;
+};
+func:f = int64(H->:hp, int64:n) never fails {
+    H:h0 = raw mkh();
+    HPO:mz = HPO{ lp: @h0, own: raw mk() };
+    Result<HPO->>:oz = Result{ value: @mz };
+    pass (raw g(oz, hp, n)) + 6i64;
+};
+func:cell_main = int32() never fails { H:h2 = raw mkh(); pass (((raw f(@h2, 1i64)) + 60i64) =>! int32); };
+func:main = int32(cstring[]:argv) {
+    if ((raw cell_main()) != 67i32) { exit 1i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

@@ -960,7 +960,7 @@ func:chain_view_parties = NIL(Alias->:x, int32:first, int32:holder, bool:ptr_hol
         // DEF-584: the holder's two questions, asked of a pointer parameter's pointee (`int64->:e = raw fp(hp);`, `PE:pe = PE{ p: raw first(lp), z: 0i64 };`). The party is
         // rooted at the parameter, as `@hp.l[0i64]`'s is; a copy of the parameter (`H->:q = hp;`) answers NO by its type and stays no party.
         int32:ppt = raw passed_pointee(x, vr);
-        if ((ppt != 0i32) && (hty != 0i32) && (raw type_holds_elem_pointer(x, hty, is (vr.xc == (0i32 - 2i32)) : 0i32 : ppt, 8i32, vr.xc)) && ((vr.xc == (0i32 - 2i32)) || (raw type_heap_holds(x, ppt, 0i32, false, 8i32)))) {
+        if ((ppt != 0i32) && (hty != 0i32) && (raw type_holds_elem_pointer(x, raw type_unwrapped(x.types, hty), is (vr.xc == (0i32 - 2i32)) : 0i32 : ppt, 8i32, vr.xc)) && ((vr.xc == (0i32 - 2i32)) || (raw type_heap_holds(x, ppt, 0i32, false, 8i32)))) {   // 177d2v (vii-b) mend (V502q): a holder's Optional/Result wrappers cost no fuel here, as on the plain road (rung 6's fuel end, HANDOFF_V502q entry 3)
             if (!(raw pre_has_elem_party(x, holder, place, vr.root))) {
                 drop list_push(@x.pre, Party{ site: place, kind: raw PARTY_ELEM_ADDR(), root: vr.root, holder: holder, place: place, view_kind: is (vr.xc == (0i32 - 2i32)) : (0i32 - 2i32) : 0i32, root_ptr: true, path: vr.path });
             }

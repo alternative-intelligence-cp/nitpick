@@ -4,9 +4,9 @@ mod:list_ptr_through_wrapper_ok;
 // `…c_ok`: the controls of `list_ptr_through_wrapper.npk`'s cells (the legend is there): the take with nothing growing the `List`.
 // `zn15`, `zr30`, `zw12`: another `H` of this frame grown. `zn16`, `zr31`, `zw12b`: the take after the growth. `zn17`, `zr32`: a value read out before the growth.
 // `zn29`, `zr33`: a copy of the wrapper held across the growth and unwrapped after it. `zn30`: a scalar read through a held copy after the growth. `zn31`, `zr35`: a
-// pointee with no heap under it. `zn41`, `zr37`: a callee that only reads. `zn40`: a callee that writes a scalar through its Optional parameter (the write side's
-// Optional is DEF-612, open; the plain twin `zn40p` is refused, in the rejection file).
-// `zn11c`, `zn11lc`, `zn12c`, `zn32c`, `zn32qc`: the controls of DEF-612's cells (a growth through a callee that takes the Optional), which still fault and aren't here.
+// pointee with no heap under it. `zn41`, `zr37`: a callee that only reads. `zn40` (a callee that writes a scalar through its Optional parameter) moved out at
+// 177d2v's R1, which closes DEF-612 in part: it is that close's price, `zn40_callee_writes_scalar_right_price612` in the rejection file beside its plain twin `zn40p`.
+// `zn11c`, `zn11lc`, `zn12c`, `zn32c`, `zn32qc`: the controls of DEF-612's cells (a growth through a callee that takes the Optional). `zn32` and `zn32q` are refused from 177d2v's R1 (`l177d2v_r1_zn32.npk`, `…_zn32q.npk` in tests/analysis/rejection); the others still fault and aren't here.
 error:Bad;
 mod:zd4ac_ok = {
 error:E5_zd4ac_ok;
@@ -1651,48 +1651,6 @@ func:f = int64(int64:n) never fails {
     H->?:oo = @h0;
     OP:op = OP{ o: oo, z: 0i64 };
     pass raw g(op, n);
-};
-pub func:cell_main = int32(int64:alen) never fails { pass (((raw f(alen)) + 60i64) =>! int32); };
-};
-mod:zn40_callee_writes_scalar_right = {
-error:E5_zn40_callee_writes_scalar_right;
-struct:K = { int64:k; };
-struct:H = { List<int64>:l; int64:k; K:kk; };
-struct:H2 = { H:inner; int64:z; };
-struct:HP = { H->:lp; int64:z; };
-struct:W = { H->:hp; int64:z; };
-struct:S = { int64:a; int64:b; };
-struct:PE = { int64->:p; int64:z; };
-enum:EK = { A(int64->); Z; };
-func:rdk = int64(EK:e) never fails { int64:v = 0i64; pick (e) { (EK.A(q)) { v = <-q; }, (EK.Z) { v = 0i64; } } pass v; };
-func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
-func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64, kk: K{ k: 3i64 } }; };
-func:growh = int64(H->:w) never fails { loop(0i64, 64i64, 1i64) { drop list_push(@w.l, 1i64); } pass 7i64; };
-func:fp = int64->(H->:q) never fails { pass @((<-q).l[0i64]); };
-func:fpl = int64->(List<int64>->:q) never fails { pass @((<-q)[0i64]); };
-func:fa = int64->(S->:q) never fails { pass @((<-q).a); };
-func:idp = int64->(int64->:q) never fails { pass q; };
-func:idh = H->(H->:q) never fails { pass q; };
-func:fp2 = int64->(int64:v, H->:q) never fails { pass @((<-q).l[0i64]); };
-func:fp2b = int64->(H->:q, int64:v) never fails { pass @((<-q).l[0i64]); };
-func:rd2 = int64(int64->:e, int64:z) never fails { pass <-e; };
-impl:H = { func:first = int64->(H->:self) never fails { pass @((<-self).l[0i64]); }; };
-impl:K = { func:sel = int64->(K:self, H->:q) never fails { pass @((<-q).l[0i64]); }; };
-struct:HA = { H->[2]:arr; int64:z; };
-struct:HH = { H2->:hq; int64:z; };
-func:pick1 = H->(H->[2]:a) never fails { pass a[1i64]; };
-func:inner_of = H->(H2->:p) never fails { pass @((<-p).inner); };
-struct:OP = { H->?:o; int64:z; };
-func:setko = int64(H->?:q) never fails { H->:k = q ??! E5_zn40_callee_writes_scalar_right; k.k = 5i64; pass 7i64; };
-func:g = int64(H->?:o, int64:n) never fails {
-    int64->:e = raw fp(o ??! E5_zn40_callee_writes_scalar_right);
-    discard(raw setko(o));
-    pass (<-e) + 6i64;
-};
-func:f = int64(int64:n) never fails {
-    H:h0 = raw mkh();
-    H->?:oo = @h0;
-    pass raw g(oo, n);
 };
 pub func:cell_main = int32(int64:alen) never fails { pass (((raw f(alen)) + 60i64) =>! int32); };
 };
@@ -5003,7 +4961,6 @@ func:main = int32(cstring[]:argv) {
     if ((raw zn32qc_ok.cell_main(argv.len)) != 67i32) { exit 137i32; }
     if ((raw zn37c_ok.cell_main(argv.len)) != 67i32) { exit 138i32; }
     if ((raw zn3_value_struct_memberc_ok.cell_main(argv.len)) != 67i32) { exit 139i32; }
-    if ((raw zn40_callee_writes_scalar_right.cell_main(argv.len)) != 67i32) { exit 140i32; }
     if ((raw zn41_callee_reads_only_ok.cell_main(argv.len)) != 67i32) { exit 141i32; }
     if ((raw zn4_safe_nav_memberc_ok.cell_main(argv.len)) != 67i32) { exit 142i32; }
     if ((raw zn5_local_optional_of_paramc_ok.cell_main(argv.len)) != 67i32) { exit 143i32; }
@@ -5138,7 +5095,6 @@ func:failsafe = int32(Error:e) {
         (list_ptr_through_wrapper_ok.E5_zn32qc_ok) { exit 75i32; },
         (list_ptr_through_wrapper_ok.E5_zn37c_ok) { exit 75i32; },
         (list_ptr_through_wrapper_ok.E5_zn3_value_struct_memberc_ok) { exit 75i32; },
-        (list_ptr_through_wrapper_ok.E5_zn40_callee_writes_scalar_right) { exit 75i32; },
         (list_ptr_through_wrapper_ok.E5_zn41_callee_reads_only_ok) { exit 75i32; },
         (list_ptr_through_wrapper_ok.E5_zn4_safe_nav_memberc_ok) { exit 75i32; },
         (list_ptr_through_wrapper_ok.E5_zn5_local_optional_of_paramc_ok) { exit 75i32; },
@@ -5225,3 +5181,6 @@ func:failsafe = int32(Error:e) {
 // 2026-12-09 (landing 177d2q, DEF-298's row `sFK`; rulings l.58832 item 3): `zk1c_ok`, `zk2c_ok` and `zk3c_ok` moved to
 // `tests/analysis/rejection/list_ptr_through_wrapper_def298_prices.npk`, `_ok` off their names: right lines the row refuses (BORROW-015). Every other
 // cell runs here as before.
+// 2026-12-14 (landing 177d2v, row R1; rulings l.67574 items 3-5): `zn40_callee_writes_scalar_right` moved to `tests/analysis/rejection/list_ptr_through_wrapper.npk`
+// as `zn40_callee_writes_scalar_right_price612`: a right program R1 refuses (BORROW-015), DEF-612's price set in advance, at parity with `zn40p`. Its check (exit 140)
+// and its failsafe arm went with it; every other exit is unchanged.

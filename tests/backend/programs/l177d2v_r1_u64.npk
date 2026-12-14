@@ -1,0 +1,45 @@
+// expect-exit: 0
+// 2026-12-13 (landing 177d2v, row R1: (vii-b) with piece one; piece one). A RIGHT PROGRAM PIECE ONE KEEPS ACCEPTED: a store through 64 nested `?!` unwraps
+// of a `Result` parameter (`cx_u64`), then a view of the caller's own List. Accepted on main (4d4da390) and here; R1 without piece one refuses
+// it (BORROW-015 in `cx_u64`), the price piece one lifts. `main` exits 0 on the right answer, 1 on a wrong one. Cell `v502n_ld_u64`.
+mod:l177d2v_r1_u64;
+error:E5;
+struct:K_u64 = { int64:k; };
+struct:H_u64 = { List<int64>:l; int64:k; K_u64:kk; };
+func:mk_u64 = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh_u64 = H_u64() never fails { pass H_u64{ l: raw mk_u64(), k: 2i64, kk: K_u64{ k: 3i64 } }; };
+func:fp_u64 = int64->(H_u64->:q) never fails { pass @((<-q).l[0i64]); };
+struct:HPO_u64 = { H_u64->:lp; List<int64>:own; };
+func:cx_u64 = int64(Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<HPO_u64->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>:r, H_u64->:v) never fails { (<-((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((r ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5) ?! E5)).lp = v; pass 7i64; };
+func:f_u64 = int64(H_u64->:hp) never fails {
+    H_u64:h0 = raw mkh_u64();
+    HPO_u64:mz = HPO_u64{ lp: @h0, own: raw mk_u64() };
+    Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<Result<HPO_u64->>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>:rr = Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: Result{ value: @mz } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } };
+    discard(raw cx_u64(rr, hp));
+    int64->:e = raw fp_u64(mz.lp);
+    pass (<-e) + 6i64;
+};
+func:cell_main_u64 = int32() never fails { H_u64:h2 = raw mkh_u64(); pass (((raw f_u64(@h2)) + 60i64) =>! int32); };
+func:main = int32(cstring[]:argv) {
+    if ((raw cell_main_u64()) != 67i32) { exit 1i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};
