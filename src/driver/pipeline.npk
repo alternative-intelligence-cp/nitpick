@@ -634,6 +634,26 @@ func:front_run_passes = int32(Front->:f, string:root) never fails {
         ya0 = ya0 + 1i32;
     }
 
+    // V2La (a), 177d2v: THE BIT PASSES. A bit made in a function's own body (a write through parameter k while parameter j is
+    // lent) is complete after main's walk; a bit CARRIED UP (a caller handing its own two parameters on) needs its callee's
+    // bit first. So, only where any bit exists, the stack's walk is run silent (a diagnostic list of its own, dropped) until
+    // a pass adds no bit; then the stack's walk below reads every bit. No bit anywhere: no pass.
+    int64:lbp = 0i64 - 1i64;
+    int32:lbi = 0i32;
+    while ((esc0.r3.lb.count > 0i64) && (esc0.r3.lb.count != lbp) && (lbi < 64i32)) decreases 64i32 - lbi {
+        lbp = esc0.r3.lb.count;
+        DiagList:dlb = raw diaglist_init();
+        AliasR3:r3lb = raw alias_r3_init();
+        Alias:alb = raw alias_init(@f.g.ast, @f.g.tab, @f.types, @f.ets, @f.it, @dlb, @tr, @esc, @esc0, @r3lb);
+        int32:yb = 0i32;
+        while (yb < nmods) decreases nmods - yb {
+            ModuleEntry:eb = raw graph_at(@f.g, yb);
+            drop alias_module(@alb, DeclId{ index: eb.root }, eb.scope);
+            yb = yb + 1i32;
+        }
+        lbi = lbi + 1i32;
+    }
+
     // The stack's own walk, after `al0` (F11): its refusals go into `f.diags` directly, and `da0`'s join them at the function's end.
     AliasR3:r3als = raw alias_r3_init();   // D348h (d): R3a's fields of `als`
     Alias:als = raw alias_init(@f.g.ast, @f.g.tab, @f.types, @f.ets, @f.it, @f.diags, @tr, @esc, @esc0, @r3als);   // F8: `esc0`, main's own refs

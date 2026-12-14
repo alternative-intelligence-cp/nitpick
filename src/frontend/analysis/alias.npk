@@ -1691,6 +1691,8 @@ func:check_access_reported = bool(Alias->:x, ExprId:place, int32:extra, int32:ak
         pass false;
     }
     drop decode_path(x, extra, @ap);
+    // V2La (a), 177d2v: THE LEND'S ALIAS BIT MADE (`lb_make`): a write-capable access through a parameter while another parameter is lent.
+    if (((akind == (raw ACC_WRITE())) || (akind == (raw ACC_EXCLUSIVE()))) && (!x.skip_lent)) { drop lb_make(x, place, root, mode); }
     // A WRITE THROUGH A SHARED CLAIM'S HOLDER: shared means readers.
     if (((akind == (raw ACC_WRITE())) || (akind == (raw ACC_EXCLUSIVE()))) && (mode != (raw CHECK_VIEWS()))) {
         if (raw refuse_shared_holder_write(x, root, at)) { pass true; }
@@ -5040,6 +5042,8 @@ func:acc_call = NIL(Alias->:x, ExprId:id, ExprNode:n, ExprId:recv, int32:start, 
             if (raw callee_is_thread(x.esc, id)) { drop lend_road(x, id, recv, 16i32); }
         }
     }
+    // V2La (a), 177d2v: THE LEND'S ALIAS BIT READ (`lb_read`): the callee's bits against this call's arguments.
+    if (!x.m0) { drop lb_read(x, id, recv, start, count, pos_base, callee_fn); }
     pass NIL;
 };
 
@@ -5127,6 +5131,123 @@ func:check_folded_call = bool(Alias->:x, ExprId:recv, int32:start, int32:count, 
 // lends what it views; a value built here is read through each part it comes up through (`value_arms`); a value a local holds
 // lends every address that local's chain holds at a sanctioned kind; one a parameter holds lends the parameter (its pointee is the
 // caller's, as `lend_through_pointer` says); a call's result lends rule A's answer (D-326).
+// V2La (a), 177d2v (rulings l.65163 item 5 (a), l.65265 item 4, l.65312 item 2): THE LEND'S ALIAS BIT. DEF-502's alias face:
+// `g(Mutex->:pa, Mutex->:pb)` lends `pa` to a `thread` task and replaces the lock through `pb` before the join; called as
+// `g(@m, @m)`, the task's lock is replaced under it, and g's own walk sees two roots. THE BIT, "parameter j of f is lent to
+// a `thread` task, and a write-capable access goes through parameter k while that lend is live", is MADE (`lb_make`) at any
+// write-capable access of a place rooted at parameter k -- through it: a bare pointer rebound (`pb = @o`) is no write
+// through it, except on a callee's road (CHECK_VIEWS, CHECK_LENT), where the bare pointer is what the callee writes
+// through -- while a LENT party rooted at another parameter j is live: a spawn's own, or one `lb_read` raised for a call,
+// so a bit is carried up through a caller's own parameters. A concurrent operation's receiver (`skip_lent`) makes none.
+// The bits live in the shared escape state (`esc0.r3.lb`), which main's walk, the bit passes (pipeline.npk) and the
+// stack's walk all read: callees first is the passes' fixpoint, not the walk's order.
+func:lb_param_of = int32(Alias->:x, int32:sym) never fails {
+    if (sym == 0i32) { pass (0i32 - 1i32); }
+    int32:f = x.esc.cur_fn;
+    if ((f <= 0i32) || (f >= x.decl_count)) { pass (0i32 - 1i32); }
+    DeclNode:fdn = raw ast_decl(x.ast, DeclId{ index: f });
+    if (fdn.kind != DeclKind.DeclFunctionDecl) { pass (0i32 - 1i32); }
+    int32:n = raw fn_param_count(x.ast, fdn);
+    for (int32:i in 0i32...n) {
+        if ((raw decl_symbol_of(x, (raw fn_param(x.ast, fdn, i)).index)) == sym) { pass i; }
+    }
+    pass (0i32 - 1i32);
+};
+
+func:lb_add = NIL(Alias->:x, int32:f, int32:j, int32:k) never fails {
+    int64:n = x.esc0.r3.lb.count;
+    int64:i = 0i64;
+    while ((i + 2i64) < n) decreases n - i {
+        if ((x.esc0.r3.lb[i] == f) && (x.esc0.r3.lb[i + 1i64] == j) && (x.esc0.r3.lb[i + 2i64] == k)) { pass NIL; }
+        i = i + 3i64;
+    }
+    drop list_push(@x.esc0.r3.lb, f);
+    drop list_push(@x.esc0.r3.lb, j);
+    drop list_push(@x.esc0.r3.lb, k);
+    pass NIL;
+};
+
+func:lb_make = NIL(Alias->:x, ExprId:place, int32:root, int32:mode) never fails {
+    bool:anyl = false;
+    for (int64:i in 0i64...x.live.count) {
+        Party:q = x.live[i];
+        if (q.kind == (raw PARTY_LENT())) { anyl = true; break; }
+    }
+    if (!anyl) { pass NIL; }
+    if (((raw ast_expr(x.ast, place)).kind == ExprKind.ExprIdentifierExpr) && (mode != (raw CHECK_VIEWS())) && (mode != (raw CHECK_LENT()))) { pass NIL; }
+    int32:k = raw lb_param_of(x, root);
+    if (k < 0i32) { pass NIL; }
+    for (int64:i2 in 0i64...x.live.count) {
+        Party:p = x.live[i2];
+        if ((p.kind != (raw PARTY_LENT())) || (p.root == root)) { continue; }
+        int32:j = raw lb_param_of(x, p.root);
+        if (j >= 0i32) { drop lb_add(x, x.esc.cur_fn, j, k); }
+    }
+    pass NIL;
+};
+
+// THE BIT READ at a call of f (`lb_read`): for each bit (f, j, k), the argument at j is lent for the call as a spawn lends
+// it (a pointer: at its targets, `lend_through_pointer`, and at its own root; a value carrying the crossing: `lend_road`),
+// and what f writes through position k (its mutation summary's rows, as at any call) is judged against those parties
+// alone (`judge_only`): an overlap is BORROW-016 at the caller. Where the arguments are this function's own parameters,
+// that judging makes this function's own bit (`lb_make`): the bit is carried up. A callee no declaration names (a
+// function value) has no bits: DEF-501's gap. The parties are gone when the call's walk ends.
+func:lb_arg = ExprId(Alias->:x, ExprId:recv, int32:start, int32:count, int32:pos_base, int32:p) never fails {
+    if (p < pos_base) { pass recv; }
+    int32:i = p - pos_base;
+    if ((i < 0i32) || (i >= count)) { pass (raw expr_none()); }
+    pass ExprId{ index: raw ast_id_at(x.ast, start, i) };
+};
+
+func:lb_judge = NIL(Alias->:x, ExprId:id, ExprId:aj, ExprId:ak, int32:callee_fn, int32:k) never fails {
+    int64:mark = x.live.count;
+    int32:aty = raw exprtypes_get(x.etypes, aj);
+    if (aty == 0i32) { pass NIL; }
+    ExprNode:an = raw ast_expr(x.ast, aj);
+    if ((raw type_kind(x.types, aty)) == (raw TY_POINTER())) {
+        drop lend_through_pointer(x, id, aj, an, 0i32, 0i32, false);
+        ExprId:pl = aj;
+        bool:rp = true;
+        if (an.kind == ExprKind.ExprAddressOfExpr) { pl = raw expr_operand(an); rp = false; }
+        int32:r = 0i32;
+        if ((an.kind == ExprKind.ExprAddressOfExpr) || (an.kind == ExprKind.ExprIdentifierExpr)) { r = raw place_root_symbol(x, pl); }
+        if (r != 0i32) {
+            drop list_push(@x.live, Party{ site: id, kind: raw PARTY_LENT(), root: r, holder: 0i32,
+                                           place: pl, view_kind: 0i32, root_ptr: rp, path: 0i32 });
+        }
+    } else {
+        drop lend_road(x, id, aj, 16i32);
+    }
+    if (x.live.count > mark) {
+        ExprNode:kn = raw ast_expr(x.ast, ak);
+        ExprId:kp = ak;
+        if (kn.kind == ExprKind.ExprAddressOfExpr) { kp = raw expr_operand(kn); }
+        int32:sj = x.judge_only;
+        x.judge_only = id.index;
+        drop check_written_mode(x, kp, callee_fn, k, kn.span, raw CHECK_LENT());
+        x.judge_only = sj;
+    }
+    drop list_truncate(@x.live, mark);
+    pass NIL;
+};
+
+func:lb_read = NIL(Alias->:x, ExprId:id, ExprId:recv, int32:start, int32:count, int32:pos_base,
+                   int32:callee_fn) never fails {
+    if (callee_fn <= 0i32) { pass NIL; }
+    int64:n = x.esc0.r3.lb.count;
+    int64:i = 0i64;
+    while ((i + 2i64) < n) decreases n - i {
+        if (x.esc0.r3.lb[i] == callee_fn) {
+            int32:kk = x.esc0.r3.lb[i + 2i64];
+            ExprId:aj = raw lb_arg(x, recv, start, count, pos_base, x.esc0.r3.lb[i + 1i64]);
+            ExprId:ak = raw lb_arg(x, recv, start, count, pos_base, kk);
+            if ((!(raw expr_is_none(aj))) && (!(raw expr_is_none(ak)))) { drop lb_judge(x, id, aj, ak, callee_fn, kk); }
+        }
+        i = i + 3i64;
+    }
+    pass NIL;
+};
+
 func:lend_road = NIL(Alias->:x, ExprId:id, ExprId:v, int32:fuel) never fails {
     if (fuel <= 0i32) { pass NIL; }
     int32:vt = raw exprtypes_get(x.etypes, v);

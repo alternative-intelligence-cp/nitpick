@@ -1,0 +1,46 @@
+// expect-exit: 0
+// 2026-12-14 (landing 177d2v, row R4: V2LA's bit). A RIGHT PROGRAM R4 KEEPS ACCEPTED: cell `sm_wr_ok` (`cells/e3`), a right twin of R4's
+// refused aliased calls: the callee lends one pointer to a `thread` task and stores through the other, and the call passes DISTINCT storage
+// to the two. Accepted on main (4d4da390), R3 and here; `main` exits 0 on the right answer.
+mod:l177d2v_r4_sm_wr_ok;
+error:E5;
+fixed Duration:J2 = Duration{ ns: 2000000000i64 };
+struct:S = { Mutex<int64, 1i32>:m; int64:k; };
+thread async func:tr = NIL(Mutex<int64, 1i32>->:p) joins J2 { pass NIL; };
+async func:g = int64(Mutex<int64, 1i32>->:pa, S->:ps) {
+    { drop tr(pa); (<-ps).m = mutex(0i64) ?! E5; }
+    pass 0i64;
+};
+async func:run = int64() {
+    Mutex<int64, 1i32>:m0 = mutex(0i64) ?! E5;
+    S:s = S{ m: move(m0), k: 0i64 };
+    Mutex<int64, 1i32>:m9 = mutex(0i64) ?! E5;
+    S:s9 = S{ m: move(m9), k: 0i64 };
+    int64:q2 = (await g(@(s.m), @s9)) ?! E5;
+    pass q2;
+};
+async func:main = int32(cstring[]:_~argv) {
+    int64:q = (await run()) ?! E5;
+    if (q != 0i64) { exit 1i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (DeadlineExceeded) { exit 87i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

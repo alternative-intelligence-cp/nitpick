@@ -1,0 +1,44 @@
+// expect-error: NITPICK-BORROW-016
+// expect-error-at: 17:29
+// 2026-12-14 (landing 177d2v, row R4: V2LA's bit; DEF-502's row, a plain pointer handed to a `thread` task; rulings l.64711, l.67530 item 5).
+// ONE STORAGE PASSED TO BOTH POINTERS OF A CALLEE THAT LENDS ONE TO A `thread` TASK AND STORES THROUGH THE OTHER. Cell `al_dir_m_wr` (`cells/d2c`):
+// the call passes the same object, or storage holding it, to both. This is R4's DEPTH-1 case (l.67530 item 5): the top call is made straight to the lending function, `g(@m, @m)`, and `g` lends `pa` and stores through `pb` itself; rc 0 on BASE, M4D and R1-R3. Accepted on main (4d4da390) and on R3; refused here at the call's
+// aliased argument (BORROW-016). Refused statically: no verdict here rests on timing.
+mod:l177d2v_r4_al_dir_m_wr;
+error:E5;
+fixed Duration:J2 = Duration{ ns: 2000000000i64 };
+thread async func:tr = NIL(Mutex<int64, 1i32>->:r) joins J2 { pass NIL; };
+async func:g = int64(Mutex<int64, 1i32>->:pa, Mutex<int64, 1i32>->:pb) {
+    { drop tr(pa); <-pb = mutex(0i64) ?! E5; }
+    pass 0i64;
+};
+async func:run = int64() {
+    Mutex<int64, 1i32>:m = mutex(0i64) ?! E5;
+    int64:q2 = (await g(@m, @m)) ?! E5;
+    pass q2;
+};
+async func:main = int32(cstring[]:_~argv) {
+    int64:q = (await run()) ?! E5;
+    if (q != 0i64) { exit 1i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (DeadlineExceeded) { exit 87i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};
