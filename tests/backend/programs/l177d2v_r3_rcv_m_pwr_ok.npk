@@ -1,0 +1,46 @@
+// expect-exit: 0
+// 2026-12-14 (landing 177d2v, row R3: V2L's lend). A RIGHT PROGRAM R3 KEEPS ACCEPTED: cell `rcv_m_pwr_ok` (`cells/d1c`), a right twin:
+// the pointer reaches the `thread` task as in its wrong twin, but the store comes after the join block. R3's lend refuses only the store
+// before the join. Accepted on main (4d4da390), R2 and here; `main` exits 0 on the right answer.
+mod:l177d2v_r3_rcv_m_pwr_ok;
+error:E5;
+fixed Duration:J2 = Duration{ ns: 2000000000i64 };
+struct:R1 = { Mutex<int64, 1i32>->:p; };
+impl:R1 = {
+    thread async func:tm = NIL(R1:self) joins J2 { pass NIL; };
+};
+async func:run2 = int64(Mutex<int64, 1i32>->:pa) {
+    { R1:r = R1{ p: pa }; drop r.tm();  }
+    <-pa = mutex(0i64) ?! E5;
+    pass 0i64;
+};
+async func:run = int64() {
+    Mutex<int64, 1i32>:m = mutex(0i64) ?! E5;
+    int64:q2 = (await run2(@m)) ?! E5;
+    pass q2;
+};
+async func:main = int32(cstring[]:_~argv) {
+    int64:q = (await run()) ?! E5;
+    if (q != 0i64) { exit 1i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (DeadlineExceeded) { exit 87i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

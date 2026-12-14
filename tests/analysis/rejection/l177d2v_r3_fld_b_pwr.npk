@@ -1,0 +1,44 @@
+// expect-error: NITPICK-BORROW-016
+// expect-error-at: 12:39
+// 2026-12-14 (landing 177d2v, row R3: V2L's lend; DEF-502's row, a plain pointer handed to a `thread` task; rulings l.64711).
+// A STORE THROUGH A POINTER LENT TO A `thread` TASK, BEFORE THE JOIN. Cell `fld_b_pwr` (`cells/d1c`): a Barrier pointer reaches the task in a struct field handed by value, and is stored through while the task may hold it.
+// Accepted on main (4d4da390) and on R2; refused here at the store (BORROW-016). Refused statically: no verdict here rests on timing.
+mod:l177d2v_r3_fld_b_pwr;
+error:E5;
+fixed Duration:J2 = Duration{ ns: 2000000000i64 };
+struct:R1 = { Barrier<1i32, 5i32>->:p; };
+thread async func:tr = NIL(R1:r) joins J2 { pass NIL; };
+async func:run2 = int64(Barrier<1i32, 5i32>->:pa) {
+    { R1:r = R1{ p: pa }; drop tr(r); <-pa = barrier() ?! E5; }
+    pass 0i64;
+};
+async func:run = int64() {
+    Barrier<1i32, 5i32>:m = barrier() ?! E5;
+    int64:q2 = (await run2(@m)) ?! E5;
+    pass q2;
+};
+async func:main = int32(cstring[]:_~argv) {
+    int64:q = (await run()) ?! E5;
+    if (q != 0i64) { exit 1i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (DeadlineExceeded) { exit 87i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

@@ -5035,6 +5035,10 @@ func:acc_call = NIL(Alias->:x, ExprId:id, ExprNode:n, ExprId:recv, int32:start, 
         // pass's BORROW-004 (no sanctioned kind takes a user method, TYPE-007), a by-value
         // one crosses by DEF-340's rule.
         if (!(raw expr_is_none(x.spawn_call))) { drop lend_spawn_args(x, id, start, count, pos_base, callee_fn); }
+        // V2L: a by-value RECEIVER of a `thread` method spawn carrying the crossing is lent as an argument carrying it is (`lend_road`).
+        if ((!(raw expr_is_none(x.spawn_call))) && (!(raw expr_is_none(recv)))) {
+            if (raw callee_is_thread(x.esc, id)) { drop lend_road(x, id, recv, 16i32); }
+        }
     }
     pass NIL;
 };
@@ -5045,10 +5049,17 @@ func:lend_spawn_args = NIL(Alias->:x, ExprId:id, int32:start, int32:count, int32
         ExprId:a = ExprId{ index: raw ast_id_at(x.ast, start, i) };
         int32:aty = raw exprtypes_get(x.etypes, a);
         if (aty == 0i32) { continue; }
-        if ((raw type_kind(x.types, aty)) != (raw TY_POINTER())) { continue; }
-        if (!(raw spawn_crossing_kind(raw type_kind(x.types, raw type_elem(x.types, aty))))) { continue; }
+        bool:direct = false;
+        if ((raw type_kind(x.types, aty)) == (raw TY_POINTER())) {
+            direct = raw spawn_crossing_kind(raw type_kind(x.types, raw type_elem(x.types, aty)));
+        }
+        if (!direct) {
+            // THE LEND AT EVERY ROAD (V2L): a `thread` task handed the crossing inside a value (`lend_road`).
+            if (raw callee_is_thread(x.esc, id)) { drop lend_road(x, id, a, 16i32); }
+            continue;
+        }
         ExprNode:an = raw ast_expr(x.ast, a);
-        drop lend_through_pointer(x, id, a, an, callee_fn, pos_base + i);
+        drop lend_through_pointer(x, id, a, an, callee_fn, pos_base + i, true);
         ExprId:place = raw expr_none();
         bool:root_ptr = false;
         if (an.kind == ExprKind.ExprAddressOfExpr) {
@@ -5106,6 +5117,103 @@ func:check_folded_call = bool(Alias->:x, ExprId:recv, int32:start, int32:count, 
     pass false;
 };
 
+// THE LEND AT EVERY ROAD (DEF-502, landing 177d2v, V2L; rulings l.65092 item 5 (a)): a `thread` task handed a pointer to one of
+// D-180's five kinds by a ROAD -- a by-value struct field, a nested struct, a fixed array, an Optional, a slice or a slice field,
+// a by-value receiver, a generic instance -- holds it as it holds `@s`, so what it points at is LENT until the block's join (DEF-148):
+// the spawner's whole-value write, move or `destroy` of it before the join is BORROW-016. Until V2L only an argument whose own type
+// is the pointer was lent, and `RM{ p: pa }` handed by value raised no lend (`mp_fld_wr`: 97 at run time on BASE). Read only for a
+// `thread` callee, where the escape pass's thread rule (`spawn_type_plain`) let the value cross. `v` is the value or a part of it:
+// a sanctioned pointer is lent as a pointer argument is (its targets, and the binding it is read from); a slice of a sanctioned kind
+// lends what it views; a value built here is read through each part it comes up through (`value_arms`); a value a local holds
+// lends every address that local's chain holds at a sanctioned kind; one a parameter holds lends the parameter (its pointee is the
+// caller's, as `lend_through_pointer` says); a call's result lends rule A's answer (D-326).
+func:lend_road = NIL(Alias->:x, ExprId:id, ExprId:v, int32:fuel) never fails {
+    if (fuel <= 0i32) { pass NIL; }
+    int32:vt = raw exprtypes_get(x.etypes, v);
+    if (vt == 0i32) { pass NIL; }
+    if (!(raw spawn_type_lends(x.esc, vt, 16i32))) { pass NIL; }
+    ExprNode:vn = raw ast_expr(x.ast, v);
+    int32:vk = raw type_kind(x.types, vt);
+    List<ViewRef>:tg = raw list_init::<ViewRef>(4i64);
+    if (vk == (raw TY_POINTER())) {
+        if (raw spawn_crossing_kind(raw type_kind(x.types, raw type_elem(x.types, vt)))) {
+            drop lend_through_pointer(x, id, v, vn, 0i32, 0i32, false);
+            if (vn.kind == ExprKind.ExprIdentifierExpr) {
+                int32:pr = raw place_root_symbol(x, v);
+                if (pr != 0i32) {
+                    drop list_push(@x.live, Party{ site: id, kind: raw PARTY_LENT(), root: pr, holder: 0i32,
+                                                   place: v, view_kind: 0i32, root_ptr: true, path: 0i32 });
+                }
+            }
+            pass NIL;
+        }
+    }
+    if (vk == (raw TY_SLICE())) {
+        if (raw spawn_crossing_kind(raw type_kind(x.types, raw type_elem(x.types, vt)))) {
+            discard(raw escape_slice_targets(x.esc, v, @tg));
+            drop lend_refs(x, id, @tg);
+        }
+    }
+    List<int32>:arms = raw list_init::<int32>(4i64);
+    if (raw value_arms(x, v, @arms)) {
+        for (int64:j in 0i64...arms.count) { drop lend_road(x, id, ExprId{ index: arms[j] }, fuel - 1i32); }
+        pass NIL;
+    }
+    int32:r = raw place_root_symbol(x, v);
+    if (r == 0i32) {
+        drop escape_pointer_targets(x.esc, v, @tg);
+        drop lend_refs(x, id, @tg);
+        pass NIL;
+    }
+    Symbol:sy = raw symtab_get(x.tab, r);
+    if (sy.origin_kind != (raw SYM_STMT())) {
+        drop list_push(@x.live, Party{ site: id, kind: raw PARTY_LENT(), root: r, holder: 0i32,
+                                       place: v, view_kind: 0i32, root_ptr: true, path: 0i32 });
+        pass NIL;
+    }
+    int32:e = raw escape_view_ref_first(x.esc, sy.origin);
+    while (e >= 0i32) decreases e + 1i32 {
+        ViewRef:vr = raw escape_view_ref(x.esc, e);
+        e = raw escape_view_ref_next(x.esc, e);
+        drop list_push(@tg, vr);
+    }
+    drop lend_refs(x, id, @tg);
+    pass NIL;
+};
+
+// V2L: each address in `tg` at one of D-180's five kinds (or at an array, slice, Optional or pointer binding of one) becomes a
+// LENT party at the spawn, as `lend_through_pointer` roots one.
+func:lend_refs = NIL(Alias->:x, ExprId:id, List<ViewRef>->:tg) never fails {
+    for (int64:k in 0i64...((<-tg).count)) {
+        ViewRef:vr = (<-tg)[k];
+        if (vr.root == 0i32) { continue; }
+        ExprId:tpl = ExprId{ index: vr.place };
+        if (raw expr_is_none(tpl)) { continue; }
+        ExprNode:tn = raw ast_expr(x.ast, tpl);
+        if (tn.kind == ExprKind.ExprAddressOfExpr) { tpl = raw expr_operand(tn); }
+        if (!(raw lend_place_sanctioned(x, tpl))) { continue; }
+        drop list_push(@x.live, Party{ site: id, kind: raw PARTY_LENT(), root: vr.root, holder: 0i32,
+                                       place: tpl, view_kind: 0i32, root_ptr: raw root_ident_is_pointer(x, tpl), path: vr.path });
+    }
+    pass NIL;
+};
+
+// V2L: is the place's type one of D-180's five kinds, or an array, slice, Optional or pointer of one (four hops)?
+func:lend_place_sanctioned = bool(Alias->:x, ExprId:p) never fails {
+    int32:t = raw exprtypes_get(x.etypes, p);
+    for (int32:hop in 0i32...4i32) {
+        if (t == 0i32) { pass false; }
+        int32:k = raw type_kind(x.types, t);
+        if (raw spawn_crossing_kind(k)) { pass true; }
+        if ((k == (raw TY_POINTER())) || (k == (raw TY_ARRAY())) || (k == (raw TY_SLICE())) || (k == (raw TY_OPTIONAL()))) {
+            t = raw type_elem(x.types, t);
+            continue;
+        }
+        pass false;
+    }
+    pass false;
+};
+
 // A CROSSING LENT THROUGH A POINTER (DEF-306, landing 163): a spawn handed the
 // crossing by a pointer VALUE -- a pointer local, a copy, a pointer field, a
 // call's result -- or by an `@place` whose path passes a pointer (`@(<-sp)`,
@@ -5124,7 +5232,7 @@ func:check_folded_call = bool(Alias->:x, ExprId:recv, int32:start, int32:count, 
 // lent). A pointer parameter has no target here (`pointer_targets_of` reads a
 // local's chain): its pointee is the caller's, and its lend is the pointer's.
 func:lend_through_pointer = NIL(Alias->:x, ExprId:id, ExprId:a, ExprNode:an, int32:callee_fn,
-                                int32:pos) never fails {
+                                int32:pos, bool:judge) never fails {
     List<ViewRef>:tg = raw list_init::<ViewRef>(4i64);
     bool:addr = (an.kind == ExprKind.ExprAddressOfExpr);
     if (addr) {
@@ -5148,7 +5256,7 @@ func:lend_through_pointer = NIL(Alias->:x, ExprId:id, ExprId:a, ExprNode:an, int
         drop list_push(@x.live, Party{ site: id, kind: raw PARTY_LENT(), root: vr.root, holder: 0i32,
                                        place: tpl, view_kind: 0i32, root_ptr: false, path: vr.path });
     }
-    if ((tg.count > 0i64) && (callee_fn > 0i32) && (!addr)) {
+    if ((tg.count > 0i64) && (callee_fn > 0i32) && (!addr) && judge) {
         drop check_written_mode(x, a, callee_fn, pos, an.span, raw CHECK_LENT());
     }
     pass NIL;

@@ -10849,7 +10849,7 @@ pub func:callee_is_async = bool(Escape->:x, ExprId:call) never fails {
 
 // IS THE SPAWNED CALLEE A `thread` FUNCTION (D-181; DEF-502, landing 177d2v)? Read only at a spawn `callee_is_async` answered, so the
 // declaration is in hand; a callee this resolution can't name answers YES, the closed reading.
-func:callee_is_thread = bool(Escape->:x, ExprId:call) never fails {
+pub func:callee_is_thread = bool(Escape->:x, ExprId:call) never fails {
     int32:fc = raw spawn_callee_decl(x, call);
     if (fc <= 0i32) { pass true; }
     pass (raw decl_has(raw ast_decl(x.ast, DeclId{ index: fc }), raw DECL_THREAD()));
@@ -11022,6 +11022,35 @@ func:spawn_type_plain = bool(Escape->:x, int32:t, int32:fuel) never fails {
             DeclNode:m = raw ast_decl(x.ast, raw item_member(x.ast, d, mi));
             if (m.kind != DeclKind.DeclFieldDecl) { continue; }
             if (raw spawn_type_plain(x, raw struct_member_type(x.tr, t, m, 0i32), fuel - 1i32)) { pass true; }
+        }
+        pass false;
+    }
+    pass false;
+};
+
+// DOES A VALUE OF THIS TYPE CARRY A POINTER OR SLICE TO ONE OF D-180'S FIVE KINDS (DEF-502, landing 177d2v, V2L)? The roads
+// `spawn_type_plain` lets cross a `thread` spawn, read for the lend (alias.npk's `lend_road`): at the top or inside a by-value array,
+// Optional, Result, range, struct or List. A type it cannot read (0, the fuel's end) answers YES, so the value is read for what it
+// holds: the closed reading.
+pub func:spawn_type_lends = bool(Escape->:x, int32:t, int32:fuel) never fails {
+    if (fuel <= 0i32) { pass true; }
+    if (t == 0i32) { pass true; }
+    int32:k = raw type_kind(x.types, t);
+    if ((k == (raw TY_POINTER())) || (k == (raw TY_SLICE()))) {
+        pass (raw spawn_thread_kind(x, raw type_elem(x.types, t), 8i32));
+    }
+    if ((k == (raw TY_ARRAY())) || (k == (raw TY_OPTIONAL())) || (k == (raw TY_RESULT())) || (k == (raw TY_RANGE()))) {
+        pass (raw spawn_type_lends(x, raw type_elem(x.types, t), fuel - 1i32));
+    }
+    if (k == (raw TY_STRUCT())) {
+        if (raw type_is_list(x.tr, t)) { pass (raw spawn_type_lends(x, raw list_elem_type(x.tr, t), fuel - 1i32)); }
+        int32:sdi = raw type_decl(x.types, t);
+        if ((sdi < 0i32) || (sdi >= (raw ast_decl_count(x.ast)))) { pass true; }
+        DeclNode:d = raw ast_decl(x.ast, DeclId{ index: sdi });
+        for (int32:mi in 0i32...(raw item_member_count(x.ast, d))) {
+            DeclNode:m = raw ast_decl(x.ast, raw item_member(x.ast, d, mi));
+            if (m.kind != DeclKind.DeclFieldDecl) { continue; }
+            if (raw spawn_type_lends(x, raw struct_member_type(x.tr, t, m, 0i32), fuel - 1i32)) { pass true; }
         }
         pass false;
     }
