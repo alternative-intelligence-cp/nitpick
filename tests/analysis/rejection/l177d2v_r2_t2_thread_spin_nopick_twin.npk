@@ -1,0 +1,39 @@
+// expect-error: NITPICK-BORROW-004
+// expect-error-at: 18:76
+// 2026-12-14 (landing 177d2v, row R2: V2, the walker; DEF-502's row, a plain pointer handed to a `thread` task; rulings l.64711, l.64940).
+// A PLAIN POINTER REACHES A `thread` TASK BY A ROAD MAIN'S CHECK (D-004 rule 4, narrowed by D-180) DID NOT FOLLOW. Cell `t2_thread_spin_nopick_twin` (`cells/b0`):
+// accepted on main (4d4da390) and on R1, refused here at the spawn. A K cell: wrong on OLD and BASE (`out/sum_cells.txt`), counted at R2 as measured (l.67409 item 5).
+// Refused statically: no verdict here rests on timing.
+mod:l177d2v_r2_t2_thread_spin_nopick_twin;
+error:E5;
+func:mk = string() never fails { pass string_concat("ab", "cde"); };
+func:rdx = int64(string:x) never fails { string:junk = string_concat("qq", "qq"); pass (string_bytes(x)[0i64] => int64) - 90i64; };
+enum:E4 = { A(int64->); Y(int64); };
+enum:E = { A(string); Z; };
+fixed Duration:J2 = Duration{ ns: 2000000000i64 };
+func:spin = int64(int64:n) never fails { int64:s = 0i64; for (int64:i in 0i64...n) { if (s > (i & 1023i64)) { s = 0i64; } s = s + 1i64; } pass s; };
+struct:S = { string:s; };
+func:rds = int64(string:v) never fails { int64:sp = raw spin(300000000i64); string:junk = string_concat("qq", "qq"); pass (string_bytes(v)[0i64] => int64) - 90i64; };
+thread async func:tw = NIL(string->:q) joins J2 { <-q = string_concat("wx", "yz"); pass NIL; };
+async func:g = int64(string->:ep, string->:eq) { int64:v = 2i64; { drop tw(eq); v = raw rds(<-ep); } pass v; };
+async func:f = int64() { string:s = raw mk(); int64:v = await g(@s, @s) ?! E5; pass v; };
+async func:main = int32(cstring[]:_~argv) { int64:v = await f() ?! E5; exit ((v + 60i64) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (E5)               { exit 80i32; },
+        (TbbErr)           { exit 79i32; },
+        (DeadlineExceeded) { exit 78i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

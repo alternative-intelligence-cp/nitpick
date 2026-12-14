@@ -55,6 +55,9 @@
 // matrix attributes. Since landing 177b (DEF-416) the pointee's transfer through the pointer is TYPE-104 at the typer,
 // so controls 28 and 37 and their two functions are gone; controls 29 to 36 stand (build 8 restored them: build 7's hunk had
 // taken the ten as one range, review B's finding 1).
+// 2026-12-14 (landing 177d2v, row R2; rulings l.64940 item 5, l.67634 item 4): controls 6, 33 and 34 (the generic `thread` spawns `takeg`, `takeod`,
+// `takead` of a moved `T`, at `T=string`) moved to tests/analysis/rejection/l177d2v_r2_srf_generic_spawns.npk as 177d2v's R2 price: V2's closed
+// reading of a type parameter refuses them (BORROW-004). Its lift: judging `T` at instantiation. Their exits (16, 33, 34) are gaps; `Fb` went with them.
 mod:spawn_review_faces_ok;
 error:E1;
 fixed Duration:J2 = Duration{ ns: 2000000000i64 };
@@ -96,7 +99,6 @@ thread async func:fillerd = NIL(shared_arena<int64>->:s, Channel<int64, 3i32, 64
     await done.send(v, raw duration_ms(2000i64)) ?! E1;
     pass NIL;
 };
-thread async func:takeg<T> = NIL(move T:x) joins J2 { await sleep(raw duration_ms(1i64)) ?| NIL; pass NIL; };
 // Landing 172 (F4): the tasks of controls 1-3 REPORT what they read -- `m3` its copy's `k` and the string's length,
 // 100 * k + len (103), `mm` the moved string's first byte and `n`, 100 * byte + n (9705); a send takes the channel's
 // level, so each trait declares `acquires <= 3i32` (NITPICK-LOCK-002 otherwise).
@@ -129,12 +131,6 @@ impl:H = {
         fixed uint8[]:xb = string_bytes(<-self.p);
         pass xb[0i64];
     };
-};
-async func:generic_moved<T> = NIL(move T:a) {
-    {
-        drop takeg::<T>(move(a));
-    }
-    pass NIL;
 };
 async func:main = int32(cstring[]:_~argv) {
     Channel<int64, 3i32, 64i64>:done = channel() ?! E1;
@@ -199,12 +195,6 @@ async func:main = int32(cstring[]:_~argv) {
         int64:got5 = await done.recv(raw duration_ms(2000i64)) ?! E1;
         if (got5 != 1i64) { exit 15i32; }
         if (pd.k != 3i64) { exit 15i32; }
-    }
-    // 6. a generic `T` MOVED into a `move T:x` parameter, at `string`
-    {
-        await generic_moved::<string>(string_concat("ab", "c")) ?| NIL;
-        string:after = string_concat("d", "e");
-        if (after.len != 2i64) { exit 16i32; }
     }
     // 7. a pick expression as the receiver, its arm viewing `d` and writing ANOTHER string
     {
@@ -396,19 +386,6 @@ async func:main = int32(cstring[]:_~argv) {
         if (got32 != 5i64) { exit 32i32; }
         if (o.v != 6i64) { exit 32i32; }
     }
-    // 33. DEF-365's transfer: a `T?` at `string` MOVED into the task's `move T?` parameter, which owns it and reports
-    //     its first byte -- 97
-    {
-        await gen_opt_moved::<string>(string_concat("ab", "c"), done) ?! E1;
-        int64:got33 = await done.recv(raw duration_ms(2000i64)) ?! E1;
-        if (got33 != 97i64) { exit 33i32; }
-    }
-    // 34. the same for `T[2]` (wt/51a/.internal/probes/t171/def365/c2b), the task reporting element 1's first byte -- 100
-    {
-        await gen_arr_moved::<string>(string_concat("ab", "c"), string_concat("de", "f"), done) ?! E1;
-        int64:got34 = await done.recv(raw duration_ms(2000i64)) ?! E1;
-        if (got34 != 100i64) { exit 34i32; }
-    }
     // 35. (c7a) control 7's ARGUMENT spelling: the pick expression handed to a by-value `W` parameter, its arm viewing
     //     `d` and writing ANOTHER string -- refused NITPICK-BORROW-004 by landing 171 (the walk answered YES for the
     //     byte read through the live view `v`, whatever its type, DEF-378), legal here; the task reports 104
@@ -486,39 +463,6 @@ struct:Bx<T> = { T:v; };
 thread async func:peekbd = NIL(Bx<int64>:x, Channel<int64, 3i32, 64i64>:done) joins J2 {
     await sleep(raw duration_ms(1i64)) ?| NIL;
     await done.send(x.v, raw duration_ms(2000i64)) ?! E1;
-    pass NIL;
-};
-trait:Fb = { func:fb = int64(Self:self) never fails; };
-impl:string:Fb = {
-    func:fb = int64(string:self) never fails {
-        fixed uint8[]:b = string_bytes(self);
-        if (b.len == 0i64) { pass 0i64; }
-        pass (b[0i64] => int64);
-    };
-};
-thread async func:takeod<T: Fb> = NIL(move T?:x, Channel<int64, 3i32, 64i64>:done) joins J2 {
-    await sleep(raw duration_ms(1i64)) ?| NIL;
-    T:v = move(x) ??! E1;
-    await done.send(raw v.fb(), raw duration_ms(2000i64)) ?! E1;
-    pass NIL;
-};
-async func:gen_opt_moved<T: Fb> = NIL(move T:a, Channel<int64, 3i32, 64i64>:done) {
-    T?:o = move(a);
-    {
-        drop takeod::<T>(move(o), done);
-    }
-    pass NIL;
-};
-thread async func:takead<T: Fb> = NIL(move T[2]:x, Channel<int64, 3i32, 64i64>:done) joins J2 {
-    await sleep(raw duration_ms(1i64)) ?| NIL;
-    await done.send(raw x[1i64].fb(), raw duration_ms(2000i64)) ?! E1;
-    pass NIL;
-};
-async func:gen_arr_moved<T: Fb> = NIL(move T:a, move T:b, Channel<int64, 3i32, 64i64>:done) {
-    T[2]:o = [move(a), move(b)];
-    {
-        drop takead::<T>(move(o), done);
-    }
     pass NIL;
 };
 // Landing 172: controls 35-37's tasks, each REPORTING what it read.

@@ -1,0 +1,44 @@
+// expect-exit: 67
+// 2026-12-14 (landing 177d2v, row R2: V2; rulings l.68394 item 5, l.68475 item 2). A GUARD of `spawn_type_plain`'s early-out
+// (`tt_haspt` == 1: no pointers anywhere), and the right twin of `tests/analysis/rejection/l177d2v_r2_en_w7.npk`: a pointer-free enum
+// (`EN = { A(int64); Z; }`) carrying a value read through a pointer, handed to a `thread` task. Cell `en_ok5` (`cells/v503d`,
+// 8f0c0c6776f7f442). Accepted on main (4d4da390), on R1 and here; `main` exits 67. It passes on the parent too. A plant that removes
+// the early-out refuses it (BORROW-004): without it the enum reaches the ENUM branch's YES.
+mod:l177d2v_r2_en_ok5;
+error:E5;
+fixed Duration:J2 = Duration{ ns: 2000000000i64 };
+func:spin = int64(int64:n) never fails { int64:s = 0i64; for (int64:i in 0i64...n) { if (s > (i & 1023i64)) { s = 0i64; } s = s + 1i64; } pass s; };
+enum:EN = { A(int64); Z; };
+thread async func:tek = NIL(EN:v) joins J2 { pick (v) { (A(n)) { discard(raw spin(300000000i64 + n)); }, (*) { pass NIL; } } pass NIL; };
+async func:run2 = int64(int64->:q) {
+    drop tek(EN.A(<-q));
+    discard(raw spin(100000000i64)); <-q = 9i64;
+    pass 0i64;
+};
+async func:main = int32(cstring[]:_~argv) {
+    int64:x = 1i64;
+    int64:r = (await run2(@x)) ?! E5;
+    if (x != 9i64) { exit 1i32; }
+    exit ((r + 67i64) =>! int32);
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (DeadlineExceeded) { exit 87i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (StaleHandle)      { exit 76i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

@@ -1,0 +1,48 @@
+// expect-error: NITPICK-BORROW-004
+// expect-error-at: 18:16
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 24:31
+// 2026-12-14 (landing 177d2v, row R2: V2; rulings l.68394 item 5, l.68475 item 2). The GUARD of `spawn_type_plain`'s ENUM branch:
+// an enum whose payload is a plain pointer (`EK.A(q)`) handed to a `thread` task. Cell `en_w7` (`cells/v503d`, 0984ad9885046008).
+// Main (4d4da390) and R1 refuse it only for its own second fault: BORROW-015 at the call that passes `@x` twice, the cell's alias
+// of the view (l.68475 item 2). From R2 on, BORROW-004 at the spawn is added. A plant that turns the branch's YES to NO drops that
+// BORROW-004 and keeps the BORROW-015, so the first pin above catches it. No wrong spelling of this road that runs on main was found
+// in six tries: main's other rules refuse each. Its right twin is `tests/backend/programs/l177d2v_r2_en_ok5.npk`.
+mod:l177d2v_r2_en_w7;
+error:E5;
+fixed Duration:J2 = Duration{ ns: 2000000000i64 };
+func:spin = int64(int64:n) never fails { int64:s = 0i64; for (int64:i in 0i64...n) { if (s > (i & 1023i64)) { s = 0i64; } s = s + 1i64; } pass s; };
+enum:EK = { A(int64->); Z; };
+thread async func:tek = NIL(EK:v) joins J2 { pick (v) { (A(p)) { int64:a = <-p; discard(raw spin(300000000i64)); if ((<-p) != a) { fail E5; } }, (*) { pass NIL; } } pass NIL; };
+async func:run2 = int64(int64->:q, int64->:q2) {
+    drop tek(EK.A(q));
+    discard(raw spin(100000000i64)); <-q2 = 9i64;
+    pass 0i64;
+};
+async func:main = int32(cstring[]:_~argv) {
+    int64:x = 1i64;
+    int64:r = (await run2(@x, @x)) ?! E5;
+    if (x != 9i64) { exit 1i32; }
+    exit ((r + 67i64) =>! int32);
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (DeadlineExceeded) { exit 87i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (StaleHandle)      { exit 76i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

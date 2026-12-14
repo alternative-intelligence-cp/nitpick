@@ -1,0 +1,43 @@
+// expect-exit: 61
+// 2026-12-14 (landing 177d2v, row R2: V2; rulings l.68394 item 5, l.68475 item 2). A GUARD of `spawn_type_plain`'s List branch, and the
+// right twin of `tests/analysis/rejection/l177d2v_r2_ls_w3.npk`: a `List<int64>` (no pointer) moved to a `thread` task. Cell `ls_ok3`
+// (`cells/v503d`, b681dac0c45f8634). Accepted on main (4d4da390), on R1 and here; `main` exits 61. It passes on the parent too.
+// A plant that deletes the List arm refuses it (BORROW-004): the arm's work is precision, and its loss fails closed.
+mod:l177d2v_r2_ls_ok3;
+error:E5;
+fixed Duration:J2 = Duration{ ns: 2000000000i64 };
+func:spin = int64(int64:n) never fails { int64:s = 0i64; for (int64:i in 0i64...n) { if (s > (i & 1023i64)) { s = 0i64; } s = s + 1i64; } pass s; };
+thread async func:tlv = NIL(move List<int64>:v) joins J2 { discard(raw spin(v[0i64])); pass NIL; };
+async func:run2 = int64(int64[]:sv) {
+    List<int64>:l = raw list_init::<int64>(1i64);
+    drop list_push(@l, 300000000i64 + sv[0i64]);
+    drop tlv(move(l));
+    discard(raw spin(100000000i64)); sv[0i64] = 9i64;
+    pass 0i64;
+};
+async func:main = int32(cstring[]:_~argv) {
+    int64[4]:arr = [1i64, 1i64, 1i64, 1i64];
+    int64:r = (await run2(arr[0i64...2i64])) ?! E5;
+    exit ((arr[1i64] + 60i64 + r) =>! int32);
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (DeadlineExceeded) { exit 87i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (StaleHandle)      { exit 76i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

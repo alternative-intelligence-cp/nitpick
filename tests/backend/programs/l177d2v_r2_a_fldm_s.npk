@@ -1,0 +1,45 @@
+// expect-exit: 61
+// 2026-12-14 (landing 177d2v, row R2: V2). A RIGHT PROGRAM V2 KEEPS ACCEPTED: cell `a_fldm_s` (`cells/v2`), the right twin of R2's
+// refused cells (P_kind refuses `a_fldm_s`). Accepted on main (4d4da390), R1 and here; `main` exits 61 on the right answer.
+mod:l177d2v_r2_a_fldm_s;
+error:E5;
+fixed Duration:J2 = Duration{ ns: 2000000000i64 };
+func:spin = int64(int64:n) never fails { int64:s = 0i64; for (int64:i in 0i64...n) { if (s > (i & 1023i64)) { s = 0i64; } s = s + 1i64; } pass s; };
+struct:HPZ = { int64:a; int64:z; };
+struct:HB = { HPZ:h; int64:z; };
+struct:PM = { Mutex<int64, 5i32>->:m; int64:k; };
+thread async func:tmx = NIL(PM:v) joins J2 { pass NIL; };
+async func:run2 = int64(Mutex<int64, 5i32>->:pm) {
+    drop tmx(PM{ m: pm, k: 0i64 });
+    pass 0i64;
+};
+async func:run = int64(HB->:pb2) {
+    Mutex<int64, 5i32>:m = mutex(7i64) ?! E5;
+    int64:r2 = (await run2(@m)) ?! E5;
+    pass r2;
+};
+async func:main = int32(cstring[]:_~argv) {
+    HB:hb = HB{ h: HPZ{ a: 1i64, z: 1i64 }, z: 1i64 };
+    int64:r = (await run(@hb)) ?! E5;
+    exit ((hb.h.a + 60i64 + r) =>! int32);
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (DeadlineExceeded) { exit 87i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

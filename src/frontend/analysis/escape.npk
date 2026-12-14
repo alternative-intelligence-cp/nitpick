@@ -10819,25 +10819,40 @@ pub func:crossing_concurrent_method = bool(int32:kind, string:m) never fails {
 // `drop w.fill(@s); s.destroy();`, the arena destroyed under the task, MachineFault at
 // both legs; m5: the receiver reassigned under the task). The identifier read stays as
 // the fallback for a call the graph has no edge for.
-pub func:callee_is_async = bool(Escape->:x, ExprId:call) never fails {
-    if (raw expr_is_none(call)) { pass false; }
+// THE SPAWNED CALLEE'S DECLARATION, ONE RESOLUTION (DEF-502, landing 177d2v): the recorded callee first, the identifier read as the
+// fallback, exactly as `callee_is_async` read them until this landing; 0 for none. `callee_is_async` and `callee_is_thread` both read
+// it, so a spawn whose callee is known to be async is never one whose `thread` modifier goes unread.
+func:spawn_callee_decl = int32(Escape->:x, ExprId:call) never fails {
+    if (raw expr_is_none(call)) { pass 0i32; }
     int32:fc = raw call_callee_fn(x, call);
-    if (fc > 0i32) {
-        DeclNode:fdecl = raw ast_decl(x.ast, DeclId{ index: fc });   // not `fd`: a kernel-identifier TYPE keyword (D-042)
-        pass (raw decl_has(fdecl, raw DECL_ASYNC()));
-    }
+    if (fc > 0i32) { pass fc; }
     ExprNode:n = raw ast_expr(x.ast, call);
-    if (n.kind != ExprKind.ExprCallExpr) { pass false; }
+    if (n.kind != ExprKind.ExprCallExpr) { pass 0i32; }
     ExprId:c = raw expr_callee(n);
-    if (raw expr_is_none(c)) { pass false; }
+    if (raw expr_is_none(c)) { pass 0i32; }
     ExprNode:cn = raw ast_expr(x.ast, c);
-    if (cn.kind != ExprKind.ExprIdentifierExpr) { pass false; }
-    if (cn.a == 0i32) { pass false; }
+    if (cn.kind != ExprKind.ExprIdentifierExpr) { pass 0i32; }
+    if (cn.a == 0i32) { pass 0i32; }
     Symbol:s = raw symtab_get(x.tab, cn.a);
-    if (s.origin_kind != (raw SYM_DECL())) { pass false; }
+    if (s.origin_kind != (raw SYM_DECL())) { pass 0i32; }
     DeclNode:d = raw ast_decl(x.ast, DeclId{ index: s.origin });
-    if (d.kind != DeclKind.DeclFunctionDecl) { pass false; }
-    pass (raw decl_has(d, raw DECL_ASYNC()));
+    if (d.kind != DeclKind.DeclFunctionDecl) { pass 0i32; }
+    pass s.origin;
+};
+
+pub func:callee_is_async = bool(Escape->:x, ExprId:call) never fails {
+    int32:fc = raw spawn_callee_decl(x, call);
+    if (fc <= 0i32) { pass false; }
+    DeclNode:fdecl = raw ast_decl(x.ast, DeclId{ index: fc });   // not `fd`: a kernel-identifier TYPE keyword (D-042)
+    pass (raw decl_has(fdecl, raw DECL_ASYNC()));
+};
+
+// IS THE SPAWNED CALLEE A `thread` FUNCTION (D-181; DEF-502, landing 177d2v)? Read only at a spawn `callee_is_async` answered, so the
+// declaration is in hand; a callee this resolution can't name answers YES, the closed reading.
+func:callee_is_thread = bool(Escape->:x, ExprId:call) never fails {
+    int32:fc = raw spawn_callee_decl(x, call);
+    if (fc <= 0i32) { pass true; }
+    pass (raw decl_has(raw ast_decl(x.ast, DeclId{ index: fc }), raw DECL_THREAD()));
 };
 
 // THE RECEIVER OF A SPAWNED METHOD (DEF-339, landing 168): `drop w.fill(@s)` is
@@ -10910,7 +10925,8 @@ func:escape_spawn_recv = NIL(Escape->:x, ExprId:call, ExprId:recv, int32:depth) 
         }
         pass NIL;
     }
-    drop escape_spawn_byval(x, call, 0i32, recv, rxt, rn);
+    bool:owner_refused = raw escape_spawn_byval(x, call, 0i32, recv, rxt, rn);
+    if ((!held) && (!owner_refused)) { drop escape_spawn_thread(x, call, 0i32, rxt, rn); }   // DEF-502: the receiver's copy carries what its fields point at
     if (held) {
         drop escape_err(x, raw BORROW_SPAWNED(),
             "a by-value receiver that holds a borrow cannot cross a spawn (DEF-364; D-004 rule 4, narrowed by D-180): the task receives a copy of the receiver and reads through the address it holds while the owner writes, moves or frees what it points at, at a suspension point it did not choose -- hand the task the values it reads, or a sanctioned pointer",
@@ -10959,6 +10975,75 @@ func:spawn_param_is_move = bool(Escape->:x, ExprId:call, int32:idx) never fails 
     pass (((raw param_quals(pd)) & (raw QUAL_MOVE())) != 0i32);
 };
 
+// Is the callee's parameter at `idx` declared `wild` (DEF-502, landing 177d2v)? A `wild` pointer is the explicit surrender of tracking
+// (D-019), and the register's two `wild int64->` thread parameters stay by the author's word (l.64592 item 4 (g)). The same read as
+// `spawn_param_is_move`'s, off the recorded callee; 0 or out of range answers no.
+func:spawn_param_is_wild = bool(Escape->:x, ExprId:call, int32:idx) never fails {
+    int32:fc = raw call_callee_fn(x, call);
+    if (fc <= 0i32) { pass false; }
+    DeclNode:d = raw ast_decl(x.ast, DeclId{ index: fc });
+    if (idx < 0i32) { pass false; }
+    if (idx >= (raw fn_param_count(x.ast, d))) { pass false; }
+    DeclNode:pd = raw ast_decl(x.ast, raw fn_param(x.ast, d, idx));
+    pass (((raw param_quals(pd)) & ((raw QUAL_WILD()) | (raw QUAL_WILDX()))) != 0i32);
+};
+
+// THE KINDS A `thread` TASK MAY HOLD A POINTER TO (DEF-502, landing 177d2v): D-180's five, as written. An `atomic<T>` isn't one: D-180
+// keys its list on the type and names none (the author's question at 177d2v's ruling; VA is the variant that adds it).
+func:spawn_thread_kind = bool(Escape->:x, int32:t, int32:fuel) never fails {
+    pass (raw spawn_crossing_kind(raw type_kind(x.types, t)));
+};
+
+// DOES A VALUE OF THIS TYPE CARRY A PLAIN ADDRESS (DEF-502, landing 177d2v)? A pointer or a slice whose pointee `spawn_thread_kind`
+// doesn't sanction, at the top or inside a by-value array, Optional, Result, range, atomic, arena, struct or List. An enum whose payload
+// may hold an address, a `dyn` (its data pointer, D-159), a type parameter or projection, an unknown type and the fuel's end answer
+// YES, the closed reading (DEF-54). An owner (`string`, `Buffer`) is DEF-340's, judged by `escape_spawn_byval`; a Channel crosses by
+// design (D-181); a scalar, a handle and a function value (no environment: closures were removed, D-018) carry none.
+func:spawn_type_plain = bool(Escape->:x, int32:t, int32:fuel) never fails {
+    if (fuel <= 0i32) { pass true; }
+    if (t == 0i32) { pass true; }
+    int32:k = raw type_kind(x.types, t);
+    if ((k == (raw TY_POINTER())) || (k == (raw TY_SLICE()))) {
+        pass (!(raw spawn_thread_kind(x, raw type_elem(x.types, t), 8i32)));
+    }
+    if ((k == (raw TY_PARAM())) || (k == (raw TY_ASSOC())) || (k == (raw TY_SELF())) || (k == (raw TY_DYN()))) { pass true; }
+    if ((k == (raw TY_ARRAY())) || (k == (raw TY_OPTIONAL())) || (k == (raw TY_RESULT())) || (k == (raw TY_RANGE()))
+        || (k == (raw TY_ATOMIC())) || (k == (raw TY_ARENA())) || (k == (raw TY_SHARED_ARENA()))) {
+        pass (raw spawn_type_plain(x, raw type_elem(x.types, t), fuel - 1i32));
+    }
+    if ((k == (raw TY_STRUCT())) || (k == (raw TY_ENUM()))) {
+        if ((raw tt_haspt(x.types, t)) == 1i32) { pass false; }
+        if (k == (raw TY_ENUM())) { pass true; }
+        if (raw type_is_list(x.tr, t)) { pass (raw spawn_type_plain(x, raw list_elem_type(x.tr, t), fuel - 1i32)); }
+        int32:sdi = raw type_decl(x.types, t);
+        if ((sdi < 0i32) || (sdi >= (raw ast_decl_count(x.ast)))) { pass true; }
+        DeclNode:d = raw ast_decl(x.ast, DeclId{ index: sdi });
+        for (int32:mi in 0i32...(raw item_member_count(x.ast, d))) {
+            DeclNode:m = raw ast_decl(x.ast, raw item_member(x.ast, d, mi));
+            if (m.kind != DeclKind.DeclFieldDecl) { continue; }
+            if (raw spawn_type_plain(x, raw struct_member_type(x.tr, t, m, 0i32), fuel - 1i32)) { pass true; }
+        }
+        pass false;
+    }
+    pass false;
+};
+
+// A PLAIN ADDRESS HANDED TO A `thread` TASK (DEF-502, landing 177d2v; D-004 rule 4, narrowed by D-180). An `async` task runs only
+// where its spawner parks, and stays DEF-501's; a `thread` task runs beside its spawner, so a pointer that reaches the spawn by any
+// road -- a parameter, a call's result, a field, an element -- is the two-holders hazard `@x` at the spawn is refused for, and the
+// borrow test above doesn't see it (it asks whether THIS frame is lent). Read for each argument that test passed and for a by-value
+// receiver; `pos` is the callee's parameter.
+func:escape_spawn_thread = NIL(Escape->:x, ExprId:call, int32:pos, int32:aty, ExprNode:an) never fails {
+    if (aty == 0i32) { pass NIL; }
+    if (!(raw callee_is_thread(x, call))) { pass NIL; }
+    if (raw spawn_param_is_wild(x, call, pos)) { pass NIL; }
+    if (!(raw spawn_type_plain(x, aty, 16i32))) { pass NIL; }
+    drop escape_err(x, raw BORROW_SPAWNED(),
+        "a plain address cannot cross a `thread` spawn (D-004 rule 4, narrowed by D-180; DEF-502): the task runs beside this frame, not at a suspension point either chose, so a pointer or slice to anything but a Mutex, RwLock, CondVar, Barrier or shared_arena -- handed directly, or inside a by-value struct, array, Optional or receiver -- is two tasks holding one storage, a mutation the holder cannot see; hand the task the values it reads, a Channel, or a pointer to one of those kinds",
+        an.span);
+    pass NIL;
+};
+
 
 // A BY-VALUE OWNER CANNOT CROSS A SPAWN (DEF-340, landing 168): the child frame receives
 // a COPY of the argument's words -- for a `string`, a `List` or a struct holding one, the
@@ -10971,23 +11056,25 @@ func:spawn_param_is_move = bool(Escape->:x, ExprId:call, int32:idx) never fails 
 // call: m14, m19), a Channel is the designed by-value crossing (D-181) and plain data
 // copies harmlessly (m7, m9): those cross. The PARAMETER's mode decides, never the
 // argument's spelling; direction (A) of the ruling of 2026-10-29, the permissive lend
-// (B) the author's to grant.
-func:escape_spawn_byval = NIL(Escape->:x, ExprId:call, int32:pos, ExprId:a, int32:aty, ExprNode:an) never fails {
-    if (aty == 0i32) { pass NIL; }
-    if ((raw type_kind(x.types, aty)) == (raw TY_CHANNEL())) { pass NIL; }
+// (B) the author's to grant. IT ANSWERS WHETHER IT REFUSED (DEF-502, landing 177d2v): the thread check
+// (`escape_spawn_thread`) reads a place only where this check passed that same place, so no place is
+// reported twice, and a spawn's other arguments are each still read.
+func:escape_spawn_byval = bool(Escape->:x, ExprId:call, int32:pos, ExprId:a, int32:aty, ExprNode:an) never fails {
+    if (aty == 0i32) { pass false; }
+    if ((raw type_kind(x.types, aty)) == (raw TY_CHANNEL())) { pass false; }
     // A TYPE PARAMETER IS AN OWNER HERE (F3 of the review of landing 168, DEF-361): `type_drops`
     // has no answer for a `T`, and the instance at `string` is never asked -- the closed direction
     // (DEF-54); a `T: Copy` bound is the relaxation if it is readable here. AND SO IS A TYPE THAT HOLDS
     // ONE BY VALUE (DEF-365, landing 172): DEF-361 read the top-level kind alone, so `T?`, `T[n]`,
     // `Result<T>` and a generic struct's or enum's instance crossed (f2a, f2d; t171/def365/).
     if (!(raw type_holds_param(x.types, x.ast, aty, 64i32))) {
-        if (!(raw type_drops(x.tr, aty, x.scope, 64i32))) { pass NIL; }
+        if (!(raw type_drops(x.tr, aty, x.scope, 64i32))) { pass false; }
     }
-    if (raw spawn_param_is_move(x, call, pos)) { pass NIL; }
+    if (raw spawn_param_is_move(x, call, pos)) { pass false; }
     drop escape_err(x, raw BORROW_SPAWNED(),
         "a by-value owner cannot cross a spawn (DEF-340; D-180, TYPE-046): the task receives a copy of this value's header while this binding keeps the storage, and a write, move, destroy or reallocation of it before the join frees what the task reads -- write `move(...)` and declare the parameter `move` to hand ownership to the task, hand `.clone()` to such a `move` parameter to keep this one (a clone handed BY VALUE is a temporary owner, refused by this rule), or hand a Mutex, RwLock, CondVar, Barrier or shared_arena pointer",
         an.span);
-    pass NIL;
+    pass true;
 };
 
 pub func:escape_spawn_args = NIL(Escape->:x, ExprId:call, int32:pos_base, int32:start, int32:count, int32:depth) never fails {
@@ -11005,6 +11092,7 @@ pub func:escape_spawn_args = NIL(Escape->:x, ExprId:call, int32:pos_base, int32:
         // a `Guard<T>->` included, whose release must stay with its frame —
         // does not.
         int32:aty = raw exprtypes_get(x.etypes, a);
+        bool:owner_refused = false;   // THIS argument's owner check refused it (DEF-502): its thread check is then not read
         if (aty != 0i32) {
             if ((raw type_kind(x.types, aty)) == (raw TY_POINTER())) {
                 int32:apel = raw type_elem(x.types, aty);
@@ -11041,7 +11129,7 @@ pub func:escape_spawn_args = NIL(Escape->:x, ExprId:call, int32:pos_base, int32:
                     continue;
                 }
             } else {
-                drop escape_spawn_byval(x, call, pos_base + i, a, aty, raw ast_expr(x.ast, a));
+                owner_refused = raw escape_spawn_byval(x, call, pos_base + i, a, aty, raw ast_expr(x.ast, a));
             }
         }
         if (raw escape_expr(x, a, depth)) {
@@ -11050,6 +11138,8 @@ pub func:escape_spawn_args = NIL(Escape->:x, ExprId:call, int32:pos_base, int32:
             drop escape_err(x, raw BORROW_SPAWNED(),
                 "a borrow cannot cross a spawn (D-004 rule 4, narrowed by D-180): the scope outlives the task, so this is not about dangling — it is that two tasks holding borrows of one storage is a mutation the holder cannot see, at a suspension point it did not choose",
                 anode.span);
+        } else {
+            if (!owner_refused) { drop escape_spawn_thread(x, call, pos_base + i, aty, raw ast_expr(x.ast, a)); }
         }
         i = i + 1i32;
     }

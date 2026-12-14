@@ -1,0 +1,96 @@
+// expect-error: NITPICK-BORROW-004
+// expect-error-at: 18:25
+// expect-error: NITPICK-BORROW-004
+// expect-error-at: 39:26
+// expect-error: NITPICK-BORROW-004
+// expect-error-at: 51:26
+// 2026-12-14 (landing 177d2v, row R2: V2; rulings l.64940 item 5 (l.64966-64969), l.67634 item 4). 177d2v's R2 PRICE, moved with only what it needs
+// from tests/backend/programs/spawn_review_faces_ok.npk (its controls 6, 33 and 34): three generic `thread` spawns of a moved `T` (`takeg`, `takeod`,
+// `takead`), each instantiated only at `T=string`, which holds no plain address. Right programs, refused by V2's closed reading of a type parameter
+// (BORROW-004 at each spawn); main accepts them. The lift: judging `T` at instantiation (sized, not taken). The hole the closed reading guards is
+// `d_geni2` (`l177d2v_r2_d_geni2.npk`). The price takes its number at 177d2v's record.
+mod:l177d2v_r2_srf_generic_spawns;
+error:E1;
+fixed Duration:J2 = Duration{ ns: 2000000000i64 };
+thread async func:takeg<T> = NIL(move T:x) joins J2 { await sleep(raw duration_ms(1i64)) ?| NIL; pass NIL; };
+async func:generic_moved<T> = NIL(move T:a) {
+    {
+        drop takeg::<T>(move(a));
+    }
+    pass NIL;
+};
+trait:Fb = { func:fb = int64(Self:self) never fails; };
+impl:string:Fb = {
+    func:fb = int64(string:self) never fails {
+        fixed uint8[]:b = string_bytes(self);
+        if (b.len == 0i64) { pass 0i64; }
+        pass (b[0i64] => int64);
+    };
+};
+thread async func:takeod<T: Fb> = NIL(move T?:x, Channel<int64, 3i32, 64i64>:done) joins J2 {
+    await sleep(raw duration_ms(1i64)) ?| NIL;
+    T:v = move(x) ??! E1;
+    await done.send(raw v.fb(), raw duration_ms(2000i64)) ?! E1;
+    pass NIL;
+};
+async func:gen_opt_moved<T: Fb> = NIL(move T:a, Channel<int64, 3i32, 64i64>:done) {
+    T?:o = move(a);
+    {
+        drop takeod::<T>(move(o), done);
+    }
+    pass NIL;
+};
+thread async func:takead<T: Fb> = NIL(move T[2]:x, Channel<int64, 3i32, 64i64>:done) joins J2 {
+    await sleep(raw duration_ms(1i64)) ?| NIL;
+    await done.send(raw x[1i64].fb(), raw duration_ms(2000i64)) ?! E1;
+    pass NIL;
+};
+async func:gen_arr_moved<T: Fb> = NIL(move T:a, move T:b, Channel<int64, 3i32, 64i64>:done) {
+    T[2]:o = [move(a), move(b)];
+    {
+        drop takead::<T>(move(o), done);
+    }
+    pass NIL;
+};
+async func:main = int32(cstring[]:_~argv) {
+    Channel<int64, 3i32, 64i64>:done = channel() ?! E1;
+    // 6. a generic `T` MOVED into a `move T:x` parameter, at `string`
+    {
+        await generic_moved::<string>(string_concat("ab", "c")) ?| NIL;
+        string:after = string_concat("d", "e");
+        if (after.len != 2i64) { exit 16i32; }
+    }
+    // 33. DEF-365's transfer: a `T?` at `string` MOVED into the task's `move T?` parameter, which owns it and reports
+    //     its first byte -- 97
+    {
+        await gen_opt_moved::<string>(string_concat("ab", "c"), done) ?! E1;
+        int64:got33 = await done.recv(raw duration_ms(2000i64)) ?! E1;
+        if (got33 != 97i64) { exit 33i32; }
+    }
+    // 34. the same for `T[2]` (wt/51a/.internal/probes/t171/def365/c2b), the task reporting element 1's first byte -- 100
+    {
+        await gen_arr_moved::<string>(string_concat("ab", "c"), string_concat("de", "f"), done) ?! E1;
+        int64:got34 = await done.recv(raw duration_ms(2000i64)) ?! E1;
+        if (got34 != 100i64) { exit 34i32; }
+    }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest)    { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (Unreachable)       { exit 95i32; },
+        (WildLeak)          { exit 96i32; },
+        (StackExhausted)    { exit 106i32; },
+        (MachineFault)      { exit 107i32; },
+        (IntOverflow)       { exit 108i32; },
+        (OutOfBounds)       { exit 109i32; },
+        (LimitViolated)     { exit 110i32; },
+        (DecreasesViolated) { exit 111i32; },
+        (DeadlineExceeded)  { exit 112i32; },
+        (StaleHandle)       { exit 113i32; },
+        (E1)                { exit 114i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};
