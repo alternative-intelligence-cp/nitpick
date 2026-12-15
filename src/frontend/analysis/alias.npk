@@ -5529,6 +5529,101 @@ pub func:lb_walk_one = NIL(Alias->:x, int32:node) never fails {
     pass NIL;
 };
 
+// V502p HW, 177d2v (rulings l.66646 item 5, l.66707; l.66098 item 2's form): THE WORKLIST. Called after a full pass that added the
+// bits at `lb[from...]`. Each such bit's function has its callers, by the recorded graph (`lbe`, reversed), marked; a caller's every
+// node is marked. Sweeps go over the order (`lbo`, callees first) and walk each marked node once: a walk that adds a bit marks its own
+// function's callers in turn (`lb_add` adds only `cur_fn`'s bits), so a caller later in the order is walked in the same sweep and an
+// earlier one in the next. A sweep that leaves a mark has added a bit, so `decreases` against the bound (the pass loop's own) ends the
+// sweeps. Which functions are walked here is the graph's; an edge it lacks is found by the full confirming pass that follows
+// (pipeline.npk), at the cost of one more full pass, never a verdict.
+func:lb_mark_callers = int64(Alias->:x, int64:from, List<int32>->:nd, List<int32>->:rs, List<int32>->:ra, List<int32>->:nx,
+                             List<int32>->:mk) never fails {
+    int64:n = x.esc0.r3.lb.count;
+    int64:nn = nx.count;
+    int64:m = 0i64;
+    int64:i = from;
+    while ((i + 2i64) < n) decreases n - i {
+        int32:v = raw lb_node(nd, x.esc0.r3.lb[i]);
+        if (v >= 0i32) {
+            int64:a0 = (<-rs)[v => int64] => int64;
+            int64:a1 = (<-rs)[(v => int64) + 1i64] => int64;
+            for (int64:a in a0...a1) {
+                int32:u = (<-ra)[a];
+                for (int64:s in 0i64...nn) {
+                    if (u < 0i32) { break; }
+                    if ((<-mk)[u => int64] == 0i32) { (<-mk)[u => int64] = 1i32; m = m + 1i64; }
+                    u = (<-nx)[u => int64];
+                }
+            }
+        }
+        i = i + 3i64;
+    }
+    pass m;
+};
+
+pub func:lb_work = NIL(Alias->:x, int64:from, int64:lbm) never fails {
+    int64:nn = x.esc0.r3.lbf.count;
+    if ((nn < 1i64) || (x.esc0.r3.lbo.count != nn)) { pass NIL; }
+    int64:dcl = (raw ast_decl_count(x.ast)) => int64;
+    if (dcl < 1i64) { dcl = 1i64; }
+    // a function's nodes: `nd[f]` its first index in `lbf` (as `lb_order`), `nx` the rest of them, chained from it
+    List<int32>:nd = raw list_init::<int32>(dcl);
+    for (int64:i0 in 0i64...dcl) { drop list_push(@nd, 0i32 - 1i32); }
+    List<int32>:nx = raw list_init::<int32>(nn + 1i64);
+    for (int64:i1 in 0i64...nn) { drop list_push(@nx, 0i32 - 1i32); }
+    for (int64:i2 in 0i64...nn) {
+        int32:f2 = x.esc0.r3.lbf[i2];
+        if ((f2 > 0i32) && ((f2 => int64) < dcl)) {
+            int32:h2 = nd[f2 => int64];
+            if (h2 < 0i32) { nd[f2 => int64] = i2 =>! int32; } else { nx[i2] = nx[h2 => int64]; nx[h2 => int64] = i2 =>! int32; }
+        }
+    }
+    // the callers by callee node: `ra[rs[v]...rs[v + 1]]`, the order's edges reversed
+    List<int32>:rs = raw list_init::<int32>(nn + 1i64);
+    for (int64:i3 in 0i64...(nn + 1i64)) { drop list_push(@rs, 0i32); }
+    int64:ne = x.esc0.r3.lbe.count / 2i64;
+    for (int64:i4 in 0i64...ne) {
+        int32:u4 = raw lb_node(@nd, x.esc0.r3.lbe[2i64 * i4]);
+        int32:v4 = raw lb_node(@nd, x.esc0.r3.lbe[(2i64 * i4) + 1i64]);
+        if ((u4 >= 0i32) && (v4 >= 0i32)) { rs[(v4 => int64) + 1i64] = rs[(v4 => int64) + 1i64] + 1i32; }
+    }
+    for (int64:i5 in 1i64...(nn + 1i64)) { rs[i5] = rs[i5] + rs[i5 - 1i64]; }
+    int64:na = rs[nn] => int64;
+    List<int32>:ra = raw list_init::<int32>(na + 1i64);
+    for (int64:i6 in 0i64...na) { drop list_push(@ra, 0i32); }
+    List<int32>:fl = raw list_init::<int32>(nn + 1i64);
+    for (int64:i7 in 0i64...nn) { drop list_push(@fl, rs[i7]); }
+    for (int64:i8 in 0i64...ne) {
+        int32:u8 = raw lb_node(@nd, x.esc0.r3.lbe[2i64 * i8]);
+        int32:v8 = raw lb_node(@nd, x.esc0.r3.lbe[(2i64 * i8) + 1i64]);
+        if ((u8 >= 0i32) && (v8 >= 0i32)) {
+            ra[fl[v8 => int64] => int64] = u8;
+            fl[v8 => int64] = fl[v8 => int64] + 1i32;
+        }
+    }
+    List<int32>:mk = raw list_init::<int32>(nn + 1i64);
+    for (int64:i9 in 0i64...nn) { drop list_push(@mk, 0i32); }
+    int64:pend = raw lb_mark_callers(x, from, @nd, @rs, @ra, @nx, @mk);
+    int64:lbc = x.esc0.r3.lb.count;
+    int64:wp = 0i64 - 1i64;
+    while ((pend > 0i64) && (lbc != wp)) decreases (lbm + 1i64) - lbc {
+        wp = lbc;
+        for (int64:p in 0i64...nn) {
+            if (pend <= 0i64) { break; }
+            int32:u = x.esc0.r3.lbo[p];
+            if (mk[u => int64] != 0i32) {
+                mk[u => int64] = 0i32;
+                pend = pend - 1i64;
+                int64:b0 = x.esc0.r3.lb.count;
+                drop lb_walk_one(x, u);
+                if (x.esc0.r3.lb.count != b0) { pend = pend + (raw lb_mark_callers(x, b0, @nd, @rs, @ra, @nx, @mk)); }
+            }
+        }
+        lbc = x.esc0.r3.lb.count;
+    }
+    pass NIL;
+};
+
 func:lend_road = NIL(Alias->:x, ExprId:id, ExprId:v, int32:fuel) never fails {
     if (fuel <= 0i32) { pass NIL; }
     int32:vt = raw exprtypes_get(x.etypes, v);

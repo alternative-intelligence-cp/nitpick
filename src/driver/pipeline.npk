@@ -649,6 +649,7 @@ func:front_run_passes = int32(Front->:f, string:root) never fails {
     int64:lbc = esc0.r3.lb.count;
     int64:lbm = 0i64;
     if (lbc > 0i64) { lbm = raw lb_bound(@f.g.ast); }
+    bool:lbod = false;   // V502p HW: the order is made once, before its first use (the first worklist, or the first ordered pass)
     while ((lbc > 0i64) && (lbc != lbp)) decreases (lbm + 1i64) - lbc {
         lbp = lbc;
         DiagList:dlb = raw diaglist_init();
@@ -664,11 +665,24 @@ func:front_run_passes = int32(Front->:f, string:root) never fails {
             }
             esc0.r3.lbg = false;
         } else {
-            if (lbi == 1i32) { drop lb_order(@esc0, raw ast_decl_count(@f.g.ast)); }
+            if (!lbod) { drop lb_order(@esc0, raw ast_decl_count(@f.g.ast)); lbod = true; }
             int64:lbon = esc0.r3.lbo.count;
             for (int64:lboi in 0i64...lbon) { drop lb_walk_one(@alb, esc0.r3.lbo[lboi]); }
         }
         lbi = lbi + 1i32;
+        // V502p HW, 177d2v (rulings l.66646 item 5, l.66707; l.66098 item 2's form): THE WORKLIST. After any full pass that added
+        // bits (those at `lb[lbp...]`), only the callers, by the recorded graph, of the functions that gained them are walked again,
+        // and a walk that adds a bit marks its own function's callers in turn (`lb_work`). The loop's next pass is then ONE full
+        // CONFIRMING pass, and the round repeats while a full pass adds anything. A walk adds bits only to its own function, so the
+        // graph decides only which functions are walked early: an edge it lacks is found by the confirming pass, at the cost of one
+        // more full pass, never a verdict.
+        if (esc0.r3.lb.count != lbp) {
+            if (!lbod) { drop lb_order(@esc0, raw ast_decl_count(@f.g.ast)); lbod = true; }
+            DiagList:dlw = raw diaglist_init();
+            AliasR3:r3lw = raw alias_r3_init();
+            Alias:alw = raw alias_init(@f.g.ast, @f.g.tab, @f.types, @f.ets, @f.it, @dlw, @tr, @esc, @esc0, @r3lw);
+            drop lb_work(@alw, lbp, lbm);
+        }
         lbc = esc0.r3.lb.count;
     }
     esc0.r3.lbz = true;   // V2La3 (ii): the bits must not grow in the final walk below
