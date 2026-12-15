@@ -110,6 +110,11 @@ pub struct:EscR3 = {
     List<int32>:fr;        // D348j c10: per declaration, the rows R3a's road (and an impl's merge) added to its mutation summary so far
     List<int32>:lb;        // V2La (a), 177d2v: THE LEND'S ALIAS BITS, three ints a bit (function, j, k): parameter j lent to a `thread` task while a write-capable access goes through parameter k (alias.npk `lb_make`, `lb_read`)
     bool:lbz;              // V2La3 (ii), 177d2v: set after the bit passes; a bit added after it (in `als`) is a report naming the bound
+    bool:lbg;              // V2La5 R-order, 177d2v: THE RECORDING PASS is on: each function the bit walk enters (`lbf`, `lbs`) and each call whose callee's bits it reads (`lbe`) are kept
+    List<int32>:lbf;       // V2La5 R-order: the functions the recording pass walked (decl index), in its order
+    List<int32>:lbs;       // V2La5 R-order: each one's scope, as `alias_module` set it
+    List<int32>:lbe;       // V2La5 R-order: THE CALL GRAPH the bit reads, two ints an edge (caller, callee), one per call `lb_read` reads
+    List<int32>:lbo;       // V2La5 R-order: the walk's order (indices into `lbf`), callees first; a strongly connected group's members contiguous
 };
 
 pub struct:Escape = {
@@ -434,7 +439,7 @@ pub func:escape_r3_init = EscR3(Ast->:ast) never fails {
                dr_all: 0i64 - 1i64,
                pi_fn: raw list_init::<int32>(dsize),
                pi_v: raw list_init::<int32>(dsize),
-               fo: raw list_init::<int32>(dsize), fr: raw list_init::<int32>(dsize), lb: raw list_init::<int32>(16i64), lbz: false };
+               fo: raw list_init::<int32>(dsize), fr: raw list_init::<int32>(dsize), lb: raw list_init::<int32>(16i64), lbz: false, lbg: false, lbf: raw list_init::<int32>(16i64), lbs: raw list_init::<int32>(16i64), lbe: raw list_init::<int32>(16i64), lbo: raw list_init::<int32>(16i64) };
 };
 
 pub func:escape_init = Escape(Ast->:ast, SymbolTable->:tab, TypeTable->:types,

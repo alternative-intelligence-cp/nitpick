@@ -638,20 +638,38 @@ func:front_run_passes = int32(Front->:f, string:root) never fails {
     // lent) is complete after main's walk; a bit CARRIED UP (a caller handing its own two parameters on) needs its callee's
     // bit first. So, only where any bit exists, the stack's walk is run silent (a diagnostic list of its own, dropped) until
     // a pass adds no bit; then the stack's walk below reads every bit. No bit anywhere: no pass.
+    // V2La5 R-hybrid, 177d2v (rulings l.65941 item 4): R-NOCAP'S LOOP IN R-ORDER'S ORDER. Only where any bit exists, passes run until
+    // one adds no bit; bits are only added and at most `lb_bound`, so `decreases` against it ends the loop (as R-nocap). The first
+    // pass walks the program's order and also RECORDS each function walked and each call whose callee's bits it reads (`lb_read`,
+    // the bit's only reader); each later pass walks every function once in that graph's order, callees first (`lb_order`). There
+    // is no cycle group: a cycle, or an edge the graph missed, costs passes, never a verdict. The growth check below (`lbz`) stays
+    // as an assert: a bit first made in the final walk would be a defect.
     int64:lbp = 0i64 - 1i64;
     int32:lbi = 0i32;
-    while ((esc0.r3.lb.count > 0i64) && (esc0.r3.lb.count != lbp) && (lbi < 64i32)) decreases 64i32 - lbi {
-        lbp = esc0.r3.lb.count;
+    int64:lbc = esc0.r3.lb.count;
+    int64:lbm = 0i64;
+    if (lbc > 0i64) { lbm = raw lb_bound(@f.g.ast); }
+    while ((lbc > 0i64) && (lbc != lbp)) decreases (lbm + 1i64) - lbc {
+        lbp = lbc;
         DiagList:dlb = raw diaglist_init();
         AliasR3:r3lb = raw alias_r3_init();
         Alias:alb = raw alias_init(@f.g.ast, @f.g.tab, @f.types, @f.ets, @f.it, @dlb, @tr, @esc, @esc0, @r3lb);
-        int32:yb = 0i32;
-        while (yb < nmods) decreases nmods - yb {
-            ModuleEntry:eb = raw graph_at(@f.g, yb);
-            drop alias_module(@alb, DeclId{ index: eb.root }, eb.scope);
-            yb = yb + 1i32;
+        if (lbi == 0i32) {
+            esc0.r3.lbg = true;
+            int32:yb = 0i32;
+            while (yb < nmods) decreases nmods - yb {
+                ModuleEntry:eb = raw graph_at(@f.g, yb);
+                drop alias_module(@alb, DeclId{ index: eb.root }, eb.scope);
+                yb = yb + 1i32;
+            }
+            esc0.r3.lbg = false;
+        } else {
+            if (lbi == 1i32) { drop lb_order(@esc0, raw ast_decl_count(@f.g.ast)); }
+            int64:lbon = esc0.r3.lbo.count;
+            for (int64:lboi in 0i64...lbon) { drop lb_walk_one(@alb, esc0.r3.lbo[lboi]); }
         }
         lbi = lbi + 1i32;
+        lbc = esc0.r3.lb.count;
     }
     esc0.r3.lbz = true;   // V2La3 (ii): the bits must not grow in the final walk below
 
