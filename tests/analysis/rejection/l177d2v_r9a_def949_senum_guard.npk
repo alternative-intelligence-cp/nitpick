@@ -1,0 +1,38 @@
+// expect-error: NITPICK-BORROW-004
+// expect-error-at: 15:15
+// 2026-12-14 (landing 177d2v, row R9A; rulings l.68225 items 3-4: DEF-949, LOW, latent). A GUARD, refused on main too: kept so that a
+// widening which lets it cross fails a fixture before DEF-949's fix lands (as `ldd_cix_wr` is a count guard, l.67857 item 4). DEF-949:
+// the copy close's type walk (`type_holds_atomic`, R9a) does not descend into enum payloads. Here a pointer to an enum holding an atomic
+// crosses a spawn inside a struct (`drop ts(@s)`, SE holds an EA): BORROW-004 at the spawn on M, R8B, R9A and R9B. Cell management_161 muse/src/mu2_senum_task (19bd1975ef1ff41a).
+mod:l177d2v_r9a_def949_senum_guard;
+error:E5;
+fixed Duration:J2 = Duration{ ns: 20000000000i64 };
+enum:EA = { None; Some(atomic<int64>); };
+struct:SE = { EA:e; };
+thread async func:ts = NIL(SE->:p) joins J2 { SE:c = <-p; pass NIL; };
+async func:main = int32(cstring[]:_~argv) {
+    SE:s = SE{ e: EA.Some(0i64) };
+    { drop ts(@s); }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (DeadlineExceeded) { exit 87i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (StaleHandle)      { exit 76i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

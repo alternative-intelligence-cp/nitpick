@@ -1,0 +1,29 @@
+// expect-exit: 61
+// 2026-12-14 (landing 177d2v, row R9A: the copy close with F, DEF-850's rule applied to the close's walk; rulings l.67663 item 5, l.67736 item 4).
+// A RIGHT PROGRAM R9a must keep accepting: cell `tw2_atom64p` (`cells/v503a5_r9a`). DEF-850's atomic-arm cell kept (l.67691): `def850_f1_k_atom64p`'s pointer, one field read in place of the whole move. One level deeper every spelling is TYPE-018 (D-064), so it reaches the layout gate.
+// Accepted on main (4d4da390), on R8b and here; it exits the same on main and here, at four links and at -O0 and -O2. It guards the close.
+mod:l177d2v_r9a_tw2_atom64p;
+error:E9;
+struct:HW = { atomic<int64->>[1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1]:a; int64:k; };
+
+func:main = int32(cstring[]:_~argv) { wild int8->:b = calloc(64i64, 256i64); { wild HW->:ph = b =>! wild HW->; int64:k = (<-ph).k; if (k != 0i64) { exit 1i32; } } exit 61i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

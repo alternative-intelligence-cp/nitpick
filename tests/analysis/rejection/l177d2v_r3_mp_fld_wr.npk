@@ -1,16 +1,18 @@
 // expect-error: NITPICK-BORROW-016
-// expect-error-at: 30:43
+// expect-error-at: 32:43
 // 2026-12-14 (landing 177d2v, row R3: V2L's lend; DEF-502's row, a plain pointer handed to a `thread` task; rulings l.64711).
 // A STORE THROUGH A POINTER LENT TO A `thread` TASK, BEFORE THE JOIN. Cell `mp_fld_wr` (`cells/d0`): a Mutex pointer reaches the task in a by-value struct field (`drop taskrm(r)`), and `<-pa = mutex(1i64)` runs before the join (it ran wrong on BASE: exit 97 on two links).
 // Accepted on main (4d4da390) and on R2; refused here at the store (BORROW-016). Refused statically: no verdict here rests on timing.
 mod:l177d2v_r3_mp_fld_wr;
+// 2026-12-14 (landing 177d2v, row R9A: the copy close; rulings l.67480-67482, l.67871). RESPELLED ONCE, recorded: the unused preamble
+// task `taskc` read its atomic by a plain `<-p` copy, which the close rightly refuses; it now reads by `.load()`. The site is unchanged.
 error:E5;
 fixed Duration:J2 = Duration{ ns: 20000000000i64 };
 struct:Stats = { atomic<int64>:hits; };
 struct:SM = { atomic<int64>:hits; Mutex<int64, 1i32>:m; };
 struct:RP = { atomic<int64>->:p; };
 thread async func:taska = NIL(atomic<int64>->:p) joins J2 { for (int64:i in 0i64...100000i64) { discard(p.fetch_add(1i64)); } pass NIL; };
-thread async func:taskc = NIL(atomic<int64>->:p) joins J2 { atomic<int64>:c = <-p; discard(c.load()); pass NIL; };
+thread async func:taskc = NIL(atomic<int64>->:p) joins J2 { discard(p.load()); pass NIL; };
 thread async func:tasks = NIL(Stats->:p) joins J2 { for (int64:i in 0i64...100000i64) { discard(p.hits.fetch_add(1i64)); } pass NIL; };
 thread async func:taskr = NIL(RP:r) joins J2 { for (int64:i in 0i64...100000i64) { discard(r.p.fetch_add(1i64)); } pass NIL; };
 thread async func:taskm = NIL(Mutex<int64, 1i32>->:p) joins J2 { Guard<int64>:g = await p.acquire(raw duration_ms(500i64)) ?! E5; g.value = g.value + 1i64; pass NIL; };

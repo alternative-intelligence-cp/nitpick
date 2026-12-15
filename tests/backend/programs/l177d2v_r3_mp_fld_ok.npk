@@ -3,13 +3,15 @@
 // the pointer reaches the `thread` task as in its wrong twin, but the store comes after the join block. R3's lend refuses only the store
 // before the join. Accepted on main (4d4da390), R2 and here; `main` exits 0 on the right answer.
 mod:l177d2v_r3_mp_fld_ok;
+// 2026-12-14 (landing 177d2v, row R9A: the copy close; rulings l.67480-67482). RESPELLED ONCE, recorded: the unused preamble task
+// `taskc` read its atomic by a plain `<-p` copy, which the close rightly refuses (the `cc_taskc` pattern); it now reads by `.load()`.
 error:E5;
 fixed Duration:J2 = Duration{ ns: 20000000000i64 };
 struct:Stats = { atomic<int64>:hits; };
 struct:SM = { atomic<int64>:hits; Mutex<int64, 1i32>:m; };
 struct:RP = { atomic<int64>->:p; };
 thread async func:taska = NIL(atomic<int64>->:p) joins J2 { for (int64:i in 0i64...100000i64) { discard(p.fetch_add(1i64)); } pass NIL; };
-thread async func:taskc = NIL(atomic<int64>->:p) joins J2 { atomic<int64>:c = <-p; discard(c.load()); pass NIL; };
+thread async func:taskc = NIL(atomic<int64>->:p) joins J2 { discard(p.load()); pass NIL; };
 thread async func:tasks = NIL(Stats->:p) joins J2 { for (int64:i in 0i64...100000i64) { discard(p.hits.fetch_add(1i64)); } pass NIL; };
 thread async func:taskr = NIL(RP:r) joins J2 { for (int64:i in 0i64...100000i64) { discard(r.p.fetch_add(1i64)); } pass NIL; };
 thread async func:taskm = NIL(Mutex<int64, 1i32>->:p) joins J2 { Guard<int64>:g = await p.acquire(raw duration_ms(500i64)) ?! E5; g.value = g.value + 1i64; pass NIL; };

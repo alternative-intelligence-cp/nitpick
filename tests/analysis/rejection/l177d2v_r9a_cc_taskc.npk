@@ -1,0 +1,52 @@
+// expect-error: NITPICK-BORROW-016
+// expect-error-at: 14:79
+// 2026-12-14 (landing 177d2v, row R9A: the copy close with F, DEF-850's rule applied to the close's walk; rulings l.67663 item 5, l.67736 item 4).
+// A WRONG PROGRAM R9a refuses: cell `cc_taskc` (`cells/z9cc`). V502z's close cell (l.67386): v9's `taskc` with its plain `<-p` copy of an atomic. Its `.load()` twin is `l177d2v_r9a_cc_taskc_ok.npk`.
+// Accepted on main (4d4da390) and on R8b; refused here by the close at its site with BORROW-016, the code of this row's build (the close's
+// final code BORROW-018 goes in at R9a's commit row, l.67327). Refused statically: no run, no timing.
+mod:l177d2v_r9a_cc_taskc;
+error:E5;
+fixed Duration:J2 = Duration{ ns: 20000000000i64 };
+struct:Stats = { atomic<int64>:hits; };
+struct:SM = { atomic<int64>:hits; Mutex<int64, 1i32>:m; };
+struct:RP = { atomic<int64>->:p; };
+thread async func:taska = NIL(atomic<int64>->:p) joins J2 { for (int64:i in 0i64...100000i64) { discard(p.fetch_add(1i64)); } pass NIL; };
+thread async func:taskc = NIL(atomic<int64>->:p) joins J2 { atomic<int64>:c = <-p; discard(c.load()); pass NIL; };
+thread async func:tasks = NIL(Stats->:p) joins J2 { for (int64:i in 0i64...100000i64) { discard(p.hits.fetch_add(1i64)); } pass NIL; };
+thread async func:taskr = NIL(RP:r) joins J2 { for (int64:i in 0i64...100000i64) { discard(r.p.fetch_add(1i64)); } pass NIL; };
+thread async func:taskm = NIL(Mutex<int64, 1i32>->:p) joins J2 { Guard<int64>:g = await p.acquire(raw duration_ms(500i64)) ?! E5; g.value = g.value + 1i64; pass NIL; };
+thread async func:tasksm = NIL(SM->:p) joins J2 {
+    for (int64:i in 0i64...100000i64) {
+        discard(p.hits.fetch_add(1i64));
+        Guard<int64>:g = await p.m.acquire(raw duration_ms(5000i64)) ?! E5;
+        g.value = g.value + 1i64;
+    }
+    pass NIL;
+};
+thread async func:taskp = NIL(atomic<int64->>->:p) joins J2 { pass NIL; };
+func:fv = int64(Stats:s) never fails { pass 0i64; };
+async func:main = int32(cstring[]:_~argv) {
+    atomic<int64>:c = 0i64;
+    discard(c.fetch_add(1i64));
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (DeadlineExceeded) { exit 87i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

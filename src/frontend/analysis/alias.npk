@@ -214,8 +214,12 @@ pub struct:Alias = {
     // THE RECEIVER OF A CONCURRENT-SET OPERATION is checked against every party
     // but the lent ones (DEF-148), for that one access.
     bool:skip_lent;
+    // V3b's copy close (D-180 amended 2026-12-12): set for an atomic operation's receiver, an implicit `@recv`, an `@` and a base a
+    // non-chain place walks, for the ONE access that follows; `acc_place` and the rootless dereference arm consume it at entry (`cc_check`).
+    bool:cc_skip;
     int32:via_field;   // F298b piece (a): the write being judged is a CALLEE's, through a slice a struct argument holds: > 0, the field's name; -1, a by-value struct judged by its type; -2, a struct reached through a pointer; 0, not such a write
     List<int32>:run_memo;   // F298b piece (a): by type id, 1 where a value of the type can hold no non-`fixed` slice, 2 where it can, 0 not asked yet (`type_has_run`)
+    List<int32>:ha_memo;   // V503b (STOP A): `type_holds_atomic`'s answer per struct type id, 0 not asked yet
     List<int32>:cre_head;   // F298b piece (a): `callee_run_elems`' kept answers: by callee, its newest entry in `cre_ent`, + 1 (0: none)
     List<int32>:cre_ent;    //   six ints an entry: position, type, offset into `cre_dat`, count of element types, count of fields, the callee's entry before it + 1
     List<int32>:cre_dat;    //   an entry's element types, then its fields
@@ -296,7 +300,7 @@ pub func:alias_init = Alias(Ast->:ast, SymbolTable->:tab, TypeTable->:types,
                 pre: raw list_init::<Party>(16i64),
                 call_marks: raw list_init::<int64>(8i64),
                 stmt_sym: map, stmt_count: sc, decl_sym: dmap, decl_count: dc,
-                spawn_call: raw expr_none(), skip_lent: false, via_field: 0i32, run_memo: raw list_init::<int32>(16i64), cre_head: raw list_init::<int32>(16i64), cre_ent: raw list_init::<int32>(16i64), cre_dat: raw list_init::<int32>(16i64), skip_view: false, judge_only: 0i32,
+                spawn_call: raw expr_none(), skip_lent: false, cc_skip: false, via_field: 0i32, run_memo: raw list_init::<int32>(16i64), ha_memo: raw list_init::<int32>(16i64), cre_head: raw list_init::<int32>(16i64), cre_ent: raw list_init::<int32>(16i64), cre_dat: raw list_init::<int32>(16i64), skip_view: false, judge_only: 0i32,
                 pv_n: 0i64, pv_at: raw span_none(), pv_root: 0i32,
                 uwm: 1i32, uw_seen: false, dmark: 0i64 - 1i64, mo: false, momark: 0i64 - 1i64, m0: false,
                 m1_site: raw list_init::<int32>(4i64), m1_party: raw list_init::<int32>(4i64), m1_holder: raw list_init::<int32>(4i64),
@@ -2816,6 +2820,99 @@ func:lc_note = NIL(Alias->:x, int64:d, Party:p, int32:akind, int32:root, List<St
     drop list_push(@x.r3.lc, LcEnt{ d: d, site: p.site.index, root: root, ak: akind, s0: s0, s1: x.r3.lc_sp.count });
     pass NIL;
 };
+// THE COPY CLOSE'S TYPE WALK, BY DEF-850'S RULE (rulings l.50252 items 1 and 3; STOP A of l.67599 item 3, seat V503b). The fuel is
+// the cap's own number, LAYOUT_FUEL's 64 (D-064), spent only in the arms that recurse (array, optional, result) and answering YES at its
+// end, so every type whose layout is whole is walked to its leaves and a ladder past the cap is refused (TYPE-018 there, YES here). An
+// atomic answers in its own arm at any fuel. A struct's fields restart at 64, as layout's do (`struct_layout_bound`), and a struct
+// answers once per type (`ha_memo`: 1 while walked, which a cycle reads as YES; 2 holds an atomic; 3 holds none), so the walk is finite.
+func:type_holds_atomic = bool(Alias->:x, int32:t, int32:fuel) never fails {
+    if (t == 0i32) { pass true; }
+    int32:k = raw type_kind(x.types, t);
+    if (k == (raw TY_ATOMIC())) { pass true; }
+    if ((k == (raw TY_ARRAY())) || (k == (raw TY_OPTIONAL())) || (k == (raw TY_RESULT()))) {
+        if (fuel <= 0i32) { pass true; }
+        pass (raw type_holds_atomic(x, raw type_elem(x.types, t), fuel - 1i32));
+    }
+    if (k != (raw TY_STRUCT())) { pass false; }
+    if (raw type_is_list(x.tr, t)) { pass false; }
+    int64:ti = t => int64;
+    for (int64:g in x.ha_memo.count...(ti + 1i64)) { drop list_push(@x.ha_memo, 0i32); }
+    if (x.ha_memo[ti] != 0i32) { pass (x.ha_memo[ti] != 3i32); }
+    x.ha_memo[ti] = 1i32;
+    int32:sdi = raw type_decl(x.types, t);
+    bool:has = (sdi < 0i32) || (sdi >= (raw ast_decl_count(x.ast)));
+    if (!has) {
+        DeclNode:d = raw ast_decl(x.ast, DeclId{ index: sdi });
+        for (int32:mi in 0i32...(raw item_member_count(x.ast, d))) {
+            DeclNode:m = raw ast_decl(x.ast, raw item_member(x.ast, d, mi));
+            if (m.kind != DeclKind.DeclFieldDecl) { continue; }
+            if (raw type_holds_atomic(x, raw struct_member_type(x.tr, t, m, 0i32), 64i32)) { has = true; }
+        }
+    }
+    x.ha_memo[ti] = 3i32;
+    if (has) { x.ha_memo[ti] = 2i32; }
+    pass has;
+};
+
+// V3b (DEF-502, landing 177d2v; D-180 AMENDED 2026-12-12, user-ratified -- its safety condition, rulings l.65092 item 5 (b) as scoped at
+// l.65133 item 3): THE COPY CLOSE. Reached through a pointer (or a slice, a pointer with a length), in EVERY function, (i) an atomic
+// member is read and written only by its own operations (CONCURRENCY_REFERENCE §4.2), and (ii) storage that holds an atomic is never
+// read or written as a whole value: a copy, a by-value pass or receiver, a `pick`, a whole store. Another task may hold that storage by
+// D-180's crossing and run `fetch_add` on it, and a plain load or store of the same bytes beside it is a data race that no lend sees: no
+// callee summary records a READ through a pointer. A plain field beside the atomic is read and written as today: the place asked is the
+// one accessed, never a base its path walks (`x.cc_skip`). An atomic operation's receiver, an implicit `@recv` and `@` are no value access.
+func:cc_place_kind = bool(Alias->:x, ExprId:e) never fails {
+    ExprNode:n = raw ast_expr(x.ast, e);
+    if ((n.kind == ExprKind.ExprIdentifierExpr) || (n.kind == ExprKind.ExprMemberAccessExpr) || (n.kind == ExprKind.ExprSafeNavExpr)) { pass true; }
+    pass ((n.kind == ExprKind.ExprIndexExpr) || (n.kind == ExprKind.ExprDerefExpr));
+};
+
+func:cc_through_address = bool(Alias->:x, ExprId:place) never fails {
+    ExprId:cur = place;
+    for (int32:hop in 0i32...(raw BORROW_FUEL())) {
+        if (raw expr_is_none(cur)) { pass false; }
+        ExprNode:n = raw ast_expr(x.ast, cur);
+        if (n.kind == ExprKind.ExprDerefExpr) { pass true; }
+        ExprId:base = raw expr_none();
+        bool:found = false;
+        if ((n.kind == ExprKind.ExprMemberAccessExpr) || (n.kind == ExprKind.ExprSafeNavExpr)) { base = raw expr_operand(n); found = true; }
+        if (n.kind == ExprKind.ExprIndexExpr) { base = raw expr_lhs(n); found = true; }
+        if (!found) { pass false; }
+        int32:t = raw exprtypes_get(x.etypes, base);
+        if (t != 0i32) {
+            int32:k = raw type_kind(x.types, t);
+            if (k == (raw TY_OPTIONAL())) { k = raw type_kind(x.types, raw type_elem(x.types, t)); }
+            if ((k == (raw TY_POINTER())) || (k == (raw TY_SLICE()))) { pass true; }
+        }
+        cur = base;
+    }
+    pass true;   // the fuel's end: the closed reading
+};
+
+func:cc_report = NIL(Alias->:x, Span:at) never fails {
+    drop alias_err(x, raw BORROW_LENT_ROOT(),
+        "a plain read or write of an atomic, or a whole-value read or write of storage that holds one, through a pointer or a slice (D-180 as amended 2026-12-12, user-ratified; DEF-502): another task may hold this storage and run its atomic operations on it, and a copy, a by-value pass or receiver, a `pick` or a whole store of those bytes beside them is a data race that no lend can see -- use the atomic's own operations on the member (`.load()`, `.store(v)`, `.swap(v)`, `.fetch_add(v)`, `.fetch_sub(v)`, `.compare_exchange(e, v)`), and read or write a plain field of the struct by its own name",
+        at);
+    pass NIL;
+};
+
+func:cc_check = NIL(Alias->:x, ExprId:place, int32:akind, Span:at) never fails {
+    if ((akind != (raw ACC_READ())) && (akind != (raw ACC_WRITE()))) { pass NIL; }
+    int32:t = raw exprtypes_get(x.etypes, place);
+    if (t == 0i32) { pass NIL; }
+    if (!(raw type_holds_atomic(x, t, 64i32))) { pass NIL; }
+    if (!(raw cc_through_address(x, place))) { pass NIL; }
+    drop cc_report(x, at);
+    pass NIL;
+};
+
+func:cc_check_pointee = NIL(Alias->:x, int32:pt, Span:at) never fails {
+    if (pt == 0i32) { pass NIL; }
+    if (!(raw type_holds_atomic(x, pt, 64i32))) { pass NIL; }
+    drop cc_report(x, at);
+    pass NIL;
+};
+
 func:report_lent_conflict = NIL(Alias->:x, Party:p, int32:akind, int32:root, List<Step>:ap,
                                 Span:at) never fails {
     if (x.r3.lvd) {   // V502s (vii-a) R2's dedupe: the same cause as a lent report standing at this site (`lc_same_cause`) goes, counted as `alias_err` counts one it drops
@@ -4478,6 +4575,8 @@ func:is_place_chain = bool(Alias->:x, ExprId:id) never fails {
 // checked once at the top.
 func:acc_place = NIL(Alias->:x, ExprId:place, int32:akind, ExprId:self_site, int32:depth) never fails {
     if (raw expr_is_none(place)) { pass NIL; }
+    bool:cc_ok = x.cc_skip;   // V3b's copy close: an exemption answers for this place alone, never for what its path runs
+    x.cc_skip = false;
     // NOT A CHAIN DOWN TO A NAME (a call's result, a dereference, an operator
     // at the bottom): no named root, so the CHILDREN are walked as reads --
     // never the node itself, which would be this walk calling itself.
@@ -4486,6 +4585,7 @@ func:acc_place = NIL(Alias->:x, ExprId:place, int32:akind, ExprId:self_site, int
     // holder refuses it (DEF-123); a call or an operator there ignores it.
     if (!(raw is_place_chain(x, place))) {
         ExprNode:pn = raw ast_expr(x.ast, place);
+        if (!cc_ok) { drop cc_check(x, place, akind, pn.span); }   // V3b's copy close: the place itself; a base below is walked exempt
         // A WRITE-CAPABLE ACCESS BELOW OR AT THE DEREFERENCE OF A ROOTLESS POINTER
         // (DEF-309, landing 164): `(<-(raw idh(@h))) = …`, `move(<-(raw idp(@s)))`,
         // `(<-(raw idh(@h))).o = …` -- the place has no named root, but its pointer
@@ -4506,7 +4606,7 @@ func:acc_place = NIL(Alias->:x, ExprId:place, int32:akind, ExprId:self_site, int
                 ExprId:cur = place;
                 for (int32:hop in 0i32...(raw BORROW_FUEL())) {
                     ExprNode:cn = raw ast_expr(x.ast, cur);
-                    if (cn.kind == ExprKind.ExprDerefExpr) { drop acc_expr(x, cur, akind, depth); pass NIL; }
+                    if (cn.kind == ExprKind.ExprDerefExpr) { x.cc_skip = true; drop acc_expr(x, cur, akind, depth); x.cc_skip = false; pass NIL; }
                     if (cn.kind == ExprKind.ExprIndexExpr) {
                         drop acc_expr(x, raw expr_rhs(cn), raw ACC_READ(), depth);
                         cur = raw expr_lhs(cn);
@@ -4518,15 +4618,21 @@ func:acc_place = NIL(Alias->:x, ExprId:place, int32:akind, ExprId:self_site, int
             }
         }
         if ((pn.kind == ExprKind.ExprMemberAccessExpr) || (pn.kind == ExprKind.ExprSafeNavExpr)) {
+            x.cc_skip = raw cc_place_kind(x, raw expr_operand(pn));   // V3b: the base is no whole-value access
             drop acc_expr(x, raw expr_operand(pn), akind, depth);
+            x.cc_skip = false;
             pass NIL;
         }
         if (pn.kind == ExprKind.ExprIndexExpr) {
+            x.cc_skip = raw cc_place_kind(x, raw expr_lhs(pn));   // V3b, as above
             drop acc_expr(x, raw expr_lhs(pn), akind, depth);
+            x.cc_skip = false;
             drop acc_expr(x, raw expr_rhs(pn), raw ACC_READ(), depth);
             pass NIL;
         }
+        x.cc_skip = raw cc_place_kind(x, place);   // V3b: asked at entry above
         drop acc_expr(x, place, akind, depth);
+        x.cc_skip = false;
         pass NIL;
     }
     // `.len` OF AN ARRAY, A SLICE, A STRING OR A BUFFER READS NO ELEMENT.
@@ -4539,6 +4645,7 @@ func:acc_place = NIL(Alias->:x, ExprId:place, int32:akind, ExprId:self_site, int
     }
     drop acc_indices(x, place, depth);
     drop check_access(x, place, akind, self_site, n.span);
+    if (!cc_ok) { drop cc_check(x, place, akind, n.span); }   // V3b's copy close (`cc_check`)
     pass NIL;
 };
 
@@ -4648,7 +4755,9 @@ func:acc_expr = NIL(Alias->:x, ExprId:id, int32:akind, int32:depth) never fails 
     }
     // A PLAIN ADDRESS IS A WRITE-CAPABLE ACCESS OF ITS PLACE.
     if (n.kind == ExprKind.ExprAddressOfExpr) {
+        x.cc_skip = true;   // V3b's copy close: an address is no value access
         drop acc_place(x, raw expr_operand(n), raw ACC_WRITE(), raw expr_none(), dd);
+        x.cc_skip = false;
         pass NIL;
     }
     // `move(place)` vacates it: write-capable.
@@ -4662,6 +4771,9 @@ func:acc_expr = NIL(Alias->:x, ExprId:id, int32:akind, int32:depth) never fails 
     // readers-only storage, and a write-capable access through it is D-286's
     // refusal (DEF-123). A deref of a chain is a place above (DEF-272).
     if (n.kind == ExprKind.ExprDerefExpr) {
+        bool:cc_dok = x.cc_skip;   // V3b's copy close: a rootless dereference read or written whole (`<-(raw idp(@s))`)
+        x.cc_skip = false;
+        if (!cc_dok) { drop cc_check(x, id, akind, n.span); }
         if ((akind == (raw ACC_WRITE())) || (akind == (raw ACC_EXCLUSIVE()))) {
             discard(raw refuse_shared_holder_write(x, raw deref_holder_of(x, id), n.span));
         }
@@ -4899,9 +5011,11 @@ func:acc_call = NIL(Alias->:x, ExprId:id, ExprNode:n, ExprId:recv, int32:start, 
         // `destroy`, an operation outside the set, keeps every party.
         bool:lent_ok = false;
         bool:lock_op = false;
+        bool:cc_recv = false;   // V3b's copy close: the receiver of an atomic's own operation (§4.2), whatever its T
         if ((ft == 0i32) && (rcallee == 0i32) && (rxt != 0i32) && (n.kind == ExprKind.ExprMethodCallExpr)) {
             int32:rxk = raw type_kind(x.types, rxt);
             if (rxk == (raw TY_POINTER())) { rxk = raw type_kind(x.types, raw type_elem(x.types, rxt)); }
+            cc_recv = (rxk == (raw TY_ATOMIC())) && (raw crossing_concurrent_method(rxk, raw intern_get(x.it, n.payload =>! int32)));
             if (raw spawn_crossing_kind(rxk)) {
                 lent_ok = raw crossing_concurrent_method(rxk, raw intern_get(x.it, n.payload =>! int32));
                 // AN ACQUISITION INVALIDATES NO VIEW OF ITS LOCK (DEF-438): the cell stays where it is, so a guard's view of the lock (and any other) isn't its conflict. A second guard while the first lives is the lock analysis's, LOCK-001, one report (D-240).
@@ -4924,11 +5038,20 @@ func:acc_call = NIL(Alias->:x, ExprId:id, ExprNode:n, ExprId:recv, int32:start, 
             if (lent_ok && (raw is_place_chain(x, recv))) {
                 x.skip_lent = true;
                 x.skip_view = lock_op;
+                x.cc_skip = cc_recv || recv_ptr_param;   // V3b's copy close: an atomic operation's receiver, or an implicit `@recv`, is no value access
                 drop acc_place(x, recv, rk, raw expr_none(), depth);
+                x.cc_skip = false;
                 x.skip_lent = false;
                 x.skip_view = false;
             } else {
+                x.cc_skip = (cc_recv || recv_ptr_param) && (raw cc_place_kind(x, recv));   // V3b, as above
                 drop acc_expr(x, recv, rk, depth);
+                x.cc_skip = false;
+            }
+            // V3b's copy close: a BY-VALUE `Self` receiver reached through a pointer is the POINTEE, copied (DEF-127, DEF-363): `p.snap()`
+            // on `Stats->:p` reads the whole struct as `snap(<-p)` does.
+            if ((!recv_ptr_param) && recv_is_ptr && (!cc_recv) && (rxt != 0i32)) {
+                drop cc_check_pointee(x, raw type_elem(x.types, rxt), (raw ast_expr(x.ast, recv)).span);
             }
             // A POINTER-VALUE RECEIVER OF A `Self->` METHOD (DEF-302, landing 160):
             // `hp.set()` where `set` writes `self.o` writes through what `hp`

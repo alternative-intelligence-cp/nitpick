@@ -1,0 +1,33 @@
+// expect-error: NITPICK-BORROW-016
+// expect-error-at: 13:129
+// 2026-12-14 (landing 177d2v, row R9A: the copy close with F; rulings l.67663 item 5 (c), l.67736 item 4). A NAMED PRICE of R9a's
+// design: main's program `def850_f1_k_atom64p.npk` (exit 61) moves here. Its `wild HW:t = move(<-ph);` moves storage holding an atomic out
+// whole through a pointer, which the close refuses: BORROW-016 here, BORROW-018 at R9a's commit row (l.67327); main's own BORROW-016
+// holds through `wild` too (`w2_w`, l.67685). DEF-850's coverage it carried is kept by `l177d2v_r9a_tw2_atom64p.npk`. Its own lines:
+// DEF-850's landing (F850t): the cell `k_atom64p` (1d5ebf7f4a778f20), copied whole with `mod:` renamed. FOUND-1 (l.49155, l.50252): `type_drops_recorded`'s fuel end answers `true` in each recursing arm, so a string leaf at 64 levels drops: atomic's legal cell (its arm has no fuel test, l.50252 item 3)
+// F850s cell (rulings l.50213 item 1, f850s_kcells.py): legal, 61: atomic<int64->> at level 64 under 63 arrays.
+mod:def850_f1_k_atom64p_price;
+error:E9;
+struct:HW = { atomic<int64->>[1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1]:a; int64:k; };
+
+func:main = int32(cstring[]:_~argv) { wild int8->:b = calloc(64i64, 256i64); { wild HW->:ph = b =>! wild HW->; wild HW:t = move(<-ph); } exit 61i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

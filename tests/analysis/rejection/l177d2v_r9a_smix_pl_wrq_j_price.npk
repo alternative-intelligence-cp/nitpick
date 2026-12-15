@@ -1,0 +1,53 @@
+// expect-error: NITPICK-BORROW-004
+// expect-error-at: 29:15
+// expect-error: NITPICK-BORROW-016
+// expect-error-at: 30:5
+// 2026-12-14 (landing 177d2v, row R9A: the copy close; rulings l.67552 item 5, l.68141 item 4, l.67761's form). A NAMED PRICE of R9a's
+// close, and a CLOSE SITE (BORROW-018 at the commit row). Cell z9lb2/smix_pl_wrq_j (c5d88edb79331d08): after the join, `<-q = MX{ ... }` stores a whole MX
+// through a pointer to storage holding an atomic, which the close refuses: BORROW-016 at the store. The program is right: the lend has
+// joined before the store. At R9A the spawn is still refused (BORROW-004 at `drop tk(q)`, as on main); R9B's lend widening lifts it,
+// and R9B's tests drop that pin. Cell lines: R8B BORROW-004@20:15; M BORROW-004@20:15. As spelled its arenas are held at `exit` (l.68141 item 3); the price is static, which that does not touch.
+mod:l177d2v_r9a_smix_pl_wrq_j_price;
+error:E5;
+fixed Duration:J2 = Duration{ ns: 20000000000i64 };
+struct:IN = { RwLock<int64, 1i32>:r; CondVar<2i32>:c; Barrier<1i32, 5i32>:b; shared_arena<int64>:s; };
+struct:MX = { IN:ib; atomic<int64>:at; Mutex<int64, 1i32>:m; };
+thread async func:tk = NIL(MX->:p) joins J2 { { RGuard<int64>:g = await p.ib.r.read(raw duration_ms(500i64)) ?! E5; } discard(p.ib.c.signal() ?| NIL); await p.ib.b.arrive(raw duration_ms(500i64)) ?! E5; { Handle<int64>:h = p.ib.s.alloc(5i64); } discard(p.at.fetch_add(1i64)); { Guard<int64>:g = await p.m.acquire(raw duration_ms(500i64)) ?! E5; g.value = g.value + 1i64; } pass NIL; };
+async func:main = int32(cstring[]:_~argv) {
+    RwLock<int64, 1i32>:ir0 = rwlock(0i64) ?! E5;
+    CondVar<2i32>:ic0 = condvar() ?! E5;
+    Barrier<1i32, 5i32>:ib0 = barrier() ?! E5;
+    shared_arena<int64>:is0 = shared_arena_make(8i64);
+    Mutex<int64, 1i32>:m0 = mutex(0i64) ?! E5;
+    RwLock<int64, 1i32>:ir1 = rwlock(0i64) ?! E5;
+    CondVar<2i32>:ic1 = condvar() ?! E5;
+    Barrier<1i32, 5i32>:ib1 = barrier() ?! E5;
+    shared_arena<int64>:is1 = shared_arena_make(8i64);
+    Mutex<int64, 1i32>:m1 = mutex(0i64) ?! E5;
+    MX:x = MX{ ib: IN{ r: move(ir0), c: move(ic0), b: move(ib0), s: move(is0) }, at: 0i64, m: move(m0) };
+    MX->:q = @x;
+    { drop tk(q); discard(0i64); }
+    <-q = MX{ ib: IN{ r: move(ir1), c: move(ic1), b: move(ib1), s: move(is1) }, at: 0i64, m: move(m1) };
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (DeadlineExceeded) { exit 87i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (StaleHandle)      { exit 76i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

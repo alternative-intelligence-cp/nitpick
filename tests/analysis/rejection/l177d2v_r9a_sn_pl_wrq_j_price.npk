@@ -1,0 +1,42 @@
+// expect-error: NITPICK-BORROW-004
+// expect-error-at: 19:15
+// expect-error: NITPICK-BORROW-016
+// expect-error-at: 20:5
+// 2026-12-14 (landing 177d2v, row R9A: the copy close; rulings l.67552 item 5, l.68141 item 4, l.67761's form). A NAMED PRICE of R9a's
+// close, and a CLOSE SITE (BORROW-018 at the commit row). Cell z9lt/sn_pl_wrq_j (67b9a17813a80a48): after the join, `<-q = SN{ ... }` stores a whole SN
+// through a pointer to storage holding an atomic, which the close refuses: BORROW-016 at the store. The program is right: the lend has
+// joined before the store. At R9A the spawn is still refused (BORROW-004 at `drop tk(q)`, as on main); R9B's lend widening lifts it,
+// and R9B's tests drop that pin. Cell lines: R8B BORROW-004@10:15; M BORROW-004@10:15. SN holds atomics only.
+mod:l177d2v_r9a_sn_pl_wrq_j_price;
+error:E5;
+fixed Duration:J2 = Duration{ ns: 20000000000i64 };
+struct:S2 = { atomic<int64>:a; atomic<int32>:b; };
+struct:SN = { S2:ib; atomic<int64>:c; };
+thread async func:tk = NIL(SN->:p) joins J2 { discard(p.ib.a.fetch_add(1i64)); pass NIL; };
+async func:main = int32(cstring[]:_~argv) {
+    SN:x = SN{ ib: S2{ a: 0i64, b: 0i32 }, c: 0i64 };
+    SN->:q = @x;
+    { drop tk(q); discard(0i64); }
+    <-q = SN{ ib: S2{ a: 1i64, b: 1i32 }, c: 1i64 };
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (DeadlineExceeded) { exit 87i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};
