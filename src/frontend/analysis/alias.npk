@@ -160,6 +160,7 @@ pub struct:AliasR3 = {
     // D348f (b1): check_pointer_targets' resolution, kept per (place, step count, mode) for one check_written_mode call (`cm_find`)
     bool:cm_on;            // the memo answers only inside check_written_mode's row judgment
     bool:adr;              // DEF-348's depth row (P-rp): the argument being judged is `@place`, handed as the place itself, one pointer below a named pointer's
+    bool:lbv;              // V2La3 (i), 177d2v: the bit's judging at k (`lb_judge`): a value built in place is judged at its own refs
     int64:ae_n;            // alias_err's calls, every one counted (a suppressed one too)
     List<CmEnt>:cm;        // the entries
     List<CmTg>:cm_tg;      // their targets, `t0...t1` of an entry
@@ -237,7 +238,7 @@ pub struct:Alias = {
 
 // D348h (d): the moved fields, initialised as the `Alias` literal initialised them.
 pub func:alias_r3_init = AliasR3() never fails {
-    pass AliasR3{ cm_on: false, adr: false,
+    pass AliasR3{ cm_on: false, adr: false, lbv: false,
                  ae_n: 0i64,
                  cm: raw list_init::<CmEnt>(8i64),
                  cm_tg: raw list_init::<CmTg>(8i64),
@@ -3426,7 +3427,8 @@ func:check_hop_written_s = bool(Alias->:x, ExprId:place, int32:path, Span:at, in
     int32:ht = raw escape_path_hop(x.esc, raw exprtypes_get(x.etypes, place), path, @hs);
     if (ht == 0i32) { pass false; }
     int32:r = raw place_root_symbol(x, place);
-    if (r == 0i32) { pass (raw check_hop_rootless(x, place, path, at, mode, fuel - 1i32, seen)); }   // DEF-348 row b: a root the walk can't name (l.20463)
+    bool:lbv = (r == 0i32) && x.r3.lbv && ((raw type_kind(x.types, raw exprtypes_get(x.etypes, place))) != (raw TY_POINTER()));   // V2La3 (i): a value built in place at the bit's k
+    if ((r == 0i32) && (!lbv)) { pass (raw check_hop_rootless(x, place, path, at, mode, fuel - 1i32, seen)); }   // DEF-348 row b: a root the walk can't name (l.20463)
     int32:pty = raw exprtypes_get(x.etypes, place);
     int64:sf = 0i64 - 1i64;
     for (int64:si in 0i64...(seen.count / 4i64)) { if (((<-seen)[4i64 * si] == r) && ((<-seen)[(4i64 * si) + 1i64] == pty) && ((<-seen)[(4i64 * si) + 2i64] == path)) { sf = (4i64 * si) + 3i64; } }
@@ -3436,7 +3438,7 @@ func:check_hop_written_s = bool(Alias->:x, ExprId:place, int32:path, Span:at, in
     List<ViewRef>:cand = raw list_init::<ViewRef>(4i64);
     if (r == 0i32) {
         // DEF-348 row b (l.20463): A ROOT THE WALK CAN'T NAME (a call's result, `gb(raw ida(@a))`) is judged at what rule A says it points at, not passed unwritten
-        drop escape_pointer_targets(x.esc, place, @cand);
+        if (lbv) { drop escape_value_refs(x.esc, place, @cand); } else { drop escape_pointer_targets(x.esc, place, @cand); }   // V2La3 (i): the value's own refs
     } else {
         Symbol:sy = raw symtab_get(x.tab, r);
         if (sy.origin_kind != (raw SYM_STMT())) { pass false; }
@@ -5154,12 +5156,17 @@ func:lb_param_of = int32(Alias->:x, int32:sym) never fails {
     pass (0i32 - 1i32);
 };
 
-func:lb_add = NIL(Alias->:x, int32:f, int32:j, int32:k) never fails {
+func:lb_add = NIL(Alias->:x, int32:f, int32:j, int32:k, Span:at) never fails {
     int64:n = x.esc0.r3.lb.count;
     int64:i = 0i64;
     while ((i + 2i64) < n) decreases n - i {
         if ((x.esc0.r3.lb[i] == f) && (x.esc0.r3.lb[i + 1i64] == j) && (x.esc0.r3.lb[i + 2i64] == k)) { pass NIL; }
         i = i + 3i64;
+    }
+    // V2La3 (ii), l.65473 item 2: THE CAP FAILS CLOSED. The bit passes stop at 64; a bit first made in the final walk means the
+    // fixpoint was not reached (by the cap or anything else), so the callers above this write were not all judged.
+    if (x.esc0.r3.lbz) {
+        drop alias_err(x, raw BORROW_TOO_DEEP(), "this write through a parameter, while another parameter is lent to a `thread` task, reaches its callers through more calls than the aliasing analysis follows (its bound: 64 passes over the program), so a caller handing both the same storage cannot be checked (DEF-502, D-180)", at);
     }
     drop list_push(@x.esc0.r3.lb, f);
     drop list_push(@x.esc0.r3.lb, j);
@@ -5181,7 +5188,7 @@ func:lb_make = NIL(Alias->:x, ExprId:place, int32:root, int32:mode) never fails 
         Party:p = x.live[i2];
         if ((p.kind != (raw PARTY_LENT())) || (p.root == root)) { continue; }
         int32:j = raw lb_param_of(x, p.root);
-        if (j >= 0i32) { drop lb_add(x, x.esc.cur_fn, j, k); }
+        if (j >= 0i32) { drop lb_add(x, x.esc.cur_fn, j, k, (raw ast_expr(x.ast, place)).span); }
     }
     pass NIL;
 };
@@ -5224,7 +5231,9 @@ func:lb_judge = NIL(Alias->:x, ExprId:id, ExprId:aj, ExprId:ak, int32:callee_fn,
         if (kn.kind == ExprKind.ExprAddressOfExpr) { kp = raw expr_operand(kn); }
         int32:sj = x.judge_only;
         x.judge_only = id.index;
+        x.r3.lbv = true;   // V2La3 (i): a value built in place at k (`RM{ p: pa }`) is judged at its own refs
         drop check_written_mode(x, kp, callee_fn, k, kn.span, raw CHECK_LENT());
+        x.r3.lbv = false;
         x.judge_only = sj;
     }
     drop list_truncate(@x.live, mark);

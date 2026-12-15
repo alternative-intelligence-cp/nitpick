@@ -109,6 +109,7 @@ pub struct:EscR3 = {
     List<int32>:fo;        // D348j c10: per declaration, 1 where its writes are FOLDED (`escape_mut_folded`): past R3a's bound, no rows
     List<int32>:fr;        // D348j c10: per declaration, the rows R3a's road (and an impl's merge) added to its mutation summary so far
     List<int32>:lb;        // V2La (a), 177d2v: THE LEND'S ALIAS BITS, three ints a bit (function, j, k): parameter j lent to a `thread` task while a write-capable access goes through parameter k (alias.npk `lb_make`, `lb_read`)
+    bool:lbz;              // V2La3 (ii), 177d2v: set after the bit passes; a bit added after it (in `als`) is a report naming the bound
 };
 
 pub struct:Escape = {
@@ -433,7 +434,7 @@ pub func:escape_r3_init = EscR3(Ast->:ast) never fails {
                dr_all: 0i64 - 1i64,
                pi_fn: raw list_init::<int32>(dsize),
                pi_v: raw list_init::<int32>(dsize),
-               fo: raw list_init::<int32>(dsize), fr: raw list_init::<int32>(dsize), lb: raw list_init::<int32>(16i64) };
+               fo: raw list_init::<int32>(dsize), fr: raw list_init::<int32>(dsize), lb: raw list_init::<int32>(16i64), lbz: false };
 };
 
 pub func:escape_init = Escape(Ast->:ast, SymbolTable->:tab, TypeTable->:types,
@@ -3885,6 +3886,12 @@ func:vr_twin_before = int64(List<ViewRef>->:l, int64:i) never fails {
         if ((t.rm == 0i32) && (t.root == r.root) && (t.place == r.place) && (t.kind == r.kind) && (t.path == r.path) && (t.read == r.read) && (t.xc == r.xc) && (t.sf == r.sf)) { pass j; }
     }
     pass (0i64 - 1i64);
+};
+
+// V2La3 (i), 177d2v (l.65443 item 4 (i)): A VALUE'S OWN REFS, for alias.npk's bit judging of a value built in place at k.
+pub func:escape_value_refs = NIL(Escape->:x, ExprId:v, List<ViewRef>->:out) never fails {
+    drop collect_view_refs(x, v, raw ESCAPE_DEPTH(), out);
+    pass NIL;
 };
 
 pub func:escape_pointer_targets = NIL(Escape->:x, ExprId:pe, List<ViewRef>->:out) never fails {
