@@ -3366,6 +3366,7 @@ func:check_written_mode = NIL(Alias->:x, ExprId:place, int32:callee, int32:pos, 
         bool:cw_rep = raw check_access_reported(x, place, raw escape_mut_path(x.esc, e), raw ACC_WRITE(), raw expr_none(), at, mode);
         x.r3.cm_on = false;
         if (cw_rep) { pass NIL; }
+        if (x.r3.lbv && ((raw escape_mut_path(x.esc, e)) == 0i32) && (raw lb_whole_value(x, place, at, mode))) { pass NIL; }   // V2La4 (v-a): a whole row at a by-value k
         if (sus[k] == 2i32) { drop hop_resus(x, @w, @sus, n0, at); }
         if (sus[k] != 0i32) {
             if (raw check_hop_written(x, place, raw escape_mut_path(x.esc, e), at, mode, 8i32)) { pass NIL; }   // RB-1
@@ -5174,6 +5175,36 @@ func:lb_add = NIL(Alias->:x, int32:f, int32:j, int32:k, Span:at) never fails {
     pass NIL;
 };
 
+// V2La4 (v-a), 177d2v (l.65670 item 4): A WHOLE ROW AT A k PASSED BY VALUE, at the bit's judging (`lb_judge`) alone. The callee's write through
+// k lost its path (DEF-720's first walk roots `<-(r.p ??! E5)` at r whole), and a by-value struct has no pointer base, so nothing was judged.
+// It is read as a write through every pointer the value holds: its own refs where it is built in place, its holder's chain where it is
+// named; each ref judged written whole at its own storage, and at what it points at.
+func:lb_whole_value = bool(Alias->:x, ExprId:place, Span:at, int32:mode) never fails {
+    int32:t = raw exprtypes_get(x.etypes, place);
+    if ((t == 0i32) || ((raw type_kind(x.types, t)) == (raw TY_POINTER()))) { pass false; }
+    List<ViewRef>:cand = raw list_init::<ViewRef>(4i64);
+    int32:r = raw place_root_symbol(x, place);
+    if (r == 0i32) { drop escape_value_refs(x.esc, place, @cand); } else {
+        Symbol:sy = raw symtab_get(x.tab, r);
+        if (sy.origin_kind != (raw SYM_STMT())) { pass false; }
+        int32:e = raw escape_view_ref_first(x.esc, sy.origin);
+        while (e >= 0i32) decreases e + 1i32 { drop list_push(@cand, raw escape_view_ref(x.esc, e)); e = raw escape_view_ref_next(x.esc, e); }
+    }
+    for (int64:ci in 0i64...cand.count) {
+        ViewRef:vr = cand[ci];
+        if (vr.root == 0i32) { continue; }
+        List<Step>:tp = raw list_init::<Step>(8i64);
+        if (!(raw ptr_target_steps(x, vr, @tp))) { continue; }
+        if (raw check_view_parties_at(x, vr, tp, 0i32, 0i32, raw expr_none(), raw ACC_WRITE(), at, mode)) { pass true; }
+        ExprId:tq = ExprId{ index: vr.place };
+        ExprNode:tqn = raw ast_expr(x.ast, tq);
+        if (tqn.kind == ExprKind.ExprAddressOfExpr) { tq = raw expr_operand(tqn); }
+        List<Step>:wh = raw list_init::<Step>(1i64);
+        if (raw check_pointer_targets(x, tq, wh, raw ACC_WRITE(), at, mode)) { pass true; }
+    }
+    pass false;
+};
+
 func:lb_make = NIL(Alias->:x, ExprId:place, int32:root, int32:mode) never fails {
     bool:anyl = false;
     for (int64:i in 0i64...x.live.count) {
@@ -5182,13 +5213,31 @@ func:lb_make = NIL(Alias->:x, ExprId:place, int32:root, int32:mode) never fails 
     }
     if (!anyl) { pass NIL; }
     if (((raw ast_expr(x.ast, place)).kind == ExprKind.ExprIdentifierExpr) && (mode != (raw CHECK_VIEWS())) && (mode != (raw CHECK_LENT()))) { pass NIL; }
-    int32:k = raw lb_param_of(x, root);
-    if (k < 0i32) { pass NIL; }
+    drop lb_make_k(x, place, root, root, 4i32);
+    pass NIL;
+};
+// V2La4 (v-b), 177d2v (l.65670 item 4, l.65693 item 5): THE WRITTEN ROOT RESOLVED THROUGH A LOCAL'S CHAIN to the parameters it was copied
+// from (`M->:q = pb; <-q = ...`, `q = r.p`, `q = o ??! E5`, a local struct or Optional holding pb): a bit was made only where the root IS
+// parameter k, so one local copy defeated it. The chain is escape's, every definition's refs (the reaching one among them), fuel 4.
+func:lb_make_k = NIL(Alias->:x, ExprId:place, int32:root, int32:sym, int32:fuel) decreases fuel never fails {
+    if ((fuel <= 0i32) || (sym == 0i32)) { pass NIL; }
+    int32:k = raw lb_param_of(x, sym);
+    if (k < 0i32) {
+        Symbol:sy = raw symtab_get(x.tab, sym);
+        if (sy.origin_kind != (raw SYM_STMT())) { pass NIL; }
+        int32:e = raw escape_view_ref_first(x.esc, sy.origin);
+        while (e >= 0i32) decreases e + 1i32 {
+            int32:vs = (raw escape_view_ref(x.esc, e)).root;
+            if (vs != sym) { drop lb_make_k(x, place, root, vs, fuel - 1i32); }
+            e = raw escape_view_ref_next(x.esc, e);
+        }
+        pass NIL;
+    }
     for (int64:i2 in 0i64...x.live.count) {
         Party:p = x.live[i2];
         if ((p.kind != (raw PARTY_LENT())) || (p.root == root)) { continue; }
         int32:j = raw lb_param_of(x, p.root);
-        if (j >= 0i32) { drop lb_add(x, x.esc.cur_fn, j, k, (raw ast_expr(x.ast, place)).span); }
+        if ((j >= 0i32) && (j != k)) { drop lb_add(x, x.esc.cur_fn, j, k, (raw ast_expr(x.ast, place)).span); }
     }
     pass NIL;
 };

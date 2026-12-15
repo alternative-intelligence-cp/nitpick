@@ -1,0 +1,52 @@
+// expect-error: NITPICK-BORROW-016
+// expect-error-at: 25:30
+// 2026-12-14 (landing 177d2v, row R6: V2LA4's (v); DEF-502's row, a plain pointer handed to a `thread` task; map out/v502y_rows.md R6).
+// THE SAME POINTER REACHED TWICE THROUGH A WRAPPER OR A COPY: a callee lends one parameter to a `thread` task and writes through the
+// other, and the call passes the lent pointer for both: inside an optional field or a result ((v-a)), or written through local copies
+// of the pointer ((v-b); `cpf_wr`, `optp_wr` and `lk_optp_wr` need both). Cell `optp_wr` (`out/v502h_x/q2`). Accepted on main (4d4da390) and on R5;
+// refused here at the call's argument (BORROW-016). Refused statically: no verdict here rests on timing.
+mod:l177d2v_r6_optp_wr;
+error:E5;
+fixed Duration:J2 = Duration{ ns: 2000000000i64 };
+struct:RM = { Mutex<int64, 1i32>->:p; };
+thread async func:tr = NIL(Mutex<int64, 1i32>->:p) joins J2 { pass NIL; };
+thread async func:taskrm = NIL(RM:r) joins J2 { pass NIL; };
+struct:RO = { Mutex<int64, 1i32>->?:p; };
+async func:g3p = int64(Mutex<int64, 1i32>->:pa, RO:r) {
+    { drop tr(pa); Mutex<int64, 1i32>->:q = r.p ??! E5; <-q = mutex(1i64) ?! E5; }
+    pass 0i64;
+};
+async func:run = int64(bool:c) {
+    Mutex<int64, 1i32>:m = mutex(0i64) ?! E5;
+    Mutex<int64, 1i32>:m8 = mutex(0i64) ?! E5;
+    Mutex<int64, 1i32>:m9 = mutex(0i64) ?! E5;
+    Mutex<int64, 1i32>->:pa = @m;
+    Mutex<int64, 1i32>->:p9 = @m9;
+    int64:z = (await g3p(pa, RO{ p: pa })) ?! E5;
+    pass 0i64;
+};
+async func:main = int32(cstring[]:_~argv) {
+    int64:q = (await run(true)) ?! E5;
+    if (q != 0i64) { exit 1i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (DeadlineExceeded) { exit 87i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};
