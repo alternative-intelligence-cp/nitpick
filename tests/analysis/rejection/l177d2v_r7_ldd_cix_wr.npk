@@ -1,0 +1,53 @@
+// expect-error: NITPICK-BORROW-016
+// expect-error-at: 26:34
+// 2026-12-14 (landing 177d2v, row R7; rulings l.67773 item 2 (l.67780), l.67406). A COUNT FIXTURE, NOT A NEW REFUSAL: cell `ldd_cix_wr`
+// (`out/v502y4_ldd/c`, V502y4's written computed-index twin) is BORROW-016 at this one site on main, R6 and here. It is the written cell that
+// reaches V502l's dedupe (every static case merges first in `lc_same_cause`): with the dedupe planted out (V502y4's LDD plant) the same
+// site is reported twice. The suite counts every site (D-332), so this file fails if the dedupe is lost. Refused statically: no timing.
+mod:l177d2v_r7_ldd_cix_wr;
+error:E5;
+fixed Duration:J2 = Duration{ ns: 2000000000i64 };
+struct:RM = { Mutex<int64, 1i32>->:p; };
+thread async func:tr = NIL(Mutex<int64, 1i32>->:p) joins J2 { pass NIL; };
+thread async func:taskrm = NIL(RM:r) joins J2 { pass NIL; };
+func:wf = int64(RM:r) {
+    Mutex<int64, 1i32>->:q = r.p; <-q = mutex(1i64) ?! E5;
+    pass 0i64;
+};
+async func:run = int64(bool:c) {
+    Mutex<int64, 1i32>:m = mutex(0i64) ?! E5;
+    Mutex<int64, 1i32>:m8 = mutex(0i64) ?! E5;
+    Mutex<int64, 1i32>:m9 = mutex(0i64) ?! E5;
+    Mutex<int64, 1i32>[2]:ms = [mutex(0i64) ?! E5, mutex(0i64) ?! E5];
+    int64:k = is (c) : 1i64 : 0i64;
+    Mutex<int64, 1i32>->:pa = @ms[k];
+    Mutex<int64, 1i32>->:p9 = @m9;
+    RM:rv = RM{ p: pa };
+    { drop tr(pa); int64:z = (wf(rv)) ?! E5; }
+    pass 0i64;
+};
+async func:main = int32(cstring[]:_~argv) {
+    int64:q = (await run(true)) ?! E5;
+    if (q != 0i64) { exit 1i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (DeadlineExceeded) { exit 87i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

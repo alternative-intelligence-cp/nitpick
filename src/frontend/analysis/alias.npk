@@ -153,6 +153,17 @@ pub struct:Party = {
     int32:path;        // a VIEW party's steps BELOW its place, the escape analysis's interned path (0: none)
 };
 
+// V502s, 177d2v (vii-a) R2's dedupe (l.66413 item 3 (d), l.66522 item 6): A LENT REPORT PUSHED, BY CAUSE (`report_lent_conflict`, `lc_note`): its index in
+// `x.diags`, the task's site (the lent party's spawn), the held root, the access, and its written path `lc_sp[s0...s1]`.
+pub struct:LcEnt = {
+    int64:d;
+    int32:site;
+    int32:root;
+    int32:ak;
+    int64:s0;
+    int64:s1;
+};
+
 // D348h (d), rulings l.61728 item 4: R3a's added fields of `Alias` (those fz, (c2) and (c1) add to r4's), held
 // behind ONE pointer field `r3`, so `Alias` itself is r4's fields plus one. At `llc -O0` a field read through `Alias->` loads the whole
 // struct, so every field added to it was paid at every read of the pass. The caller keeps this struct for the `Alias`'s life.
@@ -161,11 +172,14 @@ pub struct:AliasR3 = {
     bool:cm_on;            // the memo answers only inside check_written_mode's row judgment
     bool:adr;              // DEF-348's depth row (P-rp): the argument being judged is `@place`, handed as the place itself, one pointer below a named pointer's
     bool:lbv;              // V2La3 (i), 177d2v: the bit's judging at k (`lb_judge`): a value built in place is judged at its own refs
+    bool:lvd;              // V2La6R2 (vii-a), 177d2v: `lv_judge` is judging: `alias_err` drops a report equal by cause to a refusing one at its site
     int64:ae_n;            // alias_err's calls, every one counted (a suppressed one too)
     List<CmEnt>:cm;        // the entries
     List<CmTg>:cm_tg;      // their targets, `t0...t1` of an entry
     List<Step>:cm_sp;      // the targets' own steps, `s0...s1` of a target
     List<int32>:dsl;       // DEF-348's depth row: b1's slots to look through, triples (slot, steps below, levels below), a stack (`check_pointer_targets_d`)
+    List<LcEnt>:lc;        // V502s (vii-a) R2's dedupe: the lent reports pushed, by cause (`lc_note`, `lc_same_cause`)
+    List<Step>:lc_sp;      // their written paths, `s0...s1` of an entry
     // D348h (c1): `decode_path`'s steps, kept per path id: `dp_st[dp_s0[id]...dp_s1[id]]` (dp_s0 -1: not kept)
     List<int64>:dp_s0;
     List<int64>:dp_s1;
@@ -238,12 +252,14 @@ pub struct:Alias = {
 
 // D348h (d): the moved fields, initialised as the `Alias` literal initialised them.
 pub func:alias_r3_init = AliasR3() never fails {
-    pass AliasR3{ cm_on: false, adr: false, lbv: false,
+    pass AliasR3{ cm_on: false, adr: false, lbv: false, lvd: false,
                  ae_n: 0i64,
                  cm: raw list_init::<CmEnt>(8i64),
                  cm_tg: raw list_init::<CmTg>(8i64),
                  cm_sp: raw list_init::<Step>(16i64),
                  dsl: raw list_init::<int32>(16i64),
+                 lc: raw list_init::<LcEnt>(4i64),
+                 lc_sp: raw list_init::<Step>(8i64),
                  dp_s0: raw list_init::<int64>(64i64),
                  dp_s1: raw list_init::<int64>(64i64),
                  dp_st: raw list_init::<Step>(64i64) };
@@ -333,6 +349,15 @@ func:alias_err = NIL(Alias->:x, move string:code, move string:msg, Span:sp) neve
         for (int64:i in x.dmark...dn) {
             Diagnostic:dg = raw diaglist_at(x.diags, i);
             if ((dg.span.file == sp.file) && (dg.span.line == sp.line) && (dg.span.col == sp.col)) { pass NIL; }
+        }
+    }
+    if (x.r3.lvd) {   // V2La6R2 (vii-a), 177d2v (l.65793 item 2): ONE CAUSE, ONE REPORT under `lv_judge`: this report goes where a refusing one of its code stands at its span
+        int64:ln = raw diaglist_count(x.diags);   // and begins with its text (the access, the place -- root and written path --, the spawn that holds it); a sentence after that text (`via_text`) says only whose write it is
+        for (int64:i in 0i64...ln) {
+            Diagnostic:dg = raw diaglist_at(x.diags, i);
+            if ((dg.severity == 2i32) && (raw string_eq(dg.code, code)) && (dg.span.file == sp.file) && (dg.span.offset == sp.offset) && (dg.span.len == sp.len) && (dg.message.len >= msg.len)) {
+                if (raw string_eq(raw slice_proven(dg.message, 0i64, msg.len), msg)) { pass NIL; }
+            }
         }
     }
     if (x.via_field != 0i32) {   // F298b piece (a): say whose write this is
@@ -2764,8 +2789,40 @@ func:report_elem_addr_conflict = NIL(Alias->:x, Party:p, int32:akind, int32:root
 
 // A WRITE-CAPABLE ACCESS OF A LENT ROOT (DEF-148, BORROW-016): the message names
 // the access, the spawn, the block whose exit joins it, why, and the fix.
+// V502s, 177d2v (vii-a) R2's dedupe (l.66413 item 3 (d), l.66522 item 6): ONE PATH SPELLED TWO WAYS IS ONE CAUSE. Main's walk names the write fix3's callee
+// makes through the slice it is handed `arr[0...1].a` (the run's element type's field); `lv_judge` names it `arr[0...1][0].a` (the callee's own row laid on
+// the slice). The texts differ, so `alias_err`'s text test kept both (x2 at one site). A report under `lv_judge` is the same cause as a lent report already
+// standing as an ERROR of its code at its span when it names the same task, root and access, at a path of the same depth LEVELLED (`level_steps`, DEF-303)
+// that overlaps it with no computed pair at any step (`overlap_class` OV_STATIC). A disjoint or computed path, a path of another depth, another task, root
+// or access, and any report outside `lv_judge` stay reports of their own. A refusal stands at the site either way, so a cause merged here is deferred, never lost.
+func:lc_same_cause = bool(Alias->:x, Party:p, int32:akind, int32:root, List<Step>:ap, Span:at) never fails {
+    int64:dn = raw diaglist_count(x.diags);
+    int64:la = (raw level_steps(ap)).count;
+    for (int64:i in 0i64...x.r3.lc.count) {
+        LcEnt:e = x.r3.lc[i];
+        if ((e.site != p.site.index) || (e.root != root) || (e.ak != akind) || (e.d >= dn)) { continue; }
+        Diagnostic:dg = raw diaglist_at(x.diags, e.d);
+        if ((dg.severity != 2i32) || (!(raw string_eq(dg.code, raw BORROW_LENT_ROOT()))) || (dg.span.file != at.file) || (dg.span.offset != at.offset) || (dg.span.len != at.len)) { continue; }
+        List<Step>:es = raw list_init::<Step>(8i64);
+        for (int64:j in e.s0...e.s1) { drop list_push(@es, x.r3.lc_sp[j]); }
+        if (((raw level_steps(es)).count == la) && ((raw overlap_class(x, es, ap)) == (raw OV_STATIC()))) { pass true; }
+    }
+    pass false;
+};
+func:lc_note = NIL(Alias->:x, int64:d, Party:p, int32:akind, int32:root, List<Step>:ap) never fails {
+    int64:s0 = x.r3.lc_sp.count;
+    for (int64:i in 0i64...ap.count) { drop list_push(@x.r3.lc_sp, ap[i]); }
+    drop list_push(@x.r3.lc, LcEnt{ d: d, site: p.site.index, root: root, ak: akind, s0: s0, s1: x.r3.lc_sp.count });
+    pass NIL;
+};
 func:report_lent_conflict = NIL(Alias->:x, Party:p, int32:akind, int32:root, List<Step>:ap,
                                 Span:at) never fails {
+    if (x.r3.lvd) {   // V502s (vii-a) R2's dedupe: the same cause as a lent report standing at this site (`lc_same_cause`) goes, counted as `alias_err` counts one it drops
+        if (raw lc_same_cause(x, p, akind, root, ap, at)) {
+            x.r3.ae_n = x.r3.ae_n +% 1i64;   // D348f (b1): `cm_mark` reads it
+            pass NIL;
+        }
+    }
     ExprNode:pn = raw ast_expr(x.ast, p.site);
     string:m = string_concat(raw access_word(akind), " of `");
     m = string_concat(m, raw render_place(x, root, ap));
@@ -2776,7 +2833,9 @@ func:report_lent_conflict = NIL(Alias->:x, Party:p, int32:akind, int32:root, Lis
     m = string_concat(m, ", which holds `");
     m = string_concat(m, raw intern_get(x.it, (raw symtab_get(x.tab, root)).name));
     m = string_concat(m, "` until the end of this block, whose exit joins it (D-180, D-207): `destroy`, an assignment, a `move` or `$$m` before the join would end a value the task still holds -- destroy it after the block, or join first; the kind's own concurrent operations and `$$i` stay");
+    int64:d0 = raw diaglist_count(x.diags);
     drop alias_err(x, raw BORROW_LENT_ROOT(), move(m), at);
+    if ((raw diaglist_count(x.diags)) > d0) { drop lc_note(x, d0, p, akind, root, ap); }   // V502s (vii-a) R2's dedupe: kept by cause
     pass NIL;
 };
 
@@ -4720,6 +4779,29 @@ func:acc_expr = NIL(Alias->:x, ExprId:id, int32:akind, int32:depth) never fails 
 // (the auto-ref the checker performs, 1.0.9b) and a read otherwise; a claim
 // argument of a call whose RESULT can carry a pointer is refused (D-117 rule
 // A: the result may point at it, and no holder's value could be compared).
+// V2La6R2 (vii-a), 177d2v (l.65720 item 6; widened at l.65766 item 4; de-duplicated by cause at l.65793 item 2): A BY-VALUE ARGUMENT CARRYING A POINTER handed to a
+// known callee while a lend is live (`wg(rv)` over `RM:rv = RM{ p: pa }`, pa's targets lent to a `thread` task): what the callee writes at it (`MUT k=0 f298/D`) is a
+// write through the pointers it holds, judged against the LENT parties alone, as the bit judges its k (`lb_judge`). Main judged such an argument by F298b's holder
+// walk alone, which is typed for runs (List, slice), so a write through a pointer to a lent `Mutex` was read as no write (DEF-502's face, s_fld_wr). Only a bare
+// pointer is left out (its own roads judge it): an Optional or `Result` value holding one is judged as a by-value struct is (the wrapper face, s_optdv_wr).
+// It runs always, so a second cause is never deferred behind the first; a report equal by cause to a refusing one at its site goes (`lvd`, `alias_err`).
+func:lv_judge = NIL(Alias->:x, ExprId:a, int32:callee, int32:pos, Span:at) never fails {
+    if ((callee <= 0i32) || (raw expr_is_none(a))) { pass NIL; }
+    int32:t = raw exprtypes_get(x.etypes, a);
+    if ((t == 0i32) || ((raw type_kind(x.types, t)) == (raw TY_POINTER()))) { pass NIL; }
+    if (!(raw carries_pointer_type(x.types, t))) { pass NIL; }
+    bool:anyl = false;
+    for (int64:i in 0i64...x.live.count) { Party:q = x.live[i]; if (q.kind == (raw PARTY_LENT())) { anyl = true; break; } }
+    if (!anyl) { pass NIL; }
+    bool:sv = x.r3.lbv;
+    bool:sd = x.r3.lvd;
+    x.r3.lbv = true;
+    x.r3.lvd = true;
+    drop check_written_mode(x, a, callee, pos, at, raw CHECK_LENT());
+    x.r3.lbv = sv;
+    x.r3.lvd = sd;
+    pass NIL;
+};
 func:acc_call = NIL(Alias->:x, ExprId:id, ExprNode:n, ExprId:recv, int32:start, int32:count,
                     ExprId:callee, int32:depth) never fails {
     drop acc_expr(x, callee, raw ACC_READ(), depth);
@@ -4890,6 +4972,7 @@ func:acc_call = NIL(Alias->:x, ExprId:id, ExprNode:n, ExprId:recv, int32:start, 
         if ((!(raw escape_call_is_bare_builtin(x.esc, id))) && (n.kind != ExprKind.ExprBuiltinExpr)) {
             if (raw row_reads(x, id, 0i32)) {   // F298d piece R
                 drop check_written_holder(x, recv, raw escape_call_fn(x.esc, id), 0i32, (raw ast_expr(x.ast, recv)).span);
+                drop lv_judge(x, recv, raw escape_call_fn(x.esc, id), 0i32, (raw ast_expr(x.ast, recv)).span);   // V2La6R2 (vii-a)
             }
         }
     }
@@ -4980,6 +5063,7 @@ func:acc_call = NIL(Alias->:x, ExprId:id, ExprNode:n, ExprId:recv, int32:start, 
             // F298b piece (a), DEF-298's writer face: A BY-VALUE STRUCT HOLDING A SLICE the callee writes through (`check_written_holder`)
             if (raw row_reads(x, id, pos_base + j)) {   // F298d piece R
                 drop check_written_holder(x, a2, callee_fn, pos_base + j, (raw ast_expr(x.ast, a2)).span);
+                drop lv_judge(x, a2, callee_fn, pos_base + j, (raw ast_expr(x.ast, a2)).span);   // V2La6R2 (vii-a)
             }
         }
         drop acc_expr(x, a2, raw ACC_READ(), depth);

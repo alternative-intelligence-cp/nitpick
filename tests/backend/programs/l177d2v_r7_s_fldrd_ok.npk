@@ -1,0 +1,49 @@
+// expect-exit: 0
+// 2026-12-14 (landing 177d2v, row R7: (vii-a) and R2's dedupe). A RIGHT PROGRAM R7 KEEPS ACCEPTED: cell `s_fldrd_ok` (`out/v502j_cells/j2`), a right twin or
+// control of R7's refused cells (`s_fldrd_wr` and `s_fldslot_wr` are V502j's controls: their `_wr` is the generator's name, not a verdict).
+// Accepted on main (4d4da390), R6 and here; `main` exits 0.
+mod:l177d2v_r7_s_fldrd_ok;
+error:E5;
+fixed Duration:J2 = Duration{ ns: 2000000000i64 };
+struct:RM = { Mutex<int64, 1i32>->:p; };
+thread async func:tr = NIL(Mutex<int64, 1i32>->:p) joins J2 { pass NIL; };
+thread async func:taskrm = NIL(RM:r) joins J2 { pass NIL; };
+func:wn = int64(RM:r) {
+    RM:l = r;
+    pass 0i64;
+};
+async func:run = int64(bool:c) {
+    Mutex<int64, 1i32>:m = mutex(0i64) ?! E5;
+    Mutex<int64, 1i32>:m8 = mutex(0i64) ?! E5;
+    Mutex<int64, 1i32>:m9 = mutex(0i64) ?! E5;
+    Mutex<int64, 1i32>->:pa = @m;
+    Mutex<int64, 1i32>->:p9 = @m9;
+    RM:rv = RM{ p: p9 };
+    { drop tr(pa); int64:z = (wn(rv)) ?! E5; }
+    pass 0i64;
+};
+async func:main = int32(cstring[]:_~argv) {
+    int64:q = (await run(true)) ?! E5;
+    if (q != 0i64) { exit 1i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (DeadlineExceeded) { exit 87i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};
