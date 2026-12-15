@@ -324,6 +324,22 @@ int32:prev = counter.fetch_add(1i32);
 
 Methods dispatch via UFCS — another independent confirmation of D-006.
 
+*[2026-12-13, 1.6.1e landing 177d2v, row R9a — the atomics copy close (DEF-502; the first part of the precondition
+of D-180's amendment of 2026-12-12, user-ratified, which lands in 177d2w; `NITPICK-BORROW-016`).]* Storage that holds
+an atomic, reached through a pointer or a slice (a slice counts as a pointer road), is read and written only by these
+six methods (or, in a struct, by each member's own), never as a whole value: a plain read or write of the atomic
+through the pointer, a copy, a by-value pass or receiver, a `pick`, or a whole store of the storage is
+`NITPICK-BORROW-016`, the lend's code (a spawn's lend, before the join), on the roads the close's walk reaches. A
+plain field beside the atomic is read and written as before. The close refuses whole-value copies through a pointer,
+and through a slice by index or by an array's for-in. A for-in over a slice, contract and loop clauses, a for-in at
+`T` in a generic body, and a by-value argument at `T` are not yet closed (177d2w); unlent, they match main. Once
+D-180's amendment lands, another task may hold the storage and run its atomic operations on it (§5.1), and a
+whole-value access of those bytes beside them is a data race that no lend can see. Until then, none of these roads is
+reached across threads by a checked pointer: the spawn refuses a pointer to atomic storage (`NITPICK-BORROW-004`); a
+`wild` pointer is outside this rule, as it is outside every checked rule, by the meaning of `wild` (D-035's
+verification boundary). The fail-to-pass case is a plain `<-p` copy of an `atomic<int64>` through a pointer, in a
+task: `cc_taskc`; its right twin `cc_taskc_ok` reads it by `.load()`.
+
 ### 4.3 Strict sequential consistency
 
 **All high-level `atomic<T>` methods enforce SeqCst** (D-016). Suffixed weaker

@@ -13507,6 +13507,19 @@ a spawned thread held it, the thread allocating in freed memory — is the shape
 
 *[2026-11-01, 1.6.1e landing 177b — a dated note (DEF-416, TYPE-104).]* The transfer the landing-170 note names, `(move(<-p)).m()` into a task, is `NITPICK-TYPE-104` since landing 177b (DEF-416: a `move` takes an owning place, and a plain pointer nearest the moved storage is not one), so an owning pointee reached through a plain pointer crosses a spawn by NO spelling: the owner spawns `(move(x)).m()` itself, or a `move` parameter carries the value to the spawn. This note's BORROW-004 at the receiver stands behind the typer's refusal.
 
+*[2026-12-13, 1.6.1e landing 177d2v, row R9a — a dated note (DEF-502, `NITPICK-BORROW-016`).]* D-180's amendment
+of 2026-12-12 (user-ratified) lets an atomic cross a spawn by pointer. It lands in 177d2w, which lays it in this
+section, and it is sound only if every access of the shared storage is one of its atomic operations. Row R9a lands
+the first part of that precondition: storage that holds an atomic, reached through a pointer or a slice (a slice
+counts as a pointer road), is read and written only by CONCURRENCY_REFERENCE §4.2's methods (or a member's own),
+never as a whole value — a plain read or write of the atomic, a copy, a by-value pass or receiver, a `pick`, a whole
+store — each `NITPICK-BORROW-016`, the lend's code, whose text names DEF-502, D-180 and the amendment. A plain field
+beside the atomic is read and written as before. The close's walk does not yet reach a for-in over a slice, contract
+and loop clauses, a for-in at `T` in a generic body, or a by-value argument at `T` (177d2w); unlent, they match main,
+and until the amendment lands the spawn refuses a pointer to atomic storage (`NITPICK-BORROW-004`); a `wild` pointer
+is outside this rule, by the meaning of `wild` (D-035's verification boundary). §4.2 carries the rule and its
+fail-to-pass case (`cc_taskc`, with its right twin `cc_taskc_ok`).
+
 ## D-181 — Threads: the `thread` modifier, the per-thread executor, and the lexical join — **SETTLED**
 
 C-9's thread half, ratified from `meta/roadmap/1.1/C9_THREAD_STUDY.md`. It
