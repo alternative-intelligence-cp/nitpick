@@ -1,5 +1,19 @@
 # Nitpick
 
+> **⚠ Experimental. Not for production use.** Nitpick is a work in progress and
+> will stay unstable for a while. The language, the compiler, what it emits and
+> every library built on it can change at any time, with no compatibility
+> promise. Don't build anything on it that you need to keep working, and don't
+> use it anywhere a failure would matter.
+>
+> **The compiler has known open faults,** some of them memory-safety faults: a
+> correct program miscompiled, or a wrong one accepted. The open ones are listed
+> in
+> [Issues](https://github.com/alternative-intelligence-cp/nitpick/issues?q=is%3Aopen+label%3Afault)
+> and, in full, in the register
+> [`meta/roadmap/OPEN_DECISIONS.md`](meta/roadmap/OPEN_DECISIONS.md). Safety is
+> the design goal, not yet a guarantee.
+
 A safety-critical systems language and its self-hosted compiler.
 
 > **Looking for the C/C++ prototype that used to live at this address?** It is
@@ -11,14 +25,14 @@ A safety-critical systems language and its self-hosted compiler.
 > written in Nitpick and compiled by itself. A prototype clone that pulls from
 > here will refuse to merge unrelated histories, which is the intended outcome.
 
-**Status: self-hosting declared — cycle 1.4 of the plan (Phase C) is complete;
-verification (cycle 1.5) is next.** The specification set
-is complete and every design decision is recorded with its reasoning. The
-compiler is Nitpick source, built by a committed snapshot of its own emission
-(`bootstrap/seed/`) and rebuilding itself byte-identically on every full test
-run; the runtime floor is hand-written LLVM IR and nothing else is linked. The
-build and test driver `npkg` is Nitpick too. What comes next is verification
-(cycle 1.5) — the reason the language exists in this form.
+**Status (2026-12-18):** self-hosting (cycle 1.4) and the first verification
+cycle (1.5: `prove`, contracts, Z3) are done. Cycle 1.6 is open: analyzer
+evidence over the compiler's own LLVM output (D-233). Most of the current work
+is fixing faults found by our own testing, landed in small reviewed steps. The
+compiler is Nitpick source, built by a committed snapshot of its own output
+(`bootstrap/seed/`), and it rebuilds itself byte-identically on every full test
+run. The runtime floor is hand-written LLVM IR, and nothing else is linked. The
+build and test driver, `npkg`, is Nitpick too.
 
 ## Getting started
 
@@ -34,7 +48,7 @@ Nitpick is built for software where a failure is a physical event rather than a
 debugging inconvenience. Three things matter, in this order: **safety,
 correctness, performance.**
 
-What that buys, concretely:
+What it is designed to give:
 
 - **Every function returns `Result<T>`** except `main` and `failsafe`. There are
   no exceptions and no unhandled errors — a caller never has to ask whether *this
@@ -43,8 +57,8 @@ What that buys, concretely:
   mandatory `failsafe` handler, so a program with actuators live stops in a state
   someone chose.
 - **No external dependencies.** No C, no C++, no third-party runtime. Everything
-  in the trusted computing base is verifiable, and nothing crosses an FFI barrier
-  where a fault could not be intercepted.
+  in the trusted computing base is meant to be verifiable, and nothing crosses
+  an FFI barrier where a fault could not be intercepted.
 - **A large amount of compile-time checking, and the necessary amount at
   runtime.** That is the product, not the tax.
 
