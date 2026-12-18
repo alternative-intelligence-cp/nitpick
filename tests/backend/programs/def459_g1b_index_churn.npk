@@ -1,0 +1,62 @@
+// expect-exit: 0
+// DEF-459's g1b face: a drop decided on the TEMPLATE's type (`U`, `WB<U>`) of a place a generic body stores into.
+// This file: `arr[0] = v` over `U[2]` (ir_stmt `emit_assign` index arm); the probe, 4000 trips.
+// A cost unit (`tests/cost/def459_g1b_index.toml`) holds its peak_live under NPK_HEAP_STATS against its twin. Source: ic_d1b_param_index.npk.
+// management_175 incon (2026-12-18), a RIGHT program: U[2]:arr in a generic body at U=string; arr[0] is assigned (the element's old-value drop reads the element's recorded type, U); arr[1] is left to the scope-exit drop.
+// Run with no argument once, with one argument 4000 times (read peak_live under NPK_HEAP_STATS=1, churn against once).
+// Exits: 0 when right; 21 wrong k, 22 wrong a, 23 wrong b; 80 E5; failsafe codes 74-99 as listed (MachineFault 87).
+mod:def459_g1b_index_churn;
+error:E5;
+
+struct:WB<T> = { T:v; int64:k; };
+struct:R1<T> = { T:a; int64:k; };
+struct:R2<T> = { T:a; T:b; int64:k; };
+
+func:g<U> = R1<U>(move U:x, move U:y, move U:z) {
+    U[2]:arr = [move(x), move(y)];
+    arr[0i64] = move(z);
+    pass R1{ a: move(arr[0i64]), k: 5i64 };
+};
+
+func:run = int32(int64:n) {
+    int64:i = 0i64;
+    while (i < n) decreases n - i {
+        string:x = string_concat("abcdefghijklmnop", "qrstuvwxyz012345");
+        string:y = string_concat("ABCDEFGHIJKLMNOP", "QRSTUVWXYZ012345");
+        string:z = string_concat("0123456789abcdef", "ghijklmnopqrstuv");
+        R1<string>:r = g(move(x), move(y), move(z)) ?! E5;
+        if (r.k != 5i64) { pass 21i32; }
+        bool:ea = r.a.eq("0123456789abcdefghijklmnopqrstuv") ?| false;
+        if (!ea) { pass 22i32; }
+        i = i + 1i64;
+    }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int64:n = 4000i64;
+    int32:c = run(n) ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 87i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

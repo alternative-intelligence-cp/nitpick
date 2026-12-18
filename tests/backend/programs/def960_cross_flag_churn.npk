@@ -1,0 +1,60 @@
+// expect-exit: 0
+// DEF-960: a crossing local's drop flag of a generic async body left in an alloca across an `await`, never dropped.
+// This file: two spawned tasks of `hp<string>`, one moving its crossing local before the `await` (FOUND-2 of census (f)); the probe, 60 trips.
+// A cost unit (`tests/cost/def960_cross_flag.toml`) holds its peak_live under NPK_HEAP_STATS against its twin. Source: cf_as787c.npk.
+// census_f rows ir_func.npk:787 / 1511 / 1639 (V3 tree), third shape: two spawned tasks of one async generic instance (`hp<string>`),
+// the first moving its crossing local `WB<T>:x` out before the `await`, the second not. Each task's flag for `x` lives in an alloca of
+// the resume function (cf_as787's IR), so after the `await` each reads a stack byte the OTHER task's resume may have written. A right
+// program: every string is owned once and dropped once. Four links at -O0; -O2 by run_o02.sh on both runtimes; churn by an argument.
+mod:def960_cross_flag_churn;
+error:E5;
+
+struct:WB<T> = { T:v; };
+
+func:take<T> = int64(move WB<T>:w) never fails {
+    WB<T>:k = move(w);
+    pass 3i64;
+};
+
+async func:hp<T> = NIL(move T:v, bool:mv) {
+    WB<T>:x = WB{ v: move(v) };
+    if (mv) { int64:k = raw take(move(x)); }
+    await sleep(raw duration_ms(1i64)) ?| NIL;
+    pass NIL;
+};
+
+async func:main = int32(cstring[]:_~argv) {
+    int64:n = 60i64;
+    int64:i = 0i64;
+    while (i < n) decreases n - i {
+        string:a = string_concat("abcdefghijklmnop", "qrstuvwxyz012345");
+        string:b = string_concat("ABCDEFGHIJKLMNOP", "QRSTUVWXYZ012345");
+        drop hp(move(a), true);
+        drop hp(move(b), false);
+        await sleep(raw duration_ms(4i64)) ?| NIL;
+        i = i + 1i64;
+    }
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

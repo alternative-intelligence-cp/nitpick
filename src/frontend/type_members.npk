@@ -3179,7 +3179,7 @@ func:refuse_dyn_place_transfer = bool(ExprTyper->:e, int32:pt, ExprId:a, int32:g
     if (axt != 0i32) { thru = (raw type_kind(e.types, axt)) == (raw TY_POINTER()); }
     if (thru) { src = 1i32; }   // a receiver reached through a pointer hands on its pointee (D-098), a place
     if (src == 0i32) { pass false; }
-    bool:own = raw type_owns_for_move(e, got);
+    bool:own = raw type_owns_for_copy(e, got);   // DEF-458's copy face (FXE): the COPY question (rulings l.73824)
     if ((!own) && (gk != (raw TY_PARAM()))) {
         TypeResolver:mr = raw etyper_resolver(e);
         own = raw type_may_drop(@mr, got, e.scope, 64i32);

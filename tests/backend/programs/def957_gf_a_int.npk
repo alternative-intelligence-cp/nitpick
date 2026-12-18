@@ -1,0 +1,150 @@
+// expect-exit: 0
+//
+// DEF-957: in a generic function's body, `arena_make` and `shared_arena_make` were handed a stride of 8 whatever the
+// instance's element size (`arena_stride_text` read the TEMPLATE's element, an unsubstituted `U` measuring 0), so elements
+// wider than 8 bytes overlapped and a right program read its neighbour's bytes, with no diagnostic and no detector report.
+// This file's road: a generic FUNCTION's local, `arena<U>`.
+// Elements (name and size in bytes): I9 9, I16 16, I24 24, I32 32, I40 40, I64 64. Each size makes two elements, writes every field (every lane)
+// of each, reads every field of each back and checks it; size s's element k exits 20 + 4s + k on a wrong value, and a
+// size that is not what its name says exits 50 + s.
+mod:def957_gf_a_int;
+error:E5;
+
+struct:I9 = { int8:a; int8:b; int8:c; int8:d; int8:e; int8:f; int8:g; int8:h; int8:i; };
+struct:I16 = { int64:a; int64:b; };
+struct:I24 = { int64:a; int64:b; int64:c; };
+struct:I32 = { int64:a; int64:b; int64:c; int64:d; };
+struct:I40 = { int64:a; int64:b; int64:c; int64:d; int64:e; };
+struct:I64 = { int64:a; int64:b; int64:c; int64:d; int64:e; int64:f; int64:g; int64:h; };
+struct:P2<T> = { T:a; T:b; };
+
+func:rt<U> = P2<U>(move U:x, move U:y) {
+    arena<U>:a = arena_make(2i64);
+    Handle<U>:h1 = a.alloc();
+    Handle<U>:h2 = a.alloc();
+    a.put(h1, move(x)) ?! E5;
+    a.put(h2, move(y)) ?! E5;
+    U:r1 = a.get(h1) ?! E5;
+    U:r2 = a.get(h2) ?! E5;
+    pass P2{ a: move(r1), b: move(r2) };
+};
+
+func:run = int32() {
+    if (#size_of<I9>() != 9i64) { pass 50i32; }
+    if (#size_of<I16>() != 16i64) { pass 51i32; }
+    if (#size_of<I24>() != 24i64) { pass 52i32; }
+    if (#size_of<I32>() != 32i64) { pass 53i32; }
+    if (#size_of<I40>() != 40i64) { pass 54i32; }
+    if (#size_of<I64>() != 64i64) { pass 55i32; }
+    // I9, 9 bytes
+    I9:e1 = I9{ a: 11i8, b: 12i8, c: 13i8, d: 14i8, e: 15i8, f: 16i8, g: 17i8, h: 18i8, i: 19i8 };
+    I9:e2 = I9{ a: 21i8, b: 22i8, c: 23i8, d: 24i8, e: 25i8, f: 26i8, g: 27i8, h: 28i8, i: 29i8 };
+    P2<I9>:r3 = rt(e1, e2) ?! E5;
+    if (r3.a.a != 11i8) { pass 21i32; }
+    if (r3.a.b != 12i8) { pass 21i32; }
+    if (r3.a.c != 13i8) { pass 21i32; }
+    if (r3.a.d != 14i8) { pass 21i32; }
+    if (r3.a.e != 15i8) { pass 21i32; }
+    if (r3.a.f != 16i8) { pass 21i32; }
+    if (r3.a.g != 17i8) { pass 21i32; }
+    if (r3.a.h != 18i8) { pass 21i32; }
+    if (r3.a.i != 19i8) { pass 21i32; }
+    if (r3.b.a != 21i8) { pass 22i32; }
+    if (r3.b.b != 22i8) { pass 22i32; }
+    if (r3.b.c != 23i8) { pass 22i32; }
+    if (r3.b.d != 24i8) { pass 22i32; }
+    if (r3.b.e != 25i8) { pass 22i32; }
+    if (r3.b.f != 26i8) { pass 22i32; }
+    if (r3.b.g != 27i8) { pass 22i32; }
+    if (r3.b.h != 28i8) { pass 22i32; }
+    if (r3.b.i != 29i8) { pass 22i32; }
+    // I16, 16 bytes
+    I16:e4 = I16{ a: 1001i64, b: 1002i64 };
+    I16:e5 = I16{ a: 2001i64, b: 2002i64 };
+    P2<I16>:r6 = rt(e4, e5) ?! E5;
+    if (r6.a.a != 1001i64) { pass 25i32; }
+    if (r6.a.b != 1002i64) { pass 25i32; }
+    if (r6.b.a != 2001i64) { pass 26i32; }
+    if (r6.b.b != 2002i64) { pass 26i32; }
+    // I24, 24 bytes
+    I24:e7 = I24{ a: 1001i64, b: 1002i64, c: 1003i64 };
+    I24:e8 = I24{ a: 2001i64, b: 2002i64, c: 2003i64 };
+    P2<I24>:r9 = rt(e7, e8) ?! E5;
+    if (r9.a.a != 1001i64) { pass 29i32; }
+    if (r9.a.b != 1002i64) { pass 29i32; }
+    if (r9.a.c != 1003i64) { pass 29i32; }
+    if (r9.b.a != 2001i64) { pass 30i32; }
+    if (r9.b.b != 2002i64) { pass 30i32; }
+    if (r9.b.c != 2003i64) { pass 30i32; }
+    // I32, 32 bytes
+    I32:e10 = I32{ a: 1001i64, b: 1002i64, c: 1003i64, d: 1004i64 };
+    I32:e11 = I32{ a: 2001i64, b: 2002i64, c: 2003i64, d: 2004i64 };
+    P2<I32>:r12 = rt(e10, e11) ?! E5;
+    if (r12.a.a != 1001i64) { pass 33i32; }
+    if (r12.a.b != 1002i64) { pass 33i32; }
+    if (r12.a.c != 1003i64) { pass 33i32; }
+    if (r12.a.d != 1004i64) { pass 33i32; }
+    if (r12.b.a != 2001i64) { pass 34i32; }
+    if (r12.b.b != 2002i64) { pass 34i32; }
+    if (r12.b.c != 2003i64) { pass 34i32; }
+    if (r12.b.d != 2004i64) { pass 34i32; }
+    // I40, 40 bytes
+    I40:e13 = I40{ a: 1001i64, b: 1002i64, c: 1003i64, d: 1004i64, e: 1005i64 };
+    I40:e14 = I40{ a: 2001i64, b: 2002i64, c: 2003i64, d: 2004i64, e: 2005i64 };
+    P2<I40>:r15 = rt(e13, e14) ?! E5;
+    if (r15.a.a != 1001i64) { pass 37i32; }
+    if (r15.a.b != 1002i64) { pass 37i32; }
+    if (r15.a.c != 1003i64) { pass 37i32; }
+    if (r15.a.d != 1004i64) { pass 37i32; }
+    if (r15.a.e != 1005i64) { pass 37i32; }
+    if (r15.b.a != 2001i64) { pass 38i32; }
+    if (r15.b.b != 2002i64) { pass 38i32; }
+    if (r15.b.c != 2003i64) { pass 38i32; }
+    if (r15.b.d != 2004i64) { pass 38i32; }
+    if (r15.b.e != 2005i64) { pass 38i32; }
+    // I64, 64 bytes
+    I64:e16 = I64{ a: 1001i64, b: 1002i64, c: 1003i64, d: 1004i64, e: 1005i64, f: 1006i64, g: 1007i64, h: 1008i64 };
+    I64:e17 = I64{ a: 2001i64, b: 2002i64, c: 2003i64, d: 2004i64, e: 2005i64, f: 2006i64, g: 2007i64, h: 2008i64 };
+    P2<I64>:r18 = rt(e16, e17) ?! E5;
+    if (r18.a.a != 1001i64) { pass 41i32; }
+    if (r18.a.b != 1002i64) { pass 41i32; }
+    if (r18.a.c != 1003i64) { pass 41i32; }
+    if (r18.a.d != 1004i64) { pass 41i32; }
+    if (r18.a.e != 1005i64) { pass 41i32; }
+    if (r18.a.f != 1006i64) { pass 41i32; }
+    if (r18.a.g != 1007i64) { pass 41i32; }
+    if (r18.a.h != 1008i64) { pass 41i32; }
+    if (r18.b.a != 2001i64) { pass 42i32; }
+    if (r18.b.b != 2002i64) { pass 42i32; }
+    if (r18.b.c != 2003i64) { pass 42i32; }
+    if (r18.b.d != 2004i64) { pass 42i32; }
+    if (r18.b.e != 2005i64) { pass 42i32; }
+    if (r18.b.f != 2006i64) { pass 42i32; }
+    if (r18.b.g != 2007i64) { pass 42i32; }
+    if (r18.b.h != 2008i64) { pass 42i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:c = run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)       { exit 74i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (StaleHandle)       { exit 77i32; },
+        (E5)                { exit 80i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

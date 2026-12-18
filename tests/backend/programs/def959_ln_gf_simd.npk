@@ -1,0 +1,231 @@
+// expect-exit: 0
+//
+// DEF-959: in a generic body, an enum instance's payload offsets were computed (`variant_payload_slot_at`) while a generic
+// struct instance the body formed first was still unlaid, at size 0 and align 1, so the construction stored its payloads where
+// a later read, laid out by then, did not look: a right program read wrong values, with no diagnostic. The landing lays the
+// instance out at the declaration (`emit_vardecl`) and at the offset read itself (`variant_payload_slot_at`).
+// This file's road: a declared local picked by a lending pick, then by move, in a generic FUNCTION.
+// Elements (name and size in bytes): V16 16, V24 24, V32 32, V40 40, V64 64. Each size checks two elements, every field (every lane) and every payload;
+// size s's element k exits 20 + 4s + k on a wrong value, and a size that is not what its name says exits 50 + s.
+mod:def959_ln_gf_simd;
+error:E5;
+
+struct:V16 = { simd<int32, 4>:v; };
+struct:V24 = { simd<int32, 2>:v; int64:a; int64:b; };
+struct:V32 = { simd<int32, 4>:v; int64:a; int64:b; };
+struct:V40 = { simd<int32, 2>:v; int64:a; int64:b; int64:c; int64:d; };
+struct:V64 = { simd<int32, 4>:v; simd<int32, 4>:w; int64:a; int64:b; int64:c; int64:d; };
+struct:WB<T> = { T:v; int64:k; };
+enum:EB<T> = { Two(int8, T, int64, string); };
+struct:R<T> = { T:v; int64:k; int64:n; int8:b; bool:ok; };
+struct:P2<T> = { T:a; T:b; };
+struct:Bx<U> = { U:v; };
+
+func:ex<U> = P2<R<U>>(move U:x, move U:y) {
+    EB<WB<U>>:e1 = EB.Two(3i8, WB{ v: move(x), k: 77i64 }, 1111i64, string_concat("ab", "cd"));
+    EB<WB<U>>:e2 = EB.Two(4i8, WB{ v: move(y), k: 88i64 }, 2222i64, string_concat("ab", "cd"));
+    int8:b1 = 0i8;
+    int64:k1 = 0i64;
+    int64:n1 = 0i64;
+    bool:s1 = false;
+    bool:lok1 = false;
+    pick (e1) { (EB.Two(lb, lw, lq, ls)) { lok1 = (lb == 3i8) && (lw.k == 77i64) && (lq == 1111i64); } }
+    U:u1 = pick (move(e1)) { (EB.Two(b, w, n, s)) { b1 = b; k1 = w.k; n1 = n; s1 = s.eq("abcd") ?| false; give move(w.v); } };
+    if (!lok1) { s1 = false; }
+    R<U>:r1 = R{ v: move(u1), k: k1, n: n1, b: b1, ok: s1 };
+    int8:b2 = 0i8;
+    int64:k2 = 0i64;
+    int64:n2 = 0i64;
+    bool:s2 = false;
+    bool:lok2 = false;
+    pick (e2) { (EB.Two(lb, lw, lq, ls)) { lok2 = (lb == 4i8) && (lw.k == 88i64) && (lq == 2222i64); } }
+    U:u2 = pick (move(e2)) { (EB.Two(b, w, n, s)) { b2 = b; k2 = w.k; n2 = n; s2 = s.eq("abcd") ?| false; give move(w.v); } };
+    if (!lok2) { s2 = false; }
+    R<U>:r2 = R{ v: move(u2), k: k2, n: n2, b: b2, ok: s2 };
+    pass P2{ a: move(r1), b: move(r2) };
+};
+
+func:run = int32() {
+    if (#size_of<V16>() != 16i64) { pass 50i32; }
+    if (#size_of<V24>() != 24i64) { pass 51i32; }
+    if (#size_of<V32>() != 32i64) { pass 52i32; }
+    if (#size_of<V40>() != 40i64) { pass 53i32; }
+    if (#size_of<V64>() != 64i64) { pass 54i32; }
+    // V16
+    simd<int32, 4>:e0_1_s0 = simd(1001i32, 1002i32, 1003i32, 1004i32);
+    V16:e0_1 = V16{ v: e0_1_s0 };
+    simd<int32, 4>:e0_2_s0 = simd(2001i32, 2002i32, 2003i32, 2004i32);
+    V16:e0_2 = V16{ v: e0_2_s0 };
+    P2<R<V16>>:r0 = ex(e0_1, e0_2) ?! E5;
+    if (r0.a.b != 3i8) { pass 21i32; }
+    if (r0.a.k != 77i64) { pass 21i32; }
+    if (r0.a.n != 1111i64) { pass 21i32; }
+    if (!r0.a.ok) { pass 21i32; }
+    simd<int32, 4>:ra0_t0 = r0.a.v.v;
+    if (ra0_t0[0] != 1001i32) { pass 21i32; }
+    if (ra0_t0[1] != 1002i32) { pass 21i32; }
+    if (ra0_t0[2] != 1003i32) { pass 21i32; }
+    if (ra0_t0[3] != 1004i32) { pass 21i32; }
+    if (r0.b.b != 4i8) { pass 22i32; }
+    if (r0.b.k != 88i64) { pass 22i32; }
+    if (r0.b.n != 2222i64) { pass 22i32; }
+    if (!r0.b.ok) { pass 22i32; }
+    simd<int32, 4>:rb0_t0 = r0.b.v.v;
+    if (rb0_t0[0] != 2001i32) { pass 22i32; }
+    if (rb0_t0[1] != 2002i32) { pass 22i32; }
+    if (rb0_t0[2] != 2003i32) { pass 22i32; }
+    if (rb0_t0[3] != 2004i32) { pass 22i32; }
+    // V24
+    simd<int32, 2>:e1_1_s0 = simd(1001i32, 1002i32);
+    V24:e1_1 = V24{ v: e1_1_s0, a: 1001i64, b: 1002i64 };
+    simd<int32, 2>:e1_2_s0 = simd(2001i32, 2002i32);
+    V24:e1_2 = V24{ v: e1_2_s0, a: 2001i64, b: 2002i64 };
+    P2<R<V24>>:r1 = ex(e1_1, e1_2) ?! E5;
+    if (r1.a.b != 3i8) { pass 25i32; }
+    if (r1.a.k != 77i64) { pass 25i32; }
+    if (r1.a.n != 1111i64) { pass 25i32; }
+    if (!r1.a.ok) { pass 25i32; }
+    simd<int32, 2>:ra1_t0 = r1.a.v.v;
+    if (ra1_t0[0] != 1001i32) { pass 25i32; }
+    if (ra1_t0[1] != 1002i32) { pass 25i32; }
+    if (r1.a.v.a != 1001i64) { pass 25i32; }
+    if (r1.a.v.b != 1002i64) { pass 25i32; }
+    if (r1.b.b != 4i8) { pass 26i32; }
+    if (r1.b.k != 88i64) { pass 26i32; }
+    if (r1.b.n != 2222i64) { pass 26i32; }
+    if (!r1.b.ok) { pass 26i32; }
+    simd<int32, 2>:rb1_t0 = r1.b.v.v;
+    if (rb1_t0[0] != 2001i32) { pass 26i32; }
+    if (rb1_t0[1] != 2002i32) { pass 26i32; }
+    if (r1.b.v.a != 2001i64) { pass 26i32; }
+    if (r1.b.v.b != 2002i64) { pass 26i32; }
+    // V32
+    simd<int32, 4>:e2_1_s0 = simd(1001i32, 1002i32, 1003i32, 1004i32);
+    V32:e2_1 = V32{ v: e2_1_s0, a: 1001i64, b: 1002i64 };
+    simd<int32, 4>:e2_2_s0 = simd(2001i32, 2002i32, 2003i32, 2004i32);
+    V32:e2_2 = V32{ v: e2_2_s0, a: 2001i64, b: 2002i64 };
+    P2<R<V32>>:r2 = ex(e2_1, e2_2) ?! E5;
+    if (r2.a.b != 3i8) { pass 29i32; }
+    if (r2.a.k != 77i64) { pass 29i32; }
+    if (r2.a.n != 1111i64) { pass 29i32; }
+    if (!r2.a.ok) { pass 29i32; }
+    simd<int32, 4>:ra2_t0 = r2.a.v.v;
+    if (ra2_t0[0] != 1001i32) { pass 29i32; }
+    if (ra2_t0[1] != 1002i32) { pass 29i32; }
+    if (ra2_t0[2] != 1003i32) { pass 29i32; }
+    if (ra2_t0[3] != 1004i32) { pass 29i32; }
+    if (r2.a.v.a != 1001i64) { pass 29i32; }
+    if (r2.a.v.b != 1002i64) { pass 29i32; }
+    if (r2.b.b != 4i8) { pass 30i32; }
+    if (r2.b.k != 88i64) { pass 30i32; }
+    if (r2.b.n != 2222i64) { pass 30i32; }
+    if (!r2.b.ok) { pass 30i32; }
+    simd<int32, 4>:rb2_t0 = r2.b.v.v;
+    if (rb2_t0[0] != 2001i32) { pass 30i32; }
+    if (rb2_t0[1] != 2002i32) { pass 30i32; }
+    if (rb2_t0[2] != 2003i32) { pass 30i32; }
+    if (rb2_t0[3] != 2004i32) { pass 30i32; }
+    if (r2.b.v.a != 2001i64) { pass 30i32; }
+    if (r2.b.v.b != 2002i64) { pass 30i32; }
+    // V40
+    simd<int32, 2>:e3_1_s0 = simd(1001i32, 1002i32);
+    V40:e3_1 = V40{ v: e3_1_s0, a: 1001i64, b: 1002i64, c: 1003i64, d: 1004i64 };
+    simd<int32, 2>:e3_2_s0 = simd(2001i32, 2002i32);
+    V40:e3_2 = V40{ v: e3_2_s0, a: 2001i64, b: 2002i64, c: 2003i64, d: 2004i64 };
+    P2<R<V40>>:r3 = ex(e3_1, e3_2) ?! E5;
+    if (r3.a.b != 3i8) { pass 33i32; }
+    if (r3.a.k != 77i64) { pass 33i32; }
+    if (r3.a.n != 1111i64) { pass 33i32; }
+    if (!r3.a.ok) { pass 33i32; }
+    simd<int32, 2>:ra3_t0 = r3.a.v.v;
+    if (ra3_t0[0] != 1001i32) { pass 33i32; }
+    if (ra3_t0[1] != 1002i32) { pass 33i32; }
+    if (r3.a.v.a != 1001i64) { pass 33i32; }
+    if (r3.a.v.b != 1002i64) { pass 33i32; }
+    if (r3.a.v.c != 1003i64) { pass 33i32; }
+    if (r3.a.v.d != 1004i64) { pass 33i32; }
+    if (r3.b.b != 4i8) { pass 34i32; }
+    if (r3.b.k != 88i64) { pass 34i32; }
+    if (r3.b.n != 2222i64) { pass 34i32; }
+    if (!r3.b.ok) { pass 34i32; }
+    simd<int32, 2>:rb3_t0 = r3.b.v.v;
+    if (rb3_t0[0] != 2001i32) { pass 34i32; }
+    if (rb3_t0[1] != 2002i32) { pass 34i32; }
+    if (r3.b.v.a != 2001i64) { pass 34i32; }
+    if (r3.b.v.b != 2002i64) { pass 34i32; }
+    if (r3.b.v.c != 2003i64) { pass 34i32; }
+    if (r3.b.v.d != 2004i64) { pass 34i32; }
+    // V64
+    simd<int32, 4>:e4_1_s0 = simd(1001i32, 1002i32, 1003i32, 1004i32);
+    simd<int32, 4>:e4_1_s1 = simd(1011i32, 1012i32, 1013i32, 1014i32);
+    V64:e4_1 = V64{ v: e4_1_s0, w: e4_1_s1, a: 1002i64, b: 1003i64, c: 1004i64, d: 1005i64 };
+    simd<int32, 4>:e4_2_s0 = simd(2001i32, 2002i32, 2003i32, 2004i32);
+    simd<int32, 4>:e4_2_s1 = simd(2011i32, 2012i32, 2013i32, 2014i32);
+    V64:e4_2 = V64{ v: e4_2_s0, w: e4_2_s1, a: 2002i64, b: 2003i64, c: 2004i64, d: 2005i64 };
+    P2<R<V64>>:r4 = ex(e4_1, e4_2) ?! E5;
+    if (r4.a.b != 3i8) { pass 37i32; }
+    if (r4.a.k != 77i64) { pass 37i32; }
+    if (r4.a.n != 1111i64) { pass 37i32; }
+    if (!r4.a.ok) { pass 37i32; }
+    simd<int32, 4>:ra4_t0 = r4.a.v.v;
+    if (ra4_t0[0] != 1001i32) { pass 37i32; }
+    if (ra4_t0[1] != 1002i32) { pass 37i32; }
+    if (ra4_t0[2] != 1003i32) { pass 37i32; }
+    if (ra4_t0[3] != 1004i32) { pass 37i32; }
+    simd<int32, 4>:ra4_t1 = r4.a.v.w;
+    if (ra4_t1[0] != 1011i32) { pass 37i32; }
+    if (ra4_t1[1] != 1012i32) { pass 37i32; }
+    if (ra4_t1[2] != 1013i32) { pass 37i32; }
+    if (ra4_t1[3] != 1014i32) { pass 37i32; }
+    if (r4.a.v.a != 1002i64) { pass 37i32; }
+    if (r4.a.v.b != 1003i64) { pass 37i32; }
+    if (r4.a.v.c != 1004i64) { pass 37i32; }
+    if (r4.a.v.d != 1005i64) { pass 37i32; }
+    if (r4.b.b != 4i8) { pass 38i32; }
+    if (r4.b.k != 88i64) { pass 38i32; }
+    if (r4.b.n != 2222i64) { pass 38i32; }
+    if (!r4.b.ok) { pass 38i32; }
+    simd<int32, 4>:rb4_t0 = r4.b.v.v;
+    if (rb4_t0[0] != 2001i32) { pass 38i32; }
+    if (rb4_t0[1] != 2002i32) { pass 38i32; }
+    if (rb4_t0[2] != 2003i32) { pass 38i32; }
+    if (rb4_t0[3] != 2004i32) { pass 38i32; }
+    simd<int32, 4>:rb4_t1 = r4.b.v.w;
+    if (rb4_t1[0] != 2011i32) { pass 38i32; }
+    if (rb4_t1[1] != 2012i32) { pass 38i32; }
+    if (rb4_t1[2] != 2013i32) { pass 38i32; }
+    if (rb4_t1[3] != 2014i32) { pass 38i32; }
+    if (r4.b.v.a != 2002i64) { pass 38i32; }
+    if (r4.b.v.b != 2003i64) { pass 38i32; }
+    if (r4.b.v.c != 2004i64) { pass 38i32; }
+    if (r4.b.v.d != 2005i64) { pass 38i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:c = run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};
+

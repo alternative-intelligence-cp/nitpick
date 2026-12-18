@@ -3678,6 +3678,27 @@ pub func:dim_unit_eval = DimVecAnswer(Ast->:ast, TypeTable->:types,
     pass no;
 };
 
+// AN ARENA'S ELEMENT IS LAID OUT BEFORE D-152'S CAP READS ITS ALIGNMENT (DEF-958, site (1)). A struct is interned with align 1 and gets
+// its real alignment at its first layout, so the cap read 1 off an element not laid out yet, a generic struct's instance first formed in a
+// generic function's body (`arena<WB<U>>` at a `simd` aligned 32 or 64), and admitted an element the 16-aligned slab can't hold. Laid
+// out here through the hook, on a fresh resolver, as `#size_of` lays its type out (DEF-920). A type that still holds a parameter has no
+// layout of its own: its instance is judged where it is formed (`type_subst`'s arena arms). An element whose own layout is in progress
+// here (a struct holding an arena of itself) keeps its placeholder: that face stays open (DEF-958's record).
+// ONLY WHERE NO LAYOUT IS IN PROGRESS: a struct or an enum in progress holds a 1-byte placeholder (`struct_layout_bound`), which nothing
+// correct observes because no road lays a type out from inside another's walk through a pointer. This one would: a layout begun here,
+// inside the walk of a struct that the arena's element holds by value, would read the placeholder and keep a wrong size for good. So
+// inside a layout the cap reads the element as it stands, as before this row (an open face, in DEF-958's record); the emitter's roads,
+// FOUND-2's among them, run with no layout in progress.
+func:arena_elem_laid = NIL(TypeResolver->:r, int32:inner, int32:scope) never fails {
+    if (inner == 0i32) { pass NIL; }
+    if (raw type_holds_param(r.types, r.ast, inner, 65i32)) { pass NIL; }
+    if ((raw tt_lay_open(r.types)) != 0i32) { pass NIL; }
+    TypeResolver:lr = raw tyres_init_laid(r.ast, r.types, r.tab, r.interns, r.diags, r.instances, r.lay_hook);
+    func NIL(TypeResolver->, int32, int32, int32) never fails:lay = r.lay_hook;
+    drop lay(@lr, inner, scope, 64i32);
+    pass NIL;
+};
+
 // `Result<T>` and `Optional<T>` — one argument each, and the argument is a type.
 func:resolve_generic_builtin = int32(TypeResolver->:r, TypeNode:n,
                                      TokenKind:as_kind, int32:scope) never fails {
@@ -3922,7 +3943,9 @@ func:resolve_generic_builtin = int32(TypeResolver->:r, TypeNode:n,
     }
     if (kind == (raw TY_ARENA())) {
         // The slab is 16-aligned heap memory, so an element demanding more
-        // has nowhere to stand (D-152).
+        // has nowhere to stand (D-152). Its alignment is read after its
+        // layout (DEF-958).
+        drop arena_elem_laid(r, inner, scope);
         if ((raw type_align(r.types, inner)) > 16i32) {
             pass (raw ty_error(r, raw TYPE_UNKNOWN(),
                 "an arena element's alignment is capped at 16, the slab's own",
@@ -3970,6 +3993,7 @@ func:resolve_generic_builtin = int32(TypeResolver->:r, TypeNode:n,
                             raw type_align(r.types, inner)));
     }
     if (kind == (raw TY_SHARED_ARENA())) {
+        drop arena_elem_laid(r, inner, scope);   // DEF-958: the alignment after the layout, as `arena<T>`'s
         if ((raw type_align(r.types, inner)) > 16i32) {
             pass (raw ty_error(r, raw TYPE_UNKNOWN(),
                 "a shared arena element's alignment is capped at 16, the slab's own",

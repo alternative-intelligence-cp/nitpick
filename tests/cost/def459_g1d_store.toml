@@ -1,0 +1,9 @@
+# DEF-459's g1d face: a drop decided on an instance a generic body forms first, interned unlaid, so its drop bit read "doesn't drop".
+# Road: a store through `WB<T>->` and the declared local (ir_stmt `emit_assign` deref arm, `emit_vardecl`).
+# `def459_g1d_store_churn.npk` runs the probe 4000 times; `def459_g1d_store_lay.npk` is its contrast, the same with the instance named once outside a generic body, 4000 times.
+# Under NPK_HEAP_STATS the first's peak must stay within `bound` times the second's: before the fix every trip leaked.
+kind    = "probe"
+program = "tests/backend/programs/def459_g1d_store_churn.npk"
+against = "tests/backend/programs/def459_g1d_store_lay.npk"
+bound   = 2
+expect  = "pass"

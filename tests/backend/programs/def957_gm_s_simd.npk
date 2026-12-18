@@ -1,0 +1,185 @@
+// expect-exit: 0
+//
+// DEF-957: in a generic function's body, `arena_make` and `shared_arena_make` were handed a stride of 8 whatever the
+// instance's element size (`arena_stride_text` read the TEMPLATE's element, an unsubstituted `U` measuring 0), so elements
+// wider than 8 bytes overlapped and a right program read its neighbour's bytes, with no diagnostic and no detector report.
+// This file's road: a generic METHOD's local (a family impl's method), `shared_arena<U>`.
+// Elements (name and size in bytes): V16 16, V24 24, V32 32, V40 40, V64 64. Each size makes two elements, writes every field (every lane)
+// of each, reads every field of each back and checks it; size s's element k exits 20 + 4s + k on a wrong value, and a
+// size that is not what its name says exits 50 + s.
+mod:def957_gm_s_simd;
+error:E5;
+
+struct:V16 = { simd<int32, 4>:v; };
+struct:V24 = { simd<int32, 2>:v; int64:a; int64:b; };
+struct:V32 = { simd<int32, 4>:v; int64:a; int64:b; };
+struct:V40 = { simd<int32, 2>:v; int64:a; int64:b; int64:c; int64:d; };
+struct:V64 = { simd<int32, 4>:v; simd<int32, 4>:w; int64:a; int64:b; int64:c; int64:d; };
+struct:P2<T> = { T:a; T:b; };
+
+struct:Bx<U> = { U:v; };
+impl:<U>:Bx<U> = { func:rt = P2<U>(Bx<U>->:self, move U:x, move U:y) {
+        shared_arena<U>:a = shared_arena_make(2i64);
+        Handle<U>:h1 = a.alloc(move(x));
+        Handle<U>:h2 = a.alloc(move(y));
+        U:r1 = a.get(h1) ?! E5;
+        U:r2 = a.get(h2) ?! E5;
+        pass P2{ a: move(r1), b: move(r2) };
+    }; };
+
+func:run = int32() {
+    if (#size_of<V16>() != 16i64) { pass 50i32; }
+    if (#size_of<V24>() != 24i64) { pass 51i32; }
+    if (#size_of<V32>() != 32i64) { pass 52i32; }
+    if (#size_of<V40>() != 40i64) { pass 53i32; }
+    if (#size_of<V64>() != 64i64) { pass 54i32; }
+    // V16, 16 bytes
+    simd<int32, 4>:sv1 = simd(1001i32, 1002i32, 1003i32, 1004i32);
+    V16:e2 = V16{ v: sv1 };
+    simd<int32, 4>:sv3 = simd(2001i32, 2002i32, 2003i32, 2004i32);
+    V16:e4 = V16{ v: sv3 };
+    simd<int32, 4>:sv7 = simd(1001i32, 1002i32, 1003i32, 1004i32);
+    V16:e8 = V16{ v: sv7 };
+    Bx<V16>:bx6 = Bx{ v: e8 };
+    P2<V16>:r5 = bx6.rt(e2, e4) ?! E5;
+    simd<int32, 4>:t9 = r5.a.v;
+    if (t9[0] != 1001i32) { pass 21i32; }
+    if (t9[1] != 1002i32) { pass 21i32; }
+    if (t9[2] != 1003i32) { pass 21i32; }
+    if (t9[3] != 1004i32) { pass 21i32; }
+    simd<int32, 4>:t10 = r5.b.v;
+    if (t10[0] != 2001i32) { pass 22i32; }
+    if (t10[1] != 2002i32) { pass 22i32; }
+    if (t10[2] != 2003i32) { pass 22i32; }
+    if (t10[3] != 2004i32) { pass 22i32; }
+    // V24, 24 bytes
+    simd<int32, 2>:sv11 = simd(1001i32, 1002i32);
+    V24:e12 = V24{ v: sv11, a: 1002i64, b: 1003i64 };
+    simd<int32, 2>:sv13 = simd(2001i32, 2002i32);
+    V24:e14 = V24{ v: sv13, a: 2002i64, b: 2003i64 };
+    simd<int32, 2>:sv17 = simd(1001i32, 1002i32);
+    V24:e18 = V24{ v: sv17, a: 1002i64, b: 1003i64 };
+    Bx<V24>:bx16 = Bx{ v: e18 };
+    P2<V24>:r15 = bx16.rt(e12, e14) ?! E5;
+    simd<int32, 2>:t19 = r15.a.v;
+    if (t19[0] != 1001i32) { pass 25i32; }
+    if (t19[1] != 1002i32) { pass 25i32; }
+    if (r15.a.a != 1002i64) { pass 25i32; }
+    if (r15.a.b != 1003i64) { pass 25i32; }
+    simd<int32, 2>:t20 = r15.b.v;
+    if (t20[0] != 2001i32) { pass 26i32; }
+    if (t20[1] != 2002i32) { pass 26i32; }
+    if (r15.b.a != 2002i64) { pass 26i32; }
+    if (r15.b.b != 2003i64) { pass 26i32; }
+    // V32, 32 bytes
+    simd<int32, 4>:sv21 = simd(1001i32, 1002i32, 1003i32, 1004i32);
+    V32:e22 = V32{ v: sv21, a: 1002i64, b: 1003i64 };
+    simd<int32, 4>:sv23 = simd(2001i32, 2002i32, 2003i32, 2004i32);
+    V32:e24 = V32{ v: sv23, a: 2002i64, b: 2003i64 };
+    simd<int32, 4>:sv27 = simd(1001i32, 1002i32, 1003i32, 1004i32);
+    V32:e28 = V32{ v: sv27, a: 1002i64, b: 1003i64 };
+    Bx<V32>:bx26 = Bx{ v: e28 };
+    P2<V32>:r25 = bx26.rt(e22, e24) ?! E5;
+    simd<int32, 4>:t29 = r25.a.v;
+    if (t29[0] != 1001i32) { pass 29i32; }
+    if (t29[1] != 1002i32) { pass 29i32; }
+    if (t29[2] != 1003i32) { pass 29i32; }
+    if (t29[3] != 1004i32) { pass 29i32; }
+    if (r25.a.a != 1002i64) { pass 29i32; }
+    if (r25.a.b != 1003i64) { pass 29i32; }
+    simd<int32, 4>:t30 = r25.b.v;
+    if (t30[0] != 2001i32) { pass 30i32; }
+    if (t30[1] != 2002i32) { pass 30i32; }
+    if (t30[2] != 2003i32) { pass 30i32; }
+    if (t30[3] != 2004i32) { pass 30i32; }
+    if (r25.b.a != 2002i64) { pass 30i32; }
+    if (r25.b.b != 2003i64) { pass 30i32; }
+    // V40, 40 bytes
+    simd<int32, 2>:sv31 = simd(1001i32, 1002i32);
+    V40:e32 = V40{ v: sv31, a: 1002i64, b: 1003i64, c: 1004i64, d: 1005i64 };
+    simd<int32, 2>:sv33 = simd(2001i32, 2002i32);
+    V40:e34 = V40{ v: sv33, a: 2002i64, b: 2003i64, c: 2004i64, d: 2005i64 };
+    simd<int32, 2>:sv37 = simd(1001i32, 1002i32);
+    V40:e38 = V40{ v: sv37, a: 1002i64, b: 1003i64, c: 1004i64, d: 1005i64 };
+    Bx<V40>:bx36 = Bx{ v: e38 };
+    P2<V40>:r35 = bx36.rt(e32, e34) ?! E5;
+    simd<int32, 2>:t39 = r35.a.v;
+    if (t39[0] != 1001i32) { pass 33i32; }
+    if (t39[1] != 1002i32) { pass 33i32; }
+    if (r35.a.a != 1002i64) { pass 33i32; }
+    if (r35.a.b != 1003i64) { pass 33i32; }
+    if (r35.a.c != 1004i64) { pass 33i32; }
+    if (r35.a.d != 1005i64) { pass 33i32; }
+    simd<int32, 2>:t40 = r35.b.v;
+    if (t40[0] != 2001i32) { pass 34i32; }
+    if (t40[1] != 2002i32) { pass 34i32; }
+    if (r35.b.a != 2002i64) { pass 34i32; }
+    if (r35.b.b != 2003i64) { pass 34i32; }
+    if (r35.b.c != 2004i64) { pass 34i32; }
+    if (r35.b.d != 2005i64) { pass 34i32; }
+    // V64, 64 bytes
+    simd<int32, 4>:sv41 = simd(1001i32, 1002i32, 1003i32, 1004i32);
+    simd<int32, 4>:sv42 = simd(1011i32, 1012i32, 1013i32, 1014i32);
+    V64:e43 = V64{ v: sv41, w: sv42, a: 1003i64, b: 1004i64, c: 1005i64, d: 1006i64 };
+    simd<int32, 4>:sv44 = simd(2001i32, 2002i32, 2003i32, 2004i32);
+    simd<int32, 4>:sv45 = simd(2011i32, 2012i32, 2013i32, 2014i32);
+    V64:e46 = V64{ v: sv44, w: sv45, a: 2003i64, b: 2004i64, c: 2005i64, d: 2006i64 };
+    simd<int32, 4>:sv49 = simd(1001i32, 1002i32, 1003i32, 1004i32);
+    simd<int32, 4>:sv50 = simd(1011i32, 1012i32, 1013i32, 1014i32);
+    V64:e51 = V64{ v: sv49, w: sv50, a: 1003i64, b: 1004i64, c: 1005i64, d: 1006i64 };
+    Bx<V64>:bx48 = Bx{ v: e51 };
+    P2<V64>:r47 = bx48.rt(e43, e46) ?! E5;
+    simd<int32, 4>:t52 = r47.a.v;
+    if (t52[0] != 1001i32) { pass 37i32; }
+    if (t52[1] != 1002i32) { pass 37i32; }
+    if (t52[2] != 1003i32) { pass 37i32; }
+    if (t52[3] != 1004i32) { pass 37i32; }
+    simd<int32, 4>:t53 = r47.a.w;
+    if (t53[0] != 1011i32) { pass 37i32; }
+    if (t53[1] != 1012i32) { pass 37i32; }
+    if (t53[2] != 1013i32) { pass 37i32; }
+    if (t53[3] != 1014i32) { pass 37i32; }
+    if (r47.a.a != 1003i64) { pass 37i32; }
+    if (r47.a.b != 1004i64) { pass 37i32; }
+    if (r47.a.c != 1005i64) { pass 37i32; }
+    if (r47.a.d != 1006i64) { pass 37i32; }
+    simd<int32, 4>:t54 = r47.b.v;
+    if (t54[0] != 2001i32) { pass 38i32; }
+    if (t54[1] != 2002i32) { pass 38i32; }
+    if (t54[2] != 2003i32) { pass 38i32; }
+    if (t54[3] != 2004i32) { pass 38i32; }
+    simd<int32, 4>:t55 = r47.b.w;
+    if (t55[0] != 2011i32) { pass 38i32; }
+    if (t55[1] != 2012i32) { pass 38i32; }
+    if (t55[2] != 2013i32) { pass 38i32; }
+    if (t55[3] != 2014i32) { pass 38i32; }
+    if (r47.b.a != 2003i64) { pass 38i32; }
+    if (r47.b.b != 2004i64) { pass 38i32; }
+    if (r47.b.c != 2005i64) { pass 38i32; }
+    if (r47.b.d != 2006i64) { pass 38i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:c = run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)       { exit 74i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (StaleHandle)       { exit 77i32; },
+        (E5)                { exit 80i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

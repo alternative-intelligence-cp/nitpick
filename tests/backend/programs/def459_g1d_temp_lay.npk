@@ -1,0 +1,71 @@
+// expect-exit: 0
+// DEF-459's g1d face: a drop decided on an instance a generic body forms first, interned unlaid, so its drop bit read "doesn't drop".
+// This file: a call result `WB<U>` lent to a generic callee as a temporary (ir_expr `emit_expr`); its contrast (the instance named once outside a generic body, so laid out early), 4000 trips.
+// A cost unit (`tests/cost/def459_g1d_temp.toml`) holds its peak_live under NPK_HEAP_STATS against its twin. Source: a3_d497_lay.npk.
+// F957b A3 (staged, not a suite test): ir_expr.npk l.497: a call result WB<U> (`mk<U>`) is a temporary lent to a generic callee; the caller drops it at the statement end.
+// CONTRAST: `nameit` names WB<string> outside any generic body, so it is laid out before emission.
+// Run once with no argument, 4000 times with one; read the peak under NPK_HEAP_STATS, churn against once.
+mod:def459_g1d_temp_lay;
+error:E5;
+
+struct:WB<T> = { T:v; };
+
+func:mk<U> = WB<U>(move U:x) {
+    pass WB{ v: move(x) };
+};
+
+func:ln<T> = int64(WB<T>:w) {
+    pass 1i64;
+};
+
+func:g<U> = int64(move U:x, move U:y) {
+    int64:r = ln::<U>(mk::<U>(move(x)) ?! E5) ?! E5;
+    int64:q = ln::<U>(mk::<U>(move(y)) ?! E5) ?! E5;
+    pass r + q;
+};
+
+func:nameit = int64(WB<string>->:p) never fails {
+    pass 0i64;
+};
+
+func:run = int32(int64:n) {
+    int64:s = 0i64;
+    int64:i = 0i64;
+    while (i < n) decreases n - i {
+        string:t = string_concat("abcdefghijklmnop", "qrstuvwxyz012345");
+        string:u = string_concat("ABCDEFGHIJKLMNOP", "QRSTUVWXYZ012345");
+        int64:r = g(move(t), move(u)) ?! E5;
+        s = s + r;
+        i = i + 1i64;
+    }
+    if (s != 2i64 * n) { pass 30i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int64:n = 4000i64;
+    int32:c = run(n) ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

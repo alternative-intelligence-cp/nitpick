@@ -76,6 +76,20 @@ pub func:type_subst_ctx = int32(TypeResolver->:r, int32:t, GenericScope:g, Span:
     pass (raw type_subst(r, t, g, at, fuel, raw impls_opt(impls)));
 };
 
+// D-152'S CAP OVER AN INSTANCE'S ELEMENT (DEF-958, site (2)): laid out first, since an instance the substitution forms is interned with
+// align 1 until its first layout. An element that still holds a parameter (a partial substitution inside another generic body) has no
+// layout of its own yet; its own instance is asked when that one is formed. Laid out as site (1)'s cap lays out (`arena_elem_laid`): on
+// a fresh resolver, and only where no layout is in progress, so that no placeholder is read and kept.
+func:arena_elem_over_cap = bool(TypeResolver->:r, int32:el) never fails {
+    if (el == 0i32) { pass false; }
+    if (raw type_holds_param(r.types, r.ast, el, 65i32)) { pass false; }
+    if ((raw tt_lay_open(r.types)) == 0i32) {
+        TypeResolver:lr = raw tyres_init_laid(r.ast, r.types, r.tab, r.interns, r.diags, r.instances, r.lay_hook);
+        drop ensure_layout(@lr, el, 0i32, 64i32);
+    }
+    pass ((raw type_align(r.types, el)) > 16i32);
+};
+
 pub func:type_subst = int32(TypeResolver->:r, int32:t, GenericScope:g, Span:at,
                             int32:fuel, ImplTable->?:impls) never fails {
     if (fuel <= 0i32) { pass t; }
@@ -166,6 +180,13 @@ pub func:type_subst = int32(TypeResolver->:r, int32:t, GenericScope:g, Span:at,
         if (raw type_drops(r, ael, 0i32, 64i32)) {
             string:am = string_concat(string_concat("`arena<", raw type_display(r.types, r.interns, ael)), ">` at this instance: ");
             drop diaglist_push(r.diags, raw diag_error(raw TYPE_MISMATCH(), string_concat(am, "this element type OWNS heap storage, and `get`/`put` copy bytes — a copy of an owner is two owners, and one arena body freed twice; owning elements await the generated deep-view accessors (D-183). An element of scalars, `Handle<T>` links and other non-owning data rides"), at));
+        } else {
+            // D-152'S CAP, AT THE INSTANCE (DEF-958, site (2)): the spelling's cap could not judge an element that held a parameter, and
+            // this arm made the instance with no cap at all. Laid out first, since an instance formed here is interned with align 1.
+            if (raw arena_elem_over_cap(r, ael)) {
+                string:acm = string_concat(string_concat("`arena<", raw type_display(r.types, r.interns, ael)), ">` at this instance: ");
+                drop diaglist_push(r.diags, raw diag_error(raw TYPE_UNKNOWN(), string_concat(acm, "an arena element's alignment is capped at 16, the slab's own"), at));
+            }
         }
         pass (raw tt_arena(r.types, ael));
     }
@@ -174,6 +195,12 @@ pub func:type_subst = int32(TypeResolver->:r, int32:t, GenericScope:g, Span:at,
         if (raw type_drops(r, sael, 0i32, 64i32)) {
             string:sam = string_concat(string_concat("`shared_arena<", raw type_display(r.types, r.interns, sael)), ">` at this instance: ");
             drop diaglist_push(r.diags, raw diag_error(raw TYPE_MISMATCH(), string_concat(sam, "this element type OWNS heap storage, and a shared arena's `get` copies bytes — a copy of an owner is two owners; owning elements await the generated deep-view accessors (D-183)"), at));
+        } else {
+            // D-152's cap, at the instance (DEF-958, site (2)), as `arena<T>`'s arm above.
+            if (raw arena_elem_over_cap(r, sael)) {
+                string:scm = string_concat(string_concat("`shared_arena<", raw type_display(r.types, r.interns, sael)), ">` at this instance: ");
+                drop diaglist_push(r.diags, raw diag_error(raw TYPE_UNKNOWN(), string_concat(scm, "a shared arena element's alignment is capped at 16, the slab's own"), at));
+            }
         }
         pass (raw tt_shared_arena(r.types, sael));
     }

@@ -1,0 +1,66 @@
+// expect-exit: 0
+// census_f rows ir_func.npk:1502 / 1511 (`fnem_frame_fixed_slots`, read when a frame temporary is added) against 1630 / 1639 (the frame
+// type, written at the close): in an async generic body a crossing local's drop bit flips at its declaration (V3's layout,
+// ir_stmt.npk:785), so a frame temporary registered BEFORE the declaration is indexed against one fewer flag slot than the frame type
+// the close writes. A right program: each `PS` temporary is lent to `psum` inside an `await`'s operand and dropped at its statement's end.
+// Exits 0 when every value is right; 31 on a wrong value. (b/d: no division; the first spelling met REACH-002 for DivByZero.)
+mod:cf_tf1502b;
+error:E5;
+
+struct:WB<T> = { T:v; };
+struct:PS = { int64:a; string:s; };
+
+func:mkps = PS(int64:k) never fails { pass PS{ a: k, s: string_concat("abcdefgh", "ijklmnop") }; };
+func:psum = int64(PS:p) never fails { pass p.a + p.s.len; };
+
+async func:echo = int64(int64:v) {
+    await sleep(raw duration_ms(1i64)) ?| NIL;
+    pass v;
+};
+
+async func:hp<T> = int64(move T:v) {
+    int64:a = await echo(raw psum(raw mkps(1i64))) ?! E5;
+    WB<T>:x = WB{ v: move(v) };
+    int64:b = await echo(raw psum(raw mkps(2i64))) ?! E5;
+    pass (a * 100i64) + b;
+};
+
+async func:run = int32(int64:n) {
+    int64:i = 0i64;
+    while (i < n) decreases n - i {
+        string:o = string_concat("abcdefghijklmnop", "qrstuvwxyz012345");
+        int64:k = await hp(move(o)) ?! E5;
+        if (k != 1718i64) { pass 31i32; }
+        i = i + 1i64;
+    }
+    pass 0i32;
+};
+
+async func:main = int32(cstring[]:argv) {
+    int64:n = 1i64;
+    if ((argv.len =>! int64) > 1i64) { n = 200i64; }
+    int32:c = await run(n) ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

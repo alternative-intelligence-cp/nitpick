@@ -495,6 +495,10 @@ pub func:emit_expr = IrVal(ExprEmitter->:x, ExprId:id) never fails {
     if (v.type_id != 0i32) {
         if (raw temp_producer(x, xn)) {
             int32:tt = raw subst_emitted_type(x.fe.ctx, v.type_id);
+            // LAID OUT FIRST (DEF-459's g1d face, rulings l.72671 item 4): an instance a generic body forms first (`WB<S>` from
+            // `WB<U>`) is interned unlaid, and `type_drops_recorded` reads its uncomputed drop bit as "doesn't drop", so the temporary
+            // was never registered and its strings leaked on every trip. Never inside an open layout (v2's guard).
+            if ((raw tt_lay_open(x.fe.ctx.types)) == 0i32) { drop ensure_layout(x.tr, tt, x.scope, 64i32); }
             if (raw type_drops_recorded(x.fe.ctx.types, tt, 64i32)) {
                 drop temp_register(x, tt, v.ll, v.ref);
             }
@@ -598,6 +602,13 @@ func:temp_transfer = NIL(ExprEmitter->:x, string:src_ref, int32:src_ty, int32:tt
     // its name stayed usable. Only a temporary's value moves into the wrap; a place's owning value is left to its owner.
     bool:was = raw fnem_temp_is_live(x.fe, src_ref);
     drop temp_take(x, src_ref);
+    // BOTH SIDES LAID OUT FIRST (DEF-459's g1d face, rulings l.72671 item 4): a source or a wrap a generic body forms first
+    // (`WB<S>`, `WB<S>?`) is interned unlaid, and its drop bit reads "doesn't drop" until its first layout, so the wrap was never
+    // registered and its payload leaked. Never inside an open layout (v2's guard).
+    if ((raw tt_lay_open(x.fe.ctx.types)) == 0i32) {
+        drop ensure_layout(x.tr, raw subst_emitted_type(x.fe.ctx, src_ty), x.scope, 64i32);
+        drop ensure_layout(x.tr, raw subst_emitted_type(x.fe.ctx, ttid), x.scope, 64i32);
+    }
     if ((!was) && (raw type_drops_recorded(x.fe.ctx.types, raw subst_emitted_type(x.fe.ctx, src_ty), 64i32))) { pass NIL; }
     int32:tt = raw subst_emitted_type(x.fe.ctx, ttid);
     if (raw type_drops_recorded(x.fe.ctx.types, tt, 64i32)) {
@@ -8701,6 +8712,11 @@ func:call_builtin = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n,
         // blank, with nothing failing anywhere.
         cht = raw subst_emitted_type(x.fe.ctx, cht);
         int32:celem = raw type_elem(x.fe.ctx.types, cht);
+        // LAID OUT FIRST (rulings l.72653): the element the substitution forms is laid out before `type_size` reads it, as
+        // `arena_stride_text`'s is. NOT DRIVEN: in every spelling measured the substitution's TYPE-057 check had laid it out
+        // already (`type_generic.npk`'s channel arm, `check_channel_elem`); this keeps the read closed on a road that skips it.
+        // Never inside an open layout (v2's guard).
+        if ((raw tt_lay_open(x.fe.ctx.types)) == 0i32) { drop ensure_layout(x.tr, celem, x.scope, 64i32); }
         int64:ccap = (raw type_chan_cap(x.fe.ctx.types, cht)) => int64;
         int64:cesz = raw type_size(x.fe.ctx.types, celem);
         // THE CREATING SCOPE OWNS THE RECLAIM (D-182/D-183 1.2.5, re-homed
@@ -9393,7 +9409,13 @@ func:emit_raw = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never fails {
 // rounded up to its alignment, floored at 8 so a free slot can hold the
 // freelist link (D-152).
 func:arena_stride_text = string(ExprEmitter->:x, int32:arena_tid) never fails {
-    int32:elem = (raw tt_get(x.fe.ctx.types, arena_tid)).a;
+    // THROUGH THE INSTANCE'S BINDING, AND LAID OUT (DEF-957). In a generic body `arena_tid` is the TEMPLATE's type, `arena<U>`, and an
+    // unsubstituted `U` measures 0, so every generic function's arena got the floor's stride of 8 and an element wider than 8 bytes
+    // overlapped its neighbour: a right program read another element's bytes, with no diagnostic and no detector report. Substituted here,
+    // as `channel()`'s element is, so the two make calls and both method emitters are covered; then laid out, because an instance the
+    // substitution forms first (`WB<S>` from `arena<WB<U>>`) is interned with size 0 and align 1 until its first layout.
+    int32:elem = (raw tt_get(x.fe.ctx.types, raw subst_emitted_type(x.fe.ctx, arena_tid))).a;
+    drop ensure_layout(x.tr, elem, x.scope, 64i32);
     int64:esz = raw type_size(x.fe.ctx.types, elem);
     int64:eal = (raw type_align(x.fe.ctx.types, elem)) => int64;
     if (eal < 1i64) { eal = 1i64; }
@@ -9456,7 +9478,8 @@ func:emit_arena_method = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n,
         ap = move(apv.addr);
     }
     string:st = raw arena_stride_text(x, atid);
-    int32:elem = (raw tt_get(x.fe.ctx.types, atid)).a;
+    // The INSTANCE's element (DEF-957): its drop bit and its fit are the instance's, as the stride above is.
+    int32:elem = (raw tt_get(x.fe.ctx.types, raw subst_emitted_type(x.fe.ctx, atid))).a;
     string:m = raw intern_get(x.fe.ctx.interns, n.payload =>! int32);
     int32:start = raw expr_list_start(n);
 
@@ -9648,7 +9671,8 @@ func:emit_sarena_method = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n,
         sa = move(sald);
     }
     string:st = raw arena_stride_text(x, sat);
-    int32:elem = (raw tt_get(x.fe.ctx.types, sat)).a;
+    // The INSTANCE's element (DEF-957), as the stride above is.
+    int32:elem = (raw tt_get(x.fe.ctx.types, raw subst_emitted_type(x.fe.ctx, sat))).a;
     string:m = raw intern_get(x.fe.ctx.interns, n.payload =>! int32);
     int32:start = raw expr_list_start(n);
 
@@ -10774,7 +10798,13 @@ pub func:addr_of = PlaceVal(ExprEmitter->:x, ExprId:id) never fails {
     int32:np = raw exprtypes_alias_count_at(x.et, id.index);
     if (np == 0i32) { pass p; }
     if (raw llctx_elided(x.fe.ctx, raw SITE_EXPR(), id.index, raw OK_DISJOINT())) { pass p; }
-    int64:sq = raw type_size(x.fe.ctx.types, p.type_id);
+    // SUBSTITUTED, THEN LAID OUT (DEF-961's place side): in a generic body the place's recorded type is the template's (`U`,
+    // `WB<U>`), whose size reads 0 or only the non-parameter fields, so the two byte ranges missed a real overlap. The party's
+    // type is substituted below; the place's is substituted here and laid out as (h) does in emit_assign. Never inside an open
+    // layout (v2's guard).
+    int32:sqty = raw subst_emitted_type(x.fe.ctx, p.type_id);
+    if ((raw tt_lay_open(x.fe.ctx.types)) == 0i32) { drop ensure_layout(x.tr, sqty, x.scope, 64i32); }
+    int64:sq = raw type_size(x.fe.ctx.types, sqty);
     string:qe = raw irw_temp(x.fe.w);
     drop irw_line(x.fe.w, raw cat5(qe, " = getelementptr i8, ptr ", p.addr, ", i64 ", int_to_string(sq)));
     string:ovl = "";
@@ -11255,6 +11285,12 @@ pub func:variant_payload_slot_at = PayloadSlot(TypeResolver->:tr, TypeTable->:ty
                                                int32:vname, int32:j) never fails {
     PayloadSlot:bad = PayloadSlot{ ok: false, offset: 0i64, type_id: 0i32 };
     if ((raw type_kind(types, enum_tid)) != (raw TY_ENUM())) { pass bad; }
+    // LAID OUT FIRST (DEF-959, rulings l.72629, l.72652): an instance a generic body forms first (`EB<WB<U>>`, its payload `WB<S>`)
+    // is interned with size 0 and align 1 until its first layout, so construction read its payloads' offsets at size 0 while a
+    // later pick, laid out by then by a `type_drops`, read them laid out: a right program read wrong values. The enum is laid out
+    // here, its payloads with it, so construction, the pick's binding and the drop body read one layout. Never inside an open
+    // layout (v2's guard, DEF-958: a struct in progress holds a placeholder).
+    if ((raw tt_lay_open(types)) == 0i32) { drop ensure_layout(tr, enum_tid, scope, 64i32); }
     DeclId:did = DeclId{ index: raw type_decl(types, enum_tid) };
     int32:phome = raw symtab_home_scope(tab, did.index, scope);
     DeclNode:d = raw ast_decl(ast, did);

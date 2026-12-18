@@ -1,0 +1,170 @@
+// expect-exit: 0
+//
+// DEF-957: in a generic function's body, `arena_make` and `shared_arena_make` were handed a stride of 8 whatever the
+// instance's element size (`arena_stride_text` read the TEMPLATE's element, an unsubstituted `U` measuring 0), so elements
+// wider than 8 bytes overlapped and a right program read its neighbour's bytes, with no diagnostic and no detector report.
+// This file's road: a generic FUNCTION's local, `arena<U>`.
+// Elements (name and size in bytes): V16 16, V24 24, V32 32, V40 40, V64 64. Each size makes two elements, writes every field (every lane)
+// of each, reads every field of each back and checks it; size s's element k exits 20 + 4s + k on a wrong value, and a
+// size that is not what its name says exits 50 + s.
+mod:def957_gf_a_simd;
+error:E5;
+
+struct:V16 = { simd<int32, 4>:v; };
+struct:V24 = { simd<int32, 2>:v; int64:a; int64:b; };
+struct:V32 = { simd<int32, 4>:v; int64:a; int64:b; };
+struct:V40 = { simd<int32, 2>:v; int64:a; int64:b; int64:c; int64:d; };
+struct:V64 = { simd<int32, 4>:v; simd<int32, 4>:w; int64:a; int64:b; int64:c; int64:d; };
+struct:P2<T> = { T:a; T:b; };
+
+func:rt<U> = P2<U>(move U:x, move U:y) {
+    arena<U>:a = arena_make(2i64);
+    Handle<U>:h1 = a.alloc();
+    Handle<U>:h2 = a.alloc();
+    a.put(h1, move(x)) ?! E5;
+    a.put(h2, move(y)) ?! E5;
+    U:r1 = a.get(h1) ?! E5;
+    U:r2 = a.get(h2) ?! E5;
+    pass P2{ a: move(r1), b: move(r2) };
+};
+
+func:run = int32() {
+    if (#size_of<V16>() != 16i64) { pass 50i32; }
+    if (#size_of<V24>() != 24i64) { pass 51i32; }
+    if (#size_of<V32>() != 32i64) { pass 52i32; }
+    if (#size_of<V40>() != 40i64) { pass 53i32; }
+    if (#size_of<V64>() != 64i64) { pass 54i32; }
+    // V16, 16 bytes
+    simd<int32, 4>:sv1 = simd(1001i32, 1002i32, 1003i32, 1004i32);
+    V16:e2 = V16{ v: sv1 };
+    simd<int32, 4>:sv3 = simd(2001i32, 2002i32, 2003i32, 2004i32);
+    V16:e4 = V16{ v: sv3 };
+    P2<V16>:r5 = rt(e2, e4) ?! E5;
+    simd<int32, 4>:t6 = r5.a.v;
+    if (t6[0] != 1001i32) { pass 21i32; }
+    if (t6[1] != 1002i32) { pass 21i32; }
+    if (t6[2] != 1003i32) { pass 21i32; }
+    if (t6[3] != 1004i32) { pass 21i32; }
+    simd<int32, 4>:t7 = r5.b.v;
+    if (t7[0] != 2001i32) { pass 22i32; }
+    if (t7[1] != 2002i32) { pass 22i32; }
+    if (t7[2] != 2003i32) { pass 22i32; }
+    if (t7[3] != 2004i32) { pass 22i32; }
+    // V24, 24 bytes
+    simd<int32, 2>:sv8 = simd(1001i32, 1002i32);
+    V24:e9 = V24{ v: sv8, a: 1002i64, b: 1003i64 };
+    simd<int32, 2>:sv10 = simd(2001i32, 2002i32);
+    V24:e11 = V24{ v: sv10, a: 2002i64, b: 2003i64 };
+    P2<V24>:r12 = rt(e9, e11) ?! E5;
+    simd<int32, 2>:t13 = r12.a.v;
+    if (t13[0] != 1001i32) { pass 25i32; }
+    if (t13[1] != 1002i32) { pass 25i32; }
+    if (r12.a.a != 1002i64) { pass 25i32; }
+    if (r12.a.b != 1003i64) { pass 25i32; }
+    simd<int32, 2>:t14 = r12.b.v;
+    if (t14[0] != 2001i32) { pass 26i32; }
+    if (t14[1] != 2002i32) { pass 26i32; }
+    if (r12.b.a != 2002i64) { pass 26i32; }
+    if (r12.b.b != 2003i64) { pass 26i32; }
+    // V32, 32 bytes
+    simd<int32, 4>:sv15 = simd(1001i32, 1002i32, 1003i32, 1004i32);
+    V32:e16 = V32{ v: sv15, a: 1002i64, b: 1003i64 };
+    simd<int32, 4>:sv17 = simd(2001i32, 2002i32, 2003i32, 2004i32);
+    V32:e18 = V32{ v: sv17, a: 2002i64, b: 2003i64 };
+    P2<V32>:r19 = rt(e16, e18) ?! E5;
+    simd<int32, 4>:t20 = r19.a.v;
+    if (t20[0] != 1001i32) { pass 29i32; }
+    if (t20[1] != 1002i32) { pass 29i32; }
+    if (t20[2] != 1003i32) { pass 29i32; }
+    if (t20[3] != 1004i32) { pass 29i32; }
+    if (r19.a.a != 1002i64) { pass 29i32; }
+    if (r19.a.b != 1003i64) { pass 29i32; }
+    simd<int32, 4>:t21 = r19.b.v;
+    if (t21[0] != 2001i32) { pass 30i32; }
+    if (t21[1] != 2002i32) { pass 30i32; }
+    if (t21[2] != 2003i32) { pass 30i32; }
+    if (t21[3] != 2004i32) { pass 30i32; }
+    if (r19.b.a != 2002i64) { pass 30i32; }
+    if (r19.b.b != 2003i64) { pass 30i32; }
+    // V40, 40 bytes
+    simd<int32, 2>:sv22 = simd(1001i32, 1002i32);
+    V40:e23 = V40{ v: sv22, a: 1002i64, b: 1003i64, c: 1004i64, d: 1005i64 };
+    simd<int32, 2>:sv24 = simd(2001i32, 2002i32);
+    V40:e25 = V40{ v: sv24, a: 2002i64, b: 2003i64, c: 2004i64, d: 2005i64 };
+    P2<V40>:r26 = rt(e23, e25) ?! E5;
+    simd<int32, 2>:t27 = r26.a.v;
+    if (t27[0] != 1001i32) { pass 33i32; }
+    if (t27[1] != 1002i32) { pass 33i32; }
+    if (r26.a.a != 1002i64) { pass 33i32; }
+    if (r26.a.b != 1003i64) { pass 33i32; }
+    if (r26.a.c != 1004i64) { pass 33i32; }
+    if (r26.a.d != 1005i64) { pass 33i32; }
+    simd<int32, 2>:t28 = r26.b.v;
+    if (t28[0] != 2001i32) { pass 34i32; }
+    if (t28[1] != 2002i32) { pass 34i32; }
+    if (r26.b.a != 2002i64) { pass 34i32; }
+    if (r26.b.b != 2003i64) { pass 34i32; }
+    if (r26.b.c != 2004i64) { pass 34i32; }
+    if (r26.b.d != 2005i64) { pass 34i32; }
+    // V64, 64 bytes
+    simd<int32, 4>:sv29 = simd(1001i32, 1002i32, 1003i32, 1004i32);
+    simd<int32, 4>:sv30 = simd(1011i32, 1012i32, 1013i32, 1014i32);
+    V64:e31 = V64{ v: sv29, w: sv30, a: 1003i64, b: 1004i64, c: 1005i64, d: 1006i64 };
+    simd<int32, 4>:sv32 = simd(2001i32, 2002i32, 2003i32, 2004i32);
+    simd<int32, 4>:sv33 = simd(2011i32, 2012i32, 2013i32, 2014i32);
+    V64:e34 = V64{ v: sv32, w: sv33, a: 2003i64, b: 2004i64, c: 2005i64, d: 2006i64 };
+    P2<V64>:r35 = rt(e31, e34) ?! E5;
+    simd<int32, 4>:t36 = r35.a.v;
+    if (t36[0] != 1001i32) { pass 37i32; }
+    if (t36[1] != 1002i32) { pass 37i32; }
+    if (t36[2] != 1003i32) { pass 37i32; }
+    if (t36[3] != 1004i32) { pass 37i32; }
+    simd<int32, 4>:t37 = r35.a.w;
+    if (t37[0] != 1011i32) { pass 37i32; }
+    if (t37[1] != 1012i32) { pass 37i32; }
+    if (t37[2] != 1013i32) { pass 37i32; }
+    if (t37[3] != 1014i32) { pass 37i32; }
+    if (r35.a.a != 1003i64) { pass 37i32; }
+    if (r35.a.b != 1004i64) { pass 37i32; }
+    if (r35.a.c != 1005i64) { pass 37i32; }
+    if (r35.a.d != 1006i64) { pass 37i32; }
+    simd<int32, 4>:t38 = r35.b.v;
+    if (t38[0] != 2001i32) { pass 38i32; }
+    if (t38[1] != 2002i32) { pass 38i32; }
+    if (t38[2] != 2003i32) { pass 38i32; }
+    if (t38[3] != 2004i32) { pass 38i32; }
+    simd<int32, 4>:t39 = r35.b.w;
+    if (t39[0] != 2011i32) { pass 38i32; }
+    if (t39[1] != 2012i32) { pass 38i32; }
+    if (t39[2] != 2013i32) { pass 38i32; }
+    if (t39[3] != 2014i32) { pass 38i32; }
+    if (r35.b.a != 2003i64) { pass 38i32; }
+    if (r35.b.b != 2004i64) { pass 38i32; }
+    if (r35.b.c != 2005i64) { pass 38i32; }
+    if (r35.b.d != 2006i64) { pass 38i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:c = run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)       { exit 74i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (StaleHandle)       { exit 77i32; },
+        (E5)                { exit 80i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

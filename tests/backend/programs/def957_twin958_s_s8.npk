@@ -1,0 +1,58 @@
+// expect-exit: 0
+//
+// DEF-958's RIGHT TWIN, and DEF-957's road through a generic struct's instance: the declaration of DEF-958's fixture
+// `def958_s_s*` (a generic function's local `shared_arena<WB<U>>`), at `simd<int32, 2>`, 8 bytes aligned 8, within D-152's cap
+// of 16. `WB<simd<int32, 2>>` is formed only inside the generic body, so the element the stride reads is an instance the
+// substitution makes first: substituted and laid out (DEF-957), its stride is its size. Two elements, every lane of each
+// written and read back; element k exits 20 + k on a wrong value.
+mod:def957_twin958_s_s8;
+error:E5;
+
+struct:WB<T> = { T:s; };
+struct:P2<T> = { T:a; T:b; };
+
+func:tw<U> = P2<U>(move U:x, move U:y) {
+    shared_arena<WB<U>>:a = shared_arena_make(2i64);
+    Handle<WB<U>>:h1 = a.alloc(WB{ s: move(x) });
+    Handle<WB<U>>:h2 = a.alloc(WB{ s: move(y) });
+    WB<U>:r1 = a.get(h1) ?! E5;
+    WB<U>:r2 = a.get(h2) ?! E5;
+    pass P2{ a: move(r1.s), b: move(r2.s) };
+};
+
+func:run = int32() {
+    simd<int32, 2>:x = simd(1001i32, 1002i32);
+    simd<int32, 2>:y = simd(2001i32, 2002i32);
+    P2<simd<int32, 2>>:r = tw(x, y) ?! E5;
+    simd<int32, 2>:t1 = r.a;
+    if (t1[0] != 1001i32) { pass 21i32; }
+    if (t1[1] != 1002i32) { pass 21i32; }
+    simd<int32, 2>:t2 = r.b;
+    if (t2[0] != 2001i32) { pass 22i32; }
+    if (t2[1] != 2002i32) { pass 22i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:c = run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)       { exit 74i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (StaleHandle)       { exit 77i32; },
+        (E5)                { exit 80i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

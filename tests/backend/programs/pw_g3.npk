@@ -1,0 +1,105 @@
+// expect-exit: 0
+// Churn check for an IR observation in pw_g2 (not a prelude frame): on MAIN, hg2<string>'s TextWriter<GW<string>> and
+// TextReader<GR<string>> locals get no drop flag and no drop call (the instances are never laid out in the generic body),
+// where V3B drops them. hg3<T> is pw_g2's text half; main runs it once (no args) or 200 times (one arg). NPK_HEAP_STATS=1
+// shows peak_live: flat if the locals are dropped, growing if not. A right program: wrong values exit 31..37; 0 when right.
+mod:pw_g3;
+error:E5;
+struct:GW<T> = { T:tag; string:buf; int64:flushes; };
+impl:<T>:GW<T>:Writer = {
+    async func:write = int64(GW<T>->:self, fixed uint8[]:wsrc, Duration:_~within) {
+        string:add = string_from_bytes(wsrc.ptr =>! wild int8->, wsrc.len);
+        self.buf = string_concat(self.buf, add);
+        pass wsrc.len;
+    };
+    async func:flush = NIL(GW<T>->:self, Duration:_~within) {
+        self.flushes = self.flushes + 1i64;
+        pass NIL;
+    };
+};
+
+// hands out at most 3 bytes per call, so text_read_line refills more than once; IoEof at the end
+struct:GR<T> = { T:tag; string:src; int64:at; };
+impl:<T>:GR<T>:Reader = {
+    async func:read = int64(GR<T>->:self, uint8[]:dest, Duration:_~within) {
+        if (self.at >= self.src.len) { fail IoEof; }
+        int64:cap = 3i64;
+        if (dest.len < cap) { cap = dest.len; }
+        int64:left = self.src.len - self.at;
+        if (left < cap) { cap = left; }
+        int64:k = 0i64;
+        while (k < cap) decreases cap - k {
+            dest[k] = self.src.ptr[self.at + k];
+            k = k + 1i64;
+        }
+        self.at = self.at + cap;
+        pass cap;
+    };
+};
+
+func:mkw<T> = TextWriter<GW<T>>(move T:t) never fails {
+    GW<T>:g = GW{ tag: move(t), buf: "", flushes: 0i64 };
+    pass raw text_writer(move(g), LineEnding.CrLf);
+};
+func:mkr<T> = TextReader<GR<T>>(move T:t) never fails {
+    GR<T>:r = GR{ tag: move(t), src: "x1\r\ny2\nz3", at: 0i64 };
+    pass raw text_reader(move(r));
+};
+
+async func:hg3<T> = int32(move T:ta, move T:tb) {
+    Duration:within = raw duration_ms(500i64);
+    TextWriter<GW<T>>:tw = raw mkw(move(ta));
+    await text_write_line(@tw, "ab", within) ?! E5;
+    await text_write_str(@tw, "c\nd", within) ?! E5;
+    await text_flush(@tw, within) ?! E5;
+    if (!(string_equals(tw.inner.buf, "ab\r\nc\r\nd"))) { pass 31i32; }
+    if (tw.inner.flushes != 1i64) { pass 32i32; }
+    TextReader<GR<T>>:tr = raw mkr(move(tb));
+    string:l1 = await text_read_line(@tr, within) ?! E5;
+    if (!(string_equals(l1, "x1"))) { pass 33i32; }
+    string:l2 = await text_read_line(@tr, within) ?! E5;
+    if (!(string_equals(l2, "y2"))) { pass 34i32; }
+    string:l3 = await text_read_line(@tr, within) ?! E5;
+    if (!(string_equals(l3, "z3"))) { pass 35i32; }
+    Result<string>:done = await text_read_line(@tr, within);
+    if (!done.is_error) { pass 36i32; }
+    if (done.err != IoEof) { pass 37i32; }
+    pass 0i32;
+};
+
+async func:main = int32(cstring[]:argv) {
+    int64:n = 1i64;
+    if ((argv.len =>! int64) > 1i64) { n = 200i64; }
+    int64:i = 0i64;
+    while (i < n) decreases n - i {
+        string:a = string_concat("abcdefghijklmnop", "qrstuvwxyz012345");
+        string:b = string_concat("ABCDEFGHIJKLMNOP", "QRSTUVWXYZ012345");
+        int32:r = await hg3(move(a), move(b)) ?! E5;
+        if (r != 0i32) { exit r; }
+        i = i + 1i64;
+    }
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (IoEof)             { exit 81i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

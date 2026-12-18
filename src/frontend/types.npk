@@ -259,6 +259,17 @@ pub struct:TypeTable = {
     // DEF-928: how many structs and enums are laid out now (`laying` marks set), so `fold_builtin` tells a nested `#size_of` (a member's
     // type, resolved while its struct or enum is laid out) from the chain's root (a body's or a module constant's), whatever the order.
     int32:lay_open;
+    // DEF-962: the structs and enums whose layout read a member still in progress (its placeholder) and so have no final size yet.
+    // Each keeps the bits its walk wrote, holds size 0, and waits here until `lay_settle` lays it out again with no layout open.
+    List<int32>:lay_pend;
+    // DEF-962's bound (FX3): `lay_epoch` counts the outermost open walks (bumped when `lay_open` goes 0 -> 1), `lay_mark[id]` is the
+    // epoch in which `id` last ended a walk waiting, and `lay_settling` is `lay_settle`'s re-entry guard.
+    int32:lay_epoch;
+    List<int32>:lay_mark;
+    bool:lay_settling;
+    // FX3b: how many struct and enum layouts have ended FINAL, and its value when each waiting type was marked (`lay_mark_fin`).
+    int64:lay_finals;
+    List<int64>:lay_mark_fin;
     // No field for guard containment (D-339): since landing 177d2 it is a walk
     // at the question, `type_contains_guard` -- the typed HOLD a value can carry
     // out of a function, which tells the lock walk a binding of a call's result
@@ -404,6 +415,8 @@ pub func:tt_intern = int32(TypeTable->:t, int32:kind, int32:a, int32:b, int32:c,
     drop list_push(@t.hasborrow, 0i32);
     drop list_push(@t.hasshared, 0i32);
     drop list_push(@t.laying, 0i32);
+    drop list_push(@t.lay_mark, 0i32);
+    drop list_push(@t.lay_mark_fin, 0i64);
     // ... and the instance index's two (DEF-92, 1.5.8c step 4b): not held, hash 0
     // -- the flag is what says so, never the hash.
     drop list_push(@t.inst_hash, 0i64);
@@ -628,7 +641,7 @@ pub func:tt_set_laying = NIL(TypeTable->:t, int32:id, bool:busy) never fails {
     int32:was = t.laying[id => int64];
     t.laying[id => int64] = 0i32;
     if (busy) { t.laying[id => int64] = 1i32; }
-    if ((was == 0i32) && busy) { t.lay_open = t.lay_open + 1i32; }
+    if ((was == 0i32) && busy) { if (t.lay_open == 0i32) { t.lay_epoch = t.lay_epoch + 1i32; } t.lay_open = t.lay_open + 1i32; }
     if ((was != 0i32) && (!busy)) { t.lay_open = t.lay_open - 1i32; }
     pass NIL;
 };
@@ -642,6 +655,36 @@ pub func:tt_note_cycle = NIL(TypeTable->:t) never fails { t.lay_cycles = t.lay_c
 pub func:tt_cycles = int32(TypeTable->:t) never fails { pass t.lay_cycles; };
 pub func:tt_lay_nest = int32(TypeTable->:t) never fails { pass t.lay_nest; };
 pub func:tt_set_lay_nest = NIL(TypeTable->:t, int32:n) never fails { t.lay_nest = n; pass NIL; };
+// DEF-962: the layouts waiting for a final size (`lay_pend`), pushed by layout and taken back, last first, by `lay_settle`.
+pub func:tt_pend_push = NIL(TypeTable->:t, int32:id) never fails { drop list_push(@t.lay_pend, id); pass NIL; };
+pub func:tt_pend_count = int64(TypeTable->:t) never fails { pass t.lay_pend.count; };
+pub func:tt_pend_pop = int32(TypeTable->:t) never fails { pass (raw list_pop(@t.lay_pend)); };
+// DEF-962's bound (FX3): a type that ended its walk waiting is marked with the epoch, and inside the same outermost open walk
+// (`lay_open > 0`) layout passes it: its first walk's provisional state (size 0, the walk's align, its bits) stands until
+// `lay_settle`, whose own walk opens a new epoch, so every old mark is stale there and nothing needs clearing.
+// FX3b: the mark also keeps `lay_finals`. When a layout has ended FINAL since, the type is walked again, because a member it read
+// in progress may be final now (`HZ`'s `#size_of<W1<N>>` pad after `N` finished). A final type is never walked again by the arms,
+// so each open walk sees at most one final per type, and its walks stay O(waiting types x finals).
+pub func:tt_wait_mark = NIL(TypeTable->:t, int32:id) never fails {
+    if (id < 0i32) { !!! BoundsId; }
+    if ((id => int64) >= t.lay_mark.count) { !!! BoundsId; }
+    if ((id => int64) >= t.lay_mark_fin.count) { !!! BoundsId; }
+    t.lay_mark[id => int64] = t.lay_epoch;
+    t.lay_mark_fin[id => int64] = t.lay_finals;
+    pass NIL;
+};
+pub func:tt_wait_seen = bool(TypeTable->:t, int32:id) never fails {
+    if (t.lay_open <= 0i32) { pass false; }
+    if (t.lay_epoch == 0i32) { pass false; }
+    if (id < 0i32) { pass false; }
+    if ((id => int64) >= t.lay_mark.count) { pass false; }
+    if ((id => int64) >= t.lay_mark_fin.count) { pass false; }
+    if (t.lay_mark_fin[id => int64] != t.lay_finals) { pass false; }   // FX3b: a layout went final since the mark
+    pass (t.lay_mark[id => int64] == t.lay_epoch);
+};
+pub func:tt_settling = bool(TypeTable->:t) never fails { pass t.lay_settling; };
+pub func:tt_set_settling = NIL(TypeTable->:t, bool:busy) never fails { t.lay_settling = busy; pass NIL; };
+pub func:tt_note_final = NIL(TypeTable->:t) never fails { t.lay_finals = t.lay_finals + 1i64; pass NIL; };
 
 // IS THIS TYPE'S SIZE FINAL? (DEF-920) `type_size` reads whatever the table holds, and a struct or an enum holds 0 until layout has walked
 // it (1, the placeholder, while it walks), an array, an optional or a result whatever its inner type's size was when it was interned.
@@ -653,6 +696,8 @@ pub func:type_layout_final = bool(TypeTable->:t, int32:id, int32:fuel) never fai
     if (fuel <= 0i32) { pass false; }
     int32:k = raw type_kind(t, id);
     if ((k == (raw TY_STRUCT())) || (k == (raw TY_ENUM()))) {
+        // A WAITING LAYOUT IS NOT FINAL (DEF-962): its bits are written and its size is 0 until `lay_settle` lays it out again.
+        if ((raw type_size(t, id)) == 0i64) { pass false; }
         pass (((raw tt_laying(t, id)) == 0i32) && ((raw tt_drops(t, id)) != 0i32));
     }
     if (k == (raw TY_ARRAY())) {
@@ -1567,6 +1612,9 @@ pub func:typetable_init = TypeTable() never fails {
         hasborrow: raw list_init::<int32>(n),
         hasshared: raw list_init::<int32>(n),
         laying: raw list_init::<int32>(n),
+        lay_pend: raw list_init::<int32>(16i64),
+        lay_epoch: 0i32, lay_mark: raw list_init::<int32>(n), lay_settling: false,
+        lay_finals: 0i64, lay_mark_fin: raw list_init::<int64>(n),
         lay_cycles: 0i32, lay_nest: 0i32, lay_open: 0i32,
         unit_decls: raw list_init::<int32>(16i64),
         unit_vecs: raw list_init::<int64>(16i64),

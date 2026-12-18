@@ -778,6 +778,11 @@ func:emit_vardecl = IrVal(ExprEmitter->:x, StmtNode:s, StmtId:sid) never fails {
     int32:dty = raw resolve_type(x.tr, raw stmt_decl_type(s), x.scope);
     LlType:ll = raw ll_type(x.fe.ctx, dty);
     if (!(raw ll_is_ok(ll))) { pass (raw iv_from_ll_at(x, ll, dty, s.span)); }
+    // LAID OUT FIRST (DEF-459's g1d face, rulings l.72693): a declared type a generic body forms first (`WB<S>` from `WB<U>`) is
+    // interned unlaid, and both drop-bit reads below (the vacant zeroing and the drop flag) read "doesn't drop" off it, so the
+    // local got no flag and its scope drop never ran. One layout here, before the initialiser, covers both. Never inside an open
+    // layout (v2's guard).
+    if ((raw tt_lay_open(x.fe.ctx.types)) == 0i32) { drop ensure_layout(x.tr, dty, x.scope, 64i32); }
 
     // SLOT FIRST, THEN THE INITIALISER — the seed's order, and the right one:
     // the name is not bound until after the initialiser runs (`fnem_local` binds
@@ -1104,11 +1109,16 @@ func:emit_assign = IrVal(ExprEmitter->:x, StmtNode:s) never fails {
         {
             ExprNode:tgt = raw ast_expr(x.ast, raw stmt_target(s));
             bool:tgt_drops_old = false;
+            // SUBSTITUTED, THEN LAID OUT (DEF-459's g1b face): a field's or an element's recorded type in a generic body is the
+            // template's (`U`, `WB<U>`), whose drop bit read "doesn't drop", so the old value under `o.f = v` and `l[i] = v` was
+            // never dropped. The dereference arm substitutes its own. Never inside an open layout (v2's guard).
+            int32:opty = raw subst_emitted_type(x.fe.ctx, place.type_id);
+            if ((raw tt_lay_open(x.fe.ctx.types)) == 0i32) { drop ensure_layout(x.tr, opty, x.scope, 64i32); }
             if (tgt.kind == ExprKind.ExprMemberAccessExpr) {
-                if (raw type_drops_recorded(x.fe.ctx.types, place.type_id, 64i32)) { tgt_drops_old = true; }
+                if (raw type_drops_recorded(x.fe.ctx.types, opty, 64i32)) { tgt_drops_old = true; }
             }
             if (tgt.kind == ExprKind.ExprIndexExpr) {
-                if (raw type_drops_recorded(x.fe.ctx.types, place.type_id, 64i32)) {
+                if (raw type_drops_recorded(x.fe.ctx.types, opty, 64i32)) {
                     int32:ibase = raw exprtypes_get(x.et, raw expr_operand(tgt));
                     int32:ibk = raw type_kind(x.fe.ctx.types, ibase);
                     if (ibk == (raw TY_ARRAY())) { tgt_drops_old = true; }
@@ -1125,6 +1135,10 @@ func:emit_assign = IrVal(ExprEmitter->:x, StmtNode:s) never fails {
             }
             if (tgt.kind == ExprKind.ExprDerefExpr) {
                 int32:dpty = raw subst_emitted_type(x.fe.ctx, place.type_id);
+                // LAID OUT FIRST (DEF-459's g1d face, rulings l.72671 item 4): a pointee a generic body forms first is interned
+                // unlaid, and its drop bit read "doesn't drop", so the old value under `<-p = v` was never dropped. Never inside an
+                // open layout (v2's guard).
+                if ((raw tt_lay_open(x.fe.ctx.types)) == 0i32) { drop ensure_layout(x.tr, dpty, x.scope, 64i32); }
                 if (raw type_drops_recorded(x.fe.ctx.types, dpty, 64i32)) {
                     tgt_drops_old = true;
                 }
@@ -4329,6 +4343,22 @@ func:emit_function_body_subst = IrVal(ExprEmitter->:x, DeclId:did, DeclNode:d,
     }
     string:plain_sym = string_concat(x.fe.sym, "");
     if (split) { x.fe.sym = raw body_sym(x.fe.sym); }
+    // ONE LAYOUT BEFORE THE FRAME IS FIXED (DEF-960; FOUND-3 on v3): `fnem_open_async` (at the open),
+    // `fnem_frame_fixed_slots` (at each frame temporary) and `fnem_frame_type_write` (at the close) each read the drop bit of
+    // every parameter's and crossing local's type. A type a generic body forms first is interned unlaid, so a layout in the
+    // middle of the body flipped the bit between those reads: temporaries indexed against a frame with one slot fewer, and a
+    // crossing local's flag left in an alloca. Each id, substituted, is laid out here, before the first read. Never inside an
+    // open layout (v2's guard).
+    if (x.fe.is_async) {
+        for (int64:lpi in 0i64...x.fe.ptypes.count) {
+            int32:lpt = raw subst_emitted_type(x.fe.ctx, x.fe.ptypes[lpi]);
+            if ((raw tt_lay_open(x.fe.ctx.types)) == 0i32) { drop ensure_layout(x.tr, lpt, x.scope, 64i32); }
+        }
+        for (int64:lci in 0i64...x.fe.cross_types.count) {
+            int32:lct = raw subst_emitted_type(x.fe.ctx, x.fe.cross_types[lci]);
+            if ((raw tt_lay_open(x.fe.ctx.types)) == 0i32) { drop ensure_layout(x.tr, lct, x.scope, 64i32); }
+        }
+    }
     drop fnem_open(x.fe);
     // The BODY too: a local `T:tmp = x;` inside a generic resolves against the
     // instantiation, and every expression's recorded type already is the

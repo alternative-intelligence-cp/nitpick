@@ -1,0 +1,81 @@
+// expect-exit: 0
+// road R5 (the channel element check, MAIN): as as_r5 with `gives` on the channel maker (TYPE-007) and the turbofish on `chn`
+// (TYPE-022). A channel type over `WB<T>` met only in an expression after a statement that takes frame temporaries.
+// A right program: exit 31 on a wrong value, 0 when right.
+mod:as_r5b;
+error:E5;
+
+struct:WB<T> = { T:v; };
+struct:PS = { int64:a; string:s; };
+struct:HB<T> = { WB<T>:w; int64:n; };
+enum:EB<T> = { A(int64, WB<T>); B(int64, string); };
+
+func:mkps = PS(int64:k) never fails { pass PS{ a: k, s: string_concat("abcdefgh", "ijklmnop") }; };
+func:psum = int64(PS:p) never fails { pass p.a + p.s.len; };
+
+func:take<T> = int64(move WB<T>:w) never fails {
+    WB<T>:k = move(w);
+    pass 3i64;
+};
+func:hbn<T> = int64(move HB<T>:h) never fails { pass h.n; };
+func:mkhb<T> = HB<T>(move T:u) never fails { pass HB{ w: WB{ v: move(u) }, n: 5i64 }; };
+func:mkeb<T> = EB<T>(move T:u) never fails { pass EB.A(6i64, WB{ v: move(u) }); };
+
+async func:echo = int64(int64:v) {
+    await sleep(raw duration_ms(1i64)) ?| NIL;
+    pass v;
+};
+
+func:mkch<T> = Channel<WB<T>, 3i32, 4i64>() gives {
+    Channel<WB<T>, 3i32, 4i64>:ch = channel() ?! E5;
+    pass ch;
+};
+func:chn<T> = int64(Channel<WB<T>, 3i32, 4i64>:ch) never fails { pass 4i64; };
+async func:hp<T> = int64(move T:v) {
+    WB<T>:x = WB{ v: move(v) };
+    int64:a = await echo(raw psum(raw mkps(1i64))) ?! E5;
+    int64:c = raw chn::<T>(mkch::<T>() ?! E5);
+    int64:b = await echo(raw psum(raw mkps(2i64))) ?! E5;
+    int64:d = raw take(move(x));
+    pass (a * 100i64) + b + c + d;
+};
+
+async func:run = int32(int64:n) {
+    int64:i = 0i64;
+    while (i < n) decreases n - i {
+        string:o0 = string_concat("abcdefghijklmnop", "qrstuvwxyz012340");
+        int64:k = await hp(move(o0)) ?! E5;
+        if (k != 1725i64) { pass 31i32; }
+        i = i + 1i64;
+    }
+    pass 0i32;
+};
+
+async func:main = int32(cstring[]:argv) {
+    int64:n = 1i64;
+    if ((argv.len =>! int64) > 1i64) { n = 200i64; }
+    int32:c = await run(n) ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

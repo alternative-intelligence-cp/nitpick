@@ -413,7 +413,8 @@ pub func:refuse_pass_of_pointee_owned = NIL(ExprTyper->:e, ExprId:id, int32:ty,
     // A bare `T` owns for this question (D-264's predicate; DEF-104, 1.6.0
     // step 3g): `pass self.v` through a `Box<T>->` receiver copied the pointee's
     // owning part out at every instantiation, checked once.
-    if (!(raw type_owns_for_move(e, ty))) { pass NIL; }
+    // DEF-458 (FXE1, rulings l.73853): the pointee `pass` asks the COPY question too (f41chk's `u_ret_w`; DEF-458's `w2a`, `w2c`).
+    if (!(raw type_owns_for_copy(e, ty))) { pass NIL; }
     if (!(raw expr_is_place(e.ast, id, raw BORROW_FUEL()))) { pass NIL; }
     // The whole root itself passing up is the borrowed-param rule's business; this one fires when the path DESCENDS from a pointer, a handle or
     // a view -- a field or element of something the frame merely points at -- or, through `wild`, from storage this frame owns or cannot place:
@@ -858,6 +859,43 @@ func:param_is_copy = bool(ExprTyper->:e, int32:ty) never fails {
     pass (raw param_declares(e.bounds, decl, copy_id, e.ast));
 };
 
+// DEF-458's COPY FACE (FXE, seat F957g, 2026-12-18; rulings l.73824, W1c): DOES THIS TYPE HOLD A TYPE PARAMETER THAT MAY OWN?
+// DEF-365's walk (`type_holds_unknown`, types.npk) arm for arm -- an array's, an Optional's, a Result's or an atomic's element,
+// a generic struct's or enum's TYPE ARGUMENTS; a pointer, a slice and every other kind hold nothing -- with each `TY_PARAM` leaf
+// asking its `Copy` bound (D-327: a `Copy`-bounded parameter is its own copy). `Self` and an associated type answer yes; past
+// the fuel, yes (DEF-448's rule). An upper bound of the by-value walk (every by-value hold goes through a type argument), so it
+// fails closed: a parameter held only behind a pointer or a handle (`w7a`'s class, DEF-717's) answers yes too, the ruled price.
+func:type_holds_owning_param = bool(ExprTyper->:e, int32:ty, int32:fuel) decreases fuel never fails {
+    if (fuel <= 0i32) { pass true; }
+    if (ty == 0i32) { pass false; }
+    int32:k = raw type_kind(e.types, ty);
+    if (k == (raw TY_PARAM())) { pass (!(raw param_is_copy(e, ty))); }
+    if ((k == (raw TY_SELF())) || (k == (raw TY_ASSOC()))) { pass true; }
+    if ((k == (raw TY_ARRAY())) || (k == (raw TY_OPTIONAL())) || (k == (raw TY_RESULT())) || (k == (raw TY_ATOMIC()))) {
+        pass (raw type_holds_owning_param(e, raw type_elem(e.types, ty), fuel - 1i32));
+    }
+    if ((k == (raw TY_STRUCT())) || (k == (raw TY_ENUM()))) {
+        int32:n = raw type_args_count_of(e.types, ty);
+        int32:s = raw type_args_start_of(e.types, ty);
+        for (int32:i in 0i32...n) {
+            if (raw type_holds_owning_param(e, raw ast_id_at(e.ast, s, i), fuel - 1i32)) { pass true; }
+        }
+    }
+    pass false;
+};
+
+// DOES A VALUE OF THIS TYPE OWN, FOR THE COPY QUESTION (DEF-458's copy face, FXE)? What `type_owns_for_move` answers, or a type
+// holding a type parameter that may own (`type_holds_owning_param`): a `G<U>`, `G<G<U>>`, `U[1]` or `U?` in a generic body is
+// checked once for every instance, some of which own storage (FOUND-41's copy roads). Asked by the COPY gates:
+// `move_slot_source`, `require_move_if_owning`, `require_move_receiver` and `refuse_dyn_place_transfer`, which switch together.
+// So does the pointee `pass` (FXE1). The lent, `pick` and move-verdict gates keep `type_owns_for_move` (DEF-458's other faces, its own row).
+pub func:type_owns_for_copy = bool(ExprTyper->:e, int32:ty) never fails {
+    if (raw type_owns_for_move(e, ty)) { pass true; }
+    if (ty == 0i32) { pass false; }
+    if (raw type_is_invalid(e.types, ty)) { pass false; }
+    pass (raw type_holds_owning_param(e, ty, 64i32));
+};
+
 // WHERE A VALUE AT A MOVE SLOT COMES FROM (DEF-367, DEF-368; landing 170), for TYPE-046's rule (D-183): 0 a FRESH
 // value (a call's or a literal's whole result, a `move(...)`, an arithmetic result) or one whose OWN type owns
 // nothing -- a copy of plain data is harmless, so `l => dyn Tl` with `Pod:l`, or `?| c` with `Cat:c` into a `dyn`
@@ -876,7 +914,7 @@ pub func:move_slot_source = int32(ExprTyper->:e, ExprId:id, int32:fuel) decrease
     int32:own = raw exprtypes_get(e.expr_types, id);
     if (own != 0i32) {
         if (!(raw type_is_invalid(e.types, own))) {
-            if (!(raw type_owns_for_move(e, own))) { pass 0i32; }
+            if (!(raw type_owns_for_copy(e, own))) { pass 0i32; }   // DEF-458's copy face (FXE): the COPY question (rulings l.73824)
         }
     }
     PlaceRoot:r = raw place_root(e.ast, id, fuel);
@@ -911,7 +949,7 @@ pub func:require_move_if_owning = NIL(ExprTyper->:e, ExprId:id, int32:ty,
                                       Span:at) never fails {
     if (ty == 0i32) { pass NIL; }
     if (raw type_is_invalid(e.types, ty)) { pass NIL; }
-    if (!(raw type_owns_for_move(e, ty))) { pass NIL; }
+    if (!(raw type_owns_for_copy(e, ty))) { pass NIL; }   // DEF-458's copy face (FXE): the COPY question (rulings l.73824)
     // A PLACE, AN OPERATOR HANDING ONE BACK (DEF-367), OR A PART OF A TEMPORARY (DEF-368): `move_slot_source`.
     int32:src = raw move_slot_source(e, id, raw BORROW_FUEL());
     if (src == 0i32) { pass NIL; }
@@ -967,7 +1005,7 @@ pub func:require_move_if_owning = NIL(ExprTyper->:e, ExprId:id, int32:ty,
 pub func:require_move_receiver = NIL(ExprTyper->:e, ExprId:ro, int32:recv, Span:at) never fails {
     if (recv == 0i32) { pass NIL; }
     if (raw type_is_invalid(e.types, recv)) { pass NIL; }
-    if (!(raw type_owns_for_move(e, recv))) { pass NIL; }
+    if (!(raw type_owns_for_copy(e, recv))) { pass NIL; }   // DEF-458's copy face (FXE): the COPY question (rulings l.73824)
     bool:through = false;
     int32:rxt = raw exprtypes_get(e.expr_types, ro);
     if (rxt != 0i32) {

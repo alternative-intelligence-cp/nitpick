@@ -1,0 +1,71 @@
+// expect-exit: 0
+// DEF-459's g1b face: a drop decided on the TEMPLATE's type (`U`, `WB<U>`) of a place a generic body stores into.
+// This file: `l[i] = v` over a `List` (ir_stmt `emit_assign` index arm); the probe, 4000 trips.
+// A cost unit (`tests/cost/def459_g1b_list.toml`) holds its peak_live under NPK_HEAP_STATS against its twin. Source: cf_idx1116c.npk.
+// census_f row ir_stmt.npk:1116 (V3 tree): `l[i] = v` in a generic body reads the old element's drop bit off
+// `exprtypes_get` (the template's element type, `U` or `WB<U>`), never substituted. A right program; leak probe:
+// (rep: one road of cf_idx1116b only; b: the pushed literal goes through a typed local; TYPE-022 in the first spelling.) Run once with no argument, 4000 times with one; compare peak_live under NPK_HEAP_STATS.
+mod:def459_g1b_list_churn;
+error:E5;
+
+struct:WB<T> = { T:v; };
+
+func:rep<U> = int64(move U:x, move U:y) {
+    List<U>:l = raw list_init::<U>(2i64);
+    drop list_push(@l, move(x));
+    l[0i64] = move(y);
+    pass l.count;
+};
+
+func:repw<U> = int64(move U:x, move U:y) {
+    List<WB<U>>:l = raw list_init::<WB<U>>(2i64);
+    WB<U>:w0 = WB{ v: move(x) };
+    drop list_push(@l, move(w0));
+    l[0i64] = WB{ v: move(y) };
+    pass l.count;
+};
+
+func:run = int32(int64:n) {
+    int64:s = 0i64;
+    int64:i = 0i64;
+    while (i < n) decreases n - i {
+        string:a = string_concat("abcdefghijklmnop", "qrstuvwxyz012345");
+        string:b = string_concat("ABCDEFGHIJKLMNOP", "QRSTUVWXYZ012345");
+        string:c = string_concat("abcdefghijklmnop", "QRSTUVWXYZ012345");
+        string:d = string_concat("ABCDEFGHIJKLMNOP", "qrstuvwxyz012345");
+        int64:r1 = rep(move(a), move(b)) ?! E5;
+        int64:r2 = 1i64;
+        s = s + r1 + r2;
+        i = i + 1i64;
+    }
+    if (s != 2i64 * n) { pass 30i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int64:n = 4000i64;
+    int32:c = run(n) ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

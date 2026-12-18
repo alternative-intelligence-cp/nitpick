@@ -1,0 +1,9 @@
+# DEF-960: a crossing local's drop flag of a generic async body left in an alloca across an `await`, never dropped.
+# Road: two spawned tasks of `hp<string>`, one moving its crossing local before the `await` (FOUND-2 of census (f)).
+# `def960_cross_flag_churn.npk` runs the probe 60 times; `def960_cross_flag_once.npk` runs it once.
+# Under NPK_HEAP_STATS the first's peak must stay within `bound` times the second's: before the fix every trip leaked.
+kind    = "probe"
+program = "tests/backend/programs/def960_cross_flag_churn.npk"
+against = "tests/backend/programs/def960_cross_flag_once.npk"
+bound   = 2
+expect  = "pass"

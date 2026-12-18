@@ -6361,7 +6361,7 @@ func:getq_o_gen = HPO_o_gen->(SQ_o_gen->:w) never fails { pass (<-w).q; };
 func:putgrow_o_gen = int64(HPO_o_gen->:p, H_o_gen->:v) never fails { p.lp = v; loop(0i64, 64i64, 1i64) { drop list_push(@p.own, 1i64); } pass 7i64; };
 func:mksq_o_gen = SQ_o_gen(HPO_o_gen->:p) never fails { pass SQ_o_gen{ q: p, z: 1i64 }; };
 func:cpsq_o_gen = SQ_o_gen(SQ_o_gen->:w) never fails { pass SQ_o_gen{ q: (<-w).q, z: 2i64 }; };
-func:unw_o_gen<T> = T(T?:o) never fails { pass o ??! E5; };
+func:unw_o_gen<T> = T(T?:o) never fails { pass move(o) ??! E5; };
 struct:SO_o_gen = { HPO_o_gen->?:oq; int64:z; };
 struct:SRO_o_gen = { SO_o_gen->:so; int64:z; };
 func:putopt_o_gen = int64(HPO_o_gen->?:p, H_o_gen->:v) never fails { (<-(raw unw_o_gen::<HPO_o_gen->>(p))).lp = v; pass 7i64; };
