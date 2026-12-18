@@ -7413,6 +7413,8 @@ defect declares a `DEF-` in §2f.
 > - P2 (site (2)'s two caps out) refuses them as the row does.
 > - Neither turns a fixture back to accepted: both sites cover FOUND-2's road. Site (1) reports first: its refusal ends the declaration (`emit_vardecl`) before anything substitutes the local's type. Site (2) is shown LIVE by plant P1 at 24:21; no suite test isolates it.
 > TESTS:
+> - 4 fixtures `tests/backend/rejection/def958_{a,s}_s{32,64}.npk`, compile-only, the minimal declaration at `simd<int64, 4>` and `simd<int64, 8>`. Each is refused with TYPE-001 at the annotation (19:5), then EMIT-002 at the same place (main's own pattern for this refusal).
+> - Main accepts all four. `tools/check` accepts them on main and on the row, so only the emitter can report them: they stand in the `emission` suite.
 > - 4 right twins `tests/backend/programs/def957_twin958_{a,s}_s{16,8}.npk`, the same declaration at a simd aligned 16 and one aligned 8, are accepted and exit 0 on all four links.
 > STILL OPEN: DEF-958 stays OPEN with these three faces, each as on main, none tested here (each would be a wrong program, the CVP's to write):
 > - the cap inside a layout walk at an element not yet laid out (the guard above);

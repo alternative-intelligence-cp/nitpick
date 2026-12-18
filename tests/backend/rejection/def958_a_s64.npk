@@ -1,0 +1,44 @@
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 19:5
+// expect-error: NITPICK-EMIT-002
+// expect-error-at: 19:5
+// DEF-958 (site (1)): D-152's cap ("an arena element's alignment is capped at 16, the slab's own") read the element's
+// alignment before its layout. A generic struct's instance first formed inside a generic function's body, `WB<simd<int64, 8>>`
+// here, is interned with align 1 until its first layout, so the cap admitted an element aligned 64 that the 16-aligned slab
+// cannot hold. The cap now lays the element out first (`arena_elem_laid`), and `type_subst`'s arena arms carry the same cap
+// (site (2)). WHY ONLY EMISSION CAN REPORT IT: the checker types `mk`'s body once with `U` opaque, where `arena<WB<U>>`
+// holds a parameter and has no layout to judge; the instance `mk<simd<int64, 8>>` is formed only by the emitter's worklist, which
+// resolves the local's annotation with `U` bound (`emit_vardecl`), so `tools/check` has nothing to judge here. Compile-only:
+// refused before any link. The right twin, the same declaration at an element aligned at most 16, is
+// `tests/backend/programs/def957_twin958_a_s8.npk`.
+mod:def958_a_s64;
+
+struct:WB<T> = { T:s; };
+
+func:mk<U> = int32() never fails {
+    arena<WB<U>>:a = arena_make(2i64);
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:k = raw mk::<simd<int64, 8>>();
+    exit k;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)       { exit 74i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (StaleHandle)       { exit 77i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

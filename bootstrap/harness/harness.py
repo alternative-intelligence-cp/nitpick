@@ -666,11 +666,13 @@ UNTESTED_CODES = {
 
 # A CODE THAT ONLY NAMED PINS MAY ASSERT (landing 177d2i; rulings l.44563 item 1, l.45161 item 5). An INTERNAL code
 # asserted by a test is a test asserting that the compiler is broken. While DEF-864 is open, EMIT-002 is that on
-# purpose in road 1A's four pins, and nowhere else: `check_codes_tested` fails any other test that asserts it
+# purpose in road 1A's four pins, and since F957 also in DEF-958's four fixtures (rulings l.74139), and nowhere else:
+# `check_codes_tested` fails any other test that asserts it
 # (`expect-error`, `expect-note` or `raw EMIT_INTERNAL()`), a listed pin that is gone or no longer asserts it, and the
 # code standing on `UNTESTED_CODES` beside this list. DEF-864's fix moves the four to TYPE-118, takes the entry off
 # this list and puts EMIT-002 back on `UNTESTED_CODES` as INTERNAL, in the same landing. Like that list, this one
-# shrinks and never grows.
+# shrinks, and it grows only by a ruling that names a known defect's pins: DEF-864's (l.45161 item 5) and DEF-958's
+# (l.74139). DEF-958's fix that drops the EMIT-002 after its site (1) refusal takes its four off in the same landing.
 PINNED_INTERNAL_CODES = {
     "NITPICK-EMIT-002": {
         "tests/backend/rejection/def864_default_body_fd.npk":
@@ -681,6 +683,14 @@ PINNED_INTERNAL_CODES = {
             "DEF-864, road 1A: an inherited default names it only as a generic call's type argument, at `int64->`",
         "tests/backend/rejection/def864_default_sig_ptr.npk":
             "DEF-864, road 1A: an inherited default names it in its signature and its body, at `int64->`",
+        "tests/backend/rejection/def958_a_s32.npk":
+            "DEF-958, site (1): the arena cap refuses the annotation (TYPE-001), then the emitter's EMIT-002, at 32",
+        "tests/backend/rejection/def958_a_s64.npk":
+            "DEF-958, site (1): the arena cap refuses the annotation (TYPE-001), then the emitter's EMIT-002, at 64",
+        "tests/backend/rejection/def958_s_s32.npk":
+            "DEF-958, site (1): the shared arena's cap, the same two codes, at 32",
+        "tests/backend/rejection/def958_s_s64.npk":
+            "DEF-958, site (1): the shared arena's cap, the same two codes, at 64",
     },
 }
 
