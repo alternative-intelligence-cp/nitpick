@@ -1,0 +1,104 @@
+// a3f1 fork V2: own respelling. Peer<U> holds a channel of Env<Peer<U>>; first formed in a generic async body. 0 is right.
+mod:w1_iV_v2own_r;
+error:XA;
+error:XB;
+error:XC;
+error:XD;
+
+struct:K12 = { int32:p; int32:q; int32:r; };
+struct:K40 = { int64:p; int64:q; int64:r; int64:s; int64:t; };
+struct:Env<A> = { A:body; int64:tag; };
+struct:Peer<U> = { int64:id; U:load; Channel<Env<Peer<U>>, 3i32, 2i64>:inbox; };
+struct:Out<U> = { U:first; U:second; U:third; int64:ids; int64:tags; };
+
+async func:swap3<U> = Out<U>(move U:l0, move U:l1, move U:l2) {
+    Peer<U>:host = Peer{ id: 100i64, load: move(l0), inbox: channel() ?! XA };
+    Peer<U>:g1 = Peer{ id: 7i64, load: move(l1), inbox: channel() ?! XA };
+    Peer<U>:g2 = Peer{ id: 9i64, load: move(l2), inbox: channel() ?! XA };
+    await host.inbox.send(Env{ body: move(g1), tag: 501i64 }, raw duration_ms(200i64)) ?! XB;
+    await host.inbox.send(Env{ body: move(g2), tag: 602i64 }, raw duration_ms(200i64)) ?! XB;
+    Env<Peer<U>>:e1 = await host.inbox.recv(raw duration_ms(200i64)) ?! XC;
+    Env<Peer<U>>:e2 = await host.inbox.recv(raw duration_ms(200i64)) ?! XC;
+    int64:ids = host.id + e1.body.id * 10i64 + e2.body.id * 1000i64;
+    int64:tags = e1.tag * 1000i64 + e2.tag;
+    pass Out{ first: move(host.load), second: move(e1.body.load), third: move(e2.body.load), ids: ids, tags: tags };
+};
+
+async func:run = int32() {
+    K12:a0 = K12{ p: 1i32, q: 2i32, r: 3i32 };
+    K12:a1 = K12{ p: 11i32, q: 12i32, r: 13i32 };
+    K12:a2 = K12{ p: 21i32, q: 22i32, r: 23i32 };
+    Out<K12>:oa = relay await swap3(a0, a1, a2);
+    if (oa.ids != 9170i64) { pass 21i32; }
+    if (oa.tags != 501602i64) { pass 22i32; }
+    if (oa.first.p != 1i32) { pass 23i32; }
+    if (oa.first.q != 2i32) { pass 23i32; }
+    if (oa.first.r != 3i32) { pass 23i32; }
+    if (oa.second.p != 11i32) { pass 24i32; }
+    if (oa.second.q != 12i32) { pass 24i32; }
+    if (oa.second.r != 13i32) { pass 24i32; }
+    if (oa.third.p != 21i32) { pass 25i32; }
+    if (oa.third.q != 22i32) { pass 25i32; }
+    if (oa.third.r != 23i32) { pass 25i32; }
+    K40:b0 = K40{ p: 1i64, q: 2i64, r: 3i64, s: 4i64, t: 5i64 };
+    K40:b1 = K40{ p: 11i64, q: 12i64, r: 13i64, s: 14i64, t: 15i64 };
+    K40:b2 = K40{ p: 21i64, q: 22i64, r: 23i64, s: 24i64, t: 25i64 };
+    Out<K40>:ob = relay await swap3(b0, b1, b2);
+    if (ob.ids != 9170i64) { pass 31i32; }
+    if (ob.tags != 501602i64) { pass 32i32; }
+    if (ob.first.p != 1i64) { pass 33i32; }
+    if (ob.first.q != 2i64) { pass 33i32; }
+    if (ob.first.r != 3i64) { pass 33i32; }
+    if (ob.first.s != 4i64) { pass 33i32; }
+    if (ob.first.t != 5i64) { pass 33i32; }
+    if (ob.second.p != 11i64) { pass 34i32; }
+    if (ob.second.q != 12i64) { pass 34i32; }
+    if (ob.second.r != 13i64) { pass 34i32; }
+    if (ob.second.s != 14i64) { pass 34i32; }
+    if (ob.second.t != 15i64) { pass 34i32; }
+    if (ob.third.p != 21i64) { pass 35i32; }
+    if (ob.third.q != 22i64) { pass 35i32; }
+    if (ob.third.r != 23i64) { pass 35i32; }
+    if (ob.third.s != 24i64) { pass 35i32; }
+    if (ob.third.t != 25i64) { pass 35i32; }
+    pass 0i32;
+};
+
+async func:main = int32(cstring[]:_~argv) {
+    Result<int32>:r = await run();
+    if (r.is_error) {
+        if (r.err == XA) { exit 81i32; }
+        if (r.err == XB) { exit 83i32; }
+        if (r.err == XC) { exit 84i32; }
+        if (r.err == XD) { exit 85i32; }
+        if (r.err == DeadlineExceeded) { exit 86i32; }
+        if (r.err == ChannelClosed) { exit 87i32; }
+        exit 89i32;
+    }
+    exit r.value;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (XA)                { exit 71i32; },
+        (XB)                { exit 71i32; },
+        (XC)                { exit 71i32; },
+        (XD)                { exit 71i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

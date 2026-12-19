@@ -1,0 +1,62 @@
+// a3g1 Part B item 5: RIGHT (hz, I64, non-generic holder): HZ = { N<I64>; int8[#size_of<W1<N<I64>>>()]; int64 } — a #size_of of the waiting type in a field type. 0 right; 41-42 a wrong size.
+mod:b5_hz_I64_r7;
+error:E5;
+
+struct:I9 = { int8:a; int8:b; int8:c; int8:d; int8:e; int8:f; int8:g; int8:h; int8:i; };
+struct:I24 = { int64:a; int64:b; int64:c; };
+struct:I40 = { int64:a; int64:b; int64:c; int64:d; int64:e; };
+struct:I64 = { int64:a; int64:b; int64:c; int64:d; int64:e; int64:f; int64:g; int64:h; };
+struct:Q2<T> = { T:a; T:b; };
+struct:N<T> = { T:v; Channel<W1<N<T>>, 3i32, 4i64>:c; int64:n; };
+struct:W1<A> = { int8:t; A:v; };
+struct:HZ = { N<I64>:a; int8[#size_of<W1<N<I64>>>()]:pad; int64:k; };
+
+async func:run = int32() {
+    int64:sh = #size_of<HZ>();
+    int64:sn = #size_of<N<I64>>();
+    int64:sw = #size_of<W1<N<I64>>>();
+    if (sw < (sn + 1i64)) { pass 42i32; }
+    if (sh < (sn + sw + 8i64)) { pass 41i32; }
+    W1<N<I64>>:wb = W1{ t: 4i8, v: N{ v: I64{ a: 2001i64, b: 2002i64, c: 2003i64, d: 2004i64, e: 2005i64, f: 2006i64, g: 2007i64, h: 2008i64 }, c: channel() ?! E5, n: 2i64 } };
+    N<I64>:n0 = N{ v: I64{ a: 3001i64, b: 3002i64, c: 3003i64, d: 3004i64, e: 3005i64, f: 3006i64, g: 3007i64, h: 3008i64 }, c: channel() ?! E5, n: 3i64 };
+    await n0.c.send(move(wb), raw duration_ms(50i64)) ?! E5;
+    W1<N<I64>>:r1 = await n0.c.recv(raw duration_ms(50i64)) ?! E5;
+    if (r1.t != 4i8) { pass 27i32; }
+    if (r1.v.n != 2i64) { pass 27i32; }
+    if (r1.v.v.a != 2001i64) { pass 28i32; }
+    if (r1.v.v.b != 2002i64) { pass 28i32; }
+    if (r1.v.v.c != 2003i64) { pass 28i32; }
+    if (r1.v.v.d != 2004i64) { pass 28i32; }
+    if (r1.v.v.e != 2005i64) { pass 28i32; }
+    if (r1.v.v.f != 2006i64) { pass 28i32; }
+    if (r1.v.v.g != 2007i64) { pass 28i32; }
+    if (r1.v.v.h != 2008i64) { pass 28i32; }
+    pass 0i32;
+};
+
+async func:main = int32(cstring[]:_~argv) {
+    int32:c = await run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

@@ -1,0 +1,45 @@
+// expect-exit: 67
+mod:w6a_ctl_copy_bound;
+error:E5;
+func:mk = string() never fails { pass string_concat("ab", "cde"); };
+struct:Bx<T> = { T:v; };
+func:dup<T: Copy> = Bx<T>(T:x) never fails {
+    Bx<T>:b = Bx{ v: x };
+    Bx<T>:c = b;
+    pass c;
+};
+func:f = int64() never fails {
+    Bx<int64>:r = raw dup::<int64>(7i64);
+    pass r.v;
+};
+func:main = int32(cstring[]:_~argv) { exit (((raw f()) + 60i64) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)       { exit 74i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (E5)                { exit 75i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 76i32; },
+        (TbbErr)            { exit 80i32; },
+        (ShiftRange)        { exit 81i32; },
+        (CastRange)         { exit 82i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (BorrowOverlap)     { exit 87i32; },
+        (RequiresViolated)  { exit 88i32; },
+        (EnsuresViolated)   { exit 89i32; },
+        (InvariantViolated) { exit 79i32; },
+        (BadStep)           { exit 71i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

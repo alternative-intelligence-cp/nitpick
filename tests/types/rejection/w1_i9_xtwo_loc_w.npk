@@ -1,0 +1,48 @@
+// expect-error: NITPICK-TYPE-046
+// expect-error-at: 12:5
+// a3f1 item 9 (w1_i9_xtwo_loc_w): WRONG: a second local copies a move-only value by name in a generic body (shape two); must be refused
+mod:w1_i9_xtwo_loc_w;
+error:E5;
+
+struct:G2<U, V> = { U:v; V:w; int64:n; };
+func:g2n<U, V> = int64(G2<U, V>->:g) never fails { pass (<-g).n; };
+
+func:ex<U> = int64(move U:x) {
+    G2<int64, U>:a = G2{ v: 1i64, w: move(x), n: 3i64 };
+    G2<int64, U>:b = a;
+    pass (raw g2n::<int64, U>(@a)) + (raw g2n::<int64, U>(@b));
+};
+
+func:run = int32() {
+    string:v = string_concat("abcdefgh", "ijklmnop");
+    int64:r = ex(move(v)) ?! E5;
+    if (r != 6i64) { pass 21i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:c = run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

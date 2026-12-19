@@ -1,0 +1,74 @@
+mod:w1_i6_asy_z2cv32_r;
+error:E5;
+// RIGHT: exit 0 (31-33 = wrong value). asy road: async generic fn; the arena<WB<T>> local declared BEFORE the first await (crosses both awaits), one element put before, one between the awaits, both read after
+struct:I24 = { int64:a; int64:b; int64:c; };
+struct:V32 = { simd<int32, 4>:v; int64:a; int64:b; };
+struct:WB<T> = { T:v; int64:k; };
+struct:Bx<T> = { T:v; };
+struct:R<T> = { T:a; T:b; int64:k; };
+struct:PS = { int64:a; string:s; };
+func:mkps = PS(int64:k) never fails { pass PS{ a: k, s: string_concat("abcdefgh", "ijklmnop") }; };
+func:psum = int64(PS:p) never fails { pass p.a + p.s.len; };
+async func:echo = int64(int64:v) {
+    await sleep(raw duration_ms(1i64)) ?| NIL;
+    pass v;
+};
+async func:hp<T> = R<T>(move T:v, move T:w) {
+    arena<WB<T>>:ar = arena_make(2i64);
+    Handle<WB<T>>:h1 = ar.alloc();
+    ar.put(h1, WB{ v: move(v), k: 3i64 }) ?! E5;
+    int64:a = await echo(raw psum(raw mkps(1i64))) ?! E5;
+    Handle<WB<T>>:h2 = ar.alloc();
+    ar.put(h2, WB{ v: move(w), k: 7i64 }) ?! E5;
+    int64:b = await echo(raw psum(raw mkps(2i64))) ?! E5;
+    WB<T>:g1 = ar.get(h1) ?! E5;
+    WB<T>:g2 = ar.get(h2) ?! E5;
+    int64:kk = (a * 100i64) + b + g1.k + g2.k;
+    pass R{ a: move(g1.v), b: move(g2.v), k: kk };
+};
+async func:run = int32(int64:n) {
+    int64:i = 0i64;
+    while (i < n) decreases n - i {
+        V32:o = V32{ v: simd(1i32, 2i32, 3i32, 4i32), a: 1001i64, b: 1002i64 };
+        V32:o2 = V32{ v: simd(5i32, 6i32, 7i32, 8i32), a: 2001i64, b: 2002i64 };
+        R<V32>:r = await hp(o, o2) ?! E5;
+        if (r.k != 1728i64) { pass 31i32; }
+        if (r.a.v[0i64] != 1i32) { pass 32i32; }
+        if (r.a.v[3i64] != 4i32) { pass 32i32; }
+        if (r.a.a != 1001i64) { pass 32i32; }
+        if (r.a.b != 1002i64) { pass 32i32; }
+        if (r.b.v[0i64] != 5i32) { pass 33i32; }
+        if (r.b.v[3i64] != 8i32) { pass 33i32; }
+        if (r.b.a != 2001i64) { pass 33i32; }
+        if (r.b.b != 2002i64) { pass 33i32; }
+        i = i + 1i64;
+    }
+    pass 0i32;
+};
+async func:main = int32(cstring[]:argv) {
+    int64:n = 1i64;
+    if ((argv.len =>! int64) > 1i64) { n = 200i64; }
+    int32:c = await run(n) ?! E5;
+    exit c;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

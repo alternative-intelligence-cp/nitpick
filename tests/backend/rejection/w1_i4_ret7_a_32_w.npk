@@ -1,0 +1,49 @@
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 12:1
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 17:19
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 23:24
+mod:w1_i4_ret7_a_32_w;
+error:E5;
+
+struct:WB<W> = { W:s; int64:n; };
+
+func:mk<E> = arena<WB<E>>() never fails {
+    pass arena_make(2i64);
+};
+
+func:outer<V> = int32(V:_~x) never fails {
+    discard(raw mk::<V>());
+    pass 0i32;
+};
+
+func:run = int32() {
+    simd<int32, 8>:x = simd(1i32);
+    int32:r = raw outer(x);
+    pass r;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:c = run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)       { exit 74i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (StaleHandle)       { exit 77i32; },
+        (E5)                { exit 80i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

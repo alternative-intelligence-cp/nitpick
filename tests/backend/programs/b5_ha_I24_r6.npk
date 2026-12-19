@@ -1,0 +1,71 @@
+// a3g1 Part B item 5: RIGHT (ha, I24): HA<T> = { N<T>; W1<N<T>>[2]; int64 }. 0 right; 41-42 a wrong size; 2x a wrong value.
+mod:b5_ha_I24_r6;
+error:E5;
+
+struct:I9 = { int8:a; int8:b; int8:c; int8:d; int8:e; int8:f; int8:g; int8:h; int8:i; };
+struct:I24 = { int64:a; int64:b; int64:c; };
+struct:I40 = { int64:a; int64:b; int64:c; int64:d; int64:e; };
+struct:I64 = { int64:a; int64:b; int64:c; int64:d; int64:e; int64:f; int64:g; int64:h; };
+struct:Q2<T> = { T:a; T:b; };
+struct:N<T> = { T:v; Channel<W1<N<T>>, 3i32, 4i64>:c; int64:n; };
+struct:W1<A> = { int8:t; A:v; };
+struct:HA<T> = { N<T>:a; W1<N<T>>[2]:b; int64:k; };
+
+async func:run = int32() {
+    int64:sh = #size_of<HA<I24>>();
+    int64:sn = #size_of<N<I24>>();
+    int64:sw = #size_of<W1<N<I24>>>();
+    if (sw < (sn + 1i64)) { pass 42i32; }
+    if (sh < (sn + sw + sw + 8i64)) { pass 41i32; }
+    HA<I24>:h = HA{ a: N{ v: I24{ a: 1001i64, b: 1002i64, c: 1003i64 }, c: channel() ?! E5, n: 1i64 }, b: [W1{ t: 5i8, v: N{ v: I24{ a: 4001i64, b: 4002i64, c: 4003i64 }, c: channel() ?! E5, n: 4i64 } }, W1{ t: 4i8, v: N{ v: I24{ a: 2001i64, b: 2002i64, c: 2003i64 }, c: channel() ?! E5, n: 2i64 } }], k: 77i64 };
+    if (h.k != 77i64) { pass 21i32; }
+    if (h.a.n != 1i64) { pass 22i32; }
+    if (h.b[0i64].t != 5i8) { pass 23i32; }
+    if (h.b[1i64].v.n != 2i64) { pass 24i32; }
+    if (h.a.v.a != 1001i64) { pass 25i32; }
+    if (h.a.v.b != 1002i64) { pass 25i32; }
+    if (h.a.v.c != 1003i64) { pass 25i32; }
+    if (h.b[0i64].v.v.a != 4001i64) { pass 29i32; }
+    if (h.b[0i64].v.v.b != 4002i64) { pass 29i32; }
+    if (h.b[0i64].v.v.c != 4003i64) { pass 29i32; }
+    if (h.b[1i64].v.v.a != 2001i64) { pass 26i32; }
+    if (h.b[1i64].v.v.b != 2002i64) { pass 26i32; }
+    if (h.b[1i64].v.v.c != 2003i64) { pass 26i32; }
+    W1<N<I24>>:wb = move(h.b[1i64]);
+    N<I24>:n0 = N{ v: I24{ a: 3001i64, b: 3002i64, c: 3003i64 }, c: channel() ?! E5, n: 3i64 };
+    await n0.c.send(move(wb), raw duration_ms(50i64)) ?! E5;
+    W1<N<I24>>:r1 = await n0.c.recv(raw duration_ms(50i64)) ?! E5;
+    if (r1.t != 4i8) { pass 27i32; }
+    if (r1.v.n != 2i64) { pass 27i32; }
+    if (r1.v.v.a != 2001i64) { pass 28i32; }
+    if (r1.v.v.b != 2002i64) { pass 28i32; }
+    if (r1.v.v.c != 2003i64) { pass 28i32; }
+    pass 0i32;
+};
+
+async func:main = int32(cstring[]:_~argv) {
+    int32:c = await run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

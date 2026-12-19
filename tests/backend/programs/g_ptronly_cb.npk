@@ -1,0 +1,37 @@
+// RIGHT (seat F957g, Ailp-team_538, 2026-12-18; rulings l.73824 item 4(b)): g_ptronly's `U: Copy` twin. `S<U>` with `U: Copy` is
+// copied by name in a generic body, made at `int64` only (a `Copy` leaf answers no). Expected on FXD and FXE: accepted, exit 0 on
+// all four links. Its failsafe is x1ctl's (def882_gen_omit.npk's), every arm named.
+mod:g_ptronly_cb;
+error:E9;
+struct:S<U> = { U->:p; int64:k; };
+func:dupp<U: Copy> = int64(U->:q) never fails {
+    S<U>:a = S{ p: q, k: 5i64 };
+    S<U>:b = a;
+    pass a.k + b.k;
+};
+func:main = int32(cstring[]:_~argv) {
+    int64:x = 9i64;
+    int64:m = raw dupp::<int64>(@x);
+    if (m != 10i64) { exit 11i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

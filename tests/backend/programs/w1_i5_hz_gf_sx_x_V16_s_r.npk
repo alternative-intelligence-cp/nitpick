@@ -1,0 +1,65 @@
+mod:w1_i5_hz_gf_sx_x_V16_s_r;
+error:E5;
+
+struct:Q2<Q> = { Q:a; Q:b; int64:na; int64:nb; int64:z; };
+struct:SG<V> = { shared_arena<XG<V>>->:ap; V:v; };
+struct:XG<V> = { SG<V>:s; int64:c; };
+func:tw<U> = Q2<U>(move U:x, move U:y) {
+    int64:z = #size_of<XG<U>>();
+    shared_arena<XG<U>>:other = shared_arena_make(2i64);
+    shared_arena<XG<U>>:a = shared_arena_make(2i64);
+    Handle<XG<U>>:h1 = a.alloc(XG{ s: SG{ ap: @other, v: move(x) }, c: 1003i64 });
+    Handle<XG<U>>:h2 = a.alloc(XG{ s: SG{ ap: @other, v: move(y) }, c: 2003i64 });
+    XG<U>:r1 = a.get(h1) ?! E5;
+    XG<U>:r2 = a.get(h2) ?! E5;
+    int64:n1 = r1.c;
+    int64:n2 = r2.c;
+    pass Q2{ a: move(r1.s.v), b: move(r2.s.v), na: n1, nb: n2, z: z };
+};
+
+func:run = int32() {
+    if (#size_of<simd<int32, 4>>() != 16i64) { pass 50i32; }
+    simd<int32, 4>:x = simd(1001i32, 1002i32, 1003i32, 1004i32);
+    simd<int32, 4>:y = simd(2001i32, 2002i32, 2003i32, 2004i32);
+    Q2<simd<int32, 4>>:q = tw(x, y) ?! E5;
+    if (q.z != 48i64) { pass 51i32; }
+    if (q.na != 1003i64) { pass 23i32; }
+    if (q.nb != 2003i64) { pass 24i32; }
+    simd<int32, 4>:t1 = q.a;
+    simd<int32, 4>:t2 = q.b;
+    if (t1[0] != 1001i32) { pass 21i32; }
+    if (t1[1] != 1002i32) { pass 21i32; }
+    if (t1[2] != 1003i32) { pass 21i32; }
+    if (t1[3] != 1004i32) { pass 21i32; }
+    if (t2[0] != 2001i32) { pass 22i32; }
+    if (t2[1] != 2002i32) { pass 22i32; }
+    if (t2[2] != 2003i32) { pass 22i32; }
+    if (t2[3] != 2004i32) { pass 22i32; }
+    if (#size_of<SG<simd<int32, 4>>>() != 32i64) { pass 52i32; }
+    if (#size_of<XG<simd<int32, 4>>>() != 48i64) { pass 53i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:c = run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)       { exit 74i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (StaleHandle)       { exit 77i32; },
+        (E5)                { exit 80i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

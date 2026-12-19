@@ -1,0 +1,57 @@
+// RIGHT (seat F957g, Ailp-team_538, 2026-12-18; DESIGN_F957g section 6 item 6): the bodies of g_cbcopy, g_ptronly and
+// g_chanhold with every type written out at `int64` (no generics). Expected on FXD and FXE alike: accepted, exit 0 on all four
+// links (the change touches only types holding a type parameter). Its failsafe is x1ctl's (def882_gen_omit.npk's), every arm named.
+mod:g_written;
+error:E9;
+struct:G = { int64:v; int64:k; };
+struct:GG = { G:v; int64:k; };
+struct:S = { int64->:p; int64:k; };
+struct:H = { Channel<int64, 3i32, 4i64>:c; int64:k; };
+func:dup = GG(int64:x) never fails {
+    G:a = G{ v: x, k: 5i64 };
+    G:b = a;
+    GG:c = GG{ v: b, k: a.k + b.k - 3i64 };
+    GG:d = c;
+    pass GG{ v: d.v, k: c.k };
+};
+func:dupp = int64(int64->:q) never fails {
+    S:a = S{ p: q, k: 5i64 };
+    S:b = a;
+    pass a.k + b.k;
+};
+func:duph = int64(move H:x) never fails {
+    H:b = x;
+    pass x.k + b.k;
+};
+async func:main = int32(cstring[]:_~argv) {
+    GG:r = raw dup(9i64);
+    if (r.v.v != 9i64) { exit 11i32; }
+    if (r.v.k != 5i64) { exit 12i32; }
+    if (r.k != 7i64) { exit 13i32; }
+    int64:x = 9i64;
+    if ((raw dupp(@x)) != 10i64) { exit 14i32; }
+    Channel<int64, 3i32, 4i64>:ch = channel() ?! Unreachable;
+    H:h = H{ c: move(ch), k: 5i64 };
+    if ((raw duph(move(h))) != 10i64) { exit 15i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

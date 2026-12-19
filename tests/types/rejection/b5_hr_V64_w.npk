@@ -1,0 +1,50 @@
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 21:19
+// a3g1 Part B item 5: (hr, simd<int32, 16>) DEF-958 site (2) at a waiting element: a generic function returns arena<E>, E = W1<N<..>>, after HS<..> was laid out. WRONG, element align > 16: TYPE-001 expected
+mod:b5_hr_V64_w;
+error:E5;
+
+struct:I9 = { int8:a; int8:b; int8:c; int8:d; int8:e; int8:f; int8:g; int8:h; int8:i; };
+struct:I24 = { int64:a; int64:b; int64:c; };
+struct:I40 = { int64:a; int64:b; int64:c; int64:d; int64:e; };
+struct:I64 = { int64:a; int64:b; int64:c; int64:d; int64:e; int64:f; int64:g; int64:h; };
+struct:Q2<T> = { T:a; T:b; };
+struct:N<T> = { T:v; Channel<W1<N<T>>, 3i32, 4i64>:c; int64:n; };
+struct:W1<A> = { int8:t; A:v; };
+struct:HS<T> = { N<T>:a; W1<N<T>>:b; int64:k; };
+func:mk<E> = arena<E>() never fails {
+    pass arena_make(2i64);
+};
+
+func:run = int32() {
+    if (#size_of<HS<simd<int32, 16>>>() < 16i64) { pass 41i32; }
+    discard(raw mk::<W1<N<simd<int32, 16>>>>());
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:c = run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

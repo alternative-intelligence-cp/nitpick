@@ -1,0 +1,53 @@
+mod:w1_i6_ovl_z2r2_r;
+error:E5;
+// no-overlap twin: right exit is 0. ovl road: HELD road in a generic METHOD, element WE<U> (generic enum instance then int64): held lend of the int64 field of element i, whole-element store at k, read through the pointer
+struct:WB<T> = { T:v; int64:k; };
+func:two<V, W> = int64(V->:a, W->:b) never fails { pass 2i64; };
+enum:EU<T> = { One(T); Zero; };
+struct:WE<T> = { EU<T>:e; int64:k; };
+struct:Bx<T> = { T:v; };
+impl:<U>:Bx<U> = { func:gm = int64(Bx<U>->:self, move U:x, move U:y, move U:z, int64:i, int64:k) {
+    WE<U>[2]:arr = [WE{ e: EU.One(move(x)), k: 1i64 }, WE{ e: EU.One(move(y)), k: 2i64 }];
+    int64->:p = $$m arr[i].k;
+    arr[k] = WE{ e: EU.One(move(z)), k: 9i64 };
+    pass <-p;
+}; };
+func:g = int64(int64:x, int64:y, int64:z, int64:i, int64:k) {
+    Bx<int64>:b = Bx{ v: 0i64 };
+    int64:r = b.gm(x, y, z, i, k) ?! E5;
+    pass r;
+};
+func:run = int32(int64:i, int64:k) {
+    int64:r = g(10i64, 20i64, 30i64, i, k) ?! E5;
+    if (r != 2i64) { pass 31i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:argv) {
+    int64:i = argv.len =>! int64;
+    int64:k = i - 1i64;
+    int32:c = run(i, k) ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

@@ -1,0 +1,58 @@
+// a3g1 Part B item 5: RIGHT (wao, simd<int32, 4>): N holds a second channel whose element WX<N> holds N through A[2]?:v. The sizes are checked, then the first channel carries a value. 0 right; 41-43 a wrong size.
+mod:b6_wao_V16_r;
+error:E5;
+
+struct:I9 = { int8:a; int8:b; int8:c; int8:d; int8:e; int8:f; int8:g; int8:h; int8:i; };
+struct:I24 = { int64:a; int64:b; int64:c; };
+struct:I40 = { int64:a; int64:b; int64:c; int64:d; int64:e; };
+struct:I64 = { int64:a; int64:b; int64:c; int64:d; int64:e; int64:f; int64:g; int64:h; };
+struct:Q2<T> = { T:a; T:b; };
+struct:N = { simd<int32, 4>:v; Channel<W1<N>, 3i32, 4i64>:c; Channel<WX<N>, 3i32, 4i64>:d; int64:n; };
+struct:W1<A> = { int8:t; A:v; };
+struct:WX<A> = { A[2]?:v; int64:t; };
+
+async func:run = int32() {
+    int64:sn = #size_of<N>();
+    int64:sx = #size_of<WX<N>>();
+    int64:sw = #size_of<W1<N>>();
+    if (sx < ((2i64 * sn) + 8i64)) { pass 41i32; }
+    if (sx > ((2i64 * (sn + 64i64)) + 8i64)) { pass 42i32; }
+    if (sw < (sn + 1i64)) { pass 43i32; }
+    W1<N>:wb = W1{ t: 4i8, v: N{ v: simd(2001i32), c: channel() ?! E5, d: channel() ?! E5, n: 2i64 } };
+    N:n0 = N{ v: simd(3001i32), c: channel() ?! E5, d: channel() ?! E5, n: 3i64 };
+    await n0.c.send(move(wb), raw duration_ms(50i64)) ?! E5;
+    W1<N>:r1 = await n0.c.recv(raw duration_ms(50i64)) ?! E5;
+    if (r1.t != 4i8) { pass 27i32; }
+    if (r1.v.n != 2i64) { pass 27i32; }
+    simd<int32, 4>:sv28 = r1.v.v;
+    if (sv28[0] != 2001i32) { pass 28i32; }
+    if (sv28[3] != 2001i32) { pass 28i32; }
+    pass 0i32;
+};
+
+async func:main = int32(cstring[]:_~argv) {
+    int32:c = await run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

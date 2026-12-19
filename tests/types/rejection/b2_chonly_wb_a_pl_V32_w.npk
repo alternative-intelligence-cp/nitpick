@@ -1,0 +1,65 @@
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 15:5
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 15:48
+// a3g1 Part B item 2 (second control, by hand), WRONG (the arena cap, TYPE-001 expected): N<T> holds only Channel<W1<N<T>>, ..>; plain code
+// makes arena<W1<N<simd<int32, 8>>>>, an arena whose element is the wrapper that waited inside N's walk. Its alignment is 32, over the cap.
+mod:b2_chonly_wb_a_pl_V32_w;
+error:E5;
+
+struct:Q2<T> = { T:a; T:b; };
+struct:N<T> = { T:v; Channel<W1<N<T>>, 3i32, 4i64>:c; int64:n; };
+struct:W1<A> = { A:v; };
+
+func:tw = Q2<simd<int32, 8>>(move simd<int32, 8>:x, move simd<int32, 8>:y) {
+    arena<W1<N<simd<int32, 8>>>>:a = arena_make(2i64);
+    Handle<W1<N<simd<int32, 8>>>>:h1 = a.alloc();
+    Handle<W1<N<simd<int32, 8>>>>:h2 = a.alloc();
+    a.put(h1, W1{ v: N{ v: move(x), c: channel() ?! E5, n: 1003i64 } }) ?! E5;
+    a.put(h2, W1{ v: N{ v: move(y), c: channel() ?! E5, n: 2003i64 } }) ?! E5;
+    W1<N<simd<int32, 8>>>:r1 = a.get(h1) ?! E5;
+    W1<N<simd<int32, 8>>>:r2 = a.get(h2) ?! E5;
+    if (r1.v.n != 1003i64) { fail E5; }
+    if (r2.v.n != 2003i64) { fail E5; }
+    pass Q2{ a: move(r1.v.v), b: move(r2.v.v) };
+};
+
+func:run = int32() {
+    simd<int32, 8>:x = simd(1001i32);
+    simd<int32, 8>:y = simd(2001i32);
+    Q2<simd<int32, 8>>:q = tw(x, y) ?! E5;
+    simd<int32, 8>:t1 = q.a;
+    simd<int32, 8>:t2 = q.b;
+    if (t1[0] != 1001i32) { pass 21i32; }
+    if (t1[7] != 1001i32) { pass 21i32; }
+    if (t2[0] != 2001i32) { pass 22i32; }
+    if (t2[7] != 2001i32) { pass 22i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:c = run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

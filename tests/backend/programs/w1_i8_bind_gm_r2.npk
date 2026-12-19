@@ -1,0 +1,56 @@
+// a3f1 item 8 (w1_i8_bind_gm_r2): RIGHT twin: the write by road 'bind' comes after the lending pick
+mod:w1_i8_bind_gm_r2;
+error:E5;
+
+struct:I24 = { int64:a; int64:b; int64:c; };
+struct:I9 = { int8:a; int8:b; int8:c; int8:d; int8:e; int8:f; int8:g; int8:h; int8:i; };
+struct:WB<T> = { T:v; int64:k; };
+enum:EB<T> = { Two(T, int64, string); One(int64); };
+
+struct:Bx<U> = { int64:q; };
+impl:<U>:Bx<U> = { func:go = int64(Bx<U>->:self, move U:x, int64:kk) {
+    EB<WB<U>>:e1 = EB.Two(WB{ v: move(x), k: kk }, 1111i64, string_concat("ab", "cd"));
+    int64:n1 = 0i64;
+    pick (e1) { (EB.Two(w, n, s)) { n1 = n + w.k + s.len; }, (EB.One(n)) { n1 = n; } }
+    e1 = EB.One(5i64);
+    pass n1;
+}; };
+
+func:run = int32() {
+    I24:a = I24{ a: 1000i64, b: 1001i64, c: 1002i64 };
+    Bx<I24>:ba = Bx{ q: 1i64 };
+    int64:r0 = ba.go(a, 7i64) ?! E5;
+    if (r0 != 1122i64) { pass 21i32; }
+    I9:b = I9{ a: 10i8, b: 11i8, c: 12i8, d: 13i8, e: 14i8, f: 15i8, g: 16i8, h: 17i8, i: 18i8 };
+    Bx<I9>:bb = Bx{ q: 1i64 };
+    int64:r1 = bb.go(b, 9i64) ?! E5;
+    if (r1 != 1124i64) { pass 25i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:c = run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

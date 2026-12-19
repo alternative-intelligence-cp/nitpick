@@ -1,0 +1,39 @@
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 13:19
+mod:w1_i4_ret2_a_64_w2;
+error:E5;
+
+struct:T = { simd<int32, 16>:v; int64:c; };
+
+func:mk<E> = arena<E>() never fails {
+    pass arena_make(2i64);
+};
+
+func:run = int32() {
+    discard(raw mk::<T>());
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:c = run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)       { exit 74i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (StaleHandle)       { exit 77i32; },
+        (E5)                { exit 80i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

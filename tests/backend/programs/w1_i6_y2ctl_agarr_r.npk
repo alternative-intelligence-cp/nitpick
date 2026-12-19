@@ -1,0 +1,54 @@
+// a3f1 fork Y2, item 6 (a) alone control (hand-written): two enum constructors written as the elements of an array literal that is a call's argument; payloads from maker calls; no declaration of WB<U> in the body. The generic callee reads element 1 by a lending pick and element 0 by a moving pick. Right: 0.
+mod:w1_i6_y2ctl_agarr_r;
+error:E5;
+struct:M24 = { int64:a; int32:b; int16:c; int8:d; int64:e; };
+struct:WB<T> = { int16:t; T:v; int64:k; };
+enum:EO<T> = { Three(string, T, int16, int64); One(T); };
+struct:R<T> = { T:v; int64:k; int64:k2; int64:n; };
+func:mk<U> = WB<U>(move U:x, int64:k) never fails { pass WB{ t: 5i16, v: move(x), k: k }; };
+func:rda<U> = R<U>(move EO<WB<U>>[2]:a) never fails {
+    int64:k2 = 0i64;
+    pick (a[1i64]) { (EO.Three(ls, lw, lb, lq)) { k2 = lw.k + lq; }, (EO.One(lw)) { k2 = 0i64; } }
+    int64:n1 = 0i64;
+    WB<U>:w2 = pick (move(a[0i64])) { (EO.Three(s, w, b, n)) { n1 = n; give move(w); }, (EO.One(w)) { give move(w); } };
+    int64:kk = w2.k;
+    pass R{ v: move(w2.v), k: kk, k2: k2, n: n1 };
+};
+func:ex<U> = R<U>(move U:x, move U:y) {
+    R<U>:r = raw rda([EO.Three(string_concat("ab", "cd"), raw mk(move(x), 77i64), 3i16, 1111i64), EO.Three(string_concat("ef", "gh"), raw mk(move(y), 70i64), 4i16, 7i64)]);
+    pass move(r);
+};
+func:run = int32() {
+    M24:e1 = M24{ a: 1001i64, b: 1002i32, c: 1003i16, d: 14i8, e: 1005i64 };
+    M24:e2 = M24{ a: 2001i64, b: 2002i32, c: 2003i16, d: 24i8, e: 2005i64 };
+    R<M24>:r = ex(e1, e2) ?! E5;
+    if (r.k != 77i64) { pass 19i32; } if (r.k2 != 77i64) { pass 18i32; } if (r.n != 1111i64) { pass 17i32; }
+    if (r.v.a != 1001i64) { pass 21i32; } if (r.v.b != 1002i32) { pass 21i32; } if (r.v.c != 1003i16) { pass 21i32; } if (r.v.d != 14i8) { pass 21i32; } if (r.v.e != 1005i64) { pass 21i32; }
+    pass 0i32;
+};
+func:main = int32(cstring[]:_~argv) {
+    int32:c = run() ?! E5;
+    exit c;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};
+

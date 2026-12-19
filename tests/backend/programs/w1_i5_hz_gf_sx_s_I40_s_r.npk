@@ -1,0 +1,68 @@
+mod:w1_i5_hz_gf_sx_s_I40_s_r;
+error:E5;
+
+struct:I40 = { int64:a; int64:b; int64:c; int64:d; int64:e; };
+struct:Q2<Q> = { Q:a; Q:b; int64:na; int64:nb; int64:z; };
+struct:SG<V> = { shared_arena<XG<V>>->:ap; V:v; };
+struct:XG<V> = { SG<V>:s; int64:c; };
+func:tw<U> = Q2<U>(move U:x, move U:y) {
+    int64:z = #size_of<SG<U>>();
+    shared_arena<XG<U>>:other = shared_arena_make(2i64);
+    shared_arena<XG<U>>:a = shared_arena_make(2i64);
+    Handle<XG<U>>:h1 = a.alloc(XG{ s: SG{ ap: @other, v: move(x) }, c: 1003i64 });
+    Handle<XG<U>>:h2 = a.alloc(XG{ s: SG{ ap: @other, v: move(y) }, c: 2003i64 });
+    XG<U>:r1 = a.get(h1) ?! E5;
+    XG<U>:r2 = a.get(h2) ?! E5;
+    int64:n1 = r1.c;
+    int64:n2 = r2.c;
+    pass Q2{ a: move(r1.s.v), b: move(r2.s.v), na: n1, nb: n2, z: z };
+};
+
+func:run = int32() {
+    if (#size_of<I40>() != 40i64) { pass 50i32; }
+    I40:x = I40{ a: 1001i64, b: 1002i64, c: 1003i64, d: 1004i64, e: 1005i64 };
+    I40:y = I40{ a: 2001i64, b: 2002i64, c: 2003i64, d: 2004i64, e: 2005i64 };
+    Q2<I40>:q = tw(x, y) ?! E5;
+    if (q.z != 48i64) { pass 51i32; }
+    if (q.na != 1003i64) { pass 23i32; }
+    if (q.nb != 2003i64) { pass 24i32; }
+    I40:t1 = q.a;
+    I40:t2 = q.b;
+    if (t1.a != 1001i64) { pass 21i32; }
+    if (t1.b != 1002i64) { pass 21i32; }
+    if (t1.c != 1003i64) { pass 21i32; }
+    if (t1.d != 1004i64) { pass 21i32; }
+    if (t1.e != 1005i64) { pass 21i32; }
+    if (t2.a != 2001i64) { pass 22i32; }
+    if (t2.b != 2002i64) { pass 22i32; }
+    if (t2.c != 2003i64) { pass 22i32; }
+    if (t2.d != 2004i64) { pass 22i32; }
+    if (t2.e != 2005i64) { pass 22i32; }
+    if (#size_of<SG<I40>>() != 48i64) { pass 52i32; }
+    if (#size_of<XG<I40>>() != 56i64) { pass 53i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:c = run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)       { exit 74i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (StaleHandle)       { exit 77i32; },
+        (E5)                { exit 80i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

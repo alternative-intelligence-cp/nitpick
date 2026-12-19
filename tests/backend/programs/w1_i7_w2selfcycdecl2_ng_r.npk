@@ -1,0 +1,55 @@
+mod:w1_i7_w2selfcycdecl2_ng_r;
+error:E5;
+
+struct:I9 = { int8:a; int8:b; int8:c; int8:d; int8:e; int8:f; int8:g; int8:h; int8:i; };
+struct:I24 = { int64:a; int64:b; int64:c; };
+struct:I64 = { int64:a; int64:b; int64:c; int64:d; int64:e; int64:f; int64:g; int64:h; };
+struct:WB<T> = { T:v; };
+struct:Q2<T> = { T:a; T:b; };
+
+struct:N = { I24:v; Channel<M, 3i32, 4i64>:c; int64:n; };
+struct:M = { int8:k; N:v; };
+
+async func:rt = int64(move I24:x, move I24:y) {
+    N:n0 = N{ v: move(x), c: channel() ?! E5, n: 11i64 };
+    N:n1 = N{ v: move(y), c: channel() ?! E5, n: 22i64 };
+    await n0.c.send(M{ k: 3i8, v: move(n1) }, raw duration_ms(50i64)) ?! E5;
+    M:r1 = await n0.c.recv(raw duration_ms(50i64)) ?! E5;
+    if (r1.k != 3i8) { fail E5; }
+    pass n0.n + r1.v.n;
+};
+
+async func:run = int32() {
+    I24:b1 = I24{ a: 1001i64, b: 1002i64, c: 1003i64 };
+    I24:b2 = I24{ a: 2001i64, b: 2002i64, c: 2003i64 };
+    int64:kb = await rt(b1, b2) ?! E5;
+    if (kb != 33i64) { pass 25i32; }
+    pass 0i32;
+};
+
+async func:main = int32(cstring[]:_~argv) {
+    int32:c = await run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

@@ -1,0 +1,79 @@
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 18:5
+// expect-error: NITPICK-EMIT-002
+// expect-error-at: 18:5
+// a3g1 Part B: item 2, an arena local of the waiting wrapper (N holds Channel<W1<N>>; wrapper wb before N, entry gf, simd<int32, 8>): WRONG, align > 16: TYPE-001 expected
+mod:b2_chonly_wb_b_gf_V32_w;
+error:E5;
+
+struct:I9 = { int8:a; int8:b; int8:c; int8:d; int8:e; int8:f; int8:g; int8:h; int8:i; };
+struct:I24 = { int64:a; int64:b; int64:c; };
+struct:I40 = { int64:a; int64:b; int64:c; int64:d; int64:e; };
+struct:I64 = { int64:a; int64:b; int64:c; int64:d; int64:e; int64:f; int64:g; int64:h; };
+struct:Q2<T> = { T:a; T:b; };
+struct:WB<T> = { T:v; };
+struct:W1<A> = { A:v; };
+struct:N<T> = { T:v; Channel<W1<N<T>>, 3i32, 4i64>:c; int64:n; };
+func:tw<U> = Q2<U>(move U:x, move U:y) {
+    arena<W1<N<U>>>:a = arena_make(2i64);
+    Handle<W1<N<U>>>:h1 = a.alloc();
+    Handle<W1<N<U>>>:h2 = a.alloc();
+    a.put(h1, W1{ v: N{ v: move(x), c: channel() ?! E5, n: 1003i64 } }) ?! E5;
+    a.put(h2, W1{ v: N{ v: move(y), c: channel() ?! E5, n: 2003i64 } }) ?! E5;
+    W1<N<U>>:r1 = a.get(h1) ?! E5;
+    W1<N<U>>:r2 = a.get(h2) ?! E5;
+    if (r1.v.n != 1003i64) { fail E5; }
+    if (r2.v.n != 2003i64) { fail E5; }
+    pass Q2{ a: move(r1.v.v), b: move(r2.v.v) };
+};
+func:run = int32() {
+    simd<int32, 8>:s1V32 = simd(1001i32);
+    simd<int32, 8>:s2V32 = simd(2001i32);
+    Q2<simd<int32, 8>>:rsV32 = tw(s1V32, s2V32) ?! E5;
+    simd<int32, 8>:t1V32 = rsV32.a;
+    simd<int32, 8>:t2V32 = rsV32.b;
+    if (t1V32[0] != 1001i32) { pass 31i32; }
+    if (t1V32[1] != 1001i32) { pass 31i32; }
+    if (t1V32[2] != 1001i32) { pass 31i32; }
+    if (t1V32[3] != 1001i32) { pass 31i32; }
+    if (t1V32[4] != 1001i32) { pass 31i32; }
+    if (t1V32[5] != 1001i32) { pass 31i32; }
+    if (t1V32[6] != 1001i32) { pass 31i32; }
+    if (t1V32[7] != 1001i32) { pass 31i32; }
+    if (t2V32[0] != 2001i32) { pass 32i32; }
+    if (t2V32[1] != 2001i32) { pass 32i32; }
+    if (t2V32[2] != 2001i32) { pass 32i32; }
+    if (t2V32[3] != 2001i32) { pass 32i32; }
+    if (t2V32[4] != 2001i32) { pass 32i32; }
+    if (t2V32[5] != 2001i32) { pass 32i32; }
+    if (t2V32[6] != 2001i32) { pass 32i32; }
+    if (t2V32[7] != 2001i32) { pass 32i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:c = run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

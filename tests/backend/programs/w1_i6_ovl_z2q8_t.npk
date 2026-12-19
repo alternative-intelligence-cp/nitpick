@@ -1,0 +1,51 @@
+// expect-exit: 90
+mod:w1_i6_ovl_z2q8_t;
+error:E5;
+// MUST TRAP: right exit is 90 (BorrowOverlap) on all four links; any other exit means the guard passed (fails open). ovl road: call-duration pair (two mutable lends at computed indices to one generic callee that only returns 2): generic fn, bare U[2], called at U = string (an OWNING element; the callee only returns 2)
+struct:WB<T> = { T:v; int64:k; };
+func:two<V> = int64(V->:a, V->:b) never fails { pass 2i64; };
+func:gg<U> = int64(move U:x, move U:y, int64:i, int64:k) {
+    U[2]:arr = [move(x), move(y)];
+    int64:r = raw two::<U>($$m arr[i], $$m arr[k]);
+    pass r;
+};
+func:g = int64(int64:x, int64:y, int64:z, int64:i, int64:k) {
+    string:a = string_concat("ab", "cd");
+    string:b = string_concat("ef", "gh");
+    int64:r = gg(move(a), move(b), i, k) ?! E5;
+    pass r;
+};
+func:run = int32(int64:i, int64:k) {
+    int64:r = g(10i64, 20i64, 30i64, i, k) ?! E5;
+    if (r != 2i64) { pass 31i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:argv) {
+    int64:i = argv.len =>! int64;
+    int64:k = i;
+    int32:c = run(i, k) ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

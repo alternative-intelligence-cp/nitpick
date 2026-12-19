@@ -1,0 +1,46 @@
+// RIGHT (seat F957g, Ailp-team_538, 2026-12-18; DESIGN_F957g section 6 item 2): `G<U>` and `G<G<U>>` are handed on ONLY by
+// `move` in a generic body (a local, a `move` parameter, a return), made at `string` and at `int64`. One owner at every step.
+// Expected on FXD and FXE: accepted, exit 0 on all four links. Its failsafe is x1ctl's (def882_gen_omit.npk's), every arm named.
+mod:g_mvstr;
+error:E9;
+struct:G<U> = { U:v; int64:k; };
+func:hand<U> = G<G<U>>(move U:x) never fails {
+    G<U>:a = G{ v: move(x), k: 5i64 };
+    G<U>:b = move(a);
+    G<G<U>>:c = G{ v: move(b), k: 7i64 };
+    G<G<U>>:d = move(c);
+    pass d;
+};
+func:eat<U> = int64(move G<G<U>>:g) never fails { pass g.k + g.v.k; };
+func:main = int32(cstring[]:_~argv) {
+    G<G<string>>:s = raw hand::<string>(string_concat("ab", "cd"));
+    if (s.k != 7i64) { exit 11i32; }
+    if (s.v.k != 5i64) { exit 12i32; }
+    int64:m = raw eat::<string>(move(s));
+    if (m != 12i64) { exit 13i32; }
+    G<G<int64>>:t = raw hand::<int64>(9i64);
+    if (t.v.v != 9i64) { exit 14i32; }
+    int64:n = raw eat::<int64>(move(t));
+    if (n != 12i64) { exit 15i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -1,0 +1,78 @@
+mod:w1_i5_hz_gf_sx_s_I9_a_r;
+error:E5;
+
+struct:I9 = { int8:a; int8:b; int8:c; int8:d; int8:e; int8:f; int8:g; int8:h; int8:i; };
+struct:Q2<Q> = { Q:a; Q:b; int64:na; int64:nb; int64:z; };
+struct:SG<V> = { arena<XG<V>>->:ap; V:v; };
+struct:XG<V> = { SG<V>:s; int64:c; };
+func:tw<U> = Q2<U>(move U:x, move U:y) {
+    int64:z = #size_of<SG<U>>();
+    arena<XG<U>>:other = arena_make(2i64);
+    arena<XG<U>>:a = arena_make(2i64);
+    Handle<XG<U>>:h1 = a.alloc();
+    Handle<XG<U>>:h2 = a.alloc();
+    a.put(h1, XG{ s: SG{ ap: @other, v: move(x) }, c: 1003i64 }) ?! E5;
+    a.put(h2, XG{ s: SG{ ap: @other, v: move(y) }, c: 2003i64 }) ?! E5;
+    XG<U>:r1 = a.get(h1) ?! E5;
+    XG<U>:r2 = a.get(h2) ?! E5;
+    int64:n1 = r1.c;
+    int64:n2 = r2.c;
+    pass Q2{ a: move(r1.s.v), b: move(r2.s.v), na: n1, nb: n2, z: z };
+};
+
+func:run = int32() {
+    if (#size_of<I9>() != 9i64) { pass 50i32; }
+    I9:x = I9{ a: 11i8, b: 12i8, c: 13i8, d: 14i8, e: 15i8, f: 16i8, g: 17i8, h: 18i8, i: 19i8 };
+    I9:y = I9{ a: 21i8, b: 22i8, c: 23i8, d: 24i8, e: 25i8, f: 26i8, g: 27i8, h: 28i8, i: 29i8 };
+    Q2<I9>:q = tw(x, y) ?! E5;
+    if (q.z != 24i64) { pass 51i32; }
+    if (q.na != 1003i64) { pass 23i32; }
+    if (q.nb != 2003i64) { pass 24i32; }
+    I9:t1 = q.a;
+    I9:t2 = q.b;
+    if (t1.a != 11i8) { pass 21i32; }
+    if (t1.b != 12i8) { pass 21i32; }
+    if (t1.c != 13i8) { pass 21i32; }
+    if (t1.d != 14i8) { pass 21i32; }
+    if (t1.e != 15i8) { pass 21i32; }
+    if (t1.f != 16i8) { pass 21i32; }
+    if (t1.g != 17i8) { pass 21i32; }
+    if (t1.h != 18i8) { pass 21i32; }
+    if (t1.i != 19i8) { pass 21i32; }
+    if (t2.a != 21i8) { pass 22i32; }
+    if (t2.b != 22i8) { pass 22i32; }
+    if (t2.c != 23i8) { pass 22i32; }
+    if (t2.d != 24i8) { pass 22i32; }
+    if (t2.e != 25i8) { pass 22i32; }
+    if (t2.f != 26i8) { pass 22i32; }
+    if (t2.g != 27i8) { pass 22i32; }
+    if (t2.h != 28i8) { pass 22i32; }
+    if (t2.i != 29i8) { pass 22i32; }
+    if (#size_of<SG<I9>>() != 24i64) { pass 52i32; }
+    if (#size_of<XG<I9>>() != 32i64) { pass 53i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:c = run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)       { exit 74i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (StaleHandle)       { exit 77i32; },
+        (E5)                { exit 80i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

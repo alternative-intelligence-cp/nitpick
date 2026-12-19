@@ -1,0 +1,101 @@
+// a3g1 Part B item 4b (generated from b4_big3_r, hub form), RIGHT: BIG holds N<int8[1]> .. N<int8[50]> and N<I24> by value; each N<T> also holds Channel<HUB<N<T>>> (21 wrappers), so
+// one outermost layout (BIG's, asked by #size_of first) leaves about 1122 wrappers W1<N<..>> waiting. Then each wrapper's size is asked and a
+// value goes through the channel. 0 right; 40-44 a wrong size; 21-26 a wrong value; 80 E5.
+mod:b4_hub50_r;
+error:E5;
+
+struct:I24 = { int64:a; int64:b; int64:c; };
+struct:Q2<T> = { T:a; T:b; };
+struct:N<T> = { T:v; Channel<W1<N<T>>, 3i32, 4i64>:c; Channel<HUB<N<T>>, 3i32, 4i64>:h; int64:n; };
+struct:W1<A> = { int8:t; A:v; };
+struct:X1<A> = { int8:t; A:v; };
+struct:X2<A> = { int8:t; A:v; };
+struct:X3<A> = { int8:t; A:v; };
+struct:X4<A> = { int8:t; A:v; };
+struct:X5<A> = { int8:t; A:v; };
+struct:X6<A> = { int8:t; A:v; };
+struct:X7<A> = { int8:t; A:v; };
+struct:X8<A> = { int8:t; A:v; };
+struct:X9<A> = { int8:t; A:v; };
+struct:X10<A> = { int8:t; A:v; };
+struct:X11<A> = { int8:t; A:v; };
+struct:X12<A> = { int8:t; A:v; };
+struct:X13<A> = { int8:t; A:v; };
+struct:X14<A> = { int8:t; A:v; };
+struct:X15<A> = { int8:t; A:v; };
+struct:X16<A> = { int8:t; A:v; };
+struct:X17<A> = { int8:t; A:v; };
+struct:X18<A> = { int8:t; A:v; };
+struct:X19<A> = { int8:t; A:v; };
+struct:X20<A> = { int8:t; A:v; };
+struct:HUB<A> = { W1<A>:w; X1<A>:x1; X2<A>:x2; X3<A>:x3; X4<A>:x4; X5<A>:x5; X6<A>:x6; X7<A>:x7; X8<A>:x8; X9<A>:x9; X10<A>:x10; X11<A>:x11; X12<A>:x12; X13<A>:x13; X14<A>:x14; X15<A>:x15; X16<A>:x16; X17<A>:x17; X18<A>:x18; X19<A>:x19; X20<A>:x20; };
+struct:BIG = { N<int8[1]>:f1; N<int8[2]>:f2; N<int8[3]>:f3; N<int8[4]>:f4; N<int8[5]>:f5; N<int8[6]>:f6; N<int8[7]>:f7; N<int8[8]>:f8; N<int8[9]>:f9; N<int8[10]>:f10; N<int8[11]>:f11; N<int8[12]>:f12; N<int8[13]>:f13; N<int8[14]>:f14; N<int8[15]>:f15; N<int8[16]>:f16; N<int8[17]>:f17; N<int8[18]>:f18; N<int8[19]>:f19; N<int8[20]>:f20; N<int8[21]>:f21; N<int8[22]>:f22; N<int8[23]>:f23; N<int8[24]>:f24; N<int8[25]>:f25; N<int8[26]>:f26; N<int8[27]>:f27; N<int8[28]>:f28; N<int8[29]>:f29; N<int8[30]>:f30; N<int8[31]>:f31; N<int8[32]>:f32; N<int8[33]>:f33; N<int8[34]>:f34; N<int8[35]>:f35; N<int8[36]>:f36; N<int8[37]>:f37; N<int8[38]>:f38; N<int8[39]>:f39; N<int8[40]>:f40; N<int8[41]>:f41; N<int8[42]>:f42; N<int8[43]>:f43; N<int8[44]>:f44; N<int8[45]>:f45; N<int8[46]>:f46; N<int8[47]>:f47; N<int8[48]>:f48; N<int8[49]>:f49; N<int8[50]>:f50; N<I24>:g; };
+
+async func:rt<T> = Q2<T>(move T:x, move T:y) {
+    N<T>:n0 = N{ v: move(x), c: channel() ?! E5, h: channel() ?! E5, n: 1i64 };
+    N<T>:n1 = N{ v: move(y), c: channel() ?! E5, h: channel() ?! E5, n: 2i64 };
+    await n0.c.send(W1{ t: 4i8, v: move(n1) }, raw duration_ms(50i64)) ?! E5;
+    W1<N<T>>:r1 = await n0.c.recv(raw duration_ms(50i64)) ?! E5;
+    if (r1.t != 4i8) { fail E5; }
+    if (r1.v.n != 2i64) { fail E5; }
+    pass Q2{ a: move(n0.v), b: move(r1.v.v) };
+};
+
+async func:run = int32() {
+    if (#size_of<BIG>() < 8i64) { pass 40i32; }
+    if (#size_of<W1<N<int8[1]>>>() != (#size_of<N<int8[1]>>() + 8i64)) { pass 41i32; }
+    if (#size_of<W1<N<int8[2]>>>() != (#size_of<N<int8[2]>>() + 8i64)) { pass 42i32; }
+    if (#size_of<W1<N<int8[3]>>>() != (#size_of<N<int8[3]>>() + 8i64)) { pass 43i32; }
+    if (#size_of<W1<N<I24>>>() != (#size_of<N<I24>>() + 8i64)) { pass 44i32; }
+    if (#size_of<X20<N<int8[1]>>>() != (#size_of<N<int8[1]>>() + 8i64)) { pass 45i32; }
+    if (#size_of<X1<N<int8[2]>>>() != (#size_of<N<int8[2]>>() + 8i64)) { pass 46i32; }
+    if (#size_of<HUB<N<int8[1]>>>() != (21i64 * (#size_of<N<int8[1]>>() + 8i64))) { pass 47i32; }
+    if (#size_of<HUB<N<int8[3]>>>() != (21i64 * (#size_of<N<int8[3]>>() + 8i64))) { pass 48i32; }
+    int8[1]:a1 = [5i8];
+    int8[1]:a2 = [6i8];
+    Q2<int8[1]>:qa = await rt(a1, a2) ?! E5;
+    if (qa.a[0i64] != 5i8) { pass 21i32; }
+    if (qa.b[0i64] != 6i8) { pass 22i32; }
+    int8[3]:c1 = [5i8, 6i8, 7i8];
+    int8[3]:c2 = [8i8, 9i8, 10i8];
+    Q2<int8[3]>:qc = await rt(c1, c2) ?! E5;
+    if (qc.a[0i64] != 5i8) { pass 23i32; }
+    if (qc.a[2i64] != 7i8) { pass 23i32; }
+    if (qc.b[0i64] != 8i8) { pass 24i32; }
+    if (qc.b[2i64] != 10i8) { pass 24i32; }
+    I24:b1 = I24{ a: 1001i64, b: 1002i64, c: 1003i64 };
+    I24:b2 = I24{ a: 2001i64, b: 2002i64, c: 2003i64 };
+    Q2<I24>:qb = await rt(b1, b2) ?! E5;
+    if (qb.a.a != 1001i64) { pass 25i32; }
+    if (qb.a.c != 1003i64) { pass 25i32; }
+    if (qb.b.a != 2001i64) { pass 26i32; }
+    if (qb.b.c != 2003i64) { pass 26i32; }
+    pass 0i32;
+};
+
+async func:main = int32(cstring[]:_~argv) {
+    int32:c = await run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

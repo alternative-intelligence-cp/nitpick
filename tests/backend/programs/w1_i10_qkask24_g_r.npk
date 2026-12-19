@@ -1,0 +1,66 @@
+// a3f1 fork Q: FOUND-96's road, kind as, family K24, form g. RIGHT: exit 0.
+mod:w1_i10_qkask24_g_r;
+error:E5;
+
+struct:K24 = { int64:p; int64:q; int64:r; };
+struct:Env<A> = { A:body; int64:tag; };
+struct:Peer<U> = { int64:id; U:load; Channel<Env<Peer<U>>, 3i32, 2i64>:inbox; };
+enum:EP<T> = { Two(T, int64, int64); One(int64); };
+
+async func:tick = int64(int64:n) {
+    pass n;
+};
+func:mkp<U> = EP<Env<Peer<U>>>(move Peer<U>:h) {
+    pass EP.Two(Env{ body: move(h), tag: 77i64 }, 1111i64, 2222i64);
+};
+func:rd<U> = int64(EP<Env<Peer<U>>>:e) {
+    int64:r = 0i64;
+    pick (e) {
+        (EP.Two(w, a, b)) { if (w.tag != 77i64) { r = r + 1i64; } if (w.body.id != 5i64) { r = r + 2i64; } if (a != 1111i64) { r = r + 4i64; } if (b != 2222i64) { r = r + 8i64; } },
+        (EP.One(k)) { r = 64i64; }
+    }
+    pass r;
+};
+async func:work<U> = int64(move U:x) {
+    Peer<U>:h = Peer{ id: 5i64, load: move(x), inbox: channel() ?! E5 };
+    int64:g1 = 4040i64;
+    int64:t = await tick(1i64) ?! E5;
+    int64:r = rd::<U>(mkp::<U>(move(h)) ?! E5) ?! E5;
+    int64:t2 = await tick(1i64) ?! E5;
+    r = r + t - t2;
+    if (g1 != 4040i64) { r = r + 16i64; }
+    pass r;
+};
+
+async func:run = int32() {
+    int64:r = await work(K24{ p: 1i64, q: 2i64, r: 3i64 }) ?! E5;
+    if (r != 0i64) { pass (100i64 + r) =>! int32; }
+    pass 0i32;
+};
+
+async func:main = int32(cstring[]:_~argv) {
+    int32:c = await run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

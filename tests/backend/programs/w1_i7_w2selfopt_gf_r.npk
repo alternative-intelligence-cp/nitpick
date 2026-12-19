@@ -1,0 +1,67 @@
+mod:w1_i7_w2selfopt_gf_r;
+error:E5;
+
+struct:I9 = { int8:a; int8:b; int8:c; int8:d; int8:e; int8:f; int8:g; int8:h; int8:i; };
+struct:I24 = { int64:a; int64:b; int64:c; };
+struct:I64 = { int64:a; int64:b; int64:c; int64:d; int64:e; int64:f; int64:g; int64:h; };
+struct:WB<T> = { T:v; };
+struct:Q2<T> = { T:a; T:b; };
+
+struct:N<T> = { T:v; Channel<N<T>?, 3i32, 4i64>:c; int64:n; };
+
+async func:rt<T> = int64(move T:x, move T:y) {
+    N<T>:n0 = N{ v: move(x), c: channel() ?! E5, n: 11i64 };
+    N<T>:n1 = N{ v: move(y), c: channel() ?! E5, n: 22i64 };
+    N<T>?:o1 = move(n1);
+    await n0.c.send(move(o1), raw duration_ms(50i64)) ?! E5;
+    N<T>?:r1 = await n0.c.recv(raw duration_ms(50i64)) ?! E5;
+    int64?:k = r1?.n;
+    pass n0.n + (k ?? 0i64);
+};
+
+async func:run = int32() {
+    I9:a1 = I9{ a: 11i8, b: 12i8, c: 13i8, d: 14i8, e: 15i8, f: 16i8, g: 17i8, h: 18i8, i: 19i8 };
+    I9:a2 = I9{ a: 21i8, b: 22i8, c: 23i8, d: 24i8, e: 25i8, f: 26i8, g: 27i8, h: 28i8, i: 29i8 };
+    int64:ka = await rt(a1, a2) ?! E5;
+    if (ka != 33i64) { pass 21i32; }
+    I24:b1 = I24{ a: 1001i64, b: 1002i64, c: 1003i64 };
+    I24:b2 = I24{ a: 2001i64, b: 2002i64, c: 2003i64 };
+    int64:kb = await rt(b1, b2) ?! E5;
+    if (kb != 33i64) { pass 25i32; }
+    I64:c1 = I64{ a: 1001i64, b: 1002i64, c: 1003i64, d: 1004i64, e: 1005i64, f: 1006i64, g: 1007i64, h: 1008i64 };
+    I64:c2 = I64{ a: 2001i64, b: 2002i64, c: 2003i64, d: 2004i64, e: 2005i64, f: 2006i64, g: 2007i64, h: 2008i64 };
+    int64:kc = await rt(c1, c2) ?! E5;
+    if (kc != 33i64) { pass 29i32; }
+    simd<int32, 4>:s1 = simd(1i32, 2i32, 3i32, 4i32);
+    simd<int32, 4>:s2 = simd(5i32, 6i32, 7i32, 8i32);
+    int64:ks = await rt(s1, s2) ?! E5;
+    if (ks != 33i64) { pass 33i32; }
+    pass 0i32;
+};
+
+async func:main = int32(cstring[]:_~argv) {
+    int32:c = await run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

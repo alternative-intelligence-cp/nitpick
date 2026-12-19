@@ -1,0 +1,45 @@
+mod:w1_i6_ovl_p2_r;
+error:E5;
+// no-overlap twin: right exit is 0. ovl road: generic function, local array of two NESTED instances Bx<WB<U>>; two whole-element mutable lends at two computed indices to one generic callee
+struct:WB<T> = { T:v; int64:k; };
+struct:Bx<T> = { T:v; };
+func:two<V> = int64(Bx<WB<V>>->:a, Bx<WB<V>>->:b) never fails { pass 2i64; };
+func:g<U> = int64(move U:x, move U:y, move U:z, int64:i, int64:k) {
+    Bx<WB<U>>[2]:arr = [Bx{ v: WB{ v: move(x), k: 1i64 } }, Bx{ v: WB{ v: move(y), k: 2i64 } }];
+    int64:r = raw two::<U>($$m arr[i], $$m arr[k]);
+    pass r;
+};
+func:run = int32(int64:i, int64:k) {
+    int64:r = g(10i64, 20i64, 30i64, i, k) ?! E5;
+    if (r != 2i64) { pass 31i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:argv) {
+    int64:i = argv.len =>! int64;
+    int64:k = i - 1i64;
+    int32:c = run(i, k) ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

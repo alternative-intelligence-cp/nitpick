@@ -1,0 +1,69 @@
+mod:w1_i6_asy_n_r;
+error:E5;
+// RIGHT: exit 0 (31 = wrong value). asy road: an async generic called at the instance itself: its crossing local is Bx<V> with V = WB<T>; frame temporaries first, declaration after, second await
+struct:WB<T> = { T:v; int64:k; };
+struct:Bx<T> = { T:v; };
+struct:HH<T> = { WB<T>:w; int64:z; };
+enum:EB<T> = { One(int64, string, T); };
+struct:PS = { int64:a; string:s; };
+func:mkps = PS(int64:k) never fails { pass PS{ a: k, s: string_concat("abcdefgh", "ijklmnop") }; };
+func:psum = int64(PS:p) never fails { pass p.a + p.s.len; };
+func:take<T> = int64(move WB<T>:w) never fails { WB<T>:q = move(w); pass q.k; };
+async func:echo = int64(int64:v) {
+    await sleep(raw duration_ms(1i64)) ?| NIL;
+    pass v;
+};
+async func:inner<V> = int64(move V:p) {
+    int64:a = await echo(raw psum(raw mkps(1i64))) ?! E5;
+    Bx<V>:x = Bx{ v: move(p) };
+    int64:b = await echo(raw psum(raw mkps(2i64))) ?! E5;
+    Bx<V>:y = move(x);
+    pass (a * 100i64) + b + 3i64;
+};
+async func:hp<T> = int64(move T:v, move T:w, move T:u) {
+    WB<T>:p0 = WB{ v: move(v), k: 2i64 };
+    int64:r = await inner::<WB<T>>(move(p0)) ?! E5;
+    pass r;
+};
+
+async func:run = int32(int64:n) {
+    int64:i = 0i64;
+    while (i < n) decreases n - i {
+        string:o = string_concat("abcdefghijklmnop", "qrstuvwxyz012345");
+        string:o2 = string_concat("ABCDEFGHIJKLMNOP", "QRSTUVWXYZ012345");
+        string:o3 = string_concat("0123456789abcdef", "0123456789ABCDEF");
+        int64:k = await hp(move(o), move(o2), move(o3)) ?! E5;
+        if (k != 1721i64) { pass 31i32; }
+        i = i + 1i64;
+    }
+    pass 0i32;
+};
+
+async func:main = int32(cstring[]:argv) {
+    int64:n = 1i64;
+    if ((argv.len =>! int64) > 1i64) { n = 200i64; }
+    int32:c = await run(n) ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

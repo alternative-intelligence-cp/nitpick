@@ -1,0 +1,74 @@
+// a3g1 Part B: item 4a, RIGHT: a nest of 13 levels of a 3-variant enum over N as a second channel field (made, never sent on). 0 right. The compile time is the question.
+mod:b4_enest13_gf_r;
+error:E5;
+
+struct:I9 = { int8:a; int8:b; int8:c; int8:d; int8:e; int8:f; int8:g; int8:h; int8:i; };
+struct:I24 = { int64:a; int64:b; int64:c; };
+struct:I40 = { int64:a; int64:b; int64:c; int64:d; int64:e; };
+struct:I64 = { int64:a; int64:b; int64:c; int64:d; int64:e; int64:f; int64:g; int64:h; };
+struct:Q2<T> = { T:a; T:b; };
+struct:WB<T> = { T:v; };
+struct:N<T> = { T:v; Channel<W1<N<T>>, 3i32, 4i64>:c; Channel<E3<E3<E3<E3<E3<E3<E3<E3<E3<E3<E3<E3<E3<N<T>>>>>>>>>>>>>>, 3i32, 4i64>:big; int64:n; };
+struct:W1<A> = { int8:t; A:v; };
+enum:E3<X> = { A(X); B(X); C(int64, X); };
+async func:rt<T> = Q2<T>(move T:x, move T:y) {
+    N<T>:n0 = N{ v: move(x), c: channel() ?! E5, big: channel() ?! E5, n: 1i64 };
+    N<T>:n1 = N{ v: move(y), c: channel() ?! E5, big: channel() ?! E5, n: 2i64 };
+    await n0.c.send(W1{ t: 4i8, v: move(n1) }, raw duration_ms(50i64)) ?! E5;
+    W1<N<T>>:r1 = await n0.c.recv(raw duration_ms(50i64)) ?! E5;
+    if (r1.t != 4i8) { fail E5; }
+    if (r1.v.n != 2i64) { fail E5; }
+    pass Q2{ a: move(n0.v), b: move(r1.v.v) };
+};
+async func:run = int32() {
+    I24:x1I24 = I24{ a: 1001i64, b: 1002i64, c: 1003i64 };
+    I24:x2I24 = I24{ a: 2001i64, b: 2002i64, c: 2003i64 };
+    Q2<I24>:qI24 = await rt(x1I24, x2I24) ?! E5;
+    if (qI24.a.a != 1001i64) { pass 23i32; }
+    if (qI24.a.b != 1002i64) { pass 23i32; }
+    if (qI24.a.c != 1003i64) { pass 23i32; }
+    if (qI24.b.a != 2001i64) { pass 24i32; }
+    if (qI24.b.b != 2002i64) { pass 24i32; }
+    if (qI24.b.c != 2003i64) { pass 24i32; }
+    simd<int32, 4>:s1V16 = simd(1001i32);
+    simd<int32, 4>:s2V16 = simd(2001i32);
+    Q2<simd<int32, 4>>:rsV16 = await rt(s1V16, s2V16) ?! E5;
+    simd<int32, 4>:t1V16 = rsV16.a;
+    simd<int32, 4>:t2V16 = rsV16.b;
+    if (t1V16[0] != 1001i32) { pass 31i32; }
+    if (t1V16[1] != 1001i32) { pass 31i32; }
+    if (t1V16[2] != 1001i32) { pass 31i32; }
+    if (t1V16[3] != 1001i32) { pass 31i32; }
+    if (t2V16[0] != 2001i32) { pass 32i32; }
+    if (t2V16[1] != 2001i32) { pass 32i32; }
+    if (t2V16[2] != 2001i32) { pass 32i32; }
+    if (t2V16[3] != 2001i32) { pass 32i32; }
+    pass 0i32;
+};
+
+async func:main = int32(cstring[]:_~argv) {
+    int32:c = await run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

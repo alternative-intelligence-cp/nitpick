@@ -1,0 +1,81 @@
+// a3f1 fork R traffic: road ww, variant gaw. 0 is right; 21.. a wrong value; 83/84 a send/recv error.
+mod:w1_i10_rtww_gaw_r;
+error:XA;
+error:XB;
+struct:K12 = { int32:p; int32:q; int32:r; };
+struct:K24 = { int64:p; int64:q; int64:r; };
+struct:K40 = { int64:p; int64:q; int64:r; int64:s; int64:t; };
+struct:Env<A> = { A:body; int64:tag; };
+struct:Peer<U> = { int64:id; U:load; Channel<Env<Env<Peer<U>>>, 3i32, 2i64>:fld; int64:fin; };
+struct:Out<U> = { U:first; U:second; int64:v; };
+async func:gb<U> = Out<U>(move U:x, move U:y, move U:z) {
+    Channel<Env<Env<Peer<U>>>, 3i32, 2i64>:pre = channel() ?! XA;
+    Peer<U>:h = Peer{ id: 5i64, load: move(x), fld: channel() ?! XA, fin: 9i64 };
+    Peer<U>:g1 = Peer{ id: 7i64, load: move(y), fld: channel() ?! XA, fin: 3i64 };
+    Peer<U>:g2 = Peer{ id: 8i64, load: move(z), fld: channel() ?! XA, fin: 4i64 };
+    Env<Peer<U>>:ig1 = Env{ body: move(g1), tag: 4i64 };
+    await h.fld.send(Env{ body: move(ig1), tag: 501i64 }, raw duration_ms(200i64)) ?! XB;
+    Env<Peer<U>>:ig2 = Env{ body: move(g2), tag: 4i64 };
+    await h.fld.send(Env{ body: move(ig2), tag: 602i64 }, raw duration_ms(200i64)) ?! XB;
+    Env<Env<Peer<U>>>:e1 = await h.fld.recv(raw duration_ms(200i64)) ?! XB;
+    Env<Env<Peer<U>>>:e2 = await h.fld.recv(raw duration_ms(200i64)) ?! XB;
+    int64:v = e1.body.body.id + e2.body.body.id * 10i64 + e1.body.body.fin * 100i64 + e2.body.body.fin * 1000i64 + e1.tag * 10000i64 + e2.tag * 10000000i64 + h.fin * 10000000000i64 + h.id * 100000000000i64;
+    pass Out{ first: move(e1.body.body.load), second: move(e2.body.body.load), v: v };
+};
+async func:run = int32() {
+    Out<K12>:oK12 = await gb(K12{ p: 1i32, q: 2i32, r: 3i32 }, K12{ p: 11i32, q: 12i32, r: 13i32 }, K12{ p: 21i32, q: 22i32, r: 23i32 }) ?! XA;
+    if (oK12.v != 596025014387i64) { pass 21i32; }
+    if (oK12.first.p != 11i32) { pass 22i32; }
+    if (oK12.first.q != 12i32) { pass 22i32; }
+    if (oK12.first.r != 13i32) { pass 22i32; }
+    if (oK12.second.p != 21i32) { pass 23i32; }
+    if (oK12.second.q != 22i32) { pass 23i32; }
+    if (oK12.second.r != 23i32) { pass 23i32; }
+    Out<K24>:oK24 = await gb(K24{ p: 1i64, q: 2i64, r: 3i64 }, K24{ p: 11i64, q: 12i64, r: 13i64 }, K24{ p: 21i64, q: 22i64, r: 23i64 }) ?! XA;
+    if (oK24.v != 596025014387i64) { pass 31i32; }
+    if (oK24.first.p != 11i64) { pass 32i32; }
+    if (oK24.first.q != 12i64) { pass 32i32; }
+    if (oK24.first.r != 13i64) { pass 32i32; }
+    if (oK24.second.p != 21i64) { pass 33i32; }
+    if (oK24.second.q != 22i64) { pass 33i32; }
+    if (oK24.second.r != 23i64) { pass 33i32; }
+    Out<K40>:oK40 = await gb(K40{ p: 1i64, q: 2i64, r: 3i64, s: 4i64, t: 5i64 }, K40{ p: 11i64, q: 12i64, r: 13i64, s: 14i64, t: 15i64 }, K40{ p: 21i64, q: 22i64, r: 23i64, s: 24i64, t: 25i64 }) ?! XA;
+    if (oK40.v != 596025014387i64) { pass 41i32; }
+    if (oK40.first.p != 11i64) { pass 42i32; }
+    if (oK40.first.q != 12i64) { pass 42i32; }
+    if (oK40.first.r != 13i64) { pass 42i32; }
+    if (oK40.first.s != 14i64) { pass 42i32; }
+    if (oK40.first.t != 15i64) { pass 42i32; }
+    if (oK40.second.p != 21i64) { pass 43i32; }
+    if (oK40.second.q != 22i64) { pass 43i32; }
+    if (oK40.second.r != 23i64) { pass 43i32; }
+    if (oK40.second.s != 24i64) { pass 43i32; }
+    if (oK40.second.t != 25i64) { pass 43i32; }
+    pass 0i32;
+};
+async func:main = int32(cstring[]:_~argv) {
+    int32:c = await run() ?! XA;
+    exit c;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (XA)                { exit 81i32; },
+        (XB)                { exit 82i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

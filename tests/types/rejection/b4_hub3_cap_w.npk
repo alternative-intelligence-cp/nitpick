@@ -1,0 +1,75 @@
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 38:5
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 38:48
+// a3g1 Part B item 4b, WRONG (the arena cap, TYPE-001 expected): BIG's first field is N<simd<int32, 8>>, then 3 (hub form: 22 wrappers an instance) more instances, so the wrapper
+// W1<N<simd<int32, 8>>> is among those lay_settle's budget leaves waiting. Then plain code makes an arena of that wrapper (align 32 > 16).
+mod:b4_hub3_cap_w;
+error:E5;
+
+struct:I24 = { int64:a; int64:b; int64:c; };
+struct:N<T> = { T:v; Channel<W1<N<T>>, 3i32, 4i64>:c; Channel<HUB<N<T>>, 3i32, 4i64>:h; int64:n; };
+struct:W1<A> = { int8:t; A:v; };
+struct:X1<A> = { int8:t; A:v; };
+struct:X2<A> = { int8:t; A:v; };
+struct:X3<A> = { int8:t; A:v; };
+struct:X4<A> = { int8:t; A:v; };
+struct:X5<A> = { int8:t; A:v; };
+struct:X6<A> = { int8:t; A:v; };
+struct:X7<A> = { int8:t; A:v; };
+struct:X8<A> = { int8:t; A:v; };
+struct:X9<A> = { int8:t; A:v; };
+struct:X10<A> = { int8:t; A:v; };
+struct:X11<A> = { int8:t; A:v; };
+struct:X12<A> = { int8:t; A:v; };
+struct:X13<A> = { int8:t; A:v; };
+struct:X14<A> = { int8:t; A:v; };
+struct:X15<A> = { int8:t; A:v; };
+struct:X16<A> = { int8:t; A:v; };
+struct:X17<A> = { int8:t; A:v; };
+struct:X18<A> = { int8:t; A:v; };
+struct:X19<A> = { int8:t; A:v; };
+struct:X20<A> = { int8:t; A:v; };
+struct:HUB<A> = { W1<A>:w; X1<A>:x1; X2<A>:x2; X3<A>:x3; X4<A>:x4; X5<A>:x5; X6<A>:x6; X7<A>:x7; X8<A>:x8; X9<A>:x9; X10<A>:x10; X11<A>:x11; X12<A>:x12; X13<A>:x13; X14<A>:x14; X15<A>:x15; X16<A>:x16; X17<A>:x17; X18<A>:x18; X19<A>:x19; X20<A>:x20; };
+struct:BIG = { N<simd<int32, 8>>:s; N<int8[1]>:f1; N<int8[2]>:f2; N<int8[3]>:f3; N<I24>:g; };
+
+func:run = int32() {
+    if (#size_of<BIG>() < 8i64) { pass 40i32; }
+    arena<W1<N<simd<int32, 8>>>>:a = arena_make(2i64);
+    Handle<W1<N<simd<int32, 8>>>>:h1 = a.alloc();
+    simd<int32, 8>:x = simd(1001i32);
+    a.put(h1, W1{ t: 4i8, v: N{ v: move(x), c: channel() ?! E5, h: channel() ?! E5, n: 1003i64 } }) ?! E5;
+    W1<N<simd<int32, 8>>>:r1 = a.get(h1) ?! E5;
+    if (r1.v.n != 1003i64) { pass 21i32; }
+    simd<int32, 8>:t1 = r1.v.v;
+    if (t1[0] != 1001i32) { pass 22i32; }
+    if (t1[7] != 1001i32) { pass 22i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:c = run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

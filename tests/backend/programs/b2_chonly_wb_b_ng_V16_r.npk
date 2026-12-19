@@ -1,0 +1,67 @@
+// a3g1 Part B: item 2, an arena local of the waiting wrapper (N holds Channel<W1<N>>; wrapper wb before N, entry ng, simd<int32, 4>): RIGHT twin: 0 expected; 2x/3x a wrong value
+mod:b2_chonly_wb_b_ng_V16_r;
+error:E5;
+
+struct:I9 = { int8:a; int8:b; int8:c; int8:d; int8:e; int8:f; int8:g; int8:h; int8:i; };
+struct:I24 = { int64:a; int64:b; int64:c; };
+struct:I40 = { int64:a; int64:b; int64:c; int64:d; int64:e; };
+struct:I64 = { int64:a; int64:b; int64:c; int64:d; int64:e; int64:f; int64:g; int64:h; };
+struct:Q2<T> = { T:a; T:b; };
+struct:WB<T> = { T:v; };
+struct:W1<A> = { A:v; };
+struct:N = { simd<int32, 4>:v; Channel<W1<N>, 3i32, 4i64>:c; int64:n; };
+func:tw = Q2<simd<int32, 4>>(move simd<int32, 4>:x, move simd<int32, 4>:y) {
+    arena<W1<N>>:a = arena_make(2i64);
+    Handle<W1<N>>:h1 = a.alloc();
+    Handle<W1<N>>:h2 = a.alloc();
+    a.put(h1, W1{ v: N{ v: move(x), c: channel() ?! E5, n: 1003i64 } }) ?! E5;
+    a.put(h2, W1{ v: N{ v: move(y), c: channel() ?! E5, n: 2003i64 } }) ?! E5;
+    W1<N>:r1 = a.get(h1) ?! E5;
+    W1<N>:r2 = a.get(h2) ?! E5;
+    if (r1.v.n != 1003i64) { fail E5; }
+    if (r2.v.n != 2003i64) { fail E5; }
+    pass Q2{ a: move(r1.v.v), b: move(r2.v.v) };
+};
+func:run = int32() {
+    simd<int32, 4>:s1V16 = simd(1001i32);
+    simd<int32, 4>:s2V16 = simd(2001i32);
+    Q2<simd<int32, 4>>:rsV16 = tw(s1V16, s2V16) ?! E5;
+    simd<int32, 4>:t1V16 = rsV16.a;
+    simd<int32, 4>:t2V16 = rsV16.b;
+    if (t1V16[0] != 1001i32) { pass 31i32; }
+    if (t1V16[1] != 1001i32) { pass 31i32; }
+    if (t1V16[2] != 1001i32) { pass 31i32; }
+    if (t1V16[3] != 1001i32) { pass 31i32; }
+    if (t2V16[0] != 2001i32) { pass 32i32; }
+    if (t2V16[1] != 2001i32) { pass 32i32; }
+    if (t2V16[2] != 2001i32) { pass 32i32; }
+    if (t2V16[3] != 2001i32) { pass 32i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:c = run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

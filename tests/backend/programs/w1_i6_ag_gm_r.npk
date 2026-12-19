@@ -1,0 +1,424 @@
+// a3f1 fork Y, item 6 (DEF-959), road ag in gm: an enum instance whose payload holds WB<U>, a generic struct instance first formed in a generic body.
+// exit 20+4*i+k: family i's element k wrong (payloads or fields); 50+i: family i's size not as named.
+mod:w1_i6_ag_gm_r;
+error:E5;
+
+struct:N9 = { int8:f0; int8:f1; int8:f2; int8:f3; int8:f4; int8:f5; int8:f6; int8:f7; int8:f8; };
+struct:M12 = { int32:a; int32:b; int32:c; };
+struct:M24 = { int64:a; int32:b; int16:c; int8:d; int64:e; };
+struct:N33 = { int8:f0; int8:f1; int8:f2; int8:f3; int8:f4; int8:f5; int8:f6; int8:f7; int8:f8; int8:f9; int8:f10; int8:f11; int8:f12; int8:f13; int8:f14; int8:f15; int8:f16; int8:f17; int8:f18; int8:f19; int8:f20; int8:f21; int8:f22; int8:f23; int8:f24; int8:f25; int8:f26; int8:f27; int8:f28; int8:f29; int8:f30; int8:f31; int8:f32; };
+struct:F64 = { flt64:a; flt64:b; flt64:c; flt64:d; int64:e; int64:f; int64:g; int64:h; };
+struct:S16 = { simd<int16, 8>:v; };
+struct:S48 = { simd<int64, 2>:v; int64:a; simd<flt32, 4>:w; };
+struct:S64 = { simd<int32, 4>:v; int8:a; simd<uint8, 16>:w; int64:b; };
+struct:WB<T> = { int16:t; T:v; int64:k; };
+enum:EC<T> = { One(T); Three(string, T, int16, int64); };
+struct:R<T> = { T:v; int64:k; int64:n; int16:b; int16:t; bool:ok; };
+struct:P2<T> = { T:a; T:b; };
+func:mkw1<U> = WB<U>(move U:x) never fails { pass WB{ t: 5i16, v: move(x), k: 77i64 }; };
+func:rd1<U> = R<U>(move EC<WB<U>>:e) never fails {
+    int64:k1 = 0i64; int64:n1 = 0i64; int16:b1 = 0i16; int16:t1 = 0i16; bool:s1 = false;
+    U:u1 = pick (move(e)) { (EC.Three(s, w, b, n)) { k1 = w.k; t1 = w.t; b1 = b; n1 = n; s1 = s.eq("abcd") ?| false; give move(w.v); }, (EC.One(w)) { give move(w.v); } };
+    R<U>:r1 = R{ v: move(u1), k: k1, n: n1, b: b1, t: t1, ok: s1 };
+    pass move(r1);
+};
+func:mkw2<U> = WB<U>(move U:x) never fails { pass WB{ t: 6i16, v: move(x), k: 88i64 }; };
+func:rd2<U> = R<U>(move EC<WB<U>>:e) never fails {
+    int64:k2 = 0i64; int64:n2 = 0i64; int16:b2 = 0i16; int16:t2 = 0i16; bool:s2 = false;
+    U:u2 = pick (move(e)) { (EC.Three(s, w, b, n)) { k2 = w.k; t2 = w.t; b2 = b; n2 = n; s2 = s.eq("efgh") ?| false; give move(w.v); }, (EC.One(w)) { give move(w.v); } };
+    R<U>:r2 = R{ v: move(u2), k: k2, n: n2, b: b2, t: t2, ok: s2 };
+    pass move(r2);
+};
+struct:Bx<T> = { int64:m; };
+impl:<U>:Bx<U> = { func:ex = P2<R<U>>(Bx<U>->:self, move U:o1, move U:x, move U:o2, move U:y) {
+    R<U>:r1 = raw rd1(EC.Three(string_concat("ab", "cd"), raw mkw1(move(x)), 3i16, 1111i64));
+    R<U>:r2 = raw rd2(EC.Three(string_concat("ef", "gh"), raw mkw2(move(y)), 4i16, 2222i64));
+    pass P2{ a: move(r1), b: move(r2) };
+}; };
+
+func:run = int32() {
+    if (#size_of<N9>() != 9i64) { pass 50i32; }
+    if (#size_of<M12>() != 12i64) { pass 51i32; }
+    if (#size_of<M24>() != 24i64) { pass 52i32; }
+    if (#size_of<N33>() != 33i64) { pass 53i32; }
+    if (#size_of<F64>() != 64i64) { pass 54i32; }
+    if (#size_of<S16>() != 16i64) { pass 55i32; }
+    if (#size_of<S48>() != 48i64) { pass 56i32; }
+    if (#size_of<S64>() != 64i64) { pass 57i32; }
+    N9:e0_3 = N9{ f0: 90i8, f1: 93i8, f2: 96i8, f3: 99i8, f4: 102i8, f5: 105i8, f6: 108i8, f7: 111i8, f8: 114i8 };
+    N9:e0_1 = N9{ f0: 30i8, f1: 33i8, f2: 36i8, f3: 39i8, f4: 42i8, f5: 45i8, f6: 48i8, f7: 51i8, f8: 54i8 };
+    N9:e0_0 = N9{ f0: 0i8, f1: 3i8, f2: 6i8, f3: 9i8, f4: 12i8, f5: 15i8, f6: 18i8, f7: 21i8, f8: 24i8 };
+    N9:e0_2 = N9{ f0: 60i8, f1: 63i8, f2: 66i8, f3: 69i8, f4: 72i8, f5: 75i8, f6: 78i8, f7: 81i8, f8: 84i8 };
+    Bx<N9>:bx_N9 = Bx{ m: 431i64 };
+    P2<R<N9>>:r0 = bx_N9.ex(e0_3, e0_1, e0_0, e0_2) ?! E5;
+    if (!r0.a.ok) { pass 21i32; }
+    if (r0.a.k != 77i64) { pass 21i32; }
+    if (r0.a.n != 1111i64) { pass 21i32; }
+    if (r0.a.b != 3i16) { pass 21i32; }
+    if (r0.a.t != 5i16) { pass 21i32; }
+    if (r0.a.v.f0 != 30i8) { pass 21i32; }
+    if (r0.a.v.f1 != 33i8) { pass 21i32; }
+    if (r0.a.v.f2 != 36i8) { pass 21i32; }
+    if (r0.a.v.f3 != 39i8) { pass 21i32; }
+    if (r0.a.v.f4 != 42i8) { pass 21i32; }
+    if (r0.a.v.f5 != 45i8) { pass 21i32; }
+    if (r0.a.v.f6 != 48i8) { pass 21i32; }
+    if (r0.a.v.f7 != 51i8) { pass 21i32; }
+    if (r0.a.v.f8 != 54i8) { pass 21i32; }
+    if (!r0.b.ok) { pass 22i32; }
+    if (r0.b.k != 88i64) { pass 22i32; }
+    if (r0.b.n != 2222i64) { pass 22i32; }
+    if (r0.b.b != 4i16) { pass 22i32; }
+    if (r0.b.t != 6i16) { pass 22i32; }
+    if (r0.b.v.f0 != 60i8) { pass 22i32; }
+    if (r0.b.v.f1 != 63i8) { pass 22i32; }
+    if (r0.b.v.f2 != 66i8) { pass 22i32; }
+    if (r0.b.v.f3 != 69i8) { pass 22i32; }
+    if (r0.b.v.f4 != 72i8) { pass 22i32; }
+    if (r0.b.v.f5 != 75i8) { pass 22i32; }
+    if (r0.b.v.f6 != 78i8) { pass 22i32; }
+    if (r0.b.v.f7 != 81i8) { pass 22i32; }
+    if (r0.b.v.f8 != 84i8) { pass 22i32; }
+    M12:e1_3 = M12{ a: 3000i32, b: 3020i32, c: 3040i32 };
+    M12:e1_1 = M12{ a: 1000i32, b: 1020i32, c: 1040i32 };
+    M12:e1_0 = M12{ a: 0i32, b: 20i32, c: 40i32 };
+    M12:e1_2 = M12{ a: 2000i32, b: 2020i32, c: 2040i32 };
+    Bx<M12>:bx_M12 = Bx{ m: 431i64 };
+    P2<R<M12>>:r1 = bx_M12.ex(e1_3, e1_1, e1_0, e1_2) ?! E5;
+    if (!r1.a.ok) { pass 25i32; }
+    if (r1.a.k != 77i64) { pass 25i32; }
+    if (r1.a.n != 1111i64) { pass 25i32; }
+    if (r1.a.b != 3i16) { pass 25i32; }
+    if (r1.a.t != 5i16) { pass 25i32; }
+    if (r1.a.v.a != 1000i32) { pass 25i32; }
+    if (r1.a.v.b != 1020i32) { pass 25i32; }
+    if (r1.a.v.c != 1040i32) { pass 25i32; }
+    if (!r1.b.ok) { pass 26i32; }
+    if (r1.b.k != 88i64) { pass 26i32; }
+    if (r1.b.n != 2222i64) { pass 26i32; }
+    if (r1.b.b != 4i16) { pass 26i32; }
+    if (r1.b.t != 6i16) { pass 26i32; }
+    if (r1.b.v.a != 2000i32) { pass 26i32; }
+    if (r1.b.v.b != 2020i32) { pass 26i32; }
+    if (r1.b.v.c != 2040i32) { pass 26i32; }
+    M24:e2_3 = M24{ a: 3000i64, b: 3020i32, c: 3040i16, d: 99i8, e: 3080i64 };
+    M24:e2_1 = M24{ a: 1000i64, b: 1020i32, c: 1040i16, d: 39i8, e: 1080i64 };
+    M24:e2_0 = M24{ a: 0i64, b: 20i32, c: 40i16, d: 9i8, e: 80i64 };
+    M24:e2_2 = M24{ a: 2000i64, b: 2020i32, c: 2040i16, d: 69i8, e: 2080i64 };
+    Bx<M24>:bx_M24 = Bx{ m: 431i64 };
+    P2<R<M24>>:r2 = bx_M24.ex(e2_3, e2_1, e2_0, e2_2) ?! E5;
+    if (!r2.a.ok) { pass 29i32; }
+    if (r2.a.k != 77i64) { pass 29i32; }
+    if (r2.a.n != 1111i64) { pass 29i32; }
+    if (r2.a.b != 3i16) { pass 29i32; }
+    if (r2.a.t != 5i16) { pass 29i32; }
+    if (r2.a.v.a != 1000i64) { pass 29i32; }
+    if (r2.a.v.b != 1020i32) { pass 29i32; }
+    if (r2.a.v.c != 1040i16) { pass 29i32; }
+    if (r2.a.v.d != 39i8) { pass 29i32; }
+    if (r2.a.v.e != 1080i64) { pass 29i32; }
+    if (!r2.b.ok) { pass 30i32; }
+    if (r2.b.k != 88i64) { pass 30i32; }
+    if (r2.b.n != 2222i64) { pass 30i32; }
+    if (r2.b.b != 4i16) { pass 30i32; }
+    if (r2.b.t != 6i16) { pass 30i32; }
+    if (r2.b.v.a != 2000i64) { pass 30i32; }
+    if (r2.b.v.b != 2020i32) { pass 30i32; }
+    if (r2.b.v.c != 2040i16) { pass 30i32; }
+    if (r2.b.v.d != 69i8) { pass 30i32; }
+    if (r2.b.v.e != 2080i64) { pass 30i32; }
+    N33:e3_3 = N33{ f0: 90i8, f1: 93i8, f2: 96i8, f3: 99i8, f4: 102i8, f5: 105i8, f6: 108i8, f7: 111i8, f8: 114i8, f9: 117i8, f10: 90i8, f11: 93i8, f12: 96i8, f13: 99i8, f14: 102i8, f15: 105i8, f16: 108i8, f17: 111i8, f18: 114i8, f19: 117i8, f20: 90i8, f21: 93i8, f22: 96i8, f23: 99i8, f24: 102i8, f25: 105i8, f26: 108i8, f27: 111i8, f28: 114i8, f29: 117i8, f30: 90i8, f31: 93i8, f32: 96i8 };
+    N33:e3_1 = N33{ f0: 30i8, f1: 33i8, f2: 36i8, f3: 39i8, f4: 42i8, f5: 45i8, f6: 48i8, f7: 51i8, f8: 54i8, f9: 57i8, f10: 30i8, f11: 33i8, f12: 36i8, f13: 39i8, f14: 42i8, f15: 45i8, f16: 48i8, f17: 51i8, f18: 54i8, f19: 57i8, f20: 30i8, f21: 33i8, f22: 36i8, f23: 39i8, f24: 42i8, f25: 45i8, f26: 48i8, f27: 51i8, f28: 54i8, f29: 57i8, f30: 30i8, f31: 33i8, f32: 36i8 };
+    N33:e3_0 = N33{ f0: 0i8, f1: 3i8, f2: 6i8, f3: 9i8, f4: 12i8, f5: 15i8, f6: 18i8, f7: 21i8, f8: 24i8, f9: 27i8, f10: 0i8, f11: 3i8, f12: 6i8, f13: 9i8, f14: 12i8, f15: 15i8, f16: 18i8, f17: 21i8, f18: 24i8, f19: 27i8, f20: 0i8, f21: 3i8, f22: 6i8, f23: 9i8, f24: 12i8, f25: 15i8, f26: 18i8, f27: 21i8, f28: 24i8, f29: 27i8, f30: 0i8, f31: 3i8, f32: 6i8 };
+    N33:e3_2 = N33{ f0: 60i8, f1: 63i8, f2: 66i8, f3: 69i8, f4: 72i8, f5: 75i8, f6: 78i8, f7: 81i8, f8: 84i8, f9: 87i8, f10: 60i8, f11: 63i8, f12: 66i8, f13: 69i8, f14: 72i8, f15: 75i8, f16: 78i8, f17: 81i8, f18: 84i8, f19: 87i8, f20: 60i8, f21: 63i8, f22: 66i8, f23: 69i8, f24: 72i8, f25: 75i8, f26: 78i8, f27: 81i8, f28: 84i8, f29: 87i8, f30: 60i8, f31: 63i8, f32: 66i8 };
+    Bx<N33>:bx_N33 = Bx{ m: 431i64 };
+    P2<R<N33>>:r3 = bx_N33.ex(e3_3, e3_1, e3_0, e3_2) ?! E5;
+    if (!r3.a.ok) { pass 33i32; }
+    if (r3.a.k != 77i64) { pass 33i32; }
+    if (r3.a.n != 1111i64) { pass 33i32; }
+    if (r3.a.b != 3i16) { pass 33i32; }
+    if (r3.a.t != 5i16) { pass 33i32; }
+    if (r3.a.v.f0 != 30i8) { pass 33i32; }
+    if (r3.a.v.f1 != 33i8) { pass 33i32; }
+    if (r3.a.v.f2 != 36i8) { pass 33i32; }
+    if (r3.a.v.f3 != 39i8) { pass 33i32; }
+    if (r3.a.v.f4 != 42i8) { pass 33i32; }
+    if (r3.a.v.f5 != 45i8) { pass 33i32; }
+    if (r3.a.v.f6 != 48i8) { pass 33i32; }
+    if (r3.a.v.f7 != 51i8) { pass 33i32; }
+    if (r3.a.v.f8 != 54i8) { pass 33i32; }
+    if (r3.a.v.f9 != 57i8) { pass 33i32; }
+    if (r3.a.v.f10 != 30i8) { pass 33i32; }
+    if (r3.a.v.f11 != 33i8) { pass 33i32; }
+    if (r3.a.v.f12 != 36i8) { pass 33i32; }
+    if (r3.a.v.f13 != 39i8) { pass 33i32; }
+    if (r3.a.v.f14 != 42i8) { pass 33i32; }
+    if (r3.a.v.f15 != 45i8) { pass 33i32; }
+    if (r3.a.v.f16 != 48i8) { pass 33i32; }
+    if (r3.a.v.f17 != 51i8) { pass 33i32; }
+    if (r3.a.v.f18 != 54i8) { pass 33i32; }
+    if (r3.a.v.f19 != 57i8) { pass 33i32; }
+    if (r3.a.v.f20 != 30i8) { pass 33i32; }
+    if (r3.a.v.f21 != 33i8) { pass 33i32; }
+    if (r3.a.v.f22 != 36i8) { pass 33i32; }
+    if (r3.a.v.f23 != 39i8) { pass 33i32; }
+    if (r3.a.v.f24 != 42i8) { pass 33i32; }
+    if (r3.a.v.f25 != 45i8) { pass 33i32; }
+    if (r3.a.v.f26 != 48i8) { pass 33i32; }
+    if (r3.a.v.f27 != 51i8) { pass 33i32; }
+    if (r3.a.v.f28 != 54i8) { pass 33i32; }
+    if (r3.a.v.f29 != 57i8) { pass 33i32; }
+    if (r3.a.v.f30 != 30i8) { pass 33i32; }
+    if (r3.a.v.f31 != 33i8) { pass 33i32; }
+    if (r3.a.v.f32 != 36i8) { pass 33i32; }
+    if (!r3.b.ok) { pass 34i32; }
+    if (r3.b.k != 88i64) { pass 34i32; }
+    if (r3.b.n != 2222i64) { pass 34i32; }
+    if (r3.b.b != 4i16) { pass 34i32; }
+    if (r3.b.t != 6i16) { pass 34i32; }
+    if (r3.b.v.f0 != 60i8) { pass 34i32; }
+    if (r3.b.v.f1 != 63i8) { pass 34i32; }
+    if (r3.b.v.f2 != 66i8) { pass 34i32; }
+    if (r3.b.v.f3 != 69i8) { pass 34i32; }
+    if (r3.b.v.f4 != 72i8) { pass 34i32; }
+    if (r3.b.v.f5 != 75i8) { pass 34i32; }
+    if (r3.b.v.f6 != 78i8) { pass 34i32; }
+    if (r3.b.v.f7 != 81i8) { pass 34i32; }
+    if (r3.b.v.f8 != 84i8) { pass 34i32; }
+    if (r3.b.v.f9 != 87i8) { pass 34i32; }
+    if (r3.b.v.f10 != 60i8) { pass 34i32; }
+    if (r3.b.v.f11 != 63i8) { pass 34i32; }
+    if (r3.b.v.f12 != 66i8) { pass 34i32; }
+    if (r3.b.v.f13 != 69i8) { pass 34i32; }
+    if (r3.b.v.f14 != 72i8) { pass 34i32; }
+    if (r3.b.v.f15 != 75i8) { pass 34i32; }
+    if (r3.b.v.f16 != 78i8) { pass 34i32; }
+    if (r3.b.v.f17 != 81i8) { pass 34i32; }
+    if (r3.b.v.f18 != 84i8) { pass 34i32; }
+    if (r3.b.v.f19 != 87i8) { pass 34i32; }
+    if (r3.b.v.f20 != 60i8) { pass 34i32; }
+    if (r3.b.v.f21 != 63i8) { pass 34i32; }
+    if (r3.b.v.f22 != 66i8) { pass 34i32; }
+    if (r3.b.v.f23 != 69i8) { pass 34i32; }
+    if (r3.b.v.f24 != 72i8) { pass 34i32; }
+    if (r3.b.v.f25 != 75i8) { pass 34i32; }
+    if (r3.b.v.f26 != 78i8) { pass 34i32; }
+    if (r3.b.v.f27 != 81i8) { pass 34i32; }
+    if (r3.b.v.f28 != 84i8) { pass 34i32; }
+    if (r3.b.v.f29 != 87i8) { pass 34i32; }
+    if (r3.b.v.f30 != 60i8) { pass 34i32; }
+    if (r3.b.v.f31 != 63i8) { pass 34i32; }
+    if (r3.b.v.f32 != 66i8) { pass 34i32; }
+    F64:e4_3 = F64{ a: 3000.0f64, b: 3020.0f64, c: 3040.0f64, d: 3060.0f64, e: 3080i64, f: 3100i64, g: 3120i64, h: 3140i64 };
+    F64:e4_1 = F64{ a: 1000.0f64, b: 1020.0f64, c: 1040.0f64, d: 1060.0f64, e: 1080i64, f: 1100i64, g: 1120i64, h: 1140i64 };
+    F64:e4_0 = F64{ a: 0.0f64, b: 20.0f64, c: 40.0f64, d: 60.0f64, e: 80i64, f: 100i64, g: 120i64, h: 140i64 };
+    F64:e4_2 = F64{ a: 2000.0f64, b: 2020.0f64, c: 2040.0f64, d: 2060.0f64, e: 2080i64, f: 2100i64, g: 2120i64, h: 2140i64 };
+    Bx<F64>:bx_F64 = Bx{ m: 431i64 };
+    P2<R<F64>>:r4 = bx_F64.ex(e4_3, e4_1, e4_0, e4_2) ?! E5;
+    if (!r4.a.ok) { pass 37i32; }
+    if (r4.a.k != 77i64) { pass 37i32; }
+    if (r4.a.n != 1111i64) { pass 37i32; }
+    if (r4.a.b != 3i16) { pass 37i32; }
+    if (r4.a.t != 5i16) { pass 37i32; }
+    if (r4.a.v.a != 1000.0f64) { pass 37i32; }
+    if (r4.a.v.b != 1020.0f64) { pass 37i32; }
+    if (r4.a.v.c != 1040.0f64) { pass 37i32; }
+    if (r4.a.v.d != 1060.0f64) { pass 37i32; }
+    if (r4.a.v.e != 1080i64) { pass 37i32; }
+    if (r4.a.v.f != 1100i64) { pass 37i32; }
+    if (r4.a.v.g != 1120i64) { pass 37i32; }
+    if (r4.a.v.h != 1140i64) { pass 37i32; }
+    if (!r4.b.ok) { pass 38i32; }
+    if (r4.b.k != 88i64) { pass 38i32; }
+    if (r4.b.n != 2222i64) { pass 38i32; }
+    if (r4.b.b != 4i16) { pass 38i32; }
+    if (r4.b.t != 6i16) { pass 38i32; }
+    if (r4.b.v.a != 2000.0f64) { pass 38i32; }
+    if (r4.b.v.b != 2020.0f64) { pass 38i32; }
+    if (r4.b.v.c != 2040.0f64) { pass 38i32; }
+    if (r4.b.v.d != 2060.0f64) { pass 38i32; }
+    if (r4.b.v.e != 2080i64) { pass 38i32; }
+    if (r4.b.v.f != 2100i64) { pass 38i32; }
+    if (r4.b.v.g != 2120i64) { pass 38i32; }
+    if (r4.b.v.h != 2140i64) { pass 38i32; }
+    simd<int16, 8>:i5_3_v = simd(3000i16, 3001i16, 3002i16, 3003i16, 3004i16, 3005i16, 3006i16, 3007i16);
+    S16:e5_3 = S16{ v: i5_3_v };
+    simd<int16, 8>:i5_1_v = simd(1000i16, 1001i16, 1002i16, 1003i16, 1004i16, 1005i16, 1006i16, 1007i16);
+    S16:e5_1 = S16{ v: i5_1_v };
+    simd<int16, 8>:i5_0_v = simd(0i16, 1i16, 2i16, 3i16, 4i16, 5i16, 6i16, 7i16);
+    S16:e5_0 = S16{ v: i5_0_v };
+    simd<int16, 8>:i5_2_v = simd(2000i16, 2001i16, 2002i16, 2003i16, 2004i16, 2005i16, 2006i16, 2007i16);
+    S16:e5_2 = S16{ v: i5_2_v };
+    Bx<S16>:bx_S16 = Bx{ m: 431i64 };
+    P2<R<S16>>:r5 = bx_S16.ex(e5_3, e5_1, e5_0, e5_2) ?! E5;
+    if (!r5.a.ok) { pass 41i32; }
+    if (r5.a.k != 77i64) { pass 41i32; }
+    if (r5.a.n != 1111i64) { pass 41i32; }
+    if (r5.a.b != 3i16) { pass 41i32; }
+    if (r5.a.t != 5i16) { pass 41i32; }
+    simd<int16, 8>:o5_1_v = r5.a.v.v;
+    if (o5_1_v[0] != 1000i16) { pass 41i32; }
+    if (o5_1_v[1] != 1001i16) { pass 41i32; }
+    if (o5_1_v[2] != 1002i16) { pass 41i32; }
+    if (o5_1_v[3] != 1003i16) { pass 41i32; }
+    if (o5_1_v[4] != 1004i16) { pass 41i32; }
+    if (o5_1_v[5] != 1005i16) { pass 41i32; }
+    if (o5_1_v[6] != 1006i16) { pass 41i32; }
+    if (o5_1_v[7] != 1007i16) { pass 41i32; }
+    if (!r5.b.ok) { pass 42i32; }
+    if (r5.b.k != 88i64) { pass 42i32; }
+    if (r5.b.n != 2222i64) { pass 42i32; }
+    if (r5.b.b != 4i16) { pass 42i32; }
+    if (r5.b.t != 6i16) { pass 42i32; }
+    simd<int16, 8>:o5_2_v = r5.b.v.v;
+    if (o5_2_v[0] != 2000i16) { pass 42i32; }
+    if (o5_2_v[1] != 2001i16) { pass 42i32; }
+    if (o5_2_v[2] != 2002i16) { pass 42i32; }
+    if (o5_2_v[3] != 2003i16) { pass 42i32; }
+    if (o5_2_v[4] != 2004i16) { pass 42i32; }
+    if (o5_2_v[5] != 2005i16) { pass 42i32; }
+    if (o5_2_v[6] != 2006i16) { pass 42i32; }
+    if (o5_2_v[7] != 2007i16) { pass 42i32; }
+    simd<int64, 2>:i6_3_v = simd(3000i64, 3001i64);
+    simd<flt32, 4>:i6_3_w = simd(3040.0f32, 3041.0f32, 3042.0f32, 3043.0f32);
+    S48:e6_3 = S48{ v: i6_3_v, a: 3020i64, w: i6_3_w };
+    simd<int64, 2>:i6_1_v = simd(1000i64, 1001i64);
+    simd<flt32, 4>:i6_1_w = simd(1040.0f32, 1041.0f32, 1042.0f32, 1043.0f32);
+    S48:e6_1 = S48{ v: i6_1_v, a: 1020i64, w: i6_1_w };
+    simd<int64, 2>:i6_0_v = simd(0i64, 1i64);
+    simd<flt32, 4>:i6_0_w = simd(40.0f32, 41.0f32, 42.0f32, 43.0f32);
+    S48:e6_0 = S48{ v: i6_0_v, a: 20i64, w: i6_0_w };
+    simd<int64, 2>:i6_2_v = simd(2000i64, 2001i64);
+    simd<flt32, 4>:i6_2_w = simd(2040.0f32, 2041.0f32, 2042.0f32, 2043.0f32);
+    S48:e6_2 = S48{ v: i6_2_v, a: 2020i64, w: i6_2_w };
+    Bx<S48>:bx_S48 = Bx{ m: 431i64 };
+    P2<R<S48>>:r6 = bx_S48.ex(e6_3, e6_1, e6_0, e6_2) ?! E5;
+    if (!r6.a.ok) { pass 45i32; }
+    if (r6.a.k != 77i64) { pass 45i32; }
+    if (r6.a.n != 1111i64) { pass 45i32; }
+    if (r6.a.b != 3i16) { pass 45i32; }
+    if (r6.a.t != 5i16) { pass 45i32; }
+    simd<int64, 2>:o6_1_v = r6.a.v.v;
+    if (o6_1_v[0] != 1000i64) { pass 45i32; }
+    if (o6_1_v[1] != 1001i64) { pass 45i32; }
+    if (r6.a.v.a != 1020i64) { pass 45i32; }
+    simd<flt32, 4>:o6_1_w = r6.a.v.w;
+    if (o6_1_w[0] != 1040.0f32) { pass 45i32; }
+    if (o6_1_w[1] != 1041.0f32) { pass 45i32; }
+    if (o6_1_w[2] != 1042.0f32) { pass 45i32; }
+    if (o6_1_w[3] != 1043.0f32) { pass 45i32; }
+    if (!r6.b.ok) { pass 46i32; }
+    if (r6.b.k != 88i64) { pass 46i32; }
+    if (r6.b.n != 2222i64) { pass 46i32; }
+    if (r6.b.b != 4i16) { pass 46i32; }
+    if (r6.b.t != 6i16) { pass 46i32; }
+    simd<int64, 2>:o6_2_v = r6.b.v.v;
+    if (o6_2_v[0] != 2000i64) { pass 46i32; }
+    if (o6_2_v[1] != 2001i64) { pass 46i32; }
+    if (r6.b.v.a != 2020i64) { pass 46i32; }
+    simd<flt32, 4>:o6_2_w = r6.b.v.w;
+    if (o6_2_w[0] != 2040.0f32) { pass 46i32; }
+    if (o6_2_w[1] != 2041.0f32) { pass 46i32; }
+    if (o6_2_w[2] != 2042.0f32) { pass 46i32; }
+    if (o6_2_w[3] != 2043.0f32) { pass 46i32; }
+    simd<int32, 4>:i7_3_v = simd(3000i32, 3001i32, 3002i32, 3003i32);
+    simd<uint8, 16>:i7_3_w = simd(96u8, 97u8, 98u8, 99u8, 100u8, 101u8, 102u8, 103u8, 104u8, 105u8, 106u8, 107u8, 108u8, 109u8, 110u8, 111u8);
+    S64:e7_3 = S64{ v: i7_3_v, a: 93i8, w: i7_3_w, b: 3060i64 };
+    simd<int32, 4>:i7_1_v = simd(1000i32, 1001i32, 1002i32, 1003i32);
+    simd<uint8, 16>:i7_1_w = simd(36u8, 37u8, 38u8, 39u8, 40u8, 41u8, 42u8, 43u8, 44u8, 45u8, 46u8, 47u8, 48u8, 49u8, 50u8, 51u8);
+    S64:e7_1 = S64{ v: i7_1_v, a: 33i8, w: i7_1_w, b: 1060i64 };
+    simd<int32, 4>:i7_0_v = simd(0i32, 1i32, 2i32, 3i32);
+    simd<uint8, 16>:i7_0_w = simd(6u8, 7u8, 8u8, 9u8, 10u8, 11u8, 12u8, 13u8, 14u8, 15u8, 16u8, 17u8, 18u8, 19u8, 20u8, 21u8);
+    S64:e7_0 = S64{ v: i7_0_v, a: 3i8, w: i7_0_w, b: 60i64 };
+    simd<int32, 4>:i7_2_v = simd(2000i32, 2001i32, 2002i32, 2003i32);
+    simd<uint8, 16>:i7_2_w = simd(66u8, 67u8, 68u8, 69u8, 70u8, 71u8, 72u8, 73u8, 74u8, 75u8, 76u8, 77u8, 78u8, 79u8, 80u8, 81u8);
+    S64:e7_2 = S64{ v: i7_2_v, a: 63i8, w: i7_2_w, b: 2060i64 };
+    Bx<S64>:bx_S64 = Bx{ m: 431i64 };
+    P2<R<S64>>:r7 = bx_S64.ex(e7_3, e7_1, e7_0, e7_2) ?! E5;
+    if (!r7.a.ok) { pass 49i32; }
+    if (r7.a.k != 77i64) { pass 49i32; }
+    if (r7.a.n != 1111i64) { pass 49i32; }
+    if (r7.a.b != 3i16) { pass 49i32; }
+    if (r7.a.t != 5i16) { pass 49i32; }
+    simd<int32, 4>:o7_1_v = r7.a.v.v;
+    if (o7_1_v[0] != 1000i32) { pass 49i32; }
+    if (o7_1_v[1] != 1001i32) { pass 49i32; }
+    if (o7_1_v[2] != 1002i32) { pass 49i32; }
+    if (o7_1_v[3] != 1003i32) { pass 49i32; }
+    if (r7.a.v.a != 33i8) { pass 49i32; }
+    simd<uint8, 16>:o7_1_w = r7.a.v.w;
+    if (o7_1_w[0] != 36u8) { pass 49i32; }
+    if (o7_1_w[1] != 37u8) { pass 49i32; }
+    if (o7_1_w[2] != 38u8) { pass 49i32; }
+    if (o7_1_w[3] != 39u8) { pass 49i32; }
+    if (o7_1_w[4] != 40u8) { pass 49i32; }
+    if (o7_1_w[5] != 41u8) { pass 49i32; }
+    if (o7_1_w[6] != 42u8) { pass 49i32; }
+    if (o7_1_w[7] != 43u8) { pass 49i32; }
+    if (o7_1_w[8] != 44u8) { pass 49i32; }
+    if (o7_1_w[9] != 45u8) { pass 49i32; }
+    if (o7_1_w[10] != 46u8) { pass 49i32; }
+    if (o7_1_w[11] != 47u8) { pass 49i32; }
+    if (o7_1_w[12] != 48u8) { pass 49i32; }
+    if (o7_1_w[13] != 49u8) { pass 49i32; }
+    if (o7_1_w[14] != 50u8) { pass 49i32; }
+    if (o7_1_w[15] != 51u8) { pass 49i32; }
+    if (r7.a.v.b != 1060i64) { pass 49i32; }
+    if (!r7.b.ok) { pass 50i32; }
+    if (r7.b.k != 88i64) { pass 50i32; }
+    if (r7.b.n != 2222i64) { pass 50i32; }
+    if (r7.b.b != 4i16) { pass 50i32; }
+    if (r7.b.t != 6i16) { pass 50i32; }
+    simd<int32, 4>:o7_2_v = r7.b.v.v;
+    if (o7_2_v[0] != 2000i32) { pass 50i32; }
+    if (o7_2_v[1] != 2001i32) { pass 50i32; }
+    if (o7_2_v[2] != 2002i32) { pass 50i32; }
+    if (o7_2_v[3] != 2003i32) { pass 50i32; }
+    if (r7.b.v.a != 63i8) { pass 50i32; }
+    simd<uint8, 16>:o7_2_w = r7.b.v.w;
+    if (o7_2_w[0] != 66u8) { pass 50i32; }
+    if (o7_2_w[1] != 67u8) { pass 50i32; }
+    if (o7_2_w[2] != 68u8) { pass 50i32; }
+    if (o7_2_w[3] != 69u8) { pass 50i32; }
+    if (o7_2_w[4] != 70u8) { pass 50i32; }
+    if (o7_2_w[5] != 71u8) { pass 50i32; }
+    if (o7_2_w[6] != 72u8) { pass 50i32; }
+    if (o7_2_w[7] != 73u8) { pass 50i32; }
+    if (o7_2_w[8] != 74u8) { pass 50i32; }
+    if (o7_2_w[9] != 75u8) { pass 50i32; }
+    if (o7_2_w[10] != 76u8) { pass 50i32; }
+    if (o7_2_w[11] != 77u8) { pass 50i32; }
+    if (o7_2_w[12] != 78u8) { pass 50i32; }
+    if (o7_2_w[13] != 79u8) { pass 50i32; }
+    if (o7_2_w[14] != 80u8) { pass 50i32; }
+    if (o7_2_w[15] != 81u8) { pass 50i32; }
+    if (r7.b.v.b != 2060i64) { pass 50i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:c = run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

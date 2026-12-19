@@ -1,0 +1,48 @@
+// a3f1 item 9 (w1_i9_u_arg_r): RIGHT twin (family u, road arg): moves, no copy; exit 0
+mod:w1_i9_u_arg_r;
+error:E5;
+
+struct:G<U> = { U:v; int64:n; };
+func:gn<U> = int64(G<U>->:g) never fails { pass (<-g).n; };
+func:take<U> = int64(G<U>:g) never fails { pass g.n; };
+
+func:ex<U> = int64(move U:x) {
+    G<U>:a = G{ v: move(x), n: 3i64 };
+    int64:p = raw gn::<U>(@a);
+    int64:q = raw take::<U>(move(a));
+    pass p + q;
+};
+
+func:run = int32() {
+    string:v = string_concat("abcdefgh", "ijklmnop");
+    int64:r = ex(move(v)) ?! E5;
+    if (r != 6i64) { pass 21i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:c = run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

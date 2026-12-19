@@ -1,0 +1,40 @@
+// a3g1 Part B item 3 (TYPE-057 bits): RIGHT twin, plain X, 0 expected. X=L wrapper=wbarr fields=cv decl=b entry=pl
+mod:b3_L_wbarr_cv_b_pl_r;
+error:E5;
+
+struct:XA = { int64:k; int64:pool; };
+struct:W1<A> = { A[2]:v; };
+struct:N<T> = { Channel<W1<N<T>>, 3i32, 4i64>:c; T:v; int64:n; };
+
+func:run = int32() {
+    N<XA>:h = N{ v: XA{ k: 1i64, pool: 2i64 }, c: channel() ?! E5, n: 1i64 };
+    if (h.n != 1i64) { pass 21i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:c = run() ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

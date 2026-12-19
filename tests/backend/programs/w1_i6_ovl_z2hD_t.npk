@@ -1,0 +1,51 @@
+// expect-exit: 90
+mod:w1_i6_ovl_z2hD_t;
+error:E5;
+// MUST TRAP: right exit is 90 (BorrowOverlap) on all four links; any other exit means the guard passed (fails open). ovl road: HELD party in a generic body: generic METHOD: hA's road (held lend of the int64 field of element i, whole-element store at k)
+struct:WB<T> = { T:v; int64:k; };
+struct:Bx<T> = { T:v; };
+impl:<U>:Bx<U> = { func:gm = int64(Bx<U>->:self, move U:x, move U:y, move U:z, int64:i, int64:k) {
+    WB<U>[2]:arr = [WB{ v: move(x), k: 1i64 }, WB{ v: move(y), k: 2i64 }];
+    int64->:p = $$m arr[i].k;
+    arr[k] = WB{ v: move(z), k: 9i64 };
+    pass <-p;
+}; };
+func:g = int64(int64:x, int64:y, int64:z, int64:i, int64:k) {
+    Bx<int64>:b = Bx{ v: 0i64 };
+    int64:r = b.gm(x, y, z, i, k) ?! E5;
+    pass r;
+};
+func:run = int32(int64:i, int64:k) {
+    int64:r = g(10i64, 20i64, 30i64, i, k) ?! E5;
+    if (r != 2i64) { pass 31i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:argv) {
+    int64:i = argv.len =>! int64;
+    int64:k = i;
+    int32:c = run(i, k) ?! E5;
+    exit c;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E5)                { exit 80i32; },
+        (Unreachable)       { exit 74i32; },
+        (StaleHandle)       { exit 77i32; },
+        (ChannelClosed)     { exit 78i32; },
+        (DeadlineExceeded)  { exit 79i32; },
+        (BorrowOverlap)     { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};
