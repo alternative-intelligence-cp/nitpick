@@ -115,6 +115,27 @@ func:addresses = int64() never fails {
     pass r;
 };
 
+// A `char`'s ORDERINGS FOLD TOO (DEF-941): the vacant `char8` is 0, so
+// `0 <= 'z'`, `0 != 'x'` and `0 >= 0char8` hold, and `0 >= 'a'` does not.
+Rules<char8>:r_char_le = { $ <= 'z' };
+Rules<char8>:r_char_ne = { $ != 'x' };
+Rules<char8>:r_char_ge = { $ >= 0char8 };
+Rules<char8>:r_char_a = { $ >= 'a' };
+
+// ACCEPTED: the three rules that hold of the vacant value.
+struct:GoodChar = {
+    limit<r_char_le> char8:hi;
+    limit<r_char_ne> char8:other;
+    limit<r_char_ge> char8:lo;
+};
+
+// THE VACANT `char8` FAILS AN ORDERING TOO: `0 >= 'a'` is false.
+struct:BadChar = {
+    // expect-error: NITPICK-TYPE-077
+    // expect-error-at: 136
+    limit<r_char_a> char8:c;
+};
+
 func:main = int32(cstring[]:argv) {
     Good:g = Good{ n: 1i64, quiet: false, free: 0i64 };
     exit ((g.n -% 1i64) =>! int32);
