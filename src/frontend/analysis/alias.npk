@@ -3882,6 +3882,88 @@ func:g2_closed_levels = NIL(Alias->:x, int32:t0, int32:path) never fails {
     }
     pass NIL;
 };
+// ONE TARGET THE HOP WALK JUDGED (`check_hop_written_s`): `tp` its steps, the rest decoded onto them where the target is the hop's pointee.
+func:g2_note = NIL(Alias->:x, ViewRef:vr, List<Step>:tp, int32:pte, int32:rest, bool:pointee) never fails {
+    x.r3.g2_nn = x.r3.g2_nn + 1i64;
+    int32:npte = 0i32;
+    int32:nrest = 0i32;
+    if (pointee) { npte = pte; nrest = rest; }
+    if (pointee && (rest != 0i32)) {
+        List<int32>:hs = raw list_init::<int32>(2i64);
+        if ((raw escape_path_hop(x.esc, pte, rest, @hs)) != 0i32) { drop g2_closed_levels(x, pte, rest); pass NIL; }   // the rest hops again: by type
+    }
+    ExprId:tq = ExprId{ index: vr.place };
+    bool:named = false;
+    if ((vr.root != 0i32) && (!(raw expr_is_none(tq)))) {
+        ExprNode:tqn = raw ast_expr(x.ast, tq);
+        if (tqn.kind == ExprKind.ExprAddressOfExpr) { tq = raw expr_operand(tqn); }
+        named = !(raw root_ident_is_pointer(x, tq));
+    }
+    if (!named) { drop g2_push(x, 0i32, 0i64, 0i64, npte, nrest); pass NIL; }
+    int64:s0 = x.r3.g2s.count;
+    for (int64:k in 0i64...tp.count) { drop list_push(@x.r3.g2s, tp[k]); }
+    drop g2_push(x, vr.root, s0, x.r3.g2s.count, npte, nrest);
+    pass NIL;
+};
+func:g2_report = bool(Alias->:x, int64:i, bool:reaim, Span:at) never fails {
+    ExprNode:sn = raw ast_expr(x.ast, ExprId{ index: x.r3.g2[5i64 * i] });
+    string:m = string_concat("", "an access of a place that the task spawned at ");
+    if (reaim) { m = string_concat("", "a write that may re-aim a pointer below the value of the lock lent to the task spawned at "); }
+    m = string_concat(m, int_to_string(sn.span.line => int64));
+    m = string_concat(m, ":");
+    m = string_concat(m, int_to_string(sn.span.col => int64));
+    if (reaim) {
+        m = string_concat(m, ", which writes through it -- the task is live until the end of the block that spawned it (the join): re-aim the lock before the spawn, or after that block");
+    } else {
+        m = string_concat(m, " may write below the value of the lock it was lent -- the task is live until the end of the block that spawned it (the join): reach the place through a guard on that lock, or after that block");
+    }
+    drop alias_err(x, raw BORROW_LENT_ROOT(), move(m), at);
+    pass true;
+};
+// (iii): THE CLOSED READING LEFT A PATH UNREAD: every live view, element-address and lent party of the frame but the lock's own lend.
+func:g2_closed_all = bool(Alias->:x, ExprId:lockpl, Span:at) never fails {
+    for (int64:i in 0i64...x.live.count) {
+        Party:p = x.live[i];
+        if (!(raw party_in_scope(x, p))) { continue; }
+        if ((p.kind != (raw PARTY_VIEW())) && (p.kind != (raw PARTY_LENT())) && (p.kind != (raw PARTY_ELEM_ADDR()))) { continue; }
+        if (x.skip_lent && (p.kind == (raw PARTY_LENT()))) { continue; }
+        if (x.skip_view && (p.kind == (raw PARTY_VIEW()))) { continue; }
+        if ((p.kind == (raw PARTY_LENT())) && (p.place.index == lockpl.index)) { continue; }
+        List<Step>:pp = raw list_init::<Step>(8i64);
+        if (!(raw party_steps(x, p, @pp))) { drop list_truncate(@pp, 0i64); }
+        List<Step>:tp = raw list_init::<Step>(8i64);
+        for (int64:k in 0i64...pp.count) { drop list_push(@tp, pp[k]); }
+        if (raw g_closed_report(x, p, pp, tp, at)) { pass true; }
+    }
+    pass false;
+};
+// THE CLOSED READING: each pointer hop of the path, read off the types alone (`escape_path_hop`), is a write of the rest of the path below SOME
+// value of the hop's pointee type. A path with no hop stays inside the cell and writes nothing of the frame's.
+func:check_hop_closed = bool(Alias->:x, ExprId:place, int32:path, Span:at) never fails {
+    int32:t = raw exprtypes_get(x.etypes, place);
+    for (int32:pi in 0i32...8i32) { if ((t == 0i32) || ((raw type_kind(x.types, t)) != (raw TY_POINTER()))) { break; } t = raw type_elem(x.types, t); }
+    int32:pth = path;
+    for (int32:lv in 0i32...8i32) {
+        if (pth == 0i32) { break; }
+        if (t == 0i32) { x.r3.g2_open = true; break; }   // V504d1 (iii): an unknown type with path left
+        List<int32>:hs = raw list_init::<int32>(2i64);
+        int32:ht = raw escape_path_hop(x.esc, t, pth, @hs);
+        if (ht == 0i32) {
+            // V504d1 (iii): no hop named. Below a hop already taken, a rest that cannot be typed may hide one (`escape_path_hop_calc`'s `pt == 0`)
+            if ((lv > 0i32) && ((raw escape_path_end_type(x.esc, t, pth)) == 0i32)) { x.r3.g2_open = true; }
+            if ((lv == 0i32) && (raw escape_path_hop_open(x.esc, t, pth))) { x.r3.g2_open = true; }   // V504c9 (the joint (iii) item): at the first level too, "unknown" is not "no pointer here"
+            break;
+        }
+        int32:pte = raw type_elem(x.types, ht);
+        if ((pte == 0i32) || ((raw type_kind(x.types, pte)) == (raw TY_ANY()))) { x.r3.g2_open = true; break; }   // V504d1 (iii): a pointee no type names
+        if (raw g_closed_parties(x, place, pte, hs[1i64], at)) { pass true; }
+        t = pte;
+        pth = hs[1i64];
+        if ((lv == 7i32) && (pth != 0i32)) { x.r3.g2_open = true; }   // V504d1 (iii): the eighth level with path left
+    }
+    if (x.r3.g2_open) { pass (raw g2_closed_all(x, place, at)); }
+    pass false;
+};
 // DOES A VALUE OF TYPE `t` HOLD ONE OF TYPE `pte` BY VALUE? Unknown, or out of fuel: yes (the closed direction).
 func:g_type_holds = bool(Alias->:x, int32:t, int32:pte, int32:fuel) decreases fuel never fails {
     if ((t == 0i32) || (t == pte)) { pass true; }
@@ -3917,6 +3999,45 @@ func:g_closed_report = bool(Alias->:x, Party:p, List<Step>:pp, List<Step>:tp, Sp
     }
     drop report_lent_conflict(x, p, raw ACC_WRITE(), p.root, tp, at);
     pass true;
+};
+// EVERY LIVE VIEW, ELEMENT-ADDRESS AND LENT PARTY OF THE FRAME THE TARGET TYPE CAN REACH: (i) the party's place, or a place it lies in, is of
+// the pointee type (the write is the rest of the path below THAT place); (ii) the party's storage holds a value of the pointee type (the write
+// lands inside it, wherever). NEVER the lend whose place is the row's own lock (root (1): the cell is the lock's own to exclude).
+func:g_closed_parties = bool(Alias->:x, ExprId:lockpl, int32:pte, int32:rest, Span:at) never fails {
+    for (int64:i in 0i64...x.live.count) {
+        Party:p = x.live[i];
+        if (!(raw party_in_scope(x, p))) { continue; }
+        if ((p.kind != (raw PARTY_VIEW())) && (p.kind != (raw PARTY_LENT())) && (p.kind != (raw PARTY_ELEM_ADDR()))) { continue; }
+        if (x.skip_lent && (p.kind == (raw PARTY_LENT()))) { continue; }
+        if (x.skip_view && (p.kind == (raw PARTY_VIEW()))) { continue; }
+        if ((p.kind == (raw PARTY_LENT())) && (p.place.index == lockpl.index)) { continue; }
+        List<Step>:pp = raw list_init::<Step>(8i64);
+        if (!(raw party_steps(x, p, @pp))) { drop list_truncate(@pp, 0i64); }
+        ExprId:q = p.place;
+        for (int32:hop in 0i32...(raw BORROW_FUEL())) {
+            if (raw expr_is_none(q)) { break; }
+            ExprNode:qn = raw ast_expr(x.ast, q);
+            int32:qt = raw exprtypes_get(x.etypes, q);
+            for (int32:pi in 0i32...8i32) { if ((qt == 0i32) || ((raw type_kind(x.types, qt)) != (raw TY_POINTER()))) { break; } qt = raw type_elem(x.types, qt); }
+            if ((qt == 0i32) || (qt == pte)) {
+                List<Step>:tp = raw list_init::<Step>(8i64);
+                if (raw path_steps(x, q, raw expr_none(), @tp)) { drop decode_path(x, rest, @tp); } else { drop list_truncate(@tp, 0i64); }
+                if (raw g_closed_report(x, p, pp, tp, at)) { pass true; }
+            }
+            ExprId:base = raw expr_none();
+            if ((qn.kind == ExprKind.ExprMemberAccessExpr) || (qn.kind == ExprKind.ExprSafeNavExpr) || (qn.kind == ExprKind.ExprDerefExpr)
+                || (qn.kind == ExprKind.ExprAddressOfExpr) || (qn.kind == ExprKind.ExprCastExpr) || (qn.kind == ExprKind.ExprUncheckedCastExpr)) { base = raw expr_operand(qn); }
+            if (qn.kind == ExprKind.ExprIndexExpr) { base = raw expr_lhs(qn); }
+            q = base;
+        }
+        if (p.kind == (raw PARTY_ELEM_ADDR())) { continue; }   // a write strictly inside an element moves no buffer (`write_into_elements`)
+        int32:et = raw exprtypes_get(x.etypes, p.place);
+        if (p.root_ptr && (et != 0i32) && ((raw type_kind(x.types, et)) == (raw TY_POINTER()))) { et = raw type_elem(x.types, et); }
+        if ((et != pte) && (raw g_type_holds(x, et, pte, 6i32))) {
+            if (raw g_closed_report(x, p, pp, pp, at)) { pass true; }
+        }
+    }
+    pass false;
 };
 func:check_hop_written = bool(Alias->:x, ExprId:place, int32:path, Span:at, int32:mode, int32:fuel) never fails {
     List<int32>:seen = raw list_init::<int32>(8i64);
