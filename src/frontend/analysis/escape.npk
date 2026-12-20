@@ -109,6 +109,9 @@ pub struct:EscR3 = {
     List<int32>:fo;        // D348j c10: per declaration, 1 where its writes are FOLDED (`escape_mut_folded`): past R3a's bound, no rows
     List<int32>:fr;        // D348j c10: per declaration, the rows R3a's road (and an impl's merge) added to its mutation summary so far
     List<int32>:lb;        // V2La (a), 177d2v: THE LEND'S ALIAS BITS, three ints a bit (function, j, k): parameter j lent to a `thread` task while a write-capable access goes through parameter k (alias.npk `lb_make`, `lb_read`)
+    List<int32>:lbh;       // K (the open-faces landing's R2): per declaration, the first bit of that function in `lb`, by the bit's ordinal (below 0: none); alias.npk `lb_push`
+    List<int32>:lbt;       // K: per declaration, its last bit
+    List<int32>:lbn;       // K: per bit, the next bit of the same function (below 0: none); its count is the bit count
     bool:lbz;              // V2La3 (ii), 177d2v: set after the bit passes; a bit added after it (in `als`) is a report naming the bound
     bool:lbg;              // V2La5 R-order, 177d2v: THE RECORDING PASS is on: each function the bit walk enters (`lbf`, `lbs`) and each call whose callee's bits it reads (`lbe`) are kept
     List<int32>:lbf;       // V2La5 R-order: the functions the recording pass walked (decl index), in its order
@@ -439,7 +442,7 @@ pub func:escape_r3_init = EscR3(Ast->:ast) never fails {
                dr_all: 0i64 - 1i64,
                pi_fn: raw list_init::<int32>(dsize),
                pi_v: raw list_init::<int32>(dsize),
-               fo: raw list_init::<int32>(dsize), fr: raw list_init::<int32>(dsize), lb: raw list_init::<int32>(16i64), lbz: false, lbg: false, lbf: raw list_init::<int32>(16i64), lbs: raw list_init::<int32>(16i64), lbe: raw list_init::<int32>(16i64), lbo: raw list_init::<int32>(16i64) };
+               fo: raw list_init::<int32>(dsize), fr: raw list_init::<int32>(dsize), lb: raw list_init::<int32>(16i64), lbh: raw list_init::<int32>(16i64), lbt: raw list_init::<int32>(16i64), lbn: raw list_init::<int32>(16i64), lbz: false, lbg: false, lbf: raw list_init::<int32>(16i64), lbs: raw list_init::<int32>(16i64), lbe: raw list_init::<int32>(16i64), lbo: raw list_init::<int32>(16i64) };
 };
 
 pub func:escape_init = Escape(Ast->:ast, SymbolTable->:tab, TypeTable->:types,

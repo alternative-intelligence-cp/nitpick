@@ -5365,21 +5365,56 @@ func:lb_param_of = int32(Alias->:x, int32:sym) never fails {
     pass (0i32 - 1i32);
 };
 
+// K, the open-faces landing's row R2 (rulings l.69617 item 4, l.69669 item 8; A177v's FOUND-6): THE BIT'S LAYOUT BEHIND ONE STRIDE,
+// AND THE KEYED SET. A bit is `lb_stride` ints of the flat list `esc0.r3.lb`. Every reader and writer names a bit by its ordinal b
+// (its ints start at b * the stride) and reads it through `lb_bit_f`, `lb_bit_j`, `lb_bit_k` and the dedup key's compare
+// `lb_bit_is`; `lb_push` is the one writer. The flat list stays append-only: its count is the fixpoint's measure (pipeline.npk), and
+// `lb_mark_callers` reads its tail. Beside it, each function's bits are ONE CHAIN in insertion order: `lbh` and `lbt` hold the
+// function's first and last bit by declaration index, and `lbn` the next bit of the same function (below 0: none), one int a bit,
+// so `lbn`'s count is the bit count. `lb_add` and `lb_read` walk one function's chain where they scanned the whole program's list
+// (FOUND-6: superlinear in the program's bits). The chain is the flat list's entries for that function in the order the flat scan
+// met them, so the same bits are judged in the same order and no verdict moves.
+func:lb_stride = int64() never fails { pass 3i64; };
+func:lb_bits = int64(Escape->:e) never fails { pass e.r3.lbn.count; };
+func:lb_bit_f = int32(Escape->:e, int64:b) never fails { pass e.r3.lb[b * (raw lb_stride())]; };
+func:lb_bit_j = int32(Escape->:e, int64:b) never fails { pass e.r3.lb[(b * (raw lb_stride())) + 1i64]; };
+func:lb_bit_k = int32(Escape->:e, int64:b) never fails { pass e.r3.lb[(b * (raw lb_stride())) + 2i64]; };
+func:lb_bit_is = bool(Escape->:e, int64:b, int32:j, int32:k) never fails {
+    pass ((raw lb_bit_j(e, b)) == j) && ((raw lb_bit_k(e, b)) == k);
+};
+func:lb_first = int64(Escape->:e, int32:f) never fails {
+    if ((f < 0i32) || ((f => int64) >= e.r3.lbh.count)) { pass (0i64 - 1i64); }
+    pass (e.r3.lbh[f => int64]) => int64;
+};
+func:lb_next = int64(Escape->:e, int64:b) never fails { pass (e.r3.lbn[b]) => int64; };
+func:lb_push = NIL(Escape->:e, int32:f, int32:j, int32:k) never fails {
+    int32:b = (raw lb_bits(e)) =>! int32;
+    drop list_push(@e.r3.lb, f);
+    drop list_push(@e.r3.lb, j);
+    drop list_push(@e.r3.lb, k);
+    drop list_push(@e.r3.lbn, 0i32 - 1i32);
+    if (f < 0i32) { pass NIL; }   // never met: a bit's function is the walked one (`lb_param_of` answered for j and k)
+    for (int64:g in e.r3.lbh.count...((f => int64) + 1i64)) { drop list_push(@e.r3.lbh, 0i32 - 1i32); drop list_push(@e.r3.lbt, 0i32 - 1i32); }
+    int32:t = e.r3.lbt[f => int64];
+    if (t < 0i32) { e.r3.lbh[f => int64] = b; } else { e.r3.lbn[t => int64] = b; }
+    e.r3.lbt[f => int64] = b;
+    pass NIL;
+};
+
 func:lb_add = NIL(Alias->:x, int32:f, int32:j, int32:k, Span:at) never fails {
-    int64:n = x.esc0.r3.lb.count;
-    int64:i = 0i64;
-    while ((i + 2i64) < n) decreases n - i {
-        if ((x.esc0.r3.lb[i] == f) && (x.esc0.r3.lb[i + 1i64] == j) && (x.esc0.r3.lb[i + 2i64] == k)) { pass NIL; }
-        i = i + 3i64;
+    int64:nb = raw lb_bits(x.esc0);
+    int64:b = raw lb_first(x.esc0, f);
+    for (int64:s in 0i64...nb) {
+        if (b < 0i64) { break; }
+        if (raw lb_bit_is(x.esc0, b, j, k)) { pass NIL; }
+        b = raw lb_next(x.esc0, b);
     }
     // V2La3 (ii), l.65473 item 2: THE CAP FAILS CLOSED. The bit passes stop at 64; a bit first made in the final walk means the
     // fixpoint was not reached (by the cap or anything else), so the callers above this write were not all judged.
     if (x.esc0.r3.lbz) {
         drop alias_err(x, raw BORROW_TOO_DEEP(), "this write through a parameter, while another parameter is lent to a `thread` task, reaches its callers through more calls than the aliasing analysis follows (its bound: 64 passes over the program), so a caller handing both the same storage cannot be checked (DEF-502, D-180)", at);
     }
-    drop list_push(@x.esc0.r3.lb, f);
-    drop list_push(@x.esc0.r3.lb, j);
-    drop list_push(@x.esc0.r3.lb, k);
+    drop lb_push(x.esc0, f, j, k);
     pass NIL;
 };
 
@@ -5501,16 +5536,15 @@ func:lb_read = NIL(Alias->:x, ExprId:id, ExprId:recv, int32:start, int32:count, 
                    int32:callee_fn) never fails {
     if (callee_fn <= 0i32) { pass NIL; }
     if (x.esc0.r3.lbg) { drop list_push(@x.esc0.r3.lbe, x.esc.cur_fn); drop list_push(@x.esc0.r3.lbe, callee_fn); }   // V2La5 R-order: the edge whose bits this call reads
-    int64:n = x.esc0.r3.lb.count;
-    int64:i = 0i64;
-    while ((i + 2i64) < n) decreases n - i {
-        if (x.esc0.r3.lb[i] == callee_fn) {
-            int32:kk = x.esc0.r3.lb[i + 2i64];
-            ExprId:aj = raw lb_arg(x, recv, start, count, pos_base, x.esc0.r3.lb[i + 1i64]);
-            ExprId:ak = raw lb_arg(x, recv, start, count, pos_base, kk);
-            if ((!(raw expr_is_none(aj))) && (!(raw expr_is_none(ak)))) { drop lb_judge(x, id, aj, ak, callee_fn, kk); }
-        }
-        i = i + 3i64;
+    int64:nb = raw lb_bits(x.esc0);   // K: the callee's chain, up to the bits made before this call (the flat scan took its count on entry)
+    int64:b = raw lb_first(x.esc0, callee_fn);
+    for (int64:s in 0i64...nb) {
+        if ((b < 0i64) || (b >= nb)) { break; }
+        int32:kk = raw lb_bit_k(x.esc0, b);
+        ExprId:aj = raw lb_arg(x, recv, start, count, pos_base, raw lb_bit_j(x.esc0, b));
+        ExprId:ak = raw lb_arg(x, recv, start, count, pos_base, kk);
+        if ((!(raw expr_is_none(aj))) && (!(raw expr_is_none(ak)))) { drop lb_judge(x, id, aj, ak, callee_fn, kk); }
+        b = raw lb_next(x.esc0, b);
     }
     pass NIL;
 };
@@ -5523,7 +5557,7 @@ pub func:lb_fn_bound = int64(Ast->:ast, int32:f) never fails {
     DeclNode:d = raw ast_decl(ast, DeclId{ index: f });
     if (d.kind != DeclKind.DeclFunctionDecl) { pass 0i64; }
     int64:n = (raw fn_param_count(ast, d)) => int64;
-    pass 3i64 * n * n;
+    pass (raw lb_stride()) * n * n;
 };
 
 // V2La5 R-nocap: the bound over every function of the program.
@@ -5661,12 +5695,12 @@ pub func:lb_walk_one = NIL(Alias->:x, int32:node) never fails {
 // (pipeline.npk), at the cost of one more full pass, never a verdict.
 func:lb_mark_callers = int64(Alias->:x, int64:from, List<int32>->:nd, List<int32>->:rs, List<int32>->:ra, List<int32>->:nx,
                              List<int32>->:mk) never fails {
-    int64:n = x.esc0.r3.lb.count;
+    int64:nb = raw lb_bits(x.esc0);
     int64:nn = nx.count;
     int64:m = 0i64;
-    int64:i = from;
-    while ((i + 2i64) < n) decreases n - i {
-        int32:v = raw lb_node(nd, x.esc0.r3.lb[i]);
+    int64:b = from / (raw lb_stride());   // K: `from` is the flat list's count before the bits to mark from
+    while (b < nb) decreases nb - b {
+        int32:v = raw lb_node(nd, raw lb_bit_f(x.esc0, b));
         if (v >= 0i32) {
             int64:a0 = (<-rs)[v => int64] => int64;
             int64:a1 = (<-rs)[(v => int64) + 1i64] => int64;
@@ -5679,7 +5713,7 @@ func:lb_mark_callers = int64(Alias->:x, int64:from, List<int32>->:nd, List<int32
                 }
             }
         }
-        i = i + 3i64;
+        b = b + 1i64;
     }
     pass m;
 };
