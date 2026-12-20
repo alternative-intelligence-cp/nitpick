@@ -3785,6 +3785,7 @@ func:g_reaim_row = bool(Alias->:x, int32:t0, int32:path) never fails {
 func:g_rw_scan = NIL(Alias->:x, int32:t0, int32:callee, int32:pos) never fails {
     if (x.r3.g_rwf) { pass NIL; }
     int32:e = raw escape_mut_first(x.esc, callee, pos);
+    if (raw escape_mut_folded(x.esc, callee)) { x.r3.g_rwf = true; pass NIL; }   // Y177d2v2 A3: a FOLDED callee (its rows read -2) may have re-aimed a pointer inside any lock's value: the flag is set, the closed reading
     while (e >= 0i32) decreases e + 1i32 {
         if (raw g_reaim_row(x, t0, raw escape_mut_path(x.esc, e))) { x.r3.g_rwf = true; pass NIL; }
         e = raw escape_mut_next(x.esc, e);
