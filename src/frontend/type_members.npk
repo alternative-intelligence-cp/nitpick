@@ -3037,6 +3037,10 @@ pub func:refuse_move_fn_value = NIL(ExprTyper->:e, int32:did, int32:ft, Span:at)
     }
     // NOR IS ONE WITH A `wild` RETURN (D-361; R17 of 177c's second rulings, `wc8`): the same reason read the other way, a call through the value hands a plain slot a `wild` value with no cast on the page.
     if ((raw decl_has(d, raw DECL_RET_WILD())) || (raw decl_has(d, raw DECL_RET_WILDX()))) { discard(raw te_error(e, raw TYPE_MOVE_FN_VALUE(), "a function with a `wild` return is not a value (D-361): a function type carries no qualifier, so a call through it would put a `wild` value in a plain slot with no cast on the page; call it by name", at)); }
+    // NOR IS AN `async` FUNCTION, so every `thread` one (DEF-950): a function type carries no `async`, so a call through the value is
+    // typed and judged as a plain call. The spawn rules (BORROW-004, the thread test, the lend) never see it, and no symbol is defined
+    // for it. A direct call, `drop` or `await` of the function by name is not a value and stays.
+    if (raw decl_has(d, raw DECL_ASYNC())) { discard(raw te_error(e, raw TYPE_MOVE_FN_VALUE(), "an `async` function is not a value (DEF-950): a function type carries no `async`, so a call through the value would be judged as a plain call, never as a spawn or an await. Call, `drop` or `await` the function by its name.", at)); }
     pass NIL;
 };
 

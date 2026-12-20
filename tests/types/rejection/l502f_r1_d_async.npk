@@ -1,0 +1,35 @@
+// expect-error: NITPICK-TYPE-100
+// expect-error-at: 11:28
+// 2026-12-16 (the open-faces landing, row R1; rulings l.69744 item 3, l.71037). Cell `d_async` (`H/sib/sd/d_async/d_async.npk`, 6fc4314f97bff95d).
+// Accepted on main (84f79d41), where llc then fails on it (DEF-950); refused from this row on by TYPE-100.
+mod:l502f_r1_d_async;
+error:E5;
+fixed Duration:J2 = Duration{ ns: 20000000000i64 };
+async func:wrk = NIL(int64->:p) { (<-p) = 1i64; pass NIL; };
+async func:main = int32(cstring[]:_~argv) {
+    int64:n = 0i64;
+    func NIL(int64->):fv = wrk;
+    { fv(@n) ?! E5; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (DeadlineExceeded) { exit 87i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (StaleHandle)      { exit 76i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

@@ -1,5 +1,7 @@
 // expect-error: NITPICK-TYPE-038
-// expect-error-at: 13:5
+// expect-error-at: 15:5
+// expect-error: NITPICK-TYPE-100
+// expect-error-at: 15:38
 // 2026-12-14 (landing 177d2v, row R2; rulings l.64984). A GUARD, NOT A FAIL-TO-PASS FIXTURE: a `thread` function spawned through an unnamed callee (V502a's second shape),
 // V502a's `c_fv2`. The type checker refuses it on main and on every row, so the escape pass's unnamed-callee road (P_unnamed) is not the only guard.
 mod:l177d2v_r2_guard_c_fv2;
@@ -44,3 +46,5 @@ func:failsafe = int32(Error:e) {
     }
     exit 9i32;
 };
+// 2026-12-15 (candidate row R1 of the open-faces landing, DEF-950): the value `fv = task` is itself refused now (TYPE-100: an `async`
+// function is not a value); the older code stays pinned beside it, so the file still guards the type checker's own refusal.
