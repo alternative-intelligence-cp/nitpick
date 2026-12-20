@@ -1108,6 +1108,16 @@ pub func:require_place_operand = bool(ExprTyper->:e, ExprId:id, string:what) nev
     if (raw expr_is_place(e.ast, id, raw BORROW_FUEL())) { pass true; }
     ExprNode:n = raw ast_expr(e.ast, id);
     string:m1 = string_concat("`", what);
+    // `expr_is_place` answers false both for a value and for a place whose
+    // walk ran out of `BORROW_FUEL` (64 steps). `place_root` reports which:
+    // exhaustion is not "is a place" (the walk never reached the root), so
+    // the operand stays refused; it is only a different sentence (DEF-630).
+    PlaceRoot:root = raw place_root(e.ast, id, raw BORROW_FUEL());
+    if (root.exhausted) {
+        string:mdeep = string_concat(m1, "` needs a place — a name, a field or element of one, or what a pointer points at — this place is 64 or more steps from its root, past the compiler's 64-step limit; bind a part nearer the root to a local pointer, and take the address through that pointer");
+        discard(raw te_error(e, raw TYPE_NOT_A_PLACE(), move(mdeep), n.span));
+        pass false;
+    }
     string:m2 = string_concat(m1, "` needs a place — a name, a field or element of one, or what a pointer points at — and this expression is a value with no address");
     discard(raw te_error(e, raw TYPE_NOT_A_PLACE(), move(m2), n.span));
     pass false;

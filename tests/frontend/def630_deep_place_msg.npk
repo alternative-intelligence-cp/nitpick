@@ -1,0 +1,166 @@
+// DEF-630 (#185): `@` of a place 64 or more steps deep is refused as TYPE-024,
+// and the sentence names the 64-step limit rather than calling the place a
+// value with no address. A shallow value keeps the old sentence. A 64-step
+// chain rooted in a call's result stays refused (exhaustion is not a place).
+// A 63-step chain rooted in a name still compiles at checker level.
+mod:def630_deep_place_msg;
+use "../../src/frontend/token.npk".*;
+use "../../src/frontend/intern.npk".*;
+use "../../src/frontend/ast.npk".*;
+use "../../src/frontend/diagnostics.npk".*;
+use "../../src/frontend/lexer.npk".*;
+use "../../src/frontend/parser.npk".*;
+use "../../src/frontend/parse_decl.npk".*;
+use "../../src/frontend/symbols.npk".*;
+use "../../src/frontend/source.npk".*;
+use "../../src/frontend/resolve.npk".*;
+use "../../src/frontend/types.npk".*;
+use "../../src/frontend/type_resolve.npk".*;
+use "../../src/frontend/type_trait.npk".*;
+use "../../src/frontend/expr_types.npk".*;
+use "../../src/frontend/type_expr.npk".*;
+use "../../src/frontend/type_stmt.npk".*;
+
+func:check_source = DiagList(string:src, InternTable->:it) never fails {
+    DiagList:diags = raw diaglist_init();
+    Ast:ast = raw ast_init();
+    TokenList:tokens = raw lex_all(0i32, src, it, @diags);
+    DeclId:mod_id = DeclId{ index: 0i32 };
+    {
+        Parser:p = raw parser_init(@tokens, @ast, @diags, it);
+        mod_id = raw p_parse_module(@p);
+    }
+    if ((raw diaglist_count(@diags)) != 0i64) { pass diags; }
+
+    {
+        SymbolTable:tab = raw symtab_init();
+        int32:scope = raw collect_module(@tab, @ast, @diags, mod_id, 0i32);
+        Resolver:r = raw resolver_init(@ast, @tab, it, @diags);
+        drop resolve_module(@r, mod_id, scope);
+
+        TypeTable:types = raw typetable_init();
+        ExprTypes:ets = raw exprtypes_for(@ast);
+        InstanceTable:inst = raw insttable_init();
+        FnInstTable:fninsts = raw fninst_init();
+        ImplTable:impls = raw impltable_init();
+        BoundTable:bounds = raw boundtable_init();
+        TypeResolver:tr = raw tyres_init(@ast, @types, @tab, it, @diags, @inst);
+        drop collect_impls(@impls, @tr, mod_id, scope);
+        drop collect_bounds(@bounds, @tr, mod_id, scope);
+        ExprTyper:e = raw etyper_init(@ast, @types, @tab, it, @diags, scope, @impls, @bounds, @inst, @fninsts, @ets);
+        drop check_module(@e, mod_id, scope);
+    }
+    pass diags;
+};
+
+func:error_count = int64(DiagList->:diags) never fails {
+    int64:count = 0i64;
+    for (int64:i in 0i64...(raw diaglist_count(diags))) {
+        Diagnostic:d = raw diaglist_at(diags, i);
+        if (d.severity == 2i32) { count = count + 1i64; }
+    }
+    pass count;
+};
+
+func:has_code = bool(DiagList->:diags, string:code) never fails {
+    for (int64:i in 0i64...(raw diaglist_count(diags))) {
+        Diagnostic:d = raw diaglist_at(diags, i);
+        if (raw string_eq(d.code, code)) { pass true; }
+    }
+    pass false;
+};
+
+// Scan every diagnostic's message, not just the first.
+func:has_text = bool(DiagList->:diags, string:needle) never fails {
+    for (int64:di in 0i64...(raw diaglist_count(diags))) {
+        Diagnostic:d = raw diaglist_at(diags, di);
+        if (!(needle.len > d.message.len)) {
+            int64:last = d.message.len - needle.len;
+            int64:i = 0i64;
+            while (i <= last) decreases (last - i) + 1i64 {
+                if (raw string_eq(raw slice_proven(d.message, i, i + needle.len), needle)) { pass true; }
+                i = i + 1i64;
+            }
+        }
+    }
+    pass false;
+};
+
+func:nx_chain = string(string:root, int64:nx_count) never fails {
+    string:s = string_concat(root, "");
+    for (int64:i in 0i64...nx_count) {
+        s = string_concat(s, ".nx");
+    }
+    pass (string_concat(s, ".v"));
+};
+
+func:deep_mod = string(string:addr_of) never fails {
+    string:a = "mod:m; struct:N = { N->:nx; int64:v; }; func:mk = N(N->:p) never fails { pass <-p; }; func:deep = int64(N->:p) never fails { int64->:q = @(";
+    string:b = string_concat(a, addr_of);
+    pass (string_concat(b, "); pass <-q; };"));
+};
+
+func:main = int32(cstring[]:_~argv) {
+    InternTable:it = raw intern_init();
+    {   // 1. 64-step place rooted in a name: TYPE-024, names the 64-step limit, never "value with no address"
+        DiagList:diags = raw check_source(raw deep_mod(raw nx_chain("p", 63i64)), @it);
+        if ((raw error_count(@diags)) != 1i64) { exit 10i32; }
+        if (!(raw has_code(@diags, "NITPICK-TYPE-024"))) { exit 11i32; }
+        if (!(raw has_text(@diags, "64"))) { exit 12i32; }
+        if (raw has_text(@diags, "value with no address")) { exit 13i32; }
+    }
+    {   // 2. `@` of a call's result, no chain: TYPE-024 with the value sentence
+        DiagList:diags = raw check_source(raw deep_mod("(raw mk(p))"), @it);
+        if (!(raw has_code(@diags, "NITPICK-TYPE-024"))) { exit 20i32; }
+        if (!(raw has_text(@diags, "value with no address"))) { exit 21i32; }
+    }
+    {   // 3. trap: 64-step chain rooted in a call's result stays refused
+        DiagList:diags = raw check_source(raw deep_mod(raw nx_chain("(raw mk(p))", 63i64)), @it);
+        if (!(raw has_code(@diags, "NITPICK-TYPE-024"))) { exit 30i32; }
+        if ((raw error_count(@diags)) == 0i64) { exit 31i32; }
+    }
+    {   // 4. control: 63-step chain rooted in a name compiles at checker level
+        DiagList:diags = raw check_source(raw deep_mod(raw nx_chain("p", 62i64)), @it);
+        if (raw has_code(@diags, "NITPICK-TYPE-024")) { exit 40i32; }
+        if ((raw error_count(@diags)) != 0i64) { exit 41i32; }
+    }
+    wild_release_all();
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (token.BoundsId) { exit 1i32; },
+        (intern.BoundsId) { exit 1i32; },
+        (intern.ProvenSlice) { exit 1i32; },
+        (ast.BoundsId) { exit 1i32; },
+        (ast.BoundsScratch) { exit 1i32; },
+        (ast.BoundsWindow) { exit 1i32; },
+        (diagnostics.BoundsId) { exit 1i32; },
+        (symbols.BoundsId) { exit 1i32; },
+        (types.BoundsId) { exit 1i32; },
+        (types.BoundsIndex) { exit 1i32; },
+        (type_trait.BoundsImpl) { exit 1i32; },
+        (type_trait.BoundsBound) { exit 1i32; },
+        (expr_types.BoundsId) { exit 1i32; },
+        (source.FileUnknown) { exit 1i32; },
+        (source.BoundsIndex) { exit 1i32; },
+        (source.BoundsOffset) { exit 1i32; },
+        (OutOfBounds) { exit 1i32; },
+        (ShiftRange) { exit 1i32; },
+        (IntOverflow) { exit 1i32; },
+        (DivOverflow) { exit 1i32; },
+        (DivByZero) { exit 1i32; },
+        (WildLeak) { exit 1i32; },
+        (HeapOom) { exit 1i32; },
+        (Unreachable) { exit 1i32; },
+        (HeapBadRequest) { exit 1i32; },
+        (StackExhausted) { exit 1i32; },
+        (MachineFault) { exit 1i32; },
+        (DeadlineExceeded) { exit 1i32; },
+        (LimitViolated) { exit 1i32; },
+        (DecreasesViolated) { exit 1i32; },
+        (*) { exit 1i32; }
+    }
+    exit 1i32;
+};
