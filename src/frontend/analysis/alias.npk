@@ -3737,6 +3737,151 @@ func:g_reaim_row = bool(Alias->:x, int32:t0, int32:path) never fails {
     if (pth == 0i32) { pass (raw g_reaim_type(x, t, 6i32)); }
     pass (raw g_reaim_type(x, raw escape_path_end_type(x.esc, t, pth), 6i32));
 };
+// THE SCAN, before a call's rows are judged: one re-aiming row sets the walk's flag.
+func:g_rw_scan = NIL(Alias->:x, int32:t0, int32:callee, int32:pos) never fails {
+    if (x.r3.g_rwf) { pass NIL; }
+    int32:e = raw escape_mut_first(x.esc, callee, pos);
+    while (e >= 0i32) decreases e + 1i32 {
+        if (raw g_reaim_row(x, t0, raw escape_mut_path(x.esc, e))) { x.r3.g_rwf = true; pass NIL; }
+        e = raw escape_mut_next(x.esc, e);
+    }
+    pass NIL;
+};
+// V504c5 trial (v), rulings l.70376 item 5 (the fallback, widened): THE CLOSED READING RUNS FOR A LOCK WHENEVER AN EARLIER CALL WAS HANDED A
+// POINTER THAT CAN REACH IT. a7's flag reads a callee's rows for a `value` step, and a re-aim through a pointer taken from the guard
+// (`HPO->:hp = @(g.value); (<-hp).lp = hv;`, `v_hp_w`: accepted on a7, 1/97) lays no such row. Here nothing is read off rows or names:
+// CAN A VALUE OF TYPE `t` REACH THE LOCK OF TYPE `lt` (value type `lv`)? Unknown, or out of fuel: yes.
+func:g_reach = bool(Alias->:x, int32:t, int32:lt, int32:lv, int32:fuel) decreases fuel never fails {
+    if ((t == 0i32) || (fuel <= 0i32)) { pass true; }
+    int32:k = raw type_kind(x.types, t);
+    if ((k == (raw TY_MUTEX())) || (k == (raw TY_RWLOCK()))) {
+        if ((lt == 0i32) || (t == lt)) { pass true; }
+        pass (raw g_reach(x, raw type_elem(x.types, t), lt, lv, fuel - 1i32));
+    }
+    if ((k == (raw TY_GUARD())) || (k == (raw TY_RGUARD()))) {
+        int32:ge = raw type_elem(x.types, t);
+        if ((ge == 0i32) || (lv == 0i32) || (ge == lv)) { pass true; }   // a guard holds its lock's cell pointer
+        pass (raw g_reach(x, ge, lt, lv, fuel - 1i32));
+    }
+    if (k == (raw TY_POINTER())) {
+        int32:pe = raw type_elem(x.types, t);
+        if (pe == 0i32) { pass true; }
+        // A POINTER INTO THE CELL: its pointee is the lock's value type, or is held in it by value, and can hold a pointer
+        if ((lv == 0i32) || ((raw g_type_holds(x, lv, pe, 6i32)) && (raw g_reaim_type(x, pe, 6i32)))) { pass true; }
+        pass (raw g_reach(x, pe, lt, lv, fuel - 1i32));
+    }
+    if ((k == (raw TY_ARRAY())) || (k == (raw TY_OPTIONAL())) || (k == (raw TY_RESULT())) || (k == (raw TY_SLICE()))) {
+        pass (raw g_reach(x, raw type_elem(x.types, t), lt, lv, fuel - 1i32));
+    }
+    if (k != (raw TY_STRUCT())) { pass (raw escape_holder_type(x.esc, t)); }
+    if (raw type_is_list(x.tr, t)) { pass (raw g_reach(x, raw list_elem_type(x.tr, t), lt, lv, fuel - 1i32)); }
+    int32:sdi = raw type_decl(x.types, t);
+    if ((sdi < 0i32) || (sdi >= (raw ast_decl_count(x.ast)))) { pass true; }
+    DeclNode:d = raw ast_decl(x.ast, DeclId{ index: sdi });
+    for (int32:mi in 0i32...(raw item_member_count(x.ast, d))) {
+        DeclNode:m = raw ast_decl(x.ast, raw item_member(x.ast, d, mi));
+        if (m.kind != DeclKind.DeclFieldDecl) { continue; }
+        if (raw g_reach(x, raw struct_member_type(x.tr, t, m, 0i32), lt, lv, fuel - 1i32)) { pass true; }
+    }
+    pass false;
+};
+// ONE TYPE HANDED TO THE CALL `cid`, once per call and type. A value that is no pointer, slice, lock or guard and holds no pointer reaches nothing.
+func:g_arg_push = NIL(Alias->:x, int32:cid, int32:t) never fails {
+    if (t != 0i32) {
+        int32:k = raw type_kind(x.types, raw type_unwrapped(x.types, t));
+        bool:ptrish = (k == (raw TY_POINTER())) || (k == (raw TY_SLICE())) || (k == (raw TY_MUTEX())) || (k == (raw TY_RWLOCK())) || (k == (raw TY_GUARD())) || (k == (raw TY_RGUARD()));
+        if ((!ptrish) && (!(raw escape_holder_type(x.esc, t)))) { pass NIL; }
+    }
+    int64:n2 = x.r3.g_at.count / 2i64;
+    for (int64:b in 0i64...n2) {
+        int64:i = 2i64 * ((n2 - 1i64) - b);
+        if (x.r3.g_at[i] != cid) { break; }
+        if (x.r3.g_at[i + 1i64] == t) { pass NIL; }
+    }
+    drop list_push(@x.r3.g_at, cid);
+    drop list_push(@x.r3.g_at, t);
+    pass NIL;
+};
+// THE NOTE, at a call's entry: its receiver and each argument, by type. The receiver of a crossing kind's own concurrent-set method
+// (`m.acquire(d)`, `cv.timedwait(g, d)`) is the builtin's and re-aims nothing; its arguments are noted like any other call's.
+func:g_args_note = NIL(Alias->:x, ExprId:id, ExprNode:n, ExprId:recv, int32:start, int32:count) never fails {
+    if (!(raw expr_is_none(recv))) {
+        int32:rt = raw exprtypes_get(x.etypes, recv);
+        int32:rk = 0i32;
+        if (rt != 0i32) {
+            rk = raw type_kind(x.types, rt);
+            if (rk == (raw TY_POINTER())) { rk = raw type_kind(x.types, raw type_elem(x.types, rt)); }
+        }
+        bool:own = false;
+        if ((rt != 0i32) && (n.kind == ExprKind.ExprMethodCallExpr) && (raw spawn_crossing_kind(rk))) { own = raw crossing_concurrent_method(rk, raw intern_get(x.it, n.payload =>! int32)); }
+        if (!own) { drop g_arg_push(x, id.index, rt); }
+    }
+    for (int32:j in 0i32...count) {
+        drop g_arg_push(x, id.index, raw exprtypes_get(x.etypes, ExprId{ index: raw ast_id_at(x.ast, start, j) }));
+    }
+    pass NIL;
+};
+// THE QUESTION, at a row below the lock `place`: was an earlier call of this walk handed a value that can reach it? One yes sets the walk's flag.
+func:g_args_reach = bool(Alias->:x, ExprId:place) never fails {
+    int32:lt = raw exprtypes_get(x.etypes, place);
+    if ((lt != 0i32) && ((raw type_kind(x.types, lt)) == (raw TY_POINTER()))) { lt = raw type_elem(x.types, lt); }
+    int32:lv = 0i32;
+    if (lt != 0i32) { lv = raw type_elem(x.types, lt); }
+    for (int64:i in 0i64...(x.r3.g_at.count / 2i64)) {
+        if (x.r3.g_at[2i64 * i] == x.r3.g_cur) { continue; }
+        if (raw g_reach(x, x.r3.g_at[(2i64 * i) + 1i64], lt, lv, 6i32)) { x.r3.g_rwf = true; pass true; }
+    }
+    pass false;
+};
+func:g_place_is_lock = bool(Alias->:x, ExprId:place) never fails {
+    int32:t = raw exprtypes_get(x.etypes, place);
+    if ((t != 0i32) && ((raw type_kind(x.types, t)) == (raw TY_POINTER()))) { t = raw type_elem(x.types, t); }
+    if (t == 0i32) { pass false; }
+    pass (((raw type_kind(x.types, t)) == (raw TY_MUTEX())) || ((raw type_kind(x.types, t)) == (raw TY_RWLOCK())));
+};
+// V504d1 G2 (rulings l.69945 item 4 (e)): THE HOLD AFTER THE SPAWN. A task handed a lock writes below the lock's value through a pointer kept there
+// (DEF-502's guard-value face). G1 judges that write against the frame's parties live AT the spawn; the notes below keep its targets until the
+// spawning block ends (the join), and every later access of the frame is asked against them.
+func:g2_push = NIL(Alias->:x, int32:root, int64:s0, int64:s1, int32:pte, int32:rest) never fails {
+    drop list_push(@x.r3.g2, x.spawn_call.index);
+    drop list_push(@x.r3.g2, root);
+    drop list_push(@x.r3.g2, pte);
+    drop list_push(@x.r3.g2, rest);
+    drop list_push(@x.r3.g2, x.r3.g2_lv);
+    drop list_push(@x.r3.g2k, s0);
+    drop list_push(@x.r3.g2k, s1);
+    pass NIL;
+};
+func:g2_lock_type = int32(Alias->:x, ExprId:place) never fails {
+    int32:t = raw exprtypes_get(x.etypes, place);
+    for (int32:pi in 0i32...8i32) { if ((t == 0i32) || ((raw type_kind(x.types, t)) != (raw TY_POINTER()))) { break; } t = raw type_elem(x.types, t); }
+    pass t;
+};
+// A LIVE NOTE OF A LOCK WHOSE VALUE TYPE IS `lv` (unknown: any).
+func:g2_live_lv = bool(Alias->:x, int32:lv) never fails {
+    for (int64:i in 0i64...(x.r3.g2.count / 5i64)) {
+        if (((5i64 * i) >= x.r3.g2_hl) && ((5i64 * i) < x.r3.g2_hh)) { continue; }
+        int32:elv = x.r3.g2[(5i64 * i) + 4i64];
+        if ((lv == 0i32) || (elv == 0i32) || (elv == lv)) { pass true; }
+    }
+    pass false;
+};
+// EACH HOP OF THE PATH BELOW A VALUE OF TYPE `t0`, NOTED BY TYPE: the pointee type and the rest below it (the closed direction).
+func:g2_closed_levels = NIL(Alias->:x, int32:t0, int32:path) never fails {
+    int32:t = t0;
+    int32:pth = path;
+    for (int32:lv in 0i32...8i32) {
+        if ((t == 0i32) || (pth == 0i32)) { break; }
+        List<int32>:hs = raw list_init::<int32>(2i64);
+        int32:ht = raw escape_path_hop(x.esc, t, pth, @hs);
+        if (ht == 0i32) { break; }
+        int32:pte = raw type_elem(x.types, ht);
+        drop g2_push(x, 0i32, 0i64, 0i64, pte, hs[1i64]);
+        t = pte;
+        pth = hs[1i64];
+    }
+    pass NIL;
+};
 // DOES A VALUE OF TYPE `t` HOLD ONE OF TYPE `pte` BY VALUE? Unknown, or out of fuel: yes (the closed direction).
 func:g_type_holds = bool(Alias->:x, int32:t, int32:pte, int32:fuel) decreases fuel never fails {
     if ((t == 0i32) || (t == pte)) { pass true; }
