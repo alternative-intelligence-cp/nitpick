@@ -3937,6 +3937,124 @@ func:g2_closed_all = bool(Alias->:x, ExprId:lockpl, Span:at) never fails {
     }
     pass false;
 };
+// AN ACCESS OF `place` AFTER A SPAWN, against the live notes. A target the frame names is met by name; a closed note, and any access through a
+// pointer, by type: a node of the chain of the note's pointee type with the rest of the path overlapping what lies below it, or a place whose
+// own value holds one.
+func:g2_judge = bool(Alias->:x, ExprId:place, int32:akind, Span:at) never fails {
+    int64:n = x.r3.g2.count / 5i64;
+    if ((n == 0i64) || x.skip_lent) { pass false; }
+    int32:pt = raw exprtypes_get(x.etypes, place);
+    if ((pt != 0i32) && (raw spawn_crossing_kind(raw type_kind(x.types, pt)))) { pass false; }   // a crossing kind's own rules (the lend, the concurrent set)
+    ExprId:cur = place;
+    bool:thru = false;
+    bool:atroot = false;
+    for (int32:hop in 0i32...(raw BORROW_FUEL())) {
+        ExprNode:cn = raw ast_expr(x.ast, cur);
+        if (cn.kind == ExprKind.ExprIdentifierExpr) { atroot = true; break; }
+        if (cn.kind == ExprKind.ExprDerefExpr) { thru = true; }
+        if (cn.kind == ExprKind.ExprIndexExpr) { cur = raw expr_lhs(cn); } else { cur = raw expr_operand(cn); }
+        if (raw expr_is_none(cur)) { break; }
+    }
+    if (!atroot) { pass false; }   // no named root: the rootless readers' (a named limit)
+    int32:rt = raw exprtypes_get(x.etypes, cur);
+    int32:ge = 0i32;
+    bool:isg = false;
+    if (rt != 0i32) {
+        int32:rk = raw type_kind(x.types, rt);
+        if (rk == (raw TY_POINTER())) { thru = true; }
+        if ((rk == (raw TY_GUARD())) || (rk == (raw TY_RGUARD()))) { isg = true; ge = raw type_elem(x.types, rt); }
+    } else { thru = true; }
+    int32:root = raw place_root_symbol(x, place);
+    List<Step>:ap = raw list_init::<Step>(8i64);
+    bool:aok = raw path_steps(x, place, raw expr_none(), @ap);
+    bool:wr = (akind == (raw ACC_WRITE())) || (akind == (raw ACC_EXCLUSIVE()));
+    for (int64:i in 0i64...n) {
+        if (((5i64 * i) >= x.r3.g2_hl) && ((5i64 * i) < x.r3.g2_hh)) { continue; }   // a defer body, after the join
+        int32:eroot = x.r3.g2[(5i64 * i) + 1i64];
+        int32:pte = x.r3.g2[(5i64 * i) + 2i64];
+        int32:rest = x.r3.g2[(5i64 * i) + 3i64];
+        int32:elv = x.r3.g2[(5i64 * i) + 4i64];
+        if (isg && (ge != 0i32) && (ge == elv)) {
+            // THROUGH THE FRAME'S OWN GUARD on a lock of that value type: exempt, but a write there of what can hold a pointer RE-AIMS the lock
+            if (wr && (cur.index != place.index) && (pt != 0i32) && (raw g_reaim_type(x, pt, 6i32))) { pass (raw g2_report(x, i, true, at)); }
+            continue;
+        }
+        if ((eroot > 0i32) && (!thru)) {
+            if (root != eroot) { continue; }
+            if (!aok) { pass (raw g2_report(x, i, false, at)); }
+            List<Step>:sp = raw list_init::<Step>(8i64);
+            for (int64:k in x.r3.g2k[2i64 * i]...(x.r3.g2k[(2i64 * i) + 1i64])) { drop list_push(@sp, x.r3.g2s[k]); }
+            if ((raw overlap_class(x, sp, ap)) == (raw OV_DISJOINT())) { continue; }
+            pass (raw g2_report(x, i, false, at));
+        }
+        if (pte == 0i32) { pass (raw g2_report(x, i, false, at)); }   // a target no type names: every access
+        if ((pt == 0i32) || ((pt != pte) && (raw g_type_holds(x, pt, pte, 6i32)))) { pass (raw g2_report(x, i, false, at)); }
+        ExprId:c = place;
+        for (int32:hop in 0i32...(raw BORROW_FUEL())) {
+            int32:ct = raw exprtypes_get(x.etypes, c);
+            if (ct == 0i32) { pass (raw g2_report(x, i, false, at)); }
+            if ((raw type_kind(x.types, ct)) == (raw TY_POINTER())) { ct = raw type_elem(x.types, ct); }
+            if (ct == pte) {
+                List<Step>:rel = raw list_init::<Step>(8i64);
+                if (c.index != place.index) {
+                    if (!(raw path_steps(x, place, c, @rel))) { pass (raw g2_report(x, i, false, at)); }
+                }
+                List<Step>:w = raw list_init::<Step>(8i64);
+                drop decode_path(x, rest, @w);
+                if ((raw overlap_class(x, w, rel)) != (raw OV_DISJOINT())) { pass (raw g2_report(x, i, false, at)); }
+            }
+            ExprNode:cn2 = raw ast_expr(x.ast, c);
+            if (cn2.kind == ExprKind.ExprIdentifierExpr) { break; }
+            if (cn2.kind == ExprKind.ExprIndexExpr) { c = raw expr_lhs(cn2); } else { c = raw expr_operand(cn2); }
+            if (raw expr_is_none(c)) { break; }
+        }
+    }
+    pass false;
+};
+func:check_hop_g = bool(Alias->:x, ExprId:place, int32:path, Span:at) never fails {
+    int64:d0 = x.r3.gd_n;
+    int64:j0 = x.r3.gj_n;
+    int64:n0 = x.r3.g2_nn;   // V504d1 G2
+    int32:glt = raw g2_lock_type(x, place);
+    x.r3.g2_lv = 0i32;
+    if ((glt != 0i32) && (((raw type_kind(x.types, glt)) == (raw TY_MUTEX())) || ((raw type_kind(x.types, glt)) == (raw TY_RWLOCK())))) { x.r3.g2_lv = raw type_elem(x.types, glt); }
+    x.r3.g2_rec = (!(raw expr_is_none(x.spawn_call))) && (x.r3.g_cur == x.spawn_call.index);
+    if ((!x.r3.g2_rec) && (raw g2_live_lv(x, x.r3.g2_lv)) && (raw g_reaim_row(x, raw exprtypes_get(x.etypes, place), path))) {
+        // V504d1 G2: A LOCK RE-AIMED AFTER THE SPAWN, by a call handed it, while the task can still write through the old or the new aim
+        drop alias_err(x, raw BORROW_LENT_ROOT(), "this call may re-aim a pointer below the value of a lock that a live task was lent and writes through -- the task is live until the end of the block that spawned it (the join): re-aim the lock before the spawn, or after that block", at);
+        pass true;
+    }
+    x.r3.g_on = true;
+    bool:res = raw check_hop_written(x, place, path, at, raw CHECK_VIEWS(), 8i32);
+    x.r3.g_on = false;
+    bool:g2r = x.r3.g2_rec;   // V504d1 G2
+    x.r3.g2_rec = false;
+    if (res) { pass true; }
+    if ((x.r3.gd_n == d0) && (x.r3.gj_n != j0) && (!x.r3.g_rwf) && (!(raw g_args_reach(x, place)))) {
+        if (g2r && ((x.r3.gj_n - j0) != (x.r3.g2_nn - n0))) { drop g2_closed_levels(x, glt, path); }   // V504d1 G2: a judged target no note names
+        pass false;
+    }   // V504c4 (v): stale candidates save no row; V504c5 (v): nor where an earlier call could re-aim
+    x.r3.g2_open = false;
+    if (raw check_hop_closed(x, place, path, at)) { pass true; }
+    if (g2r) {   // V504d1 G2: the closed reading's targets, by type
+        drop g2_closed_levels(x, glt, path);
+        if (x.r3.g2_open) { drop g2_push(x, 0i32, 0i64, 0i64, 0i32, 0i32); }
+    }
+    pass false;
+};
+// THE ROWS BELOW A LOCK'S VALUE, AND ONLY THOSE, of a callee handed a lock pointer with no target the frame can name.
+func:check_written_g = NIL(Alias->:x, ExprId:place, int32:callee, int32:pos, Span:at) never fails {
+    if (!(raw g_place_is_lock(x, place))) { pass NIL; }
+    drop g_rw_scan(x, raw exprtypes_get(x.etypes, place), callee, pos);   // V504c4 (v)
+    int32:e = raw escape_mut_first(x.esc, callee, pos);
+    while (e >= 0i32) decreases e + 1i32 {
+        if ((raw escape_mut_path(x.esc, e)) != 0i32) {
+            if (raw check_hop_g(x, place, raw escape_mut_path(x.esc, e), at)) { pass NIL; }
+        }
+        e = raw escape_mut_next(x.esc, e);
+    }
+    pass NIL;
+};
 // THE CLOSED READING: each pointer hop of the path, read off the types alone (`escape_path_hop`), is a write of the rest of the path below SOME
 // value of the hop's pointee type. A path with no hop stays inside the cell and writes nothing of the frame's.
 func:check_hop_closed = bool(Alias->:x, ExprId:place, int32:path, Span:at) never fails {
