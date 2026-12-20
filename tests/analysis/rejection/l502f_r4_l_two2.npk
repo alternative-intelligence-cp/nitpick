@@ -1,0 +1,42 @@
+// expect-error: NITPICK-BORROW-016
+// expect-error-at: 20:48
+// 2026-12-16 (the open-faces landing, row R4; ruling l.71037). Cell `l_two2` (`H/cells/b4l/l_two2/l_two2.npk`, ef9cfd1b0324582c).
+// A FAULT ON MAIN, refused from this row on: accepted on main (84f79d41) and on R2; on main it exits 67 (25) in 25 normal runs and 67 (15), 97 (10) in 25 under the UAF detector.
+mod:l502f_r4_l_two2;
+error:E5;
+fixed Duration:J2 = Duration{ ns: 20000000000i64 };
+struct:RM = { Mutex<int64, 1i32>->:p; };
+thread async func:taskrm = NIL(RM:r) joins J2 {
+    Guard<int64>:g = await r.p.acquire(raw duration_ms(5000i64)) ?! E5; pass NIL;
+};
+func:mkrm = RM(Mutex<int64, 1i32>->:p) never fails { pass RM{ p: p }; };
+func:mk2 = RM(RM:r) never fails { pass RM{ p: r.p }; };
+async func:g5 = int64(RM:r, Mutex<int64, 1i32>->:pb) {
+    { drop taskrm(r); <-pb = mutex(0i64) ?! E5; }
+    pass 0i64;
+};
+async func:main = int32(cstring[]:_~argv) {
+    Mutex<int64, 1i32>:m = mutex(0i64) ?! E5;
+    int64:z = (await g5(raw mk2(raw mkrm(@m)), @m)) ?! E5;
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (DeadlineExceeded) { exit 87i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

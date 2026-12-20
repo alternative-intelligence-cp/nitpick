@@ -1,0 +1,42 @@
+// expect-exit: 67
+// 2026-12-16 (the open-faces landing, row R4; ruling l.71037). Cell `l_two2_ok` (`H/cells/b4l/l_two2_ok/l_two2_ok.npk`, d46e8d9a00a6d161).
+// The right twin of `l502f_r4_l_two2`: accepted on main and on every row.
+mod:l502f_r4_l_two2_ok;
+error:E5;
+fixed Duration:J2 = Duration{ ns: 20000000000i64 };
+struct:RM = { Mutex<int64, 1i32>->:p; };
+thread async func:taskrm = NIL(RM:r) joins J2 {
+    Guard<int64>:g = await r.p.acquire(raw duration_ms(5000i64)) ?! E5; pass NIL;
+};
+func:mkrm = RM(Mutex<int64, 1i32>->:p) never fails { pass RM{ p: p }; };
+func:mk2 = RM(RM:r) never fails { pass RM{ p: r.p }; };
+async func:g5 = int64(RM:r, Mutex<int64, 1i32>->:pb) {
+    { drop taskrm(r); <-pb = mutex(0i64) ?! E5; }
+    pass 0i64;
+};
+async func:main = int32(cstring[]:_~argv) {
+    Mutex<int64, 1i32>:m = mutex(0i64) ?! E5;
+    Mutex<int64, 1i32>:m2 = mutex(0i64) ?! E5;
+    int64:z = (await g5(raw mk2(raw mkrm(@m)), @m2)) ?! E5;
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (DeadlineExceeded) { exit 87i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

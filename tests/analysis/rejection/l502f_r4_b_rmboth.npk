@@ -1,0 +1,47 @@
+// expect-error: NITPICK-BORROW-016
+// expect-error-at: 25:38
+// 2026-12-16 (the open-faces landing, row R4; rulings l.70054, l.71037). Cell `b_rmboth` (`H/cells/a2a/b_rmboth/b_rmboth.npk`, 45e78cc3b6f774f9).
+// WRONG BY THE RULE, not by a fault a run can see (it exits 67 on main, normal and detector); refused from this row on.
+mod:l502f_r4_b_rmboth;
+error:E5;
+fixed Duration:J2 = Duration{ ns: 20000000000i64 };
+struct:RM = { Mutex<int64, 1i32>->:p; };
+struct:RM2 = { Mutex<int64, 1i32>->:a; Mutex<int64, 1i32>->:b; };
+thread async func:taskm = NIL(Mutex<int64, 1i32>->:p) joins J2 { pass NIL; };
+thread async func:taskrm = NIL(RM:r) joins J2 { pass NIL; };
+thread async func:tasko = NIL(Mutex<int64, 1i32>->?:o) joins J2 { pass NIL; };
+async func:g = int64(Mutex<int64, 1i32>->:pa, Mutex<int64, 1i32>->:pb) {
+    { drop taskm(pa); <-pb = mutex(0i64) ?! E5; }
+    pass 0i64;
+};
+async func:w = int64(Mutex<int64, 1i32>->:p) { <-p = mutex(0i64) ?! E5; pass 0i64; };
+async func:w2 = int64(Mutex<int64, 1i32>->:p) { int64:z = (await w(p)) ?! E5; pass z; };
+async func:g6 = int64(RM:ra, RM:rb) {
+    { drop taskrm(ra); <-(rb.p) = mutex(0i64) ?! E5; }
+    pass 0i64;
+};
+async func:main = int32(cstring[]:_~argv) {
+    Mutex<int64, 1i32>:m = mutex(0i64) ?! E5; Mutex<int64, 1i32>:m2 = mutex(0i64) ?! E5;
+    int64:z = (await g6(RM{ p: @m }, RM{ p: @m })) ?! E5;
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (DeadlineExceeded) { exit 87i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

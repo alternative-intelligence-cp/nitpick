@@ -5275,19 +5275,8 @@ func:lend_spawn_args = NIL(Alias->:x, ExprId:id, int32:start, int32:count, int32
         }
         ExprNode:an = raw ast_expr(x.ast, a);
         drop lend_through_pointer(x, id, a, an, callee_fn, pos_base + i, true);
-        ExprId:place = raw expr_none();
-        bool:root_ptr = false;
-        if (an.kind == ExprKind.ExprAddressOfExpr) {
-            place = raw expr_operand(an);
-        } else {
-            if (an.kind != ExprKind.ExprIdentifierExpr) { continue; }
-            place = a;
-            root_ptr = true;
-        }
-        int32:root = raw place_root_symbol(x, place);
-        if (root == 0i32) { continue; }
-        drop list_push(@x.live, Party{ site: id, kind: raw PARTY_LENT(), root: root, holder: 0i32,
-                                       place: place, view_kind: 0i32, root_ptr: root_ptr, path: 0i32 });
+        ExprId:place = raw lend_ptr_root(x, id, a, an);   // R4 = L (a): the one root of a lent pointer
+        if (raw expr_is_none(place)) { continue; }
         if ((an.kind == ExprKind.ExprAddressOfExpr) && (callee_fn > 0i32)) {
             drop check_written_mode(x, place, callee_fn, pos_base + i, an.span, raw CHECK_LENT());
         }
@@ -5505,15 +5494,7 @@ func:lb_judge = NIL(Alias->:x, ExprId:id, ExprId:aj, ExprId:ak, int32:callee_fn,
     ExprNode:an = raw ast_expr(x.ast, aj);
     if ((raw type_kind(x.types, aty)) == (raw TY_POINTER())) {
         drop lend_through_pointer(x, id, aj, an, 0i32, 0i32, false);
-        ExprId:pl = aj;
-        bool:rp = true;
-        if (an.kind == ExprKind.ExprAddressOfExpr) { pl = raw expr_operand(an); rp = false; }
-        int32:r = 0i32;
-        if ((an.kind == ExprKind.ExprAddressOfExpr) || (an.kind == ExprKind.ExprIdentifierExpr)) { r = raw place_root_symbol(x, pl); }
-        if (r != 0i32) {
-            drop list_push(@x.live, Party{ site: id, kind: raw PARTY_LENT(), root: r, holder: 0i32,
-                                           place: pl, view_kind: 0i32, root_ptr: rp, path: 0i32 });
-        }
+        discard(raw lend_ptr_root(x, id, aj, an));   // R4 = L (a): the one root of a lent pointer
     } else {
         drop lend_road(x, id, aj, 16i32);
     }
@@ -5781,6 +5762,47 @@ pub func:lb_work = NIL(Alias->:x, int64:from, int64:lbm) never fails {
     pass NIL;
 };
 
+// R4 = L (the open-faces landing; rulings l.69617 item 4, l.69669 item 5; DEF-502's lent-literal face, A177v's FOUND-4), (a): THE ONE ROOT OF A LENT
+// POINTER. A pointer spelt `@place` lends the place (rooted at the place's root; `root_ptr` false), and one spelt as a bare name lends through the name
+// (`root_ptr` true). `lend_spawn_args`, `lb_judge`'s pointer branch and `lend_road`'s pointer arm all make that party HERE. Until this row `lend_road`
+// rooted a bare name alone, so an `@m` written inside a struct or an array literal at the LENT parameter (`g5(RM{ p: @m }, @m)`, `g8([@m], @m)`) lent
+// nothing, and the callee's write through the other parameter raced the task. Passes the place it rooted; none where the spelling is neither.
+func:lend_ptr_root = ExprId(Alias->:x, ExprId:id, ExprId:a, ExprNode:an) never fails {
+    ExprId:pl = a;
+    bool:rp = true;
+    if (an.kind == ExprKind.ExprAddressOfExpr) {
+        pl = raw expr_operand(an);
+        rp = false;
+    } else {
+        if (an.kind != ExprKind.ExprIdentifierExpr) { pass (raw expr_none()); }
+    }
+    int32:r = raw place_root_symbol(x, pl);
+    if (r == 0i32) { pass (raw expr_none()); }
+    drop list_push(@x.live, Party{ site: id, kind: raw PARTY_LENT(), root: r, holder: 0i32,
+                                   place: pl, view_kind: 0i32, root_ptr: rp, path: 0i32 });
+    pass pl;
+};
+
+// R4 = L (b): A CALL'S RESULT LENDS WHAT ITS ARGUMENTS LEND (the closed reading of rule A; `g5(raw mkrm(@m), @m)`). Each argument goes down
+// `lend_road` itself, a method call's receiver too, so a call nested in an argument lends what its own arguments lend (l.69669 item 5:
+// `mk2(mkrm(@m))`). The price: a call whose result does not carry an argument's address lends it all the same.
+func:lend_call_args = NIL(Alias->:x, ExprId:id, ExprId:v, ExprNode:vn, int32:fuel) never fails {
+    if (vn.kind == ExprKind.ExprCallExpr) {
+        int32:gc = raw expr_generic_count(vn);
+        int32:st = (raw expr_list_start(vn)) + gc;
+        int32:cn = (raw expr_list_count(vn)) - gc;
+        for (int32:i in 0i32...cn) { drop lend_road(x, id, ExprId{ index: raw ast_id_at(x.ast, st, i) }, fuel - 1i32); }
+        pass NIL;
+    }
+    if (vn.kind == ExprKind.ExprMethodCallExpr) {
+        if ((raw exprtypes_ns_decl(x.etypes, v)) == 0i32) { drop lend_road(x, id, raw expr_operand(vn), fuel - 1i32); }
+        int32:st2 = raw expr_list_start(vn);
+        int32:cn2 = raw expr_list_count(vn);
+        for (int32:i2 in 0i32...cn2) { drop lend_road(x, id, ExprId{ index: raw ast_id_at(x.ast, st2, i2) }, fuel - 1i32); }
+    }
+    pass NIL;
+};
+
 func:lend_road = NIL(Alias->:x, ExprId:id, ExprId:v, int32:fuel) never fails {
     if (fuel <= 0i32) { pass NIL; }
     int32:vt = raw exprtypes_get(x.etypes, v);
@@ -5792,13 +5814,7 @@ func:lend_road = NIL(Alias->:x, ExprId:id, ExprId:v, int32:fuel) never fails {
     if (vk == (raw TY_POINTER())) {
         if (raw spawn_crossing_kind(raw type_kind(x.types, raw type_elem(x.types, vt)))) {
             drop lend_through_pointer(x, id, v, vn, 0i32, 0i32, false);
-            if (vn.kind == ExprKind.ExprIdentifierExpr) {
-                int32:pr = raw place_root_symbol(x, v);
-                if (pr != 0i32) {
-                    drop list_push(@x.live, Party{ site: id, kind: raw PARTY_LENT(), root: pr, holder: 0i32,
-                                                   place: v, view_kind: 0i32, root_ptr: true, path: 0i32 });
-                }
-            }
+            discard(raw lend_ptr_root(x, id, v, vn));   // R4 = L (a): `@place` is rooted here too (it was a bare name alone)
             pass NIL;
         }
     }
@@ -5817,6 +5833,7 @@ func:lend_road = NIL(Alias->:x, ExprId:id, ExprId:v, int32:fuel) never fails {
     if (r == 0i32) {
         drop escape_pointer_targets(x.esc, v, @tg);
         drop lend_refs(x, id, @tg);
+        drop lend_call_args(x, id, v, vn, fuel);   // R4 = L (b): a call's result lends what its arguments lend
         pass NIL;
     }
     Symbol:sy = raw symtab_get(x.tab, r);
