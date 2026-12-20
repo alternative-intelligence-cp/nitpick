@@ -109,6 +109,7 @@ pub struct:EscR3 = {
     List<int32>:fo;        // D348j c10: per declaration, 1 where its writes are FOLDED (`escape_mut_folded`): past R3a's bound, no rows
     List<int32>:fr;        // D348j c10: per declaration, the rows R3a's road (and an impl's merge) added to its mutation summary so far
     List<int32>:gr;        // Y177d2v2 (A2's count): per declaration, the rows the guard road (`record_mut_of_call`) added to its mutation summary so far, counted as `fr` is
+    List<int32>:fob;       // A177d2v2 MSG: per declaration, the bound that folded it (`fold_at_b`): 0 not folded, 1 R3a's (`R3A_FOLD_ROWS`), 2 the guard road's (`GUARD_FOLD_ROWS`); one folded in turn has its origin's
     List<int32>:lb;        // V2La (a), 177d2v: THE LEND'S ALIAS BITS, three ints a bit (function, j, k): parameter j lent to a `thread` task while a write-capable access goes through parameter k (alias.npk `lb_make`, `lb_read`)
     List<int32>:lbh;       // K (the open-faces landing's R2): per declaration, the first bit of that function in `lb`, by the bit's ordinal (below 0: none); alias.npk `lb_push`
     List<int32>:lbt;       // K: per declaration, its last bit
@@ -131,6 +132,15 @@ pub struct:EscR3 = {
     List<int64>:trc_o;     // where its landings' paths start in `trc_p`
     List<int64>:trc_n;     // and how many
     List<int32>:trc_p;
+    // A177d2v2 A4 (management_173's ruling: EXACT memos, one pass each): THE TYPE QUESTIONS' MEMO, one table an escape pass (this `EscR3`, made
+    // new by `escape_r3_init` where the pass starts: pipeline.npk l.573 `esc`, l.598 `esc0`), on the keyed set's form (`ck_*`): `am_t` the
+    // open-addressed table (an entry's index + 1; 0 empty), and per entry its key -- the question (`am_k`: 1 `escape_path_end_walk`, 2
+    // `escape_struct_field_type`, 3 `tr_greach` at its entry fuel 8) and its two ids (`am_a`, `am_b`) -- and its answer (`am_v`).
+    List<int32>:am_t;
+    List<int32>:am_k;
+    List<int32>:am_a;
+    List<int32>:am_b;
+    List<int32>:am_v;
 };
 
 pub struct:Escape = {
@@ -468,8 +478,9 @@ pub func:escape_r3_init = EscR3(Ast->:ast) never fails {
                dr_all: 0i64 - 1i64,
                pi_fn: raw list_init::<int32>(dsize),
                pi_v: raw list_init::<int32>(dsize),
-               fo: raw list_init::<int32>(dsize), fr: raw list_init::<int32>(dsize), gr: raw list_init::<int32>(dsize), lb: raw list_init::<int32>(16i64), lbh: raw list_init::<int32>(16i64), lbt: raw list_init::<int32>(16i64), lbn: raw list_init::<int32>(16i64), lbz: false, lbg: false, lbf: raw list_init::<int32>(16i64), lbs: raw list_init::<int32>(16i64), lbe: raw list_init::<int32>(16i64), lbo: raw list_init::<int32>(16i64),
-               trc_fn: 0i32 - 1i32, trc_on: false, trc_bad: false, trc_kb: raw list_init::<int32>(16i64), trc_kc: raw list_init::<int32>(16i64), trc_kt: raw list_init::<int32>(16i64), trc_a: raw list_init::<int32>(16i64), trc_o: raw list_init::<int64>(16i64), trc_n: raw list_init::<int64>(16i64), trc_p: raw list_init::<int32>(64i64) };
+               fo: raw list_init::<int32>(dsize), fr: raw list_init::<int32>(dsize), gr: raw list_init::<int32>(dsize), fob: raw list_init::<int32>(dsize), lb: raw list_init::<int32>(16i64), lbh: raw list_init::<int32>(16i64), lbt: raw list_init::<int32>(16i64), lbn: raw list_init::<int32>(16i64), lbz: false, lbg: false, lbf: raw list_init::<int32>(16i64), lbs: raw list_init::<int32>(16i64), lbe: raw list_init::<int32>(16i64), lbo: raw list_init::<int32>(16i64),
+               trc_fn: 0i32 - 1i32, trc_on: false, trc_bad: false, trc_kb: raw list_init::<int32>(16i64), trc_kc: raw list_init::<int32>(16i64), trc_kt: raw list_init::<int32>(16i64), trc_a: raw list_init::<int32>(16i64), trc_o: raw list_init::<int64>(16i64), trc_n: raw list_init::<int64>(16i64), trc_p: raw list_init::<int32>(64i64),
+               am_t: raw list_init::<int32>(16i64), am_k: raw list_init::<int32>(16i64), am_a: raw list_init::<int32>(16i64), am_b: raw list_init::<int32>(16i64), am_v: raw list_init::<int32>(16i64) };
 };
 
 pub func:escape_init = Escape(Ast->:ast, SymbolTable->:tab, TypeTable->:types,
@@ -616,6 +627,7 @@ pub func:escape_init = Escape(Ast->:ast, SymbolTable->:tab, TypeTable->:types,
         drop list_push(@x.r3.pi_fn, 0i32 - 1i32); drop list_push(@x.r3.pi_v, 0i32 - 1i32);   // D348g (c2)
         drop list_push(@x.r3.fo, 0i32); drop list_push(@x.r3.fr, 0i32);   // D348j c10
         drop list_push(@x.r3.gr, 0i32);   // Y177d2v2: the guard road's own count (`gr`)
+        drop list_push(@x.r3.fob, 0i32);   // A177d2v2 MSG: no fold, no bound
     }
     pass x;
 };
@@ -1113,6 +1125,69 @@ func:ck_put = NIL(Escape->:x, int64:k1, int32:k2, int32:k3) never fails {
     drop list_push(@x.r3.ck_a2, k2);
     drop list_push(@x.r3.ck_a3, k3);
     x.r3.ck_t[p] = (n + 1i64) =>! int32;
+    pass NIL;
+};
+
+// A177d2v2 A4: THE TYPE QUESTIONS' MEMO (`am_*`, in `EscR3`), on the keyed set's form above (`ck_probe`, `ck_put`): the cell where the key
+// (question, id, id) is, or the empty cell where it would go; -1 for no table or a full one.
+func:am_probe = int64(Escape->:x, int32:k, int32:a, int32:b) never fails {
+    int64:cap = x.r3.am_t.count;
+    if (cap < 1i64) { pass (0i64 - 1i64); }
+    int64:mask = cap - 1i64;
+    int64:at = raw ck_start(k => int64, a, b, mask);
+    if ((at < 0i64) || (at >= cap)) { at = 0i64; }   // never taken (`& mask`, mask = cap - 1 >= 0), as in `ck_probe`
+    for (int64:i in 0i64...cap) {
+        int64:p = at + i;   // below 2 * cap
+        if (p >= cap) { p = p - cap; }
+        int32:v = x.r3.am_t[p];
+        if (v == 0i32) { pass p; }   // the empty cell where the key would go
+        int64:ce = (v => int64) - 1i64;
+        if ((x.r3.am_k[ce] == k) && (x.r3.am_a[ce] == a) && (x.r3.am_b[ce] == b)) { pass p; }
+    }
+    pass (0i64 - 1i64);
+};
+// The kept entry of (question, id, id), or -1.
+func:am_get = int64(Escape->:x, int32:k, int32:a, int32:b) never fails {
+    int64:p = raw am_probe(x, k, a, b);
+    if (p < 0i64) { pass (0i64 - 1i64); }
+    int32:v = x.r3.am_t[p];
+    if (v == 0i32) { pass (0i64 - 1i64); }
+    pass ((v => int64) - 1i64);
+};
+// A177d2v2 A4p (management_174's Amendment 1): THE MEMO EMPTIED, every question (`am_*`), as `escape_r3_init` made it. Called by the
+// driver where each aliasing pass starts (pipeline.npk), beside `alias_r3_init`, which empties `g_type_holds_m`'s (`gh_*`): so PE, SF
+// and TG live one escape pass, then one aliasing pass at a time. An empty table is the first one: `am_probe` answers -1 (no cell),
+// `am_get` a miss, and `am_put` lays 1024 cells first.
+pub func:escape_memo_empty = NIL(Escape->:x) never fails {
+    drop list_clear(@x.r3.am_t);
+    drop list_clear(@x.r3.am_k);
+    drop list_clear(@x.r3.am_a);
+    drop list_clear(@x.r3.am_b);
+    drop list_clear(@x.r3.am_v);
+    pass NIL;
+};
+// An answer kept. The table is kept at most half full, doubled from 1024 cells up to 4194304; past that it takes no keys (a miss asks afresh).
+func:am_put = NIL(Escape->:x, int32:k, int32:a, int32:b, int32:ans) never fails {
+    int64:n = x.r3.am_k.count;
+    if (((n + 1i64) * 2i64) > x.r3.am_t.count) {
+        int64:ncap = x.r3.am_t.count * 2i64;
+        if (ncap < 1024i64) { ncap = 1024i64; }
+        if (ncap > 4194304i64) { pass NIL; }
+        drop list_clear(@x.r3.am_t);
+        for (int64:c in 0i64...ncap) { drop list_push(@x.r3.am_t, 0i32); }
+        for (int64:re in 0i64...n) {
+            int64:q = raw am_probe(x, x.r3.am_k[re], x.r3.am_a[re], x.r3.am_b[re]);
+            if (q >= 0i64) { x.r3.am_t[q] = (re + 1i64) =>! int32; }
+        }
+    }
+    int64:p = raw am_probe(x, k, a, b);
+    if (p < 0i64) { pass NIL; }
+    if (x.r3.am_t[p] != 0i32) { pass NIL; }
+    drop list_push(@x.r3.am_k, k);
+    drop list_push(@x.r3.am_a, a);
+    drop list_push(@x.r3.am_b, b);
+    drop list_push(@x.r3.am_v, ans);
+    x.r3.am_t[p] = (n + 1i64) =>! int32;
     pass NIL;
 };
 
@@ -4120,6 +4195,19 @@ func:escape_struct_field_type = int32(Escape->:x, int32:t, int32:name) never fai
     if (!fi.found) { pass 0i32; }
     pass fi.type_id;
 };
+// A177d2v2 A4 (EXACT): A STRUCT FIELD'S TYPE ONCE A PASS PER (struct type, field name), in the pass's memo (`am_*`, question 2), for the walk's
+// field step (`struct_field` lays out and resolves every field up to the one it names). Exact as `escape_path_end_m` is: the same reads and
+// writes, and an ask during which the resolver reported is not kept.
+func:escape_struct_field_type_m = int32(Escape->:x, int32:t, int32:name) never fails {
+    int64:me = raw am_get(x, 2i32, t, name);
+    if (me >= 0i64) { int32:mv = x.r3.am_v[me]; pass mv; }
+    int64:md0 = raw diaglist_attempts(x.tr.diags);
+    int64:mk0 = raw tt_kg_enter(x.types);   // A177d2v2 A4x: the keep guard on (types.npk `tt_kg_read`)
+    int32:mr = raw escape_struct_field_type(x, t, name);
+    bool:mkept = raw tt_kg_leave(x.types, mk0);   // A177d2v2 A4x: no layout value read off a type not laid out
+    if (((raw diaglist_attempts(x.tr.diags)) == md0) && mkept) { drop am_put(x, 2i32, t, name, mr); }
+    pass mr;
+};
 
 // CAN STORAGE OF TYPE `t` BE, OR HOLD, A RUN OF `pte`? An array, a slice or a
 // `List` of `pte` is one; one of another element, a struct, an `Optional`, a
@@ -5669,6 +5757,20 @@ func:tr_greach = bool(Escape->:x, int32:c, int32:fuel) decreases fuel never fail
         if (raw tr_greach(x, raw struct_member_type(x.tr, c, m, 0i32), fuel - 1i32)) { pass true; }
     }
     pass false;
+};
+// A177d2v2 A4 (EXACT): `tr_greach` AT ITS ENTRY FUEL (8, every caller's) ONCE A PASS PER TYPE, in the pass's memo (`am_*`, question 3). Its
+// answer at fuel 8 is a function of the type and of what it reads (a type's kind, element, declaration and arguments, the AST, the resolver
+// through `struct_member_type` and `list_elem_type`; `escape_type_open` reads the kind), the same at every ask: a fuel run out inside it
+// gives the same yes at every ask from 8. Its writes are a resolve's; an ask during which the resolver reported is not kept.
+func:tr_greach_m = bool(Escape->:x, int32:c) never fails {
+    int64:me = raw am_get(x, 3i32, c, 0i32);
+    if (me >= 0i64) { pass (x.r3.am_v[me] != 0i32); }
+    int64:md0 = raw diaglist_attempts(x.tr.diags);
+    int64:mk0 = raw tt_kg_enter(x.types);   // A177d2v2 A4x: the keep guard on (types.npk `tt_kg_read`)
+    bool:mr = raw tr_greach(x, c, 8i32);
+    bool:mkept = raw tt_kg_leave(x.types, mk0);   // A177d2v2 A4x: no layout value read off a type not laid out
+    if (((raw diaglist_attempts(x.tr.diags)) == md0) && mkept) { drop am_put(x, 3i32, c, 0i32, is (mr) : 1i32 : 0i32); }
+    pass mr;
 };
 // THE CLOSED ROWS below every guard the place `tp` (a parameter's name) reaches by type: at `base` (the path to the type `c`), each guard
 // whose value can reach a `wt` takes a45's rows below its `value` (`tr_lay`), or its own place whole where they do not enumerate. Answers

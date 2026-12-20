@@ -204,6 +204,13 @@ pub struct:AliasR3 = {
     List<int64>:dp_s0;
     List<int64>:dp_s1;
     List<Step>:dp_st;
+    // A177d2v2 A4 (management_173's ruling: EXACT memos, one pass each): `g_type_holds`' answers at its entry fuel 6, once a pass per (type,
+    // asked type) (`g_type_holds_m`), on DEF-826's pattern (`hh_*`): by type id its last entry (-1: none); per entry the asked type, the
+    // answer (1: holds) and the type's entry before it (-1: none). Made new by `alias_r3_init` where each aliasing pass starts.
+    List<int64>:gh_h;
+    List<int32>:gh_p;
+    List<int32>:gh_a;
+    List<int64>:gh_n;
 };
 
 pub struct:Alias = {
@@ -286,7 +293,8 @@ pub func:alias_r3_init = AliasR3() never fails {
                  lc_sp: raw list_init::<Step>(8i64),
                  dp_s0: raw list_init::<int64>(64i64),
                  dp_s1: raw list_init::<int64>(64i64),
-                 dp_st: raw list_init::<Step>(64i64) };
+                 dp_st: raw list_init::<Step>(64i64),
+                 gh_h: raw list_init::<int64>(64i64), gh_p: raw list_init::<int32>(64i64), gh_a: raw list_init::<int32>(64i64), gh_n: raw list_init::<int64>(64i64) };
 };
 
 pub func:alias_init = Alias(Ast->:ast, SymbolTable->:tab, TypeTable->:types,
@@ -4146,6 +4154,33 @@ func:g_type_holds = bool(Alias->:x, int32:t, int32:pte, int32:fuel) decreases fu
         if (raw g_type_holds(x, raw struct_member_type(x.tr, t, m, 0i32), pte, fuel - 1i32)) { pass true; }
     }
     pass false;
+};
+// A177d2v2 A4 (management_173's ruling, EXACT): `g_type_holds` AT ITS ENTRY FUEL (6, every caller's) ONCE A PASS PER (type, asked type), in
+// this pass's `AliasR3` (made new by `alias_r3_init` where each aliasing pass starts: pipeline.npk l.627 `al0`, l.656 each bit pass, l.682
+// each worklist pass, l.691 `als`), on DEF-826's pattern (`type_heap_holds`' `hh_*`). Its answer at fuel 6 is a function of the two ids and
+// of what it reads, fixed while the analyses run (a type's kind, element, declaration and arguments, the AST, the resolver through
+// `struct_member_type` and `list_elem_type`); a fuel run out inside it gives the same yes at every ask from 6. Its writes are a resolve's,
+// which repeat, but for a report: an ask during which the resolver's list was pushed to (`diaglist_attempts`) is not kept.
+func:g_type_holds_m = bool(Alias->:x, int32:t, int32:pte) never fails {
+    if (t < 0i32) { pass (raw g_type_holds(x, t, pte, 6i32)); }   // no type id is below 0: asked as before, never kept
+    int64:ti = t => int64;
+    for (int64:g in x.r3.gh_h.count...(ti + 1i64)) { drop list_push(@x.r3.gh_h, 0i64 - 1i64); }
+    int64:c = x.r3.gh_h[ti];
+    while (c >= 0i64) decreases c + 1i64 {   // an entry's link is to an older one
+        if (x.r3.gh_p[c] == pte) { pass (x.r3.gh_a[c] != 0i32); }
+        c = x.r3.gh_n[c];
+    }
+    int64:md0 = raw diaglist_attempts(x.tr.diags);
+    int64:mk0 = raw tt_kg_enter(x.types);   // A177d2v2 A4x: the keep guard on (types.npk `tt_kg_read`)
+    bool:a = raw g_type_holds(x, t, pte, 6i32);
+    bool:mkept = raw tt_kg_leave(x.types, mk0);   // A177d2v2 A4x: no layout value read off a type not laid out
+    if ((raw diaglist_attempts(x.tr.diags)) != md0) { pass a; }   // a resolve under it reported: not kept (no report is skipped)
+    if (!mkept) { pass a; }   // A177d2v2 A4x: it read a layout value off a type not laid out: not kept
+    drop list_push(@x.r3.gh_p, pte);
+    drop list_push(@x.r3.gh_a, is (a) : 1i32 : 0i32);
+    drop list_push(@x.r3.gh_n, x.r3.gh_h[ti]);
+    x.r3.gh_h[ti] = x.r3.gh_p.count - 1i64;
+    pass a;
 };
 // ONE PARTY AGAINST ONE WRITE at `tp` below the party's own root, reported as `check_view_parties_at` reports it.
 func:g_closed_report = bool(Alias->:x, Party:p, List<Step>:pp, List<Step>:tp, Span:at) never fails {

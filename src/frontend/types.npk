@@ -270,6 +270,10 @@ pub struct:TypeTable = {
     // FX3b: how many struct and enum layouts have ended FINAL, and its value when each waiting type was marked (`lay_mark_fin`).
     int64:lay_finals;
     List<int64>:lay_mark_fin;
+    // A177d2v2 A4x (management_174's Amendment 4): THE KEEP GUARD of the analyses' memos (`tt_kg_read`): how many memoised asks
+    // are running now, and how many layout values were read while one ran off a type whose layout is not done.
+    int32:kg_on;
+    int64:kg_bad;
     // No field for guard containment (D-339): since landing 177d2 it is a walk
     // at the question, `type_contains_guard` -- the typed HOLD a value can carry
     // out of a function, which tells the lock walk a binding of a call's result
@@ -654,6 +658,36 @@ pub func:tt_laying = int32(TypeTable->:t, int32:id) never fails {
 pub func:tt_note_cycle = NIL(TypeTable->:t) never fails { t.lay_cycles = t.lay_cycles + 1i32; pass NIL; };
 pub func:tt_cycles = int32(TypeTable->:t) never fails { pass t.lay_cycles; };
 pub func:tt_lay_nest = int32(TypeTable->:t) never fails { pass t.lay_nest; };
+
+// A177d2v2 A4x (management_174's Amendment 4, rulings l.72378): THE KEEP GUARD, in A1's form (escape.npk `tr_lay_c`: the read
+// that may still change marks the ask, and an ask so marked is not kept), with a count where A1 has a flag, because these asks nest
+// (a walk's field step is itself a memoised ask). EVERY READ OF A LAYOUT VALUE OFF A TYPE -- its size, its alignment (an offset is
+// made of the two), a layout bit, its in-progress mark -- goes through `type_size`, `type_align`, `tt_haspt`, `tt_drops`,
+// `tt_haschan`, `tt_hasborrow`, `tt_hasshared` or `tt_laying`, and each asks this first. While a memoised ask runs (`kg_on` > 0),
+// a read off a type whose layout is not done (`type_layout_final`: a struct or an enum not laid out to its end, an array, an
+// optional or a result whose stored size is not yet layout's), or off an id past the table, is counted in `kg_bad`; the ask that
+// saw the count move is not kept (escape.npk's three memos, alias.npk's `g_type_holds_m`). `type_layout_final` reads sizes and
+// bits itself, so the guard is off while it asks: no count, no recursion. Off (no memoised ask running), it reads one field.
+pub func:tt_kg_read = NIL(TypeTable->:t, int32:id) never fails {
+    if (t.kg_on <= 0i32) { pass NIL; }
+    if ((id < 0i32) || ((id => int64) >= t.items.count)) { t.kg_bad = t.kg_bad + 1i64; pass NIL; }
+    int32:kgo = t.kg_on;
+    t.kg_on = 0i32;
+    bool:kgf = raw type_layout_final(t, id, 65i32);
+    t.kg_on = kgo;
+    if (!kgf) { t.kg_bad = t.kg_bad + 1i64; }
+    pass NIL;
+};
+// A memoised ask starts: one more running, and the count it starts from.
+pub func:tt_kg_enter = int64(TypeTable->:t) never fails {
+    t.kg_on = t.kg_on + 1i32;
+    pass t.kg_bad;
+};
+// ... and ends: one fewer running, and whether it may be kept (nothing counted since it started).
+pub func:tt_kg_leave = bool(TypeTable->:t, int64:b0) never fails {
+    t.kg_on = t.kg_on - 1i32;
+    pass (t.kg_bad == b0);
+};
 pub func:tt_set_lay_nest = NIL(TypeTable->:t, int32:n) never fails { t.lay_nest = n; pass NIL; };
 // DEF-962: the layouts waiting for a final size (`lay_pend`), pushed by layout and taken back, last first, by `lay_settle`.
 pub func:tt_pend_push = NIL(TypeTable->:t, int32:id) never fails { drop list_push(@t.lay_pend, id); pass NIL; };
@@ -1615,7 +1649,7 @@ pub func:typetable_init = TypeTable() never fails {
         lay_pend: raw list_init::<int32>(16i64),
         lay_epoch: 0i32, lay_mark: raw list_init::<int32>(n), lay_settling: false,
         lay_finals: 0i64, lay_mark_fin: raw list_init::<int64>(n),
-        lay_cycles: 0i32, lay_nest: 0i32, lay_open: 0i32,
+        lay_cycles: 0i32, lay_nest: 0i32, lay_open: 0i32, kg_on: 0i32, kg_bad: 0i64,
         unit_decls: raw list_init::<int32>(16i64),
         unit_vecs: raw list_init::<int64>(16i64),
         index: raw list_init::<int32>(256i64),
