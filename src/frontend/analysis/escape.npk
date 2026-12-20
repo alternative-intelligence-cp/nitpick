@@ -5674,6 +5674,18 @@ func:tr_closed = NIL(Escape->:x, int32:wt) never fails {
     x.tr_on = false;
     pass NIL;
 };
+// THE SAME for a pointer argument with no place, at each path its callee writes below the pointee (`first`: the callee's rows; -2 its whole).
+func:tr_arg_rows = NIL(Escape->:x, ExprId:aj, int32:ajp, int32:first) never fails {
+    bool:unp = !(raw tr_pv(x, aj));   // V504c10: a pointer argument that is not proved
+    if (first == (0i32 - 2i32)) { drop tr_refs(x, aj, ajp); if (unp) { drop tr_closed(x, ajp); } pass NIL; }
+    int32:e = first;
+    while (e >= 0i32) decreases e + 1i32 {
+        drop tr_refs(x, aj, raw escape_path_end_type(x, ajp, x.mu_path[e => int64]));
+        if (unp) { drop tr_closed(x, raw escape_path_end_type(x, ajp, x.mu_path[e => int64])); }
+        e = x.mu_next[e => int64];
+    }
+    pass NIL;
+};
 // V504c11 (rulings l.70714 item 8 (1)), THE CALLER'S MAP OF A WHOLE ROW. `tr_closed` lays a parameter WHOLE where its walk did not reach
 // every guard: the holder sat past `tr_glay`'s fuel (`s_pd_w`: six structs below the parameter) or behind a wrapper it does not step
 // (`s_po2_w`: an optional guard pointer). That row says "anything this argument reaches", but a caller read it as the argument's OWN
@@ -5690,6 +5702,99 @@ func:tr_deep_set = NIL(Escape->:x, int32:k) never fails {
     drop list_push(@x.tr_dff, x.cur_fn);
     drop list_push(@x.tr_dfk, k);
     x.changed = true;
+    pass NIL;
+};
+// THE VIEW REFS OF A ROOT, AND OF EACH HOLDER THEY NAME (a work list, one visit a symbol, drained to its end): every lock or guard among
+// them is written whole (`tr_refs`, the written type unknown). A parameter of this function met there that can reach a guard is DEEP.
+func:tr_whole_refs = NIL(Escape->:x, ExprId:pe0) never fails {
+    drop list_clear(@x.tr_wq);
+    drop list_push(@x.tr_wq, pe0.index);
+    for (int32:wi in 0i32...((raw ast_expr_count(x.ast)) + 1i32)) {   // V504c11 a18: no cut: one entry a distinct symbol, so the list is drained before this bound
+        if ((wi => int64) >= x.tr_wq.count) { break; }
+        ExprId:pe = ExprId{ index: x.tr_wq[wi => int64] };
+        if (raw expr_is_none(pe)) { continue; }
+        List<ViewRef>:lr = raw list_init::<ViewRef>(4i64);
+        bool:lwas = x.reporting;
+        x.reporting = false;
+        drop collect_view_refs(x, pe, raw ESCAPE_DEPTH(), @lr);
+        x.reporting = lwas;
+        for (int64:li in 0i64...lr.count) {
+            ExprId:lp = ExprId{ index: lr[li].place };
+            if (raw expr_is_none(lp)) { continue; }
+            int32:lt = raw escape_path_end_type(x, raw exprtypes_get(x.etypes, lp), lr[li].path);
+            if ((lt != 0i32) && ((raw type_kind(x.types, lt)) == (raw TY_POINTER()))) { lt = raw type_elem(x.types, lt); }
+            if (lt != 0i32) {
+                int32:lk = raw type_kind(x.types, lt);
+                if ((lk == (raw TY_MUTEX())) || (lk == (raw TY_RWLOCK())) || (lk == (raw TY_GUARD())) || (lk == (raw TY_RGUARD()))) {
+                    if (x.tr_wc) { if (!(raw tr_chain_thru(x, lp))) { drop list_push(@x.tr_wl, lp.index); } }   // a lock behind a pointer step is not this frame's own
+                    else {
+                        x.tr_on = true;
+                        drop record_mut_of_place(x, lp, lr[li].path);   // the lock, or the guard, whole: the written type is unknown
+                        x.tr_on = false;
+                    }
+                }
+            }
+            ExprId:lrid = raw root_ident_id(x, lp);
+            if (raw expr_is_none(lrid)) { continue; }
+            int32:ls = (raw ast_expr(x.ast, lrid)).a;
+            if (ls == 0i32) { continue; }
+            bool:dup = false;
+            for (int64:si in 0i64...x.tr_ws.count) { if (x.tr_ws[si] == ls) { dup = true; } }
+            if (dup) { continue; }
+            drop list_push(@x.tr_ws, ls);
+            int32:pk = raw param_index_of(x, ls);
+            if (pk >= 0i32) {
+                if ((!x.tr_wc) && (raw tr_greach(x, raw exprtypes_get(x.etypes, lrid), 8i32))) { drop tr_deep_set(x, pk); }
+                continue;
+            }
+            drop list_push(@x.tr_wq, lrid.index);
+        }
+    }
+    pass NIL;
+};
+// AN ARGUMENT (`aj`, its written place `dp` or none) HANDED TO A DEEP PARAMETER. Rooted at a parameter never re-pointed: that parameter
+// is deep in turn, and the caller of this function maps it (`s_pdc_w`). Any other root: its refs, and the closed rows where the
+// argument is not proved (`tr_pv`). A shared claim admits readers only.
+func:tr_whole = NIL(Escape->:x, ExprId:aj, ExprId:dp) never fails {
+    if (x.mt_on || x.tr_on || (!(raw tr_gate(x)))) { pass NIL; }
+    ExprNode:an = raw ast_expr(x.ast, aj);
+    if ((an.kind == ExprKind.ExprBorrowExpr) && (!(raw borrow_is_mut(an)))) { pass NIL; }
+    ExprId:pl = dp;
+    if (raw expr_is_none(pl)) { pl = aj; }
+    ExprNode:pn = raw ast_expr(x.ast, pl);
+    if (pn.kind == ExprKind.ExprDerefExpr) { pl = raw expr_operand(pn); }
+    ExprId:rid = raw root_ident_id(x, pl);
+    if (raw expr_is_none(rid)) { rid = raw escape_unwrap_root(x, pl); }
+    drop list_clear(@x.tr_ws);
+    if (raw expr_is_none(rid)) {
+        drop tr_whole_refs(x, pl);
+        drop tr_closed(x, 0i32);
+        pass NIL;
+    }
+    ExprNode:rn = raw ast_expr(x.ast, rid);
+    int32:k = raw param_index_of(x, rn.a);
+    if ((k >= 0i32) && (!x.predef[(raw symtab_get(x.tab, rn.a)).origin => int64])) { drop tr_deep_set(x, k); pass NIL; }
+    drop list_push(@x.tr_ws, rn.a);
+    drop tr_whole_refs(x, rid);
+    if (!(raw tr_pv(x, aj))) { drop tr_closed(x, 0i32); }
+    pass NIL;
+};
+// V504c11, FOR alias.npk (the same frame: the lock is the caller's own local, and a summary row says nothing there): the lock and guard
+// places the argument `aj` reaches, in `x.tr_wl`, by the walk above. Nothing is recorded and nothing is marked.
+pub func:tr_whole_list = NIL(Escape->:x, ExprId:aj) never fails {
+    drop list_clear(@x.tr_wl);
+    if ((raw expr_is_none(aj)) || (!(raw tr_gate(x)))) { pass NIL; }
+    ExprId:pl = raw dest_place(x, aj, false);
+    if (raw expr_is_none(pl)) { pl = aj; }
+    ExprNode:pn = raw ast_expr(x.ast, pl);
+    if (pn.kind == ExprKind.ExprDerefExpr) { pl = raw expr_operand(pn); }
+    ExprId:rid = raw root_ident_id(x, pl);
+    drop list_clear(@x.tr_ws);
+    if (raw expr_is_none(rid)) { rid = pl; }
+    else { drop list_push(@x.tr_ws, (raw ast_expr(x.ast, rid)).a); }
+    x.tr_wc = true;
+    drop tr_whole_refs(x, rid);
+    x.tr_wc = false;
     pass NIL;
 };
 func:record_mut_guard_ptr_w = NIL(Escape->:x, ExprId:pl, ExprId:rid, int32:sub, List<int32>->:seen, int32:fuel) never fails {

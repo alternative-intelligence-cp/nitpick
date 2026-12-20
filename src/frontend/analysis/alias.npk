@@ -3600,6 +3600,33 @@ func:g_reaim_type = bool(Alias->:x, int32:t, int32:fuel) decreases fuel never fa
     }
     pass false;
 };
+// DOES THE ROW `path` BELOW A PLACE OF TYPE `t0` WRITE, BELOW A LOCK'S OR A GUARD'S `value`, STORAGE THAT CAN HOLD A POINTER? The hops are read
+// off the types as the closed reading reads them; a type it cannot read is yes.
+func:g_reaim_row = bool(Alias->:x, int32:t0, int32:path) never fails {
+    if (path == 0i32) { pass false; }
+    List<Step>:st = raw list_init::<Step>(8i64);
+    drop decode_path(x, path, @st);
+    bool:v = false;
+    for (int64:i in 0i64...st.count) {
+        Step:s = st[i];
+        if ((s.kind == 0i32) && (raw string_eq(raw intern_get(x.it, s.name), "value"))) { v = true; }
+    }
+    if (!v) { pass false; }
+    int32:t = t0;
+    for (int32:pi in 0i32...8i32) { if ((t == 0i32) || ((raw type_kind(x.types, t)) != (raw TY_POINTER()))) { break; } t = raw type_elem(x.types, t); }
+    int32:pth = path;
+    for (int32:lv in 0i32...8i32) {
+        if ((t == 0i32) || (pth == 0i32)) { break; }
+        List<int32>:hs = raw list_init::<int32>(2i64);
+        int32:ht = raw escape_path_hop(x.esc, t, pth, @hs);
+        if (ht == 0i32) { break; }
+        t = raw type_elem(x.types, ht);
+        pth = hs[1i64];
+    }
+    if (t == 0i32) { pass true; }
+    if (pth == 0i32) { pass (raw g_reaim_type(x, t, 6i32)); }
+    pass (raw g_reaim_type(x, raw escape_path_end_type(x.esc, t, pth), 6i32));
+};
 // DOES A VALUE OF TYPE `t` HOLD ONE OF TYPE `pte` BY VALUE? Unknown, or out of fuel: yes (the closed direction).
 func:g_type_holds = bool(Alias->:x, int32:t, int32:pte, int32:fuel) decreases fuel never fails {
     if ((t == 0i32) || (t == pte)) { pass true; }
