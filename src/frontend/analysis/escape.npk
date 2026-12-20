@@ -5680,6 +5680,13 @@ func:tr_closed = NIL(Escape->:x, int32:wt) never fails {
 };
 // THE SAME for a pointer argument with no place, at each path its callee writes below the pointee (`first`: the callee's rows; -2 its whole).
 func:tr_arg_rows = NIL(Escape->:x, ExprId:aj, int32:ajp, int32:first) never fails {
+    // V504h (Gc, rulings l.71345 item 5), G'S COST ON THE COMPILER'S OWN SOURCE: THE GATE IS ASKED BEFORE THE ROWS ARE TYPED. Each row's end type
+    // below was computed as an ARGUMENT of `tr_refs` and of `tr_closed`, and both read it past this same test alone: with no guard in scope
+    // (`tr_gate`) every answer was thrown away, a type walk a row, at every call, on every pass, and twice a row in the `noload` pass, which
+    // keeps no last question (14.3 G of the 16.4 G instructions G added on `tools/parse_check.npk`, 112,180 asks, none read). The one caller
+    // hands an `aj` that is not none, so `tr_refs` asked this test at its first call here whenever the two flags were off: it is asked at
+    // the same point in the walk, once, and where it passes everything below runs as before.
+    if (x.mt_on || x.tr_on || (!(raw tr_gate(x)))) { pass NIL; }
     bool:unp = !(raw tr_pv(x, aj));   // V504c10: a pointer argument that is not proved
     if (first == (0i32 - 2i32)) { drop tr_refs(x, aj, ajp); if (unp) { drop tr_closed(x, ajp); } pass NIL; }
     int32:e = first;
