@@ -1288,7 +1288,7 @@ func:merge_summary = NIL(Escape->:x, int32:from, int32:into) never fails {
         if (raw chain_add_k(x, 0i32, into => int64, ep, et)) { x.changed = true; }
         e = x.sv_next[e => int64];
     }
-    if ((raw escape_mut_folded(x, from)) && (!(raw escape_mut_folded(x, into)))) { drop fold_at(x, into); }   // D348j c10: an impl's fold
+    if ((raw escape_mut_folded(x, from)) && (!(raw escape_mut_folded(x, into)))) { drop fold_at_b(x, into, x.r3.fob[from => int64]); }   // D348j c10: an impl's fold (A177d2v2 MSG: by its origin's bound)
     int64:mm = x.mu_path.count;   // D348j c10: the merged rows count to the trait method's bound
     // D348k c10c: THE MERGE'S BOUND. A folded trait method answers -2 at every position (`escape_mut_first`), so it takes no more rows and
     // counts none; an unfolded one takes rows until they reach the bound and is then folded, as `fold_over` bounds R3a's replay. Without it
@@ -4126,9 +4126,28 @@ func:escape_ref_is_run_of = bool(Escape->:x, ViewRef:r, int32:pte, bool:sync) ne
 // of the type and the path alone: what it reads is fixed while the pass runs, as `view_hop_suffix`'s is.
 pub func:escape_path_end_type = int32(Escape->:x, int32:t0, int32:path) never fails {
     if (path == 0i32) { pass t0; }
-    if (x.noload) { pass (raw escape_path_end_walk(x, t0, path)); }   // F10: the `noload` pass asks the walk, as T0 does
-    if ((x.pe_p != path) || (x.pe_t != t0)) { x.pe_r = raw escape_path_end_walk(x, t0, path); x.pe_t = t0; x.pe_p = path; }
+    if (x.noload) { pass (raw escape_path_end_m(x, t0, path)); }   // F10: the `noload` pass asks the walk, as T0 does (A177d2v2 A4: through the pass's memo, whose answer is the walk's)
+    if ((x.pe_p != path) || (x.pe_t != t0)) { x.pe_r = raw escape_path_end_m(x, t0, path); x.pe_t = t0; x.pe_p = path; }   // A177d2v2 A4: the walk, through the pass's memo
     pass x.pe_r;
+};
+// A177d2v2 A4 (management_173's ruling, EXACT): THE WALK ONCE A PASS PER (base type, path), in the pass's memo (`am_*`, question 1). Its
+// answer is a function of the two ids and of what the walk reads, all fixed from the analyses' start (pipeline.npk l.561) to the compile's
+// end: the path's text (an interned text keeps its id), a type's kind, element, declaration and arguments (set when interned), the AST, the
+// symbol table, and the resolver, whose generics `struct_field` binds per struct (`bind_instance`) and whose other windows each resolve sets
+// for itself (`resolve_written`). It reads no layout result (`struct_field`'s offset is not read), no walk state and not `noload`. Its writes
+// repeat or are made once: a layout runs at the first ask (a later one finds it laid out), `inst_record` and interning find what they made.
+// A resolve's report is the one write a repeat would make again, so an ask during which the resolver's list was pushed to
+// (`diaglist_attempts`) is not kept, and is asked afresh each time.
+func:escape_path_end_m = int32(Escape->:x, int32:t0, int32:path) never fails {
+    int32:pk = path;   // the key: (t0, the path)
+    int64:me = raw am_get(x, 1i32, t0, pk);
+    if (me >= 0i64) { int32:mv = x.r3.am_v[me]; pass mv; }
+    int64:md0 = raw diaglist_attempts(x.tr.diags);
+    int64:mk0 = raw tt_kg_enter(x.types);   // A177d2v2 A4x: the keep guard on (types.npk `tt_kg_read`)
+    int32:mr = raw escape_path_end_walk(x, t0, path);
+    bool:mkept = raw tt_kg_leave(x.types, mk0);   // A177d2v2 A4x: no layout value read off a type not laid out
+    if (((raw diaglist_attempts(x.tr.diags)) == md0) && mkept) { drop am_put(x, 1i32, t0, pk, mr); }
+    pass mr;
 };
 func:escape_path_end_walk = int32(Escape->:x, int32:t0, int32:path) never fails {
     string:txt = string_concat("", raw path_text(x, path));   // an owned copy: the walk resolves types through `x.tr`, a writer of the interner the text is read from
@@ -4165,7 +4184,7 @@ func:escape_path_end_walk = int32(Escape->:x, int32:t0, int32:path) never fails 
                 nm = (nm * 10i64) + ((d - 48u8) => int64);
                 q = q + 1i64;
             }
-            t = raw escape_struct_field_type(x, t, nm =>! int32);
+            t = raw escape_struct_field_type_m(x, t, nm =>! int32);   // A177d2v2 A4: through the pass's memo
         } else {
             if ((c == 105u8) || (c == 120u8) || (c == 101u8) || (c == 69u8)) {   // 'i', 'x', 'e', 'E': the element
                 if (run) { t = raw type_elem(x.types, t); }
@@ -5788,7 +5807,7 @@ func:tr_glay = bool(Escape->:x, ExprId:tp, int32:base, int32:c, int32:wt, int32:
     }
     if (k == (raw TY_POINTER())) { pass (raw tr_glay(x, tp, base, raw type_elem(x.types, c), wt, fuel - 1i32)); }
     if ((k == (raw TY_ARRAY())) || (k == (raw TY_SLICE()))) { pass (raw tr_glay(x, tp, raw path_join(x, base, raw path_intern(x, "E")), raw type_elem(x.types, c), wt, fuel - 1i32)); }
-    if (k != (raw TY_STRUCT())) { pass (!(raw tr_greach(x, c, 8i32))); }   // a wrapper or a lock with no step here that can still reach a guard: not enumerated
+    if (k != (raw TY_STRUCT())) { pass (!(raw tr_greach_m(x, c))); }   // a wrapper or a lock with no step here that can still reach a guard: not enumerated
     if (raw type_is_list(x.tr, c)) { pass (raw tr_glay(x, tp, raw path_join(x, base, raw path_intern(x, "E")), raw list_elem_type(x.tr, c), wt, fuel - 1i32)); }
     int32:sdi = raw type_decl(x.types, c);
     if ((sdi < 0i32) || (sdi >= (raw ast_decl_count(x.ast)))) { pass false; }
@@ -5798,7 +5817,7 @@ func:tr_glay = bool(Escape->:x, ExprId:tp, int32:base, int32:c, int32:wt, int32:
         DeclNode:m = raw ast_decl(x.ast, raw item_member(x.ast, d, mi));
         if (m.kind != DeclKind.DeclFieldDecl) { continue; }
         int32:ft = raw struct_member_type(x.tr, c, m, 0i32);
-        if (!(raw tr_greach(x, ft, 8i32))) { continue; }
+        if (!(raw tr_greach_m(x, ft))) { continue; }
         if (!(raw tr_glay(x, tp, raw path_join(x, base, raw path_intern(x, string_concat("f", int_to_string((raw decl_name(m)) => int64)))), ft, wt, fuel - 1i32))) { ok = false; }
     }
     pass ok;
@@ -5818,10 +5837,10 @@ func:tr_closed = NIL(Escape->:x, int32:wt) never fails {
             int32:k = raw param_index_of(x, n.a);
             if (k < 0i32) { continue; }
             if (k >= 31i32) {   // V504c11 a18: past the 31st no closed row is laid (a row there is "any"): the parameter is DEEP where it can reach a guard
-                if (raw tr_greach(x, raw exprtypes_get(x.etypes, ExprId{ index: i }), 8i32)) { drop tr_deep_set(x, k); }
+                if (raw tr_greach_m(x, raw exprtypes_get(x.etypes, ExprId{ index: i }))) { drop tr_deep_set(x, k); }
                 continue;
             }
-            if (!(raw tr_greach(x, raw exprtypes_get(x.etypes, ExprId{ index: i }), 8i32))) { continue; }
+            if (!(raw tr_greach_m(x, raw exprtypes_get(x.etypes, ExprId{ index: i })))) { continue; }
             bool:dup = false;
             for (int64:pj in 0i64...x.tr_cpf.count) {
                 if ((x.tr_cpf[pj] == x.cur_fn) && ((raw ast_expr(x.ast, ExprId{ index: x.tr_cpe[pj] })).a == n.a)) { dup = true; }
@@ -5915,7 +5934,7 @@ func:tr_whole_refs = NIL(Escape->:x, ExprId:pe0) never fails {
             drop list_push(@x.tr_ws, ls);
             int32:pk = raw param_index_of(x, ls);
             if (pk >= 0i32) {
-                if ((!x.tr_wc) && (raw tr_greach(x, raw exprtypes_get(x.etypes, lrid), 8i32))) { drop tr_deep_set(x, pk); }
+                if ((!x.tr_wc) && (raw tr_greach_m(x, raw exprtypes_get(x.etypes, lrid)))) { drop tr_deep_set(x, pk); }
                 continue;
             }
             drop list_push(@x.tr_wq, lrid.index);
@@ -6738,13 +6757,26 @@ pub func:escape_mut_folded = bool(Escape->:x, int32:f) never fails {
     if ((f <= 0i32) || (f >= x.decl_count)) { pass false; }
     pass (x.r3.fo[f => int64] != 0i32);
 };
-// Function f is folded; a new fold moves the fixpoint (and the driver's change mark, as a new row does).
+// Function f is folded; a new fold moves the fixpoint (and the driver's change mark, as a new row does). By R3a's bound (A177d2v2 MSG).
 func:fold_at = NIL(Escape->:x, int32:f) never fails {
+    drop fold_at_b(x, f, 1i32);
+    pass NIL;
+};
+// A177d2v2 MSG: THE FOLD, BY A BOUND (`fold_at`'s text, and the bound kept once, at the fold, in `fob`): 1 R3a's (`R3A_FOLD_ROWS`), 2 the
+// guard road's (`GUARD_FOLD_ROWS`); a function folded in turn (a caller of a folded callee, a trait method of a folded impl) is given its
+// origin's. A function already folded keeps the bound that folded it first.
+func:fold_at_b = NIL(Escape->:x, int32:f, int32:b) never fails {
     if ((f <= 0i32) || (f >= x.decl_count)) { pass NIL; }
     if (x.r3.fo[f => int64] != 0i32) { pass NIL; }
     x.r3.fo[f => int64] = 1i32;
+    x.r3.fob[f => int64] = b;
     x.changed = true;
     pass NIL;
+};
+// A177d2v2 MSG: the bound that folded function f (`fob`), 0 where it is not folded.
+pub func:escape_fold_bound = int32(Escape->:x, int32:f) never fails {
+    if (!(raw escape_mut_folded(x, f))) { pass 0i32; }
+    pass x.r3.fob[f => int64];
 };
 // The rows added since `m0` (the mutation lists' length then) count to f's bound; past it f is folded.
 func:fold_count = NIL(Escape->:x, int32:f, int64:m0) never fails {
@@ -6770,7 +6802,7 @@ func:fold_over = bool(Escape->:x, int64:m0) never fails {
 func:guard_fold_count = NIL(Escape->:x, int32:f, int64:m0) never fails {
     if ((f <= 0i32) || (f >= x.decl_count)) { pass NIL; }
     x.r3.gr[f => int64] = x.r3.gr[f => int64] + ((x.mu_path.count - m0) =>! int32);
-    if (x.r3.gr[f => int64] > (raw GUARD_FOLD_ROWS())) { drop fold_at(x, f); }
+    if (x.r3.gr[f => int64] > (raw GUARD_FOLD_ROWS())) { drop fold_at_b(x, f, 2i32); }   // A177d2v2 MSG: the guard road's bound
     pass NIL;
 };
 // Would the current function pass the guard road's bound with the rows added since `m0`? Then it is folded, and the road adds no more.
@@ -6778,7 +6810,7 @@ func:guard_fold_over = bool(Escape->:x, int64:m0) never fails {
     int32:f = x.cur_fn;
     if ((f <= 0i32) || (f >= x.decl_count)) { pass false; }
     if ((x.r3.gr[f => int64] + ((x.mu_path.count - m0) =>! int32)) < (raw GUARD_FOLD_ROWS())) { pass false; }
-    drop fold_at(x, f);
+    drop fold_at_b(x, f, 2i32);   // A177d2v2 MSG: the guard road's bound
     pass true;
 };
 
@@ -6851,7 +6883,7 @@ func:record_mut_of_call = NIL(Escape->:x, ExprId:call, ExprId:recv, bool:auto_re
     }
     // D348j c10: A FOLDED CALLEE (`escape_mut_folded`) may write anything an argument reaches, and through it what this function's parameters
     // reach: this function is folded too, whatever it hands, the closed direction.
-    if (raw escape_mut_folded(x, callee)) { drop fold_at(x, x.cur_fn); }
+    if (raw escape_mut_folded(x, callee)) { drop fold_at_b(x, x.cur_fn, x.r3.fob[callee => int64]); }   // A177d2v2 MSG: folded in turn, by its origin's bound
     for (int32:j in 0i32...total) {
         if ((callee > 0i32) && (raw tr_deep(x, callee, j))) {   // V504c11 (rulings l.70714 item 8 (1)): the caller's map of a whole row
             ExprId:wj = recv;

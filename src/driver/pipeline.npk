@@ -624,6 +624,7 @@ func:front_run_passes = int32(Front->:f, string:root) never fails {
     // pass left it. The stack's in-walk replay (`pointer_targets_of`) writes `esc0`'s caches and `cur_fn` (w7ag/CENSUS.md, row 7), so running `al0`
     // first closes that and every other table to it (l.33275). Root B came through the marks, which the stack's walk wrote first (l.33185, l.33275).
     DiagList:da0 = raw diaglist_init();
+    drop escape_memo_empty(@esc0);   // A177d2v2 A4p: PE, SF and TG emptied where this aliasing pass starts, beside GH (`alias_r3_init`): `al0` asks through `esc0`
     AliasR3:r3al0 = raw alias_r3_init();   // D348h (d): R3a's fields of `al0`
     Alias:al0 = raw alias_init(@f.g.ast, @f.g.tab, @f.types, @f.ets, @f.it, @da0, @tr, @esc0, @esc0, @r3al0);
     al0.m0 = true;
@@ -653,6 +654,7 @@ func:front_run_passes = int32(Front->:f, string:root) never fails {
     while ((lbc > 0i64) && (lbc != lbp)) decreases (lbm + 1i64) - lbc {
         lbp = lbc;
         DiagList:dlb = raw diaglist_init();
+        drop escape_memo_empty(@esc); drop escape_memo_empty(@esc0);   // A177d2v2 A4p: both objects this bit pass holds (`x.esc`, `x.esc0`)
         AliasR3:r3lb = raw alias_r3_init();
         Alias:alb = raw alias_init(@f.g.ast, @f.g.tab, @f.types, @f.ets, @f.it, @dlb, @tr, @esc, @esc0, @r3lb);
         if (lbi == 0i32) {
@@ -679,6 +681,7 @@ func:front_run_passes = int32(Front->:f, string:root) never fails {
         if (esc0.r3.lb.count != lbp) {
             if (!lbod) { drop lb_order(@esc0, raw ast_decl_count(@f.g.ast)); lbod = true; }
             DiagList:dlw = raw diaglist_init();
+            drop escape_memo_empty(@esc); drop escape_memo_empty(@esc0);   // A177d2v2 A4p: both objects this worklist pass holds
             AliasR3:r3lw = raw alias_r3_init();
             Alias:alw = raw alias_init(@f.g.ast, @f.g.tab, @f.types, @f.ets, @f.it, @dlw, @tr, @esc, @esc0, @r3lw);
             drop lb_work(@alw, lbp, lbm);
@@ -688,6 +691,7 @@ func:front_run_passes = int32(Front->:f, string:root) never fails {
     esc0.r3.lbz = true;   // V2La3 (ii): the bits must not grow in the final walk below
 
     // The stack's own walk, after `al0` (F11): its refusals go into `f.diags` directly, and `da0`'s join them at the function's end.
+    drop escape_memo_empty(@esc); drop escape_memo_empty(@esc0);   // A177d2v2 A4p: both objects the stack's pass holds
     AliasR3:r3als = raw alias_r3_init();   // D348h (d): R3a's fields of `als`
     Alias:als = raw alias_init(@f.g.ast, @f.g.tab, @f.types, @f.ets, @f.it, @f.diags, @tr, @esc, @esc0, @r3als);   // F8: `esc0`, main's own refs
     int32:ya = 0i32;

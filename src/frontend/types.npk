@@ -591,6 +591,7 @@ pub func:tt_set_drops = NIL(TypeTable->:t, int32:id, bool:has) never fails {
 };
 
 pub func:tt_drops = int32(TypeTable->:t, int32:id) never fails {
+    drop tt_kg_read(t, id);   // A177d2v2 A4x: the keep guard
     if (id < 0i32) { pass 0i32; }
     if ((id => int64) >= t.drops.count) { pass 0i32; }
     pass (t.drops[id => int64]);
@@ -605,6 +606,7 @@ pub func:tt_set_haschan = NIL(TypeTable->:t, int32:id, bool:has) never fails {
     pass NIL;
 };
 pub func:tt_haschan = int32(TypeTable->:t, int32:id) never fails {
+    drop tt_kg_read(t, id);   // A177d2v2 A4x: the keep guard
     if (id < 0i32) { pass 0i32; }
     if ((id => int64) >= t.haschan.count) { pass 0i32; }
     pass (t.haschan[id => int64]);
@@ -619,6 +621,7 @@ pub func:tt_set_hasborrow = NIL(TypeTable->:t, int32:id, bool:has) never fails {
     pass NIL;
 };
 pub func:tt_hasborrow = int32(TypeTable->:t, int32:id) never fails {
+    drop tt_kg_read(t, id);   // A177d2v2 A4x: the keep guard
     if (id < 0i32) { pass 0i32; }
     if ((id => int64) >= t.hasborrow.count) { pass 0i32; }
     pass (t.hasborrow[id => int64]);
@@ -633,6 +636,7 @@ pub func:tt_set_hasshared = NIL(TypeTable->:t, int32:id, bool:has) never fails {
     pass NIL;
 };
 pub func:tt_hasshared = int32(TypeTable->:t, int32:id) never fails {
+    drop tt_kg_read(t, id);   // A177d2v2 A4x: the keep guard
     if (id < 0i32) { pass 0i32; }
     if ((id => int64) >= t.hasshared.count) { pass 0i32; }
     pass (t.hasshared[id => int64]);
@@ -651,6 +655,7 @@ pub func:tt_set_laying = NIL(TypeTable->:t, int32:id, bool:busy) never fails {
 };
 pub func:tt_lay_open = int32(TypeTable->:t) never fails { pass t.lay_open; };
 pub func:tt_laying = int32(TypeTable->:t, int32:id) never fails {
+    drop tt_kg_read(t, id);   // A177d2v2 A4x: the keep guard
     if (id < 0i32) { pass 0i32; }
     if ((id => int64) >= t.laying.count) { pass 0i32; }
     pass (t.laying[id => int64]);
@@ -870,6 +875,7 @@ pub func:tt_ownedfd = int32(TypeTable->:t) never fails {
 };
 
 pub func:tt_haspt = int32(TypeTable->:t, int32:id) never fails {
+    drop tt_kg_read(t, id);   // A177d2v2 A4x: the keep guard
     if (id < 0i32) { pass 0i32; }
     if ((id => int64) >= t.haspt.count) { pass 0i32; }
     pass (t.haspt[id => int64]);
@@ -2217,10 +2223,12 @@ pub func:type_contains_channel_recorded = bool(TypeTable->:t, int32:id, int32:fu
 };
 
 pub func:type_size = int64(TypeTable->:t, int32:id) never fails {
+    drop tt_kg_read(t, id);   // A177d2v2 A4x: the keep guard
     pass ((raw tt_get(t, id)).size);
 };
 
 pub func:type_align = int32(TypeTable->:t, int32:id) never fails {
+    drop tt_kg_read(t, id);   // A177d2v2 A4x: the keep guard
     pass ((raw tt_get(t, id)).align);
 };
 

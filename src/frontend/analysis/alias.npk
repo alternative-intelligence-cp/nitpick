@@ -3820,7 +3820,7 @@ func:g_reach = bool(Alias->:x, int32:t, int32:lt, int32:lv, int32:fuel) decrease
         int32:pe = raw type_elem(x.types, t);
         if (pe == 0i32) { pass true; }
         // A POINTER INTO THE CELL: its pointee is the lock's value type, or is held in it by value, and can hold a pointer
-        if ((lv == 0i32) || ((raw g_type_holds(x, lv, pe, 6i32)) && (raw g_reaim_type(x, pe, 6i32)))) { pass true; }
+        if ((lv == 0i32) || ((raw g_type_holds_m(x, lv, pe)) && (raw g_reaim_type(x, pe, 6i32)))) { pass true; }
         pass (raw g_reach(x, pe, lt, lv, fuel - 1i32));
     }
     if ((k == (raw TY_ARRAY())) || (k == (raw TY_OPTIONAL())) || (k == (raw TY_RESULT())) || (k == (raw TY_SLICE()))) {
@@ -4041,7 +4041,7 @@ func:g2_judge = bool(Alias->:x, ExprId:place, int32:akind, Span:at) never fails 
             pass (raw g2_report(x, i, false, at));
         }
         if (pte == 0i32) { pass (raw g2_report(x, i, false, at)); }   // a target no type names: every access
-        if ((pt == 0i32) || ((pt != pte) && (raw g_type_holds(x, pt, pte, 6i32)))) { pass (raw g2_report(x, i, false, at)); }
+        if ((pt == 0i32) || ((pt != pte) && (raw g_type_holds_m(x, pt, pte)))) { pass (raw g2_report(x, i, false, at)); }
         ExprId:c = place;
         for (int32:hop in 0i32...(raw BORROW_FUEL())) {
             int32:ct = raw exprtypes_get(x.etypes, c);
@@ -4231,7 +4231,7 @@ func:g_closed_parties = bool(Alias->:x, ExprId:lockpl, int32:pte, int32:rest, Sp
         if (p.kind == (raw PARTY_ELEM_ADDR())) { continue; }   // a write strictly inside an element moves no buffer (`write_into_elements`)
         int32:et = raw exprtypes_get(x.etypes, p.place);
         if (p.root_ptr && (et != 0i32) && ((raw type_kind(x.types, et)) == (raw TY_POINTER()))) { et = raw type_elem(x.types, et); }
-        if ((et != pte) && (raw g_type_holds(x, et, pte, 6i32))) {
+        if ((et != pte) && (raw g_type_holds_m(x, et, pte))) {
             if (raw g_closed_report(x, p, pp, pp, at)) { pass true; }
         }
     }
@@ -5978,7 +5978,8 @@ func:lend_spawn_args = NIL(Alias->:x, ExprId:id, int32:start, int32:count, int32
         for (int64:li in 0i64...x.live.count) {
             Party:lp = x.live[li];
             if ((lp.site.index == id.index) && (lp.kind == (raw PARTY_LENT()))) {
-                drop alias_err(x, raw BORROW_VIEW_ROOT(), "a spawned call to a function whose writes are folded past R3a's row bound (D348j c10) may write what it was lent -- split the call tree so that no function composes so many written paths", (raw ast_expr(x.ast, id)).span);
+                string:sm = string_concat(string_concat("a spawned call to a function whose writes are folded past ", raw fold_bound_words(x, callee_fn)), " may write what it was lent -- split the call tree so that no function composes so many written paths");   // A177d2v2 MSG: the bound that folded it
+                drop alias_err(x, raw BORROW_VIEW_ROOT(), move(sm), (raw ast_expr(x.ast, id)).span);
                 pass NIL;
             }
         }
@@ -5986,6 +5987,12 @@ func:lend_spawn_args = NIL(Alias->:x, ExprId:id, int32:start, int32:count, int32
     pass NIL;
 };
 
+// A177d2v2 MSG: THE BOUND THAT FOLDED A CALLEE, in the words of the folded call's report and the spawned call's: R3a's, word for word,
+// where R3a's bound folded it or its fold's origin; the guard road's where that bound did (`escape_fold_bound`).
+func:fold_bound_words = string(Alias->:x, int32:callee) never fails {
+    if ((raw escape_fold_bound(x.esc, callee)) == 2i32) { pass "the guard road's row bound (177d2v2 A2)"; }
+    pass "R3a's row bound (D348j c10)";
+};
 // D348j c10: THE FOLDED CALL'S JUDGMENT (`acc_call`): one report, at the call, at the first live party a position meets.
 func:check_folded_call = bool(Alias->:x, ExprId:recv, int32:start, int32:count, int32:pos_base, int32:callee, Span:at) never fails {
     if (!(raw escape_mut_folded(x.esc, callee))) { pass false; }
@@ -5998,7 +6005,7 @@ func:check_folded_call = bool(Alias->:x, ExprId:recv, int32:start, int32:count, 
             if (!(raw party_in_scope(x, p))) { continue; }
             if ((p.kind != (raw PARTY_VIEW())) && (p.kind != (raw PARTY_LENT())) && (p.kind != (raw PARTY_ELEM_ADDR())) && (p.kind != (raw PARTY_TARGET()))) { continue; }
             ExprNode:pn = raw ast_expr(x.ast, p.site);
-            string:m = string_concat("a call to a function whose writes are folded past R3a's row bound (D348j c10) may write anything its arguments reach, and conflicts with ", raw party_word(x, p));
+            string:m = string_concat(string_concat(string_concat("a call to a function whose writes are folded past ", raw fold_bound_words(x, callee)), " may write anything its arguments reach, and conflicts with "), raw party_word(x, p));   // A177d2v2 MSG: the bound that folded it
             m = string_concat(m, " `");
             m = string_concat(m, raw party_spelling(x, p));
             m = string_concat(m, "` at ");
