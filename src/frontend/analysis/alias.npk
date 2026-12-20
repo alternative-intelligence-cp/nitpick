@@ -172,7 +172,9 @@ pub struct:AliasR3 = {
     bool:cm_on;            // the memo answers only inside check_written_mode's row judgment
     bool:adr;              // DEF-348's depth row (P-rp): the argument being judged is `@place`, handed as the place itself, one pointer below a named pointer's
     bool:lbv;              // V2La3 (i), 177d2v: the bit's judging at k (`lb_judge`): a value built in place is judged at its own refs
-    bool:lvd;              // V2La6R2 (vii-a), 177d2v: `lv_judge` is judging: `alias_err` drops a report equal by cause to a refusing one at its site
+    int64:lbd;             // R6 = J2 (F): `lb_judge` is judging a part that did not resolve: the live parties from this index on make DEEP bits; below 0: none
+    bool:lbw;              // R6 = J2 (G): `lb_judge` is judging at j == k: a row at a value built in place is judged at the arm its path reaches
+    bool:lvd;                // V2La6R2 (vii-a), 177d2v: `lv_judge` is judging: `alias_err` drops a report equal by cause to a refusing one at its site
     int64:ae_n;            // alias_err's calls, every one counted (a suppressed one too)
     List<CmEnt>:cm;        // the entries
     List<CmTg>:cm_tg;      // their targets, `t0...t1` of an entry
@@ -256,7 +258,7 @@ pub struct:Alias = {
 
 // D348h (d): the moved fields, initialised as the `Alias` literal initialised them.
 pub func:alias_r3_init = AliasR3() never fails {
-    pass AliasR3{ cm_on: false, adr: false, lbv: false, lvd: false,
+    pass AliasR3{ cm_on: false, adr: false, lbv: false, lbd: 0i64 - 1i64, lbw: false, lvd: false,
                  ae_n: 0i64,
                  cm: raw list_init::<CmEnt>(8i64),
                  cm_tg: raw list_init::<CmTg>(8i64),
@@ -3596,7 +3598,7 @@ func:check_hop_written_s = bool(Alias->:x, ExprId:place, int32:path, Span:at, in
     List<ViewRef>:cand = raw list_init::<ViewRef>(4i64);
     if (r == 0i32) {
         // DEF-348 row b (l.20463): A ROOT THE WALK CAN'T NAME (a call's result, `gb(raw ida(@a))`) is judged at what rule A says it points at, not passed unwritten
-        if (lbv) { drop escape_value_refs(x.esc, place, @cand); } else { drop escape_pointer_targets(x.esc, place, @cand); }   // V2La3 (i): the value's own refs
+        if (lbv) { drop escape_value_refs(x.esc, raw lb_row_part(x, place, path), @cand); } else { drop escape_pointer_targets(x.esc, place, @cand); }   // V2La3 (i): the value's own refs
     } else {
         Symbol:sy = raw symtab_get(x.tab, r);
         if (sy.origin_kind != (raw SYM_STMT())) { pass false; }
@@ -5363,24 +5365,30 @@ func:lb_param_of = int32(Alias->:x, int32:sym) never fails {
 // so `lbn`'s count is the bit count. `lb_add` and `lb_read` walk one function's chain where they scanned the whole program's list
 // (FOUND-6: superlinear in the program's bits). The chain is the flat list's entries for that function in the order the flat scan
 // met them, so the same bits are judged in the same order and no verdict moves.
-func:lb_stride = int64() never fails { pass 3i64; };
+// R6 = J2 (the open-faces landing; rulings l.69643, l.69669 items 7 and 8, l.70116 item 4; DEF-502's face J at j == k, A177v's FOUND-3): THE BIT GAINS THE
+// LENT PLACE'S PATH BELOW PARAMETER j: (f, j, k, pj). pj is escape's interned path of the lent place (`f<name>`, `i<n>`, ...; `lb_party_path`), 0 for
+// the whole parameter, and -1 for DEEP: the whole, and everything a pointer at j reaches (the closed direction, carried up). The stride is 4 and the
+// dedup key is (j, k, pj): two lent parts of one parameter are two bits (Ember #5).
+func:lb_stride = int64() never fails { pass 4i64; };
 func:lb_bits = int64(Escape->:e) never fails { pass e.r3.lbn.count; };
 func:lb_bit_f = int32(Escape->:e, int64:b) never fails { pass e.r3.lb[b * (raw lb_stride())]; };
 func:lb_bit_j = int32(Escape->:e, int64:b) never fails { pass e.r3.lb[(b * (raw lb_stride())) + 1i64]; };
 func:lb_bit_k = int32(Escape->:e, int64:b) never fails { pass e.r3.lb[(b * (raw lb_stride())) + 2i64]; };
-func:lb_bit_is = bool(Escape->:e, int64:b, int32:j, int32:k) never fails {
-    pass ((raw lb_bit_j(e, b)) == j) && ((raw lb_bit_k(e, b)) == k);
+func:lb_bit_pj = int32(Escape->:e, int64:b) never fails { pass e.r3.lb[(b * (raw lb_stride())) + 3i64]; };
+func:lb_bit_is = bool(Escape->:e, int64:b, int32:j, int32:k, int32:pj) never fails {
+    pass (((raw lb_bit_j(e, b)) == j) && ((raw lb_bit_k(e, b)) == k)) && ((raw lb_bit_pj(e, b)) == pj);
 };
 func:lb_first = int64(Escape->:e, int32:f) never fails {
     if ((f < 0i32) || ((f => int64) >= e.r3.lbh.count)) { pass (0i64 - 1i64); }
     pass (e.r3.lbh[f => int64]) => int64;
 };
 func:lb_next = int64(Escape->:e, int64:b) never fails { pass (e.r3.lbn[b]) => int64; };
-func:lb_push = NIL(Escape->:e, int32:f, int32:j, int32:k) never fails {
+func:lb_push = NIL(Escape->:e, int32:f, int32:j, int32:k, int32:pj) never fails {
     int32:b = (raw lb_bits(e)) =>! int32;
     drop list_push(@e.r3.lb, f);
     drop list_push(@e.r3.lb, j);
     drop list_push(@e.r3.lb, k);
+    drop list_push(@e.r3.lb, pj);
     drop list_push(@e.r3.lbn, 0i32 - 1i32);
     if (f < 0i32) { pass NIL; }   // never met: a bit's function is the walked one (`lb_param_of` answered for j and k)
     for (int64:g in e.r3.lbh.count...((f => int64) + 1i64)) { drop list_push(@e.r3.lbh, 0i32 - 1i32); drop list_push(@e.r3.lbt, 0i32 - 1i32); }
@@ -5390,12 +5398,12 @@ func:lb_push = NIL(Escape->:e, int32:f, int32:j, int32:k) never fails {
     pass NIL;
 };
 
-func:lb_add = NIL(Alias->:x, int32:f, int32:j, int32:k, Span:at) never fails {
+func:lb_add = NIL(Alias->:x, int32:f, int32:j, int32:k, int32:pj, Span:at) never fails {
     int64:nb = raw lb_bits(x.esc0);
     int64:b = raw lb_first(x.esc0, f);
     for (int64:s in 0i64...nb) {
         if (b < 0i64) { break; }
-        if (raw lb_bit_is(x.esc0, b, j, k)) { pass NIL; }
+        if (raw lb_bit_is(x.esc0, b, j, k, pj)) { pass NIL; }
         b = raw lb_next(x.esc0, b);
     }
     // V2La3 (ii), l.65473 item 2: THE CAP FAILS CLOSED. The bit passes stop at 64; a bit first made in the final walk means the
@@ -5403,7 +5411,7 @@ func:lb_add = NIL(Alias->:x, int32:f, int32:j, int32:k, Span:at) never fails {
     if (x.esc0.r3.lbz) {
         drop alias_err(x, raw BORROW_TOO_DEEP(), "this write through a parameter, while another parameter is lent to a `thread` task, reaches its callers through more calls than the aliasing analysis follows (its bound: 64 passes over the program), so a caller handing both the same storage cannot be checked (DEF-502, D-180)", at);
     }
-    drop lb_push(x.esc0, f, j, k);
+    drop lb_push(x.esc0, f, j, k, pj);
     pass NIL;
 };
 
@@ -5467,9 +5475,12 @@ func:lb_make_k = NIL(Alias->:x, ExprId:place, int32:root, int32:sym, int32:fuel)
     }
     for (int64:i2 in 0i64...x.live.count) {
         Party:p = x.live[i2];
-        if ((p.kind != (raw PARTY_LENT())) || (p.root == root)) { continue; }
+                if (p.kind != (raw PARTY_LENT())) { continue; }
         int32:j = raw lb_param_of(x, p.root);
-        if ((j >= 0i32) && (j != k)) { drop lb_add(x, x.esc.cur_fn, j, k, (raw ast_expr(x.ast, place)).span); }
+        if (j < 0i32) { continue; }
+        int32:pj = raw lb_party_path(x, p, i2);
+        // R6 = J2 (B): at j == k the bit is made where the lent party is a PART of the parameter (or deep); the whole is the callee's own walk's.
+        if ((j != k) || (pj != 0i32)) { drop lb_add(x, x.esc.cur_fn, j, k, pj, (raw ast_expr(x.ast, place)).span); }
     }
     pass NIL;
 };
@@ -5480,6 +5491,109 @@ func:lb_make_k = NIL(Alias->:x, ExprId:place, int32:root, int32:sym, int32:fuel)
 // alone (`judge_only`): an overlap is BORROW-016 at the caller. Where the arguments are this function's own parameters,
 // that judging makes this function's own bit (`lb_make`): the bit is carried up. A callee no declaration names (a
 // function value) has no bits: DEF-501's gap. The parties are gone when the call's walk ends.
+// R6 = J2: THE PATH OF A LENT PARTY BELOW ITS PARAMETER. A party whose place is a member, index or dereference node (R5's, `lend_road`'s parameter
+// arm) carries escape's path of that place; any other is the whole (0). (F) A party raised by a judging whose part did not resolve (`x.r3.lbd`) is
+// DEEP (-1): its bit lends the caller's argument whole and everything a pointer there reaches.
+func:lb_party_path = int32(Alias->:x, Party:p, int64:i) never fails {
+    if ((x.r3.lbd >= 0i64) && (i >= x.r3.lbd)) { pass (0i32 - 1i32); }
+    if ((p.path != 0i32) || (raw expr_is_none(p.place))) { pass 0i32; }
+    ExprNode:pn = raw ast_expr(x.ast, p.place);
+    if ((pn.kind != ExprKind.ExprMemberAccessExpr) && (pn.kind != ExprKind.ExprIndexExpr) && (pn.kind != ExprKind.ExprDerefExpr)) { pass 0i32; }
+    pass (raw escape_place_path(x.esc, p.place));
+};
+
+// R6 = J2 (C, D): THE ARGUMENT'S PART AT pj, where the argument is built in place: a struct literal's arm by its field name, an array literal's element
+// by a constant index (the probe: `ar[0i64]` is `i0` and `ar[1i64]` is `i1`), step by step. None where a step does not resolve: a named holder (its
+// refs carry no path), a spread, a variable index, a path that crosses a pointer (its text holds a token that is no step), a path cut at its bound.
+func:lb_part = ExprId(Alias->:x, ExprId:aj, int32:pj) never fails {
+    if (pj <= 0i32) { pass (raw expr_none()); }
+    List<Step>:st = raw list_init::<Step>(4i64);
+    drop decode_path(x, pj, @st);
+    string:t = raw intern_get(x.it, pj);
+    fixed uint8[]:b = string_bytes(t);
+    int64:toks = 1i64;
+    for (int64:bi in 0i64...b.len) { if (b[bi] == 47u8) { toks = toks + 1i64; } }
+    if ((st.count == 0i64) || (toks != st.count) || (toks >= ((raw PATH_MAX_STEPS()) => int64))) { pass (raw expr_none()); }
+    ExprId:cur = aj;
+    for (int64:i in 0i64...st.count) {
+        ExprId:nx = raw lb_arm(x, cur, st[i]);
+        if (raw expr_is_none(nx)) { pass (raw expr_none()); }
+        cur = nx;
+    }
+    pass cur;
+};
+
+// R6 = J2 (C, D): ONE STEP down a value built in place: a struct literal's arm by its field name, an array literal's element by a constant index (no
+// spread at or before it). None where the step does not resolve.
+func:lb_arm = ExprId(Alias->:x, ExprId:cur, Step:s) never fails {
+    ExprNode:n = raw ast_expr(x.ast, cur);
+    ExprId:nx = raw expr_none();
+    if ((n.kind == ExprKind.ExprStructLiteralExpr) && (s.kind == 0i32)) {
+        int32:cnt = raw expr_list_count(n);
+        int32:ls = raw expr_list_start(n);
+        int32:q = 1i32;
+        while (q < cnt) decreases cnt - q {
+            if ((raw ast_id_at(x.ast, ls, q - 1i32)) == s.name) { nx = ExprId{ index: raw ast_id_at(x.ast, ls, q) }; }
+            q = q + 2i32;
+        }
+    }
+    if ((n.kind == ExprKind.ExprArrayLiteralExpr) && (s.kind == 1i32) && s.numeral) {
+        int32:cnt2 = raw expr_list_count(n);
+        int32:ls2 = raw expr_list_start(n);
+        if ((s.value >= 0i64) && (s.value < (cnt2 => int64))) {
+            bool:spread = false;
+            for (int64:q2 in 0i64...(s.value + 1i64)) {
+                if ((raw ast_expr(x.ast, ExprId{ index: raw ast_id_at(x.ast, ls2, q2 =>! int32) })).kind == ExprKind.ExprSpreadExpr) { spread = true; }
+            }
+            if (!spread) { nx = ExprId{ index: raw ast_id_at(x.ast, ls2, s.value =>! int32) }; }
+        }
+    }
+    if (raw expr_is_none(nx)) { pass (raw expr_none()); }
+    if ((raw ast_expr(x.ast, nx)).kind == ExprKind.ExprSpreadExpr) { pass (raw expr_none()); }
+    pass nx;
+};
+
+// R6 = J2 (G): THE WRITTEN ROW AT ITS ARM. At a j == k judging the lent part and the written row are parts of ONE argument, so a row judged at every ref
+// of the value built in place (V2La3 (i)) always meets the lent part's own ref, and every right program is refused (`g1(RM2{ a: @m, b: @m2 })`). The
+// row's path is walked down the value as far as its steps resolve (`lb_arm`), and the row is judged at that arm's refs: a write through `r.b` reaches
+// only what arm `b` holds. A step that does not resolve stops the walk, so the refs are the arm's reached so far (the whole, at the first step).
+func:lb_row_part = ExprId(Alias->:x, ExprId:place, int32:path) never fails {
+    if (!x.r3.lbw) { pass place; }
+    List<Step>:st = raw list_init::<Step>(4i64);
+    drop decode_path(x, path, @st);
+    ExprId:cur = place;
+    for (int64:i in 0i64...st.count) {
+        ExprId:nx = raw lb_arm(x, cur, st[i]);
+        if (raw expr_is_none(nx)) { break; }
+        cur = nx;
+    }
+    pass cur;
+};
+
+// R6 = J2 (E), THE CLOSED DIRECTION (rulings l.70116 item 4): a pointer to a holder at the lent parameter lends the holder (`lend_through_pointer`,
+// `lend_ptr_root`) AND every target the holder's pointer fields reach: `@place` (E1) lends what the place holds, and a named pointer (E2) what each
+// of its targets holds, by `lend_road`. `g7d(@rr, pa)` with `rr = RM{ p: pa }` lent the holder alone, so the write through `pa` met no party
+// (`j_drf_w`, `j_drf3_w`, V504b5's find). A right program it refuses (the holder holds the written lock in ANOTHER field) is the price.
+func:lb_reach = NIL(Alias->:x, ExprId:id, ExprId:a, ExprNode:an) never fails {
+    if (an.kind == ExprKind.ExprAddressOfExpr) { drop lend_road(x, id, raw expr_operand(an), 16i32); pass NIL; }
+    List<ViewRef>:tg = raw list_init::<ViewRef>(4i64);
+    if ((raw place_root_symbol(x, a)) == 0i32) {
+        drop escape_pointer_targets(x.esc, a, @tg);
+    } else {
+        drop pointer_targets_of(x, an.span, a, 8i32, @tg);
+    }
+    for (int64:ti in 0i64...tg.count) {
+        ViewRef:vr = tg[ti];
+        if (vr.root == 0i32) { continue; }
+        ExprId:tpl = ExprId{ index: vr.place };
+        if (raw expr_is_none(tpl)) { continue; }
+        ExprNode:tn = raw ast_expr(x.ast, tpl);
+        if (tn.kind == ExprKind.ExprAddressOfExpr) { tpl = raw expr_operand(tn); }
+        drop lend_road(x, id, tpl, 16i32);   // E2
+    }
+    pass NIL;
+};
+
 func:lb_arg = ExprId(Alias->:x, ExprId:recv, int32:start, int32:count, int32:pos_base, int32:p) never fails {
     if (p < pos_base) { pass recv; }
     int32:i = p - pos_base;
@@ -5487,14 +5601,25 @@ func:lb_arg = ExprId(Alias->:x, ExprId:recv, int32:start, int32:count, int32:pos
     pass ExprId{ index: raw ast_id_at(x.ast, start, i) };
 };
 
-func:lb_judge = NIL(Alias->:x, ExprId:id, ExprId:aj, ExprId:ak, int32:callee_fn, int32:k) never fails {
+func:lb_judge = NIL(Alias->:x, ExprId:id, ExprId:aj_in, ExprId:ak, int32:callee_fn, int32:k, int32:j, int32:pj) never fails {
     int64:mark = x.live.count;
+    // R6 = J2: at j == k only the argument's part at pj is lent, where it resolves (`lb_part`). A path that does not resolve, at any j, is DEEP: the
+    // argument whole, and for a pointer what its pointee holds (`lb_reach`), the closed direction. pj == 0 is the whole as before this row.
+    ExprId:aj = aj_in;
+    bool:deep = (pj != 0i32);
+    if ((pj > 0i32) && (j == k)) {
+        ExprId:part = raw lb_part(x, aj_in, pj);
+        if (!(raw expr_is_none(part))) {
+            if ((raw exprtypes_get(x.etypes, part)) != 0i32) { aj = part; deep = false; }
+        }
+    }
     int32:aty = raw exprtypes_get(x.etypes, aj);
     if (aty == 0i32) { pass NIL; }
     ExprNode:an = raw ast_expr(x.ast, aj);
     if ((raw type_kind(x.types, aty)) == (raw TY_POINTER())) {
         drop lend_through_pointer(x, id, aj, an, 0i32, 0i32, false);
         discard(raw lend_ptr_root(x, id, aj, an));   // R4 = L (a): the one root of a lent pointer
+        if (deep) { drop lb_reach(x, id, aj, an); }
     } else {
         drop lend_road(x, id, aj, 16i32);
     }
@@ -5504,8 +5629,13 @@ func:lb_judge = NIL(Alias->:x, ExprId:id, ExprId:aj, ExprId:ak, int32:callee_fn,
         if (kn.kind == ExprKind.ExprAddressOfExpr) { kp = raw expr_operand(kn); }
         int32:sj = x.judge_only;
         x.judge_only = id.index;
-        x.r3.lbv = true;   // V2La3 (i): a value built in place at k (`RM{ p: pa }`) is judged at its own refs
+                x.r3.lbv = true;   // V2La3 (i): a value built in place at k (`RM{ p: pa }`) is judged at its own refs
+        int64:sd = x.r3.lbd;
+        if (deep) { x.r3.lbd = mark; }   // R6 = J2 (F): the bits this judging makes are deep
+        x.r3.lbw = (j == k);   // R6 = J2 (G)
         drop check_written_mode(x, kp, callee_fn, k, kn.span, raw CHECK_LENT());
+        x.r3.lbd = sd;
+        x.r3.lbw = false;
         x.r3.lbv = false;
         x.judge_only = sj;
     }
@@ -5524,7 +5654,7 @@ func:lb_read = NIL(Alias->:x, ExprId:id, ExprId:recv, int32:start, int32:count, 
         int32:kk = raw lb_bit_k(x.esc0, b);
         ExprId:aj = raw lb_arg(x, recv, start, count, pos_base, raw lb_bit_j(x.esc0, b));
         ExprId:ak = raw lb_arg(x, recv, start, count, pos_base, kk);
-        if ((!(raw expr_is_none(aj))) && (!(raw expr_is_none(ak)))) { drop lb_judge(x, id, aj, ak, callee_fn, kk); }
+        if ((!(raw expr_is_none(aj))) && (!(raw expr_is_none(ak)))) { drop lb_judge(x, id, aj, ak, callee_fn, kk, raw lb_bit_j(x.esc0, b), raw lb_bit_pj(x.esc0, b)); }
         b = raw lb_next(x.esc0, b);
     }
     pass NIL;
@@ -5538,7 +5668,7 @@ pub func:lb_fn_bound = int64(Ast->:ast, int32:f) never fails {
     DeclNode:d = raw ast_decl(ast, DeclId{ index: f });
     if (d.kind != DeclKind.DeclFunctionDecl) { pass 0i64; }
     int64:n = (raw fn_param_count(ast, d)) => int64;
-    pass (raw lb_stride()) * n * n;
+    pass ((raw lb_stride()) * n * n) * (((raw ast_expr_count(ast)) => int64) + 2i64);   // R6 = J2: times the path count (every expression's, the whole and the deep)
 };
 
 // V2La5 R-nocap: the bound over every function of the program.

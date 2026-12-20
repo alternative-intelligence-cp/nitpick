@@ -1,0 +1,65 @@
+// expect-error: NITPICK-BORROW-016
+// expect-error-at: 41:25
+// 2026-12-16 (the open-faces landing, row R6; ruling l.71037). Cell `r_arr` (`H/cells/a2b/r_arr/r_arr.npk`, 5c49c35a25a3c59e).
+// A FAULT ON MAIN, refused from this row on: accepted on main (84f79d41) and on R5; on main it exits 67 (1), 87 (1), 97 (23) in 25 normal runs and 97 (25) in 25 under the UAF detector.
+mod:l502f_r6_r_arr;
+error:E5;
+fixed Duration:J2 = Duration{ ns: 20000000000i64 };
+struct:RM = { Mutex<int64, 1i32>->:p; };
+struct:RM2 = { Mutex<int64, 1i32>->:a; Mutex<int64, 1i32>->:b; };
+thread async func:taskm = NIL(Mutex<int64, 1i32>->:p) joins J2 {
+    for (int64:i in 0i64...20000i64) { Guard<int64>:g = await p.acquire(raw duration_ms(5000i64)) ?! E5; g.value = g.value + 1i64; }
+    pass NIL;
+};
+thread async func:taskrm = NIL(RM:r) joins J2 {
+    for (int64:i in 0i64...20000i64) { Guard<int64>:g = await r.p.acquire(raw duration_ms(5000i64)) ?! E5; g.value = g.value + 1i64; }
+    pass NIL;
+};
+async func:g1 = int64(RM2:r) {
+    { drop taskm(r.a); for (int64:i in 0i64...2000i64) { <-(r.b) = mutex(0i64) ?! E5; } }
+    pass 0i64;
+};
+async func:g2 = int64(Mutex<int64, 1i32>->[2]:ar) {
+    { drop taskm(ar[0i64]); for (int64:i in 0i64...2000i64) { <-(ar[1i64]) = mutex(0i64) ?! E5; } }
+    pass 0i64;
+};
+async func:g5 = int64(RM:r, Mutex<int64, 1i32>->:pb) {
+    { drop taskrm(r); for (int64:i in 0i64...2000i64) { <-pb = mutex(0i64) ?! E5; } }
+    pass 0i64;
+};
+async func:g6 = int64(RM:ra, RM:rb) {
+    { drop taskrm(ra); for (int64:i in 0i64...2000i64) { <-(rb.p) = mutex(0i64) ?! E5; } }
+    pass 0i64;
+};
+async func:g = int64(Mutex<int64, 1i32>->:pa, Mutex<int64, 1i32>->:pb) {
+    { drop taskm(pa); for (int64:i in 0i64...2000i64) { <-pb = mutex(0i64) ?! E5; } }
+    pass 0i64;
+};
+async func:h1 = int64(RM2:r) { int64:q = (await g(r.a, r.b)) ?! E5; pass q; };
+async func:main = int32(cstring[]:_~argv) {
+    Mutex<int64, 1i32>:m = mutex(0i64) ?! E5; Mutex<int64, 1i32>:m2 = mutex(0i64) ?! E5;
+    int64:z = (await g2([@m, @m])) ?! E5;
+    Guard<int64>:gq = await m.acquire(raw duration_ms(5000i64)) ?! E5;
+    if (gq.value != 20000i64) { exit 1i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (DeadlineExceeded) { exit 87i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};
