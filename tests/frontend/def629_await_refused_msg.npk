@@ -1,0 +1,126 @@
+// DEF-629: a refused call keeps its own diagnostic under `await`.
+mod:def629_await_refused_msg;
+use "../../src/frontend/token.npk".*;
+use "../../src/frontend/intern.npk".*;
+use "../../src/frontend/ast.npk".*;
+use "../../src/frontend/diagnostics.npk".*;
+use "../../src/frontend/lexer.npk".*;
+use "../../src/frontend/parser.npk".*;
+use "../../src/frontend/parse_decl.npk".*;
+use "../../src/frontend/symbols.npk".*;
+use "../../src/frontend/source.npk".*;
+use "../../src/frontend/resolve.npk".*;
+use "../../src/frontend/types.npk".*;
+use "../../src/frontend/type_resolve.npk".*;
+use "../../src/frontend/type_trait.npk".*;
+use "../../src/frontend/expr_types.npk".*;
+use "../../src/frontend/type_expr.npk".*;
+use "../../src/frontend/type_stmt.npk".*;
+
+func:check_source = DiagList(string:src, InternTable->:it) never fails {
+    DiagList:diags = raw diaglist_init();
+    Ast:ast = raw ast_init();
+    TokenList:tokens = raw lex_all(0i32, src, it, @diags);
+    DeclId:mod_id = DeclId{ index: 0i32 };
+    {
+        Parser:p = raw parser_init(@tokens, @ast, @diags, it);
+        mod_id = raw p_parse_module(@p);
+    }
+    if ((raw diaglist_count(@diags)) != 0i64) { pass diags; }
+
+    {
+        SymbolTable:tab = raw symtab_init();
+        int32:scope = raw collect_module(@tab, @ast, @diags, mod_id, 0i32);
+        Resolver:r = raw resolver_init(@ast, @tab, it, @diags);
+        drop resolve_module(@r, mod_id, scope);
+
+        // Keep checking after a failed lookup so the plain call reaches `await`.
+        TypeTable:types = raw typetable_init();
+        ExprTypes:ets = raw exprtypes_for(@ast);
+        InstanceTable:inst = raw insttable_init();
+        FnInstTable:fninsts = raw fninst_init();
+        ImplTable:impls = raw impltable_init();
+        BoundTable:bounds = raw boundtable_init();
+        TypeResolver:tr = raw tyres_init(@ast, @types, @tab, it, @diags, @inst);
+        drop collect_impls(@impls, @tr, mod_id, scope);
+        drop collect_bounds(@bounds, @tr, mod_id, scope);
+        ExprTyper:e = raw etyper_init(@ast, @types, @tab, it, @diags, scope, @impls, @bounds, @inst, @fninsts, @ets);
+        drop check_module(@e, mod_id, scope);
+    }
+    pass diags;
+};
+
+func:error_count = int64(DiagList->:diags) never fails {
+    int64:count = 0i64;
+    for (int64:i in 0i64...(raw diaglist_count(diags))) {
+        Diagnostic:d = raw diaglist_at(diags, i);
+        if (d.severity == 2i32) { count = count + 1i64; }
+    }
+    pass count;
+};
+
+func:has_code = bool(DiagList->:diags, string:code) never fails {
+    for (int64:i in 0i64...(raw diaglist_count(diags))) {
+        Diagnostic:d = raw diaglist_at(diags, i);
+        if (raw string_eq(d.code, code)) { pass true; }
+    }
+    pass false;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    InternTable:it = raw intern_init();
+    {
+        DiagList:diags = raw check_source("mod:m; struct:S = { int64:k; }; async func:f = int64() { S:s = S{ k: 1i64 }; pass (await s.twice() ?| 0i64); };", @it);
+        if ((raw error_count(@diags)) != 1i64) { exit 10i32; }
+        if (!(raw has_code(@diags, "NITPICK-TYPE-019"))) { exit 11i32; }
+        if (raw has_code(@diags, "NITPICK-TYPE-043")) { exit 12i32; }
+    }
+    {
+        DiagList:diags = raw check_source("mod:m; async func:f = int64() { pass (await missing() ?| 0i64); };", @it);
+        if (!(raw has_code(@diags, "NITPICK-RESOLVE-002"))) { exit 20i32; }
+        if (raw has_code(@diags, "NITPICK-TYPE-043")) { exit 21i32; }
+    }
+    {
+        DiagList:diags = raw check_source("mod:m; func:answer = int64() { pass 1i64; }; async func:f = int64() { pass (await answer() ?| 0i64); };", @it);
+        if (!(raw has_code(@diags, "NITPICK-TYPE-043"))) { exit 30i32; }
+    }
+    wild_release_all();
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (token.BoundsId) { exit 1i32; },
+        (intern.BoundsId) { exit 1i32; },
+        (intern.ProvenSlice) { exit 1i32; },
+        (ast.BoundsId) { exit 1i32; },
+        (ast.BoundsScratch) { exit 1i32; },
+        (ast.BoundsWindow) { exit 1i32; },
+        (diagnostics.BoundsId) { exit 1i32; },
+        (symbols.BoundsId) { exit 1i32; },
+        (types.BoundsId) { exit 1i32; },
+        (types.BoundsIndex) { exit 1i32; },
+        (type_trait.BoundsImpl) { exit 1i32; },
+        (type_trait.BoundsBound) { exit 1i32; },
+        (expr_types.BoundsId) { exit 1i32; },
+        (source.FileUnknown) { exit 1i32; },
+        (source.BoundsIndex) { exit 1i32; },
+        (source.BoundsOffset) { exit 1i32; },
+        (OutOfBounds) { exit 1i32; },
+        (ShiftRange) { exit 1i32; },
+        (IntOverflow) { exit 1i32; },
+        (DivOverflow) { exit 1i32; },
+        (DivByZero) { exit 1i32; },
+        (WildLeak) { exit 1i32; },
+        (HeapOom) { exit 1i32; },
+        (Unreachable) { exit 1i32; },
+        (HeapBadRequest) { exit 1i32; },
+        (StackExhausted) { exit 1i32; },
+        (MachineFault) { exit 1i32; },
+        (DeadlineExceeded) { exit 1i32; },
+        (LimitViolated) { exit 1i32; },
+        (DecreasesViolated) { exit 1i32; },
+        (*) { exit 1i32; }
+    }
+    exit 1i32;
+};
