@@ -1,0 +1,52 @@
+// expect-exit: 67
+// 2026-12-16 (the open-faces landing, row G; rulings l.70599, l.71037). Cell `t_argk_r` (`H/gd2/cells/t_argk_r/t_argk_r.npk`, 693800d00d5afb71).
+// The measured right spelling of the named price `l502f_g_t_argh_r_price`: accepted on main and on every row.
+mod:l502f_g_t_argk_r;
+// V504d2 G2 (right): during the hold a helper is handed `@(h.k)`, off the written sub-path
+error:E9;
+fixed Duration:J2 = Duration{ ns: 2000000000i64 };
+struct:H = { List<int64>:l; int64:k; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64 }; };
+struct:HPO = { H->:lp; int64:z; };
+thread async func:tw = NIL(Mutex<HPO, 3i32>->:mp) joins J2 {
+    Guard<HPO>:g = relay await mp.acquire(raw duration_ms(500i64));
+    (<-(g.value.lp)).l = raw mk();
+    pass NIL;
+};
+async func:rk = int64(int64->:kp) {
+    await sleep(raw duration_ms(50i64)) ?| NIL;
+    pass (<-kp) + 5i64;
+};
+async func:f = int64(int64:n) {
+    H:h = raw mkh();
+    Mutex<HPO, 3i32>:m = mutex(HPO{ lp: @h, z: 1i64 }) ?! E9;
+    drop tw(@m);
+    int64:v = await rk(@(h.k)) ?! E9;
+    pass v;
+};
+async func:main = int32(cstring[]:_~argv) {
+    int64:v = await f(1i64) ?! E9;
+    if (v != 7i64) { exit 1i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E9)               { exit 76i32; },
+        (DeadlineExceeded) { exit 77i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

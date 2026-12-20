@@ -1,0 +1,65 @@
+// expect-exit: 67
+// 2026-12-16 (the open-faces landing, row G; ruling l.71037). Cell `deep8g_s3` (`M/keep/2026-12-16/management_168/gport/vs/deep8g_s3/deep8g_s3.npk`, a3a0685282a4a495).
+// The measured right spelling of the named price `l502f_g_deep8g_r_price`: accepted on main and on every row.
+mod:l502f_g_deep8g_s3;
+// management_167 (g1bpair): the lock value holds a chain of 8 pointer hops down to H; the task writes .l below the last hop
+error:E9;
+fixed Duration:J2 = Duration{ ns: 2000000000i64 };
+struct:H = { List<int64>:l; int64:k; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64 }; };
+struct:N1 = { H->:p; };
+struct:N2 = { N1->:p; };
+struct:N3 = { N2->:p; };
+struct:N4 = { N3->:p; };
+struct:N5 = { N4->:p; };
+struct:N6 = { N5->:p; };
+struct:N7 = { N6->:p; };
+struct:N8 = { N7->:p; };
+thread async func:tw = NIL(Mutex<N8, 3i32>->:mp) joins J2 {
+    Guard<N8>:g = relay await mp.acquire(raw duration_ms(500i64));
+    (<-((<-((<-((<-((<-((<-((<-((<-(g.value.p)).p)).p)).p)).p)).p)).p)).p)).l = raw mk();
+    pass NIL;
+};
+async func:f = int64(int64:n) {
+    H:h = raw mkh();
+    H:h2 = raw mkh();
+    N1:n1 = N1{ p: @h };
+    N2:n2 = N2{ p: @n1 };
+    N3:n3 = N3{ p: @n2 };
+    N4:n4 = N4{ p: @n3 };
+    N5:n5 = N5{ p: @n4 };
+    N6:n6 = N6{ p: @n5 };
+    N7:n7 = N7{ p: @n6 };
+    Mutex<N8, 3i32>:m = mutex(N8{ p: @n7 }) ?! E9;
+    {
+        drop tw(@m);
+    }
+    int64->:e = @(h2.l[0i64]);
+    pass (<-e) + 6i64;
+};
+async func:main = int32(cstring[]:_~argv) {
+    int64:v = await f(1i64) ?! E9;
+    if (v != 7i64) { exit 1i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E9)               { exit 76i32; },
+        (DeadlineExceeded) { exit 77i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

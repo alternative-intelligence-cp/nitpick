@@ -1,0 +1,53 @@
+// expect-error: NITPICK-BORROW-016
+// expect-error-at: 26:6
+// expect-error: NITPICK-BORROW-016
+// expect-error-at: 27:13
+// 2026-12-16 (the open-faces landing, row G; rulings l.70202, l.70000 (e), l.71037). Cell `p_own_w` (`H/g/cells/p_own_w/p_own_w.npk`, a6a9fe4594e46426).
+// WRONG BY THE RULE, not by a fault a run can see (it exits 67 on main, normal and detector); refused from this row on.
+mod:l502f_g_p_own_w;
+// T177u aim 3 control S2 (wrong): a thread task tw is lent @m, a Mutex<HPO> (a sanctioned crossing) whose value holds a pointer to h; the task writes
+// h.l one holder hop below the guarded value, while the spawner keeps the view e on h.l, before the block's join.
+error:E9;
+fixed Duration:J2 = Duration{ ns: 2000000000i64 };
+struct:H = { List<int64>:l; int64:k; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64 }; };
+struct:HPO = { H->:lp; int64:z; };
+thread async func:tw = NIL(Mutex<HPO, 3i32>->:mp) joins J2 {
+    Guard<HPO>:g = relay await mp.acquire(raw duration_ms(500i64));
+    (<-(g.value.lp)).l = raw mk();
+    pass NIL;
+};
+async func:f = int64(int64:n) {
+    H:h = raw mkh();
+    Mutex<HPO, 3i32>:m = mutex(HPO{ lp: @h, z: 1i64 }) ?! E9;
+    drop tw(@m);
+    await sleep(raw duration_ms(50i64)) ?| NIL;
+    h.l = raw mk();
+    pass h.l[0i64] + 6i64;
+};
+async func:main = int32(cstring[]:_~argv) {
+    int64:v = await f(1i64) ?! E9;
+    if (v != 7i64) { exit 1i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E9)               { exit 76i32; },
+        (DeadlineExceeded) { exit 77i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

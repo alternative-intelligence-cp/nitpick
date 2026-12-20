@@ -471,6 +471,11 @@ func:alias_fn = NIL(Alias->:x, DeclNode:d, StmtId:body) never fails {
 };
 
 func:alias_fn_walk = NIL(Alias->:x, DeclNode:d, StmtId:body) never fails {
+    x.r3.g_rwf = false;   // V504c4 (v): one walk's fact
+    drop list_truncate(@x.r3.g_at, 0i64);   // V504c5 (v): one walk's calls
+    x.r3.g_cur = 0i32;
+    drop list_truncate(@x.r3.g2, 0i64); drop list_truncate(@x.r3.g2k, 0i64); drop list_truncate(@x.r3.g2s, 0i64); drop list_truncate(@x.r3.g2f, 0i64);   // V504d1 G2: one walk's notes
+    x.r3.g2_rec = false; x.r3.g2_hl = 0i64; x.r3.g2_hh = 0i64;
     drop list_clear(@x.live);
     drop list_clear(@x.frames);
     drop list_clear(@x.pre);
@@ -3239,11 +3244,16 @@ func:alias_pick_arm = NIL(Alias->:x, ExprId:sel, StmtId:arm, int32:dd) never fai
     drop frame_pop(x);
     pass NIL;
 };
-func:frame_push = NIL(Alias->:x) never fails { drop list_push(@x.frames, x.live.count); pass NIL; };
+func:frame_push = NIL(Alias->:x) never fails { drop list_push(@x.frames, x.live.count); drop list_push(@x.r3.g2f, x.r3.g2.count); pass NIL; };
 func:frame_pop = NIL(Alias->:x) never fails {
     if (x.frames.count == 0i64) { pass NIL; }
     int64:mark = raw list_pop(@x.frames);
     drop list_truncate(@x.live, mark);
+    if (x.r3.g2f.count > 0i64) {   // V504d1 G2: the hold ends with the block that spawned (the join)
+        int64:gm = raw list_pop(@x.r3.g2f);
+        drop list_truncate(@x.r3.g2, gm);
+        drop list_truncate(@x.r3.g2k, (gm / 5i64) * 2i64);
+    }
     pass NIL;
 };
 
@@ -3466,9 +3476,16 @@ func:alias_stmt = NIL(Alias->:x, StmtId:id, int32:depth) never fails {
     // declared in an enclosing block is live for it, at any position.
     if (s.kind == StmtKind.StmtDeferStmt) {
         int64:mark = x.live.count;
+        int64:ghl = x.r3.g2_hl;   // V504d1 G2: a defer body runs after its block's join: that block's own notes are not asked of it
+        int64:ghh = x.r3.g2_hh;
+        x.r3.g2_hh = x.r3.g2.count;
+        x.r3.g2_hl = x.r3.g2.count;
+        if (x.r3.g2f.count > 0i64) { x.r3.g2_hl = x.r3.g2f[x.r3.g2f.count - 1i64]; }
         drop push_enclosing_parties(x, id);
         drop alias_stmt(x, StmtId{ index: s.a }, dd);
         drop list_truncate(@x.live, mark);
+        x.r3.g2_hl = ghl;
+        x.r3.g2_hh = ghh;
         pass NIL;
     }
     if ((s.kind == StmtKind.StmtPassStmt) || (s.kind == StmtKind.StmtFailStmt)
@@ -3534,6 +3551,7 @@ func:admit_value = NIL(Alias->:x, ExprId:site, int32:kind, int32:holder) never f
         }
     }
     drop acc_indices(x, place, raw ALIAS_DEPTH());
+    if (raw g2_judge(x, place, akind, n.span)) { pass NIL; }   // V504d2 G2 (V): an `@place` asks the hold after the spawn too (a1 asked only in `acc_place`)
     drop check_access(x, place, akind, site, n.span);
     pass NIL;
 };
@@ -3545,6 +3563,7 @@ func:admit_written = NIL(Alias->:x, ExprId:site, int32:callee, int32:pos) never 
     ExprNode:n = raw ast_expr(x.ast, raw peel_ptr_casts(x, site));   // DEF-343: the address under its casts
     ExprId:place = raw expr_operand(n);
     drop acc_indices(x, place, raw ALIAS_DEPTH());
+    if (raw g2_judge(x, place, raw ACC_WRITE(), n.span)) { pass NIL; }   // V504d2 G2 (A): the callee may read or write anything below the address while the task writes
     drop check_access_ex(x, place, 0i32, raw ACC_WRITE(), site, n.span, raw CHECK_CLAIMS());
     // A PLAIN ADDRESS UNDER A POINTEE-CHANGING CAST IS WRITTEN WHOLE (DEF-346's caller-side
     // rule, landing 167 build 16): `wrs((@h) =>! any->)`, `wsx(((@h) =>! any->) =>! S->)` --
@@ -3621,6 +3640,7 @@ func:deep_written = NIL(Alias->:x, ExprId:a, Span:at) never fails {
 func:check_written_mode = NIL(Alias->:x, ExprId:place, int32:callee, int32:pos, Span:at,
                               int32:mode) never fails {
     drop cm_clear(x);   // D348f (b1): the resolution memo lives one call
+    drop g_rw_scan(x, raw exprtypes_get(x.etypes, place), callee, pos);   // V504c4 (v)
     int32:e = raw escape_mut_first(x.esc, callee, pos);
     if (e == (0i32 - 2i32)) {
         drop check_access_ex(x, place, 0i32, raw ACC_WRITE(), raw expr_none(), at, mode);
@@ -3630,7 +3650,28 @@ func:check_written_mode = NIL(Alias->:x, ExprId:place, int32:callee, int32:pos, 
     HopW:w = raw hop_suspects(x, place, e, mode, @sus);
     int64:n0 = x.pv_n;   // SP (DEF-716): the full runs before this write's own
     int64:k = 0i64;
+    // V504c trial D1 (G's reader, rulings l.69892): A ROW BELOW A LOCK'S VALUE IS NO ACCESS OF THE LOCK LOCAL. The guard road lays a callee's write under
+    // its guard as a path below the lock parameter (`f<value>/...`). The part inside the cell is the lock's own to exclude, at run time: the task
+    // holds the guard. Read as an access of the lent lock, every task that writes its own lock's value was refused at its own spawn (BORROW-016).
+    // What the frame must judge is where the path LEAVES the cell, through a pointer the value holds: the hop walk, against views and lends.
+    int32:gpt = raw exprtypes_get(x.etypes, place);
+    bool:glock = false;
+    if ((gpt != 0i32) && ((raw type_kind(x.types, gpt)) == (raw TY_POINTER()))) { gpt = raw type_elem(x.types, gpt); }   // a2: a lock lent through a pointer
+    if (gpt != 0i32) { glock = ((raw type_kind(x.types, gpt)) == (raw TY_MUTEX())) || ((raw type_kind(x.types, gpt)) == (raw TY_RWLOCK())); }
     while (e >= 0i32) decreases e + 1i32 {
+        if (glock && ((raw escape_mut_path(x.esc, e)) != 0i32)) {
+            if (raw check_hop_g(x, place, raw escape_mut_path(x.esc, e), at)) { pass NIL; }   // V504c2 G1b (b): the walk, then the closed reading
+            // F177d2v2 B2 (RL151; a proposal, unbuilt): A PATH THAT IS `D`s ALONE IS NO ROW BELOW A LOCK'S VALUE. It is a pointee stored WHOLE
+            // (`escape_end_derefs`: `(<-(<-pp)) = v` is `D` below `pp`'s pointee), and at a place that is one pointer to a lock (`w(@pb)` over a lock
+            // pointer `pb`, which the peel above reads as a lock) that pointee is the lock itself. The guard road lays no such row: it keeps the
+            // guard's `value` step (`record_mut_below_guard`). The walk above says nothing of it (no hop, no `value` step), so it goes on to the
+            // judgment a whole row (path 0) at a lock has kept: the view and lend parties, and the lend's alias bit made (`lb_make`).
+            if ((raw path_d_levels(x, raw escape_mut_path(x.esc, e))) == 0i32) {
+                k = k + 1i64;
+                e = raw escape_mut_next(x.esc, e);
+                continue;
+            }
+        }
         x.r3.cm_on = true;
         bool:cw_rep = raw check_access_reported(x, place, raw escape_mut_path(x.esc, e), raw ACC_WRITE(), raw expr_none(), at, mode);
         x.r3.cm_on = false;
@@ -3663,7 +3704,8 @@ func:hop_ptr_place = bool(Alias->:x, ExprId:place, int32:path) never fails {
     pass (sy.origin_kind == (raw SYM_STMT()));
 };
 func:check_hop_ptr_same = bool(Alias->:x, ExprId:place, int32:path, Span:at, int32:mode, int32:fuel, List<int32>->:seen) decreases fuel never fails {
-    if (fuel <= 0i32) { pass false; }
+    if (fuel <= 0i32) { x.r3.gd_n = x.r3.gd_n + 1i64; pass false; }   // V504c2 G1b (b)
+    int64:sj = 0i64;
     int32:plt = raw exprtypes_get(x.etypes, place);
     List<ViewRef>:rq = raw list_init::<ViewRef>(4i64);
     drop escape_pointer_targets(x.esc, place, @rq);
@@ -3674,8 +3716,10 @@ func:check_hop_ptr_same = bool(Alias->:x, ExprId:place, int32:path, Span:at, int
         if (qn.kind == ExprKind.ExprAddressOfExpr) { qp = raw expr_operand(qn); }
         int32:qt = raw exprtypes_get(x.etypes, qp);
         if ((qt == 0i32) || ((qt != plt) && (qt != (raw type_elem(x.types, plt)))) || (qv.path != 0i32) || ((raw place_root_symbol(x, qp)) == 0i32)) { continue; }
+        sj = sj + 1i64;
         if (raw check_hop_written_s(x, qp, path, at, mode, fuel - 1i32, seen)) { pass true; }
     }
+    if (sj == 0i64) { x.r3.gd_n = x.r3.gd_n + 1i64; }   // V504c2 G1b (b): no target to walk on
     pass false;
 };
 
@@ -4165,7 +4209,7 @@ func:check_hop_written = bool(Alias->:x, ExprId:place, int32:path, Span:at, int3
 // again for every target that led to it, K^(D-1) (seat ARB's `hf_d8k10`: 261.90 s on RB-1m, 0.40 s on M). A revisit at no more fuel adds nothing; one at
 // more fuel can reach further, so it goes on and the entry keeps the larger.
 func:check_hop_written_s = bool(Alias->:x, ExprId:place, int32:path, Span:at, int32:mode, int32:fuel, List<int32>->:seen) decreases fuel never fails {
-    if (fuel <= 0i32) { pass false; }
+    if (fuel <= 0i32) { x.r3.gd_n = x.r3.gd_n + 1i64; pass false; }   // V504c2 G1b (b): a discard
     List<int32>:hs = raw list_init::<int32>(2i64);
     if (raw hop_ptr_place(x, place, path)) { pass (raw check_hop_ptr_same(x, place, path, at, mode, fuel - 1i32, seen)); }
     int32:ht = raw escape_path_hop(x.esc, raw exprtypes_get(x.etypes, place), path, @hs);
@@ -4185,22 +4229,25 @@ func:check_hop_written_s = bool(Alias->:x, ExprId:place, int32:path, Span:at, in
         if (lbv) { drop escape_value_refs(x.esc, raw lb_row_part(x, place, path), @cand); } else { drop escape_pointer_targets(x.esc, place, @cand); }   // V2La3 (i): the value's own refs
     } else {
         Symbol:sy = raw symtab_get(x.tab, r);
-        if (sy.origin_kind != (raw SYM_STMT())) { pass false; }
+        if (sy.origin_kind != (raw SYM_STMT())) { x.r3.gd_n = x.r3.gd_n + 1i64; pass false; }   // V504c2 G1b (b): a discard (a parameter root)
         int32:e = raw escape_view_ref_first(x.esc, sy.origin);
         while (e >= 0i32) decreases e + 1i32 {
             drop list_push(@cand, raw escape_view_ref(x.esc, e));
             e = raw escape_view_ref_next(x.esc, e);
         }
     }
+    int64:gj0 = x.r3.gj_n;   // V504c2 G1b (b)
     for (int64:ci in 0i64...cand.count) {
         ViewRef:vr = cand[ci];
         if ((vr.root == 0i32) || (!(raw ptr_ref_is_target(x, vr, ht, pte)))) { continue; }
         List<Step>:tp = raw list_init::<Step>(8i64);
         if (!(raw ptr_target_steps(x, vr, @tp))) { continue; }
+        x.r3.gj_n = x.r3.gj_n + 1i64;
         int32:vt = raw exprtypes_get(x.etypes, ExprId{ index: vr.place });
         int32:et = raw escape_path_end_type(x.esc, vt, vr.path);
         bool:pointee = ((vr.kind == (raw REF_ADDR())) && (et != 0i32) && (et == pte)) || ((vr.kind == (raw REF_PASS())) && ((vt == ht) || (vr.read == ht)));
         if (pointee) { drop decode_path(x, hs[1i64], @tp); }
+        if (x.r3.g_on && x.r3.g2_rec) { drop g2_note(x, vr, tp, pte, hs[1i64], pointee); }   // V504d1 G2: the walk hands back its targets
         if (raw check_view_parties_at(x, vr, tp, 0i32, 0i32, raw expr_none(), raw ACC_WRITE(), at, mode)) { pass true; }
         if (raw check_pointer_view_parties(x, vr.root, tp, raw ACC_WRITE(), at, 0i32)) { pass true; }
         // DEF-348 row b (its 14 hop spellings, l.20403): A TARGET REACHED THROUGH A POINTER (`b.r = @((<-ap).inner)`, rooted at `ap`) is judged at that pointer's own targets
@@ -4221,6 +4268,7 @@ func:check_hop_written_s = bool(Alias->:x, ExprId:place, int32:path, Span:at, in
             if (((raw ast_expr(x.ast, tpl)).kind == ExprKind.ExprDerefExpr) && (raw check_hop_rootless(x, tpl, hs[1i64], at, mode, fuel - 1i32, seen))) { pass true; }   // DEF-348 row b: a `<-` target is walked as a root the walk can't name
         }
     }
+    if (x.r3.gj_n == gj0) { x.r3.gd_n = x.r3.gd_n + 1i64; }   // V504c2 G1b (b): a hop with no candidate judged is a discard
     pass false;
 };
 
@@ -4228,7 +4276,8 @@ func:check_hop_written_s = bool(Alias->:x, ExprId:place, int32:path, Span:at, in
 // was judged unwritten. Each place rule A says it reaches is walked again with the same path, as its named spelling is (`gb(@a)`, `gb(ap)`, `gw(@v1)`);
 // a target of any other type is judged whole.
 func:check_hop_rootless = bool(Alias->:x, ExprId:place, int32:path, Span:at, int32:mode, int32:fuel, List<int32>->:seen) decreases fuel never fails {
-    if (fuel <= 0i32) { pass false; }
+    if (fuel <= 0i32) { x.r3.gd_n = x.r3.gd_n + 1i64; pass false; }   // V504c2 G1b (b)
+    int64:rj = 0i64;
     int32:plt = raw exprtypes_get(x.etypes, place);
     ExprId:pp = place;
     ExprNode:pn = raw ast_expr(x.ast, place);
@@ -4243,14 +4292,18 @@ func:check_hop_rootless = bool(Alias->:x, ExprId:place, int32:path, Span:at, int
         int32:qt = raw exprtypes_get(x.etypes, qp);
         bool:same = (qt != 0i32) && ((qt == plt) || (((raw type_kind(x.types, plt)) == (raw TY_POINTER())) && (qt == (raw type_elem(x.types, plt)))));
         if (same && (qv.path == 0i32) && ((raw place_root_symbol(x, qp)) != 0i32)) {
+            rj = rj + 1i64;
             if (raw check_hop_written_s(x, qp, path, at, mode, fuel - 1i32, seen)) { pass true; }
             continue;
         }
         List<Step>:qs = raw list_init::<Step>(8i64);
         if (!(raw ptr_target_steps(x, qv, @qs))) { continue; }
+        rj = rj + 1i64;
+        x.r3.gj_n = x.r3.gj_n + 1i64;
         if (raw check_view_parties_at(x, qv, qs, 0i32, 0i32, raw expr_none(), raw ACC_WRITE(), at, mode)) { pass true; }
         if (raw check_pointer_view_parties(x, qv.root, qs, raw ACC_WRITE(), at, 0i32)) { pass true; }
     }
+    if (rj == 0i64) { x.r3.gd_n = x.r3.gd_n + 1i64; }   // V504c2 G1b (b): rule A names no target
     pass false;
 };
 
@@ -4476,6 +4529,7 @@ func:check_written_slice = NIL(Alias->:x, ExprId:a, int32:callee, int32:pos, Spa
     // own elements are skipped (`escape_path_crosses_pointer`); what its elements reach through a pointer is judged as for a plain slice.
     int32:aty = raw exprtypes_get(x.etypes, a);
     bool:afx = (aty != 0i32) && (raw type_slice_fixed(x.types, aty));
+    drop g_rw_scan(x, aty, callee, pos);   // V504c4 (v)
     int32:e = raw escape_mut_first(x.esc, callee, pos);
     if (e == (0i32 - 2i32)) {
         if (!afx) {
@@ -5230,6 +5284,7 @@ func:acc_place = NIL(Alias->:x, ExprId:place, int32:akind, ExprId:self_site, int
         }
     }
     drop acc_indices(x, place, depth);
+    if (raw g2_judge(x, place, akind, n.span)) { pass NIL; }   // V504d1 G2: the hold after the spawn
     drop check_access(x, place, akind, self_site, n.span);
     if (!cc_ok) { drop cc_check(x, place, akind, n.span); }   // V3b's copy close (`cc_check`)
     pass NIL;
@@ -5284,7 +5339,9 @@ func:acc_expr = NIL(Alias->:x, ExprId:id, int32:akind, int32:depth) never fails 
                 if (raw is_place_chain(x, id)) {
                     drop acc_indices(x, id, dd);   // raises the view's own party BEFORE its bounds (DEF-410 (b) and (e))
                     ExprNode:rvn = raw ast_expr(x.ast, id);
-                    drop check_access_ex(x, id, 0i32, raw ACC_WRITE(), raw expr_none(), rvn.span, raw CHECK_CLAIMS());
+                    if (!(raw g2_judge(x, raw expr_lhs(n), raw ACC_WRITE(), rvn.span))) {   // V504d2 G2 (C): a range view hands out its base's address
+                        drop check_access_ex(x, id, 0i32, raw ACC_WRITE(), raw expr_none(), rvn.span, raw CHECK_CLAIMS());
+                    }
                 } else {
                     drop acc_place(x, id, raw ACC_WRITE(), raw expr_none(), dd);
                     drop push_value_view_parties(x, id, false);   // a range view as a VALUE is live to the end of its full expression (DEF-410 (b))
@@ -5504,6 +5561,9 @@ func:lv_judge = NIL(Alias->:x, ExprId:a, int32:callee, int32:pos, Span:at) never
 func:acc_call = NIL(Alias->:x, ExprId:id, ExprNode:n, ExprId:recv, int32:start, int32:count,
                     ExprId:callee, int32:depth) never fails {
     drop acc_expr(x, callee, raw ACC_READ(), depth);
+    int32:g_prev = x.r3.g_cur;   // V504c5 (v)
+    x.r3.g_cur = id.index;
+    drop g_args_note(x, id, n, recv, start, count);
     int64:mark = x.live.count;
     int64:d0 = raw diaglist_count(x.diags);
     int32:pos_base = 0i32;   // the receiver is position 0 of the callee's summary
@@ -5618,8 +5678,10 @@ func:acc_call = NIL(Alias->:x, ExprId:id, ExprNode:n, ExprId:recv, int32:start, 
             // the implicit `@recv`: what the method writes through it
             drop acc_indices(x, recv, depth);
             ExprNode:rvn = raw ast_expr(x.ast, recv);
-            drop check_access_ex(x, recv, 0i32, raw ACC_WRITE(), raw expr_none(), rvn.span, raw CHECK_CLAIMS());
-            drop check_written(x, recv, rcallee, 0i32, rvn.span);
+            if (!(raw g2_judge(x, recv, raw ACC_WRITE(), rvn.span))) {   // V504d2 G2 (B): the implicit `@recv` is an address road too
+                drop check_access_ex(x, recv, 0i32, raw ACC_WRITE(), raw expr_none(), rvn.span, raw CHECK_CLAIMS());
+                drop check_written(x, recv, rcallee, 0i32, rvn.span);
+            }
         } else {
             if (lent_ok && (raw is_place_chain(x, recv))) {
                 x.skip_lent = true;
@@ -5693,6 +5755,7 @@ func:acc_call = NIL(Alias->:x, ExprId:id, ExprNode:n, ExprId:recv, int32:start, 
     // nothing and conflicts with no view of `r`; handed to `fold_const` it
     // writes `r.fold_counting` and conflicts only with a view of that. The
     // claims keep D-286's whole-argument rule.
+    int64:dw0 = raw diaglist_count(x.diags);   // V504c11: what this call's own argument judgments report
     int32:callee_fn = raw escape_call_fn(x.esc, id);
     for (int32:j in 0i32...count) {
         ExprId:a2 = ExprId{ index: raw ast_id_at(x.ast, start, j) };
@@ -5799,6 +5862,12 @@ func:acc_call = NIL(Alias->:x, ExprId:id, ExprNode:n, ExprId:recv, int32:start, 
     // D348j c10 (rulings l.63653 item 5): A CALLEE WHOSE WRITES ARE FOLDED past R3a's bound (`escape_mut_folded`) has no rows to judge a view
     // by: it may write anything an argument reaches, through any pointer it holds, so every live view, lend, element-address or target party
     // not raised by the argument itself is refused here (BORROW-015), the closed direction: the fold's price, never met below the bound.
+    if ((callee_fn > 0i32) && ((raw diaglist_count(x.diags)) == dw0)) {   // V504c11: an argument handed to a deep parameter, in the frame that holds the lock
+        for (int32:wj in 0i32...count) {
+            ExprId:wa = ExprId{ index: raw ast_id_at(x.ast, start, wj) };
+            if (raw tr_deep(x.esc, callee_fn, pos_base + wj)) { drop deep_written(x, wa, (raw ast_expr(x.ast, wa)).span); }
+        }
+    }
     if (callee_fn > 0i32) { discard(raw check_folded_call(x, recv, start, count, pos_base, callee_fn, n.span)); }
     // Then each claim against the outer parties and the EARLIER claims of the
     // call -- one report per conflicting pair, at the later claim.
@@ -5841,6 +5910,7 @@ func:acc_call = NIL(Alias->:x, ExprId:id, ExprNode:n, ExprId:recv, int32:start, 
     }
     // V2La (a), 177d2v: THE LEND'S ALIAS BIT READ (`lb_read`): the callee's bits against this call's arguments.
     if (!x.m0) { drop lb_read(x, id, recv, start, count, pos_base, callee_fn); }
+    x.r3.g_cur = g_prev;   // V504c5 (v): an early return above leaves it, which only reads more calls as earlier (the closed direction)
     pass NIL;
 };
 
@@ -6679,6 +6749,9 @@ func:lend_through_pointer = NIL(Alias->:x, ExprId:id, ExprId:a, ExprNode:an, int
     if ((tg.count > 0i64) && (callee_fn > 0i32) && (!addr) && judge) {
         drop check_written_mode(x, a, callee_fn, pos, an.span, raw CHECK_LENT());
     }
+    // V504c2 trial G1b (b): A LOCK POINTER WITH NO TARGET THE FRAME CAN NAME (`spawn_it(Mutex<HPO, 3i32>->:mp, H->:hv)`, then `drop tw(mp)`) had NO
+    // judgment: the call above runs only where a target was found. Its rows below the lock's value are judged as D1 judges them.
+    if ((tg.count == 0i64) && (callee_fn > 0i32) && (!addr) && judge) { drop check_written_g(x, a, callee_fn, pos, an.span); }
     pass NIL;
 };
 

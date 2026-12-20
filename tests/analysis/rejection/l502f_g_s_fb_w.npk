@@ -1,0 +1,52 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 25:14
+// 2026-12-16 (the open-faces landing, row G; ruling l.71037). Cell `s_fb_w` (`H/g8/cells/tb/s_fb_w/s_fb_w.npk`, cac04086e44ccb6b).
+// A FAULT ON MAIN, refused from this row on: accepted on main (84f79d41) and on R6; on main it exits 1 (25) in 25 normal runs and 97 (25) in 25 under the UAF detector.
+mod:l502f_g_s_fb_w;
+error:E9;
+fixed Duration:J2 = Duration{ ns: 2000000000i64 };
+struct:H = { List<int64>:l; int64:k; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64 }; };
+struct:HPO = { H->:lp; int64:z; };
+async func:hw = NIL(Mutex<HPO, 3i32>->:mp) {
+    Guard<HPO>:g = relay await (<-mp).acquire(raw duration_ms(500i64));
+    H->[1]:pa = [g.value.lp];
+    for (H->:m in pa) {
+        (<-m).l = raw mk();
+    }
+    pass NIL;
+};
+async func:f = int64(int64:n) {
+    H:h = raw mkh();
+    H:h2 = raw mkh();
+    Mutex<HPO, 3i32>:m = mutex(HPO{ lp: @h, z: 1i64 }) ?! E9;
+    int64->:e = @(h.l[0i64]);
+    await hw(@m) ?| NIL;
+    pass (<-e) + 6i64;
+};
+async func:main = int32(cstring[]:_~argv) {
+    int64:v = await f(1i64) ?! E9;
+    if (v != 7i64) { exit 1i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E9)               { exit 76i32; },
+        (DeadlineExceeded) { exit 77i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

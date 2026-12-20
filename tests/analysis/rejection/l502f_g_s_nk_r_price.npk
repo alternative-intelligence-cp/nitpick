@@ -1,0 +1,54 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 27:14
+// 2026-12-16 (the open-faces landing, row G; rulings l.70673, l.71037). Cell `s_nk_r` (`H/g9/cells/s_nk_r/s_nk_r.npk`, 84ac0c352d4e2231).
+// A NAMED PRICE: a right program (67 in 25 of 25 runs on main, normal and detector), refused from this row on. Its right spelling: `l502f_g_s_nk_r2`.
+mod:l502f_g_s_nk_r_price;
+error:E9;
+fixed Duration:J2 = Duration{ ns: 2000000000i64 };
+struct:H = { List<int64>:l; int64:k; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64 }; };
+struct:HPO = { H->:lp; int64:z; };
+struct:OUT = { Mutex<HPO, 3i32>->:ip; int64:y; };
+func:idp = H->(H->:p) never fails { pass p; };
+async func:hw = NIL(Mutex<OUT, 2i32>->:op) {
+    Guard<OUT>:go = relay await (<-op).acquire(raw duration_ms(500i64));
+    Guard<HPO>:g = relay await (<-(go.value.ip)).acquire(raw duration_ms(500i64));
+    H->:q = g.value.lp;
+    (<-q).l = raw mk();
+    pass NIL;
+};
+async func:f = int64(int64:n) {
+    H:h = raw mkh();
+    H:h2 = raw mkh();
+    Mutex<HPO, 3i32>:m = mutex(HPO{ lp: @h, z: 1i64 }) ?! E9;
+    Mutex<OUT, 2i32>:mo = mutex(OUT{ ip: @m, y: 1i64 }) ?! E9;
+    int64->:e = @(h2.l[0i64]);
+    await hw(@mo) ?| NIL;
+    pass (<-e) + 6i64;
+};
+async func:main = int32(cstring[]:_~argv) {
+    int64:v = await f(1i64) ?! E9;
+    if (v != 7i64) { exit 1i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E9)               { exit 76i32; },
+        (DeadlineExceeded) { exit 77i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

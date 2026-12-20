@@ -4062,6 +4062,10 @@ func:escape_path_end_walk = int32(Escape->:x, int32:t0, int32:path) never fails 
         uint8:c = b[i];
         if (c == 68u8) { i = j + 1i64; continue; }   // 'D' (DEF-935): the pointee, whole: the look-through above is the step
         if (c == 102u8) {   // 'f': a field, by its name's intern index
+            // R3 = G: A LOCK'S ONE FIELD STEP IS ITS VALUE. A `Mutex<T, L>` and an `RwLock<T, L>` are one pointer to a cell that holds a `T`, and the only
+            // road that lays a field step below a lock is the guard's (`record_mut_below_guard`: the guard's `value`). Typed here, the hop walks step from
+            // the lock to what its value holds, as they step through the struct spelling's `value` field.
+            if ((k == (raw TY_MUTEX())) || (k == (raw TY_RWLOCK()))) { t = raw type_elem(x.types, t); i = j + 1i64; continue; }
             if ((k != (raw TY_STRUCT())) || lst) { pass 0i32; }
             int64:nm = 0i64;
             int64:q = i + 1i64;
@@ -5848,6 +5852,10 @@ func:record_mut_of_place = NIL(Escape->:x, ExprId:place, int32:sub) never fails 
 // callee's paths lie below the pointer it holds, as P11's unwrap road records them (`un`).
 func:record_mut_of_place_u = NIL(Escape->:x, ExprId:place, int32:sub, bool:wun) never fails {
     if (raw expr_is_none(place)) { pass NIL; }
+    // V504c13 (rulings l.70888 item 5, Root 1; management_168's ruling on the measured last step): THE GUARD ROAD'S LANDING, read once and
+    // cleared, so that it marks this call alone and no road below it (`record_mut_below_guard` sets it around its own call, nowhere else).
+    bool:gl = x.gl;
+    x.gl = false;
     // THROUGH ONE DEREFERENCE (DEF-119, 1.6.1d step 1): `place_root` stops at
     // `<-p` (the pointee is no named root), so `move(<-p)` -- a WRITE of the
     // whole pointee, the vacant value stored -- recorded nothing here while
@@ -5863,17 +5871,20 @@ func:record_mut_of_place_u = NIL(Escape->:x, ExprId:place, int32:sub, bool:wun) 
         pl = raw expr_operand(pn0);
         if (sub == 0i32) { sd = raw escape_end_derefs(x, pl); }
     }
+    drop record_mut_below_guard(x, pl, sd);   // R3 = G: a write below a guard's value is a write below the lock the guard views
     ExprId:rid = raw root_ident_id(x, pl);
     bool:un = wun;
     // DEF-671's write face: a place rooted at a parameter's unwrap (`@((<-(r ??! E5)).own)` handed to `list_push`, `b_ow`), as `fold_flow_into_param` reads it
     if (raw expr_is_none(rid)) { rid = raw escape_unwrap_root(x, pl); un = true; }
-    if (raw expr_is_none(rid)) { drop record_mut_below_step(x, pl, sd); pass NIL; }   // D348b R2: a rootless place (a call's result, a temporary's)
+    if (raw expr_is_none(rid)) { drop tr_rootless(x, place, pl, sub); drop record_mut_below_step(x, pl, sd); pass NIL; }   // D348b R2: a rootless place (a call's result, a temporary's); V504c9: its base pointer is asked by type
     ExprNode:rn = raw ast_expr(x.ast, rid);
     int32:k = raw param_index_of(x, rn.a);
     // DEF-348 (C1), THE EARLY-OUT (rulings l.57405 item 2): with `k >= 0` the root is a declaration's symbol and no loop binding, and its type a pointer's or
     // the call returns at its first test, so `walk_chain_key`'s only arm left is `predef`'s: a parameter the body never re-pointed has no key, and the call
     // would return after three scans of the parameter list. The test changes no record.
     if ((!un) && ((k < 0i32) || x.predef[(raw symtab_get(x.tab, rn.a)).origin => int64])) { drop record_mut_at_chain_targets(x, pl, rid, sd); }   // DEF-348 (C1): a pointer local's or a re-pointed parameter's targets take the path
+    if ((k < 0i32) || x.predef[(raw symtab_get(x.tab, rn.a)).origin => int64]) { drop record_mut_guard_ptr(x, pl, rid, sd); }   // V504c6 (DEF-956): and a target that is a guard's value takes it below the lock
+    if ((k < 0i32) || x.predef[(raw symtab_get(x.tab, rn.a)).origin => int64]) { drop tr_place(x, place, pl, rid, sub); }   // V504c8 (DEF-956, the read-out family): a root read through a guard takes the row by type
     if (k < 0i32) {
         drop record_mut_below_step(x, pl, sd);   // D348b R2: a store or a slot address through a holder's pointer step (an Option local's `??` too)
         // THROUGH A SLICE NO RANGE NAMES (DEF-297, landing 159): a write through a
@@ -5925,7 +5936,7 @@ func:record_mut_of_place_u = NIL(Escape->:x, ExprId:place, int32:sub, bool:wun) 
             // that hands the holder out of its own pointer parameter's pointee composes it there; the whole (0) beside it wherever it isn't one dereference
             if ((un || (ni > 0i64)) && (raw escape_holder_type(x, rt))) {
                 if ((!un) && (wp != 0i32)) { drop mu_add(x, k, wp); }
-                if (un || (ni != 1i64) || (wp == 0i32)) { drop mu_add(x, k, 0i32); }
+                if (un || (wp == 0i32) || ((ni != 1i64) && (!gl))) { drop mu_add(x, k, 0i32); }   // V504c13: `gl`, a guard-road landing whose exact row was laid just above (`!un && wp != 0`), lays no coarse whole beside it
             }
             pass NIL;
         }
@@ -6653,6 +6664,12 @@ func:record_mut_of_call = NIL(Escape->:x, ExprId:call, ExprId:recv, bool:auto_re
     // reach: this function is folded too, whatever it hands, the closed direction.
     if (raw escape_mut_folded(x, callee)) { drop fold_at(x, x.cur_fn); }
     for (int32:j in 0i32...total) {
+        if ((callee > 0i32) && (raw tr_deep(x, callee, j))) {   // V504c11 (rulings l.70714 item 8 (1)): the caller's map of a whole row
+            ExprId:wj = recv;
+            bool:wj_auto = auto_ref;
+            if (j >= base) { wj = ExprId{ index: raw ast_id_at(x.ast, start, j - base) }; wj_auto = false; }
+            if (!(raw expr_is_none(wj))) { drop tr_whole(x, wj, raw dest_place(x, wj, wj_auto)); }
+        }
         int32:first = raw escape_mut_first(x, callee, j);   // a variadic position answers -2 as an unknown callee does
         if (first == (0i32 - 1i32)) { continue; }
         ExprId:aj = recv;
@@ -6699,6 +6716,19 @@ func:record_mut_of_call = NIL(Escape->:x, ExprId:call, ExprId:recv, bool:auto_re
             // D348b R3a (rulings l.60243): a pointer read out of a pointer parameter, handed with no place (`wown(b.hp)`), is written below at each callee
             // path as the direct spelling `(<-(b.hp)).own` is: the row `k f<hp>/f<own>`, which the caller's hop walk re-resolves.
             // D348c c2c: and MAIN's exemption below, a header's own `.ptr` handed to a call that names a builtin or an extern writes nothing.
+            // V504c trial D3 (G, the helper road): A POINTER READ OUT OF A GUARD'S VALUE, HANDED WITH NO PLACE (`wr(g.value.lp)`), is written below the
+            // lock at each callee path, as the direct spelling `(<-(g.value.lp)).l` is. The guard is a local, so the row above (a parameter's read) is
+            // not its road, and rule A's target is the lock, which holds no `H` by value: nothing was written.
+            if ((!aj_auto) && (!(raw expr_is_none(raw escape_guard_step_near_root(x, aj))))) {
+                if (first == (0i32 - 2i32)) { drop record_mut_below_guard(x, aj, raw path_intern(x, "D")); }
+                int32:ge = first;
+                while (ge >= 0i32) decreases ge + 1i32 {
+                    int32:gmp = x.mu_path[ge => int64];
+                    if (gmp == 0i32) { gmp = raw path_intern(x, "D"); }
+                    drop record_mut_below_guard(x, aj, gmp);
+                    ge = x.mu_next[ge => int64];
+                }
+            }
             if ((!aj_auto) && (raw escape_read_out_of_param(x, aj)) && (!((first == (0i32 - 2i32)) && (raw escape_call_named_unknown(x, call)) && (raw arg_is_header_ptr(x, aj, true))))) {
                 if (first == (0i32 - 2i32)) { drop record_mut_of_place(x, aj, 0i32); }
                 int32:r3e = first;
@@ -6716,6 +6746,7 @@ func:record_mut_of_call = NIL(Escape->:x, ExprId:call, ExprId:recv, bool:auto_re
                 List<ViewRef>:ptg = raw list_init::<ViewRef>(4i64);
                 drop escape_pointer_targets(x, aj, @ptg);
                 drop mut_through_byval(x, @ptg, raw exprtypes_get(x.etypes, aj), (first == (0i32 - 2i32)) && (raw escape_call_named_unknown(x, call)) && (raw arg_is_header_ptr(x, aj, true)));   // DEF-390's by-value road: a write through a pointer read out of a by-value holder parameter, with main's exemption below
+                drop tr_arg_rows(x, aj, raw type_elem(x.types, raw exprtypes_get(x.etypes, aj)), first);   // V504c8 (DEF-956): a pointer with no place read through a guard, asked once, whatever rule A's filtered targets hold
                 for (int64:pi in 0i64...ptg.count) {
                     if ((raw vr_twin_before(@ptg, pi)) >= 0i64) { continue; }   // DEF-714: a union copy writes what its twin, walked before it, writes
                     drop record_mut_through_indirection(x, ExprId{ index: ptg[pi].place }, true);   // 177d2d R3-4 (DEF-685, a call result or a ternary handing the slot): the slot walked through as `W(@pp, v)`'s is
@@ -6905,6 +6936,7 @@ func:record_view_refs = NIL(Escape->:x, int32:stmt, ExprId:val) never fails {
     int32:vt = raw exprtypes_get(x.etypes, val);
     if (vt != 0i32) {
         if ((raw type_kind(x.types, vt)) == (raw TY_POINTER())) { x.vr_ptr[stmt => int64] = true; }
+        if ((!x.tr_seen) && (((raw type_kind(x.types, vt)) == (raw TY_GUARD())) || ((raw type_kind(x.types, vt)) == (raw TY_RGUARD())))) { x.tr_seen = true; x.changed = true; }   // V504c8: a guard is bound here
     }
     List<ViewRef>:refs = raw list_init::<ViewRef>(4i64);
     drop collect_view_refs(x, val, raw ESCAPE_DEPTH(), @refs);
@@ -7441,6 +7473,21 @@ func:collect_view_refs = NIL(Escape->:x, ExprId:id, int32:depth, List<ViewRef>->
     }
     if (n.kind == ExprKind.ExprCallExpr) {
         if ((raw bare_builtin_name(x, n)).len > 0i64) {
+            // V504c trial D2 (G, the caller's reach): A LOCK'S CONSTRUCTOR MOVES ITS VALUE INTO THE CELL, so the lock carries what that value carries
+            // (`mutex(HPO{ lp: @h })`: the lock holds `@h`). Read as a bare builtin with no `Views` column it carried nothing, and no rule of the
+            // frame could step from the lock to what its value points at.
+            bool:d2_lock = false;   // a bare `mutex` or `rwlock`. The name is a view of the interner's bytes: read in a block of its own, ended before the calls below
+            {
+                string:lbn = raw bare_builtin_name(x, n);
+                d2_lock = (raw string_eq(lbn, "mutex")) || (raw string_eq(lbn, "rwlock"));
+            }
+            if (d2_lock) {
+                int32:lgc = raw expr_generic_count(n);
+                int32:lst = (raw expr_list_start(n)) + lgc;
+                int32:lcn = (raw expr_list_count(n)) - lgc;
+                for (int32:li in 0i32...lcn) { drop collect_view_refs(x, ExprId{ index: raw ast_id_at(x.ast, lst, li) }, d, out); }
+                pass NIL;
+            }
             ExprId:vpb = raw view_place(x, n);
             if (raw expr_is_none(vpb)) { drop collect_view_refs(x, raw builtin_dest_arg(x, n), d, out); pass NIL; }   // DEF-646
             drop push_view_ref(x, vpb, raw VIEW_DIRECT(), out);
@@ -7607,6 +7654,7 @@ func:collect_call_refs = NIL(Escape->:x, ExprId:call, ExprId:recv, int32:start, 
     if (raw call_is_builtin_method(x, call)) {
         // A GUARD VIEWS ITS LOCK (DEF-438, RULED, landing 177d2): `m.acquire(d)`, `r.read(d)` and `r.write(d)` hand back a pointer to the lock's cell, the one builtin-method result that isn't a scalar or an owned copy. So a guard over a mutex this frame owns can't leave it, and one over a borrowed owner's can, within that owner's life; the rest is what any view gets, through moves, summaries, structs and `Result` payloads.
         if ((!(raw expr_is_none(recv))) && (raw call_hands_guard(x, call, recv))) {
+            if (!x.tr_seen) { x.tr_seen = true; x.changed = true; }   // V504c8: a guard is made here
             bool:recv_ptr = (raw type_kind(x.types, raw exprtypes_get(x.etypes, recv))) == (raw TY_POINTER());
             drop arg_refs_view(x, recv, !recv_ptr, 0i32, depth, out);
             if (recv_ptr) { drop arg_refs_pass(x, recv, false, 0i32, depth, out); }   // DEF-511: `q = m; q.acquire(d)` names the local `q`, and the guard's view carries `q`'s own chain, `m`, as a value of `q` would

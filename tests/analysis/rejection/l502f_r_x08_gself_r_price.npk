@@ -1,0 +1,54 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 15:38
+// Sat Dec 19 11:06:20 PM EST 2026 (landing 177d2v2, row G10, (R)). Cell x08_gself_r. A price of (R): a right program, accepted on main (934cb5c2), refused from this row on.
+//
+mod:l502f_r_x08_gself_r_price;
+error:E9;
+fixed Duration:J2 = Duration{ ns: 2000000000i64 };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64 }; };
+async func:fz<T> = int64(int64:seed) {
+    H:h = raw mkh();
+    Mutex<HP<T>, 3i32>:m = mutex(HP{ lp: @h, z: 1i64, cp: NIL }) ?! E9;
+    int64->:e = @(h.l[0i64]);
+    {
+        Guard<HP<T>>:g = relay await m.acquire(raw duration_ms(500i64));
+        g.value.z = 5i64;
+    }
+    await sleep(raw duration_ms(50i64)) ?| NIL;
+    pass (<-e) + 6i64;
+};
+async func:f = int64(int64:n) {
+    int64:r = await fz::<int64>(1i64) ?! E9;
+    pass r;
+};
+async func:main = int32(cstring[]:_~argv) {
+    int64:v = await f(1i64) ?! E9;
+    if (v != 7i64) { exit 1i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E9)               { exit 76i32; },
+        (DeadlineExceeded) { exit 77i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};
+struct:H = { List<int64>:l; int64:k; };
+struct:HP<T> = { H->:lp; int64:z; CP<T>->?:cp; };
+struct:CP<T> = { int64:k; Channel<DX<T>, 5i32, 2i32>?:co; };
+struct:DX<T> = { CX<T>:c; int64:m; };
+struct:CX<T> = { T:n; CP<T>:back; };

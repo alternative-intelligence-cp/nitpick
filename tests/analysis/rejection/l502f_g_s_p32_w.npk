@@ -1,0 +1,59 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 32:14
+// 2026-12-16 (the open-faces landing, row G; ruling l.71037). Cell `s_p32_w` (`M/keep/2026-12-16/management_168/c11chk/cells/s_p32_w/s_p32_w.npk`, 7a39651db9dade55).
+// A FAULT ON MAIN, refused from this row on: accepted on main (84f79d41) and on R6; on main it exits 1 (25) in 25 normal runs and 97 (25) in 25 under the UAF detector.
+mod:l502f_g_s_p32_w;
+error:E9;
+fixed Duration:J2 = Duration{ ns: 2000000000i64 };
+struct:H = { List<int64>:l; int64:k; };
+func:mk = List<int64>() never fails { List<int64>:l = raw list_init::<int64>(1i64); drop list_push(@l, 1i64); pass l; };
+func:mkh = H() never fails { pass H{ l: raw mk(), k: 2i64 }; };
+struct:HPO = { H->:lp; int64:z; };
+func:idp = H->(H->:p) never fails { pass p; };
+struct:GH = { Guard<HPO>->:gq; int64:z; };
+struct:D6 = { GH:n; };
+struct:D5 = { D6:n; };
+struct:D4 = { D5:n; };
+struct:D3 = { D4:n; };
+struct:D2 = { D3:n; };
+struct:D1 = { D2:n; };
+func:wf = NIL(int64:a0, int64:a1, int64:a2, int64:a3, int64:a4, int64:a5, int64:a6, int64:a7, int64:a8, int64:a9, int64:a10, int64:a11, int64:a12, int64:a13, int64:a14, int64:a15, int64:a16, int64:a17, int64:a18, int64:a19, int64:a20, int64:a21, int64:a22, int64:a23, int64:a24, int64:a25, int64:a26, int64:a27, int64:a28, int64:a29, int64:a30, D1->:gh) never fails { H->:q = (<-((<-gh).n.n.n.n.n.n.gq)).value.lp; (<-q).l = raw mk(); pass NIL; };
+async func:hw = NIL(Mutex<HPO, 3i32>->:mp) {
+    Guard<HPO>:g = relay await (<-mp).acquire(raw duration_ms(500i64));
+    D1:gh = D1{ n: D2{ n: D3{ n: D4{ n: D5{ n: D6{ n: GH{ gq: @g, z: 1i64 } } } } } } };
+    drop wf(0i64, 1i64, 2i64, 3i64, 4i64, 5i64, 6i64, 7i64, 8i64, 9i64, 10i64, 11i64, 12i64, 13i64, 14i64, 15i64, 16i64, 17i64, 18i64, 19i64, 20i64, 21i64, 22i64, 23i64, 24i64, 25i64, 26i64, 27i64, 28i64, 29i64, 30i64, @gh);
+    pass NIL;
+};
+async func:f = int64(int64:n) {
+    H:h = raw mkh();
+    H:h2 = raw mkh();
+    Mutex<HPO, 3i32>:m = mutex(HPO{ lp: @h, z: 1i64 }) ?! E9;
+    int64->:e = @(h.l[0i64]);
+    await hw(@m) ?| NIL;
+    pass (<-e) + 6i64;
+};
+async func:main = int32(cstring[]:_~argv) {
+    int64:v = await f(1i64) ?! E9;
+    if (v != 7i64) { exit 1i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E9)               { exit 76i32; },
+        (DeadlineExceeded) { exit 77i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};
