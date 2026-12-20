@@ -284,7 +284,20 @@ pub struct:Escape = {
     List<int32>:mt_j;
     List<int32>:mt_p;
     List<int32>:hv_seen;   // D348c (rulings l.60372): H's seen keys, 4 ints each (target root, path from the root, pointer level, whole), as DEF-681's; emptied at H's outermost call
+    bool:tr_on;   // V504c8 (DEF-956, the read-out family): `tr_refs` is laying its rows; asked again inside, it answers nothing
+    bool:tr_scanned;   // V504c9: `tr_gate` has scanned the module's expression types for a guard (once)
+    bool:tr_seen;   // V504c8: a guard was made or bound in this module; until then no ref ends at a lock through a guard and `tr_refs` is not asked
+    List<int32>:tr_cf;   // V504c10: the functions whose guard-reaching parameters `tr_closed` has listed
+    List<int32>:tr_cpf;   // V504c10: one entry a listed parameter: its function ...
+    List<int32>:tr_cpe;   // ... and one identifier expression that names it
+    List<int32>:tr_dff;   // V504c11: one entry a DEEP parameter (its callee may write anything the argument reaches): its function ...
+    List<int32>:tr_dfk;   // ... and its index
+    List<int32>:tr_wq;    // V504c11: `tr_whole_refs`'s work list, one root identifier expression each
+    List<int32>:tr_ws;    // ... and the symbols it has taken
+    List<int32>:tr_wl;    // V504c11: for alias.npk (`tr_whole_list`): the lock and guard places an argument reaches, one place expression each
+    bool:tr_wc;           // ... and "collect: record nothing, mark nothing"
     int32:hv_depth;   // D348b (DEF-348 root B, rulings l.60239): how deep `record_mut_below_value` is re-entered; at 8, BORROW_TOO_DEEP (the closed direction)
+    bool:gl;          // V504c13: the next `record_mut_of_place_u` is the guard road's landing (`record_mut_below_guard`)
     int32:imp_id;     // DEF-390's by-value road with DEF-392's template face: the template whose item is being read as its implicit `to_string` call's receiver (0: none)
     int32:imp_fn;     // DEF-392's template face: `ToString`'s own `to_string`, whose summary is the union of its impls'; -1 until first asked, 0 where there is none
     int32:imp_cal;    // DEF-392's template face: that item's callee: its type's own impl's `to_string`, or the trait's (`escape_template_callee`)
@@ -507,7 +520,7 @@ pub func:escape_init = Escape(Ast->:ast, SymbolTable->:tab, TypeTable->:types,
                        fv_path: raw list_init::<int32>(64i64),
                        fv_next: raw list_init::<int32>(64i64),
                        flow_pass: fpmem =>! wild int32->,
-                       call_pval: false, mt_on: false, mt_j: raw list_init::<int32>(4i64), mt_p: raw list_init::<int32>(4i64), hv_depth: 0i32, hv_seen: raw list_init::<int32>(8i64), imp_id: 0i32, imp_fn: 0i32 - 1i32, imp_cal: 0i32,
+                       call_pval: false, mt_on: false, mt_j: raw list_init::<int32>(4i64), mt_p: raw list_init::<int32>(4i64), tr_seen: false, tr_scanned: false, tr_cf: raw list_init::<int32>(4i64), tr_cpf: raw list_init::<int32>(4i64), tr_cpe: raw list_init::<int32>(4i64), tr_dff: raw list_init::<int32>(4i64), tr_dfk: raw list_init::<int32>(4i64), tr_wq: raw list_init::<int32>(4i64), tr_ws: raw list_init::<int32>(4i64), tr_wl: raw list_init::<int32>(4i64), tr_wc: false, tr_on: false, hv_depth: 0i32, gl: false, hv_seen: raw list_init::<int32>(8i64), imp_id: 0i32, imp_fn: 0i32 - 1i32, imp_cal: 0i32,
                        s1_mt: raw list_init::<int32>(16i64), s1_pt: raw list_init::<int32>(64i64), s1_ps: raw list_init::<int32>(64i64), s1_po: raw list_init::<int32>(64i64), s1_pn: raw list_init::<int32>(64i64), s1_pe: raw list_init::<int32>(64i64), s1_to: raw list_init::<int32>(16i64), s1_tn: raw list_init::<int32>(16i64), s1_te: raw list_init::<int32>(16i64), rb_mt: raw list_init::<int32>(64i64), rb_mh: raw list_init::<int32>(64i64), rb_mp: raw list_init::<int32>(64i64), rb_mr: raw list_init::<int32>(64i64), dn_e: raw list_init::<int32>(64i64),
                        th_h: raw list_init::<int64>(64i64), th_w: raw list_init::<int32>(64i64), th_f: raw list_init::<int32>(64i64), th_a: raw list_init::<int32>(64i64), th_n: raw list_init::<int64>(64i64),
                        mu_head: mumem =>! wild int32->,
@@ -5225,6 +5238,164 @@ func:escape_path_d_norm = int32(Escape->:x, int32:t0, int32:path) never fails {
 // A WRITE-CAPABLE ACCESS of a place rooted at a pointer parameter of the current
 // function, `sub` the path written below the place (0: the place itself),
 // recorded in the mutation summary.
+// R3 = G (the open-faces landing; rulings l.69617 item 4, l.69669 items 3 and 4; DEF-502's guard-value face): THE GUARD VALUE NEAREST THE ROOT ON A PLACE'S
+// OWN CHAIN. A member, index or dereference step (through a cast that keeps the pointee) whose type is a `Guard` or an `RGuard`; the root's name itself
+// too, and whatever node the chain ends at (an unwrap, a call's result). None where the chain passes through no guard value.
+func:escape_guard_step_near_root = ExprId(Escape->:x, ExprId:place) never fails {
+    ExprId:best = raw expr_none();
+    ExprId:cur = place;
+    for (int32:hop in 0i32...(raw BORROW_FUEL())) {
+        if (raw expr_is_none(cur)) { break; }
+        ExprNode:n = raw ast_expr(x.ast, cur);
+        int32:ct = raw exprtypes_get(x.etypes, cur);
+        if (ct != 0i32) {
+            int32:ck = raw type_kind(x.types, ct);
+            if ((ck == (raw TY_GUARD())) || (ck == (raw TY_RGUARD()))) { best = cur; }
+        }
+        if ((n.kind == ExprKind.ExprMemberAccessExpr) || (n.kind == ExprKind.ExprSafeNavExpr) || (n.kind == ExprKind.ExprDerefExpr)) { cur = raw expr_operand(n); continue; }
+        if (n.kind == ExprKind.ExprIndexExpr) { cur = raw expr_lhs(n); continue; }
+        if ((n.kind == ExprKind.ExprCastExpr) || (n.kind == ExprKind.ExprUncheckedCastExpr)) {
+            if (raw escape_cast_changes_pointee(x, cur)) { break; }
+            cur = raw expr_operand(n);
+            continue;
+        }
+        break;
+    }
+    pass best;
+};
+
+// R3 = G: A WRITE BELOW A GUARD'S VALUE IS A WRITE BELOW THE LOCK THE GUARD VIEWS, HOWEVER THE GUARD IS REACHED. A guard holds its lock's cell pointer
+// and nothing else (D-056), and the view side knows the link (DEF-438: a guard views its lock). The writer did not: a place through a guard
+// (`(<-(g.value.lp)).l = v`) roots at the guard or at its holder, no pointer, so no road laid its path below the lock parameter the guard views, and the
+// task's summary had NO row (`s_mx1_w`: accepted, exit 1, a freed read under the detector; the struct spelling `(<-((<-mp).value.lp)).l` records
+// `MUT k f<value>/f<lp>/f<l>` and is refused). Here the path below the guard value is recorded below each lock the guard's refs name, as
+// `record_mut_below_value_as` records a pointer's path at its targets. The guard's `value` step is KEPT: it stands as the lock's value step
+// (`escape_path_end_walk`'s lock arm), so the row is the struct spelling's and the caller's hop walk re-resolves it from the lock to what its value holds.
+// The guard is found on the place's own chain: a local, a field or an element of a holder, an unwrap. A parameter guard's refs name no lock, so its row
+// stays below the parameter and the caller composes it onto its own guard, which comes here with the path handed on (`sub`). Where the chain passes
+// through no guard, the path handed on below a by-value holder is read for its first guard-typed step (a helper handed `@hd` that writes
+// `(<-hp).g.value…`); the holder's refs are then asked by type, every lock it views. A step that is a pointer is the hop road's (`record_mut_below_hop`).
+func:record_mut_below_guard = NIL(Escape->:x, ExprId:pl, int32:sub) never fails {
+    if (raw expr_is_none(pl)) { pass NIL; }
+    int32:sub2 = sub;
+    if ((sub2 != 0i32) && (raw escape_place_crosses_cast(x, pl))) { sub2 = 0i32; }   // q1's rule: a sub-path below a pointee-changing cast is the cast target's
+    ExprId:gv = raw escape_guard_step_near_root(x, pl);
+    int32:gp = 0i32;
+    if (!(raw expr_is_none(gv))) {
+        gp = raw path_join(x, raw escape_path_below(x, raw path_rel(x, pl), raw path_rel(x, gv)), sub2);
+    } else {
+        if (sub2 == 0i32) { pass NIL; }
+        int32:pt = raw exprtypes_get(x.etypes, pl);
+        if ((pt == 0i32) || ((raw type_kind(x.types, pt)) == (raw TY_POINTER()))) { pass NIL; }
+        // an owned copy, as `escape_path_hop_calc`'s: the calls below are handed `x`
+        string:txt = string_concat("", raw path_text(x, sub2));
+        for (int64:i in 0i64...txt.len) {
+            if (txt.ptr[i] != 47u8) { continue; }   // '/': the prefix before it
+            int32:pre = raw path_intern(x, string_slice(txt, 0i64, i) ?! ProvenSlice);
+            int32:et = raw escape_path_end_type(x, pt, pre);
+            if (et == 0i32) { break; }
+            int32:ek = raw type_kind(x.types, et);
+            if (ek == (raw TY_POINTER())) { break; }
+            if ((ek == (raw TY_GUARD())) || (ek == (raw TY_RGUARD()))) {
+                gv = pl;
+                gp = raw path_intern(x, string_slice(txt, i + 1i64, txt.len) ?! ProvenSlice);
+                break;
+            }
+        }
+    }
+    if ((raw expr_is_none(gv)) || (gp == 0i32)) { pass NIL; }   // no guard, or the guard itself written whole: nothing below its value
+    if (x.hv_depth >= 8i32) { drop escape_err(x, raw BORROW_TOO_DEEP(), "this write lands below a guard's value reached through holders 8 or more deep, past what the escape analysis will follow (DEF-502), so where it lands cannot be read -- bind the guard to a local and write through it", (raw ast_expr(x.ast, pl)).span); pass NIL; }
+    if (x.hv_depth == 0i32) { drop list_truncate(@x.hv_seen, 0i64); }
+    x.hv_depth = x.hv_depth + 1i32;
+    List<ViewRef>:refs = raw list_init::<ViewRef>(4i64);
+    bool:hwas = x.reporting;
+    x.reporting = false;
+    drop collect_view_refs(x, gv, raw ESCAPE_DEPTH(), @refs);
+    x.reporting = hwas;
+    for (int64:ti in 0i64...refs.count) {
+        if ((refs[ti].root == 0i32) || ((raw vr_twin_before(@refs, ti)) >= 0i64) || (refs[ti].xc != 0i32)) { continue; }
+        ExprId:tp = ExprId{ index: refs[ti].place };
+        int32:pet = raw escape_path_end_type(x, raw exprtypes_get(x.etypes, tp), refs[ti].path);
+        if ((pet != 0i32) && ((raw type_kind(x.types, pet)) == (raw TY_POINTER()))) { pet = raw type_elem(x.types, pet); }
+        if (pet == 0i32) { continue; }
+        int32:lk = raw type_kind(x.types, pet);
+        if ((lk != (raw TY_MUTEX())) && (lk != (raw TY_RWLOCK()))) { continue; }   // a lock the guard views, by type
+        int32:hp = raw path_join(x, refs[ti].path, gp);
+        int32:hrt = raw root_symbol(x, tp);
+        if ((hrt != 0i32) && (raw view_hop_seen(@x.hv_seen, hrt, raw path_join(x, raw path_rel(x, tp), hp), raw view_place_levels(x, tp), 0i32, true))) { continue; }
+        // V504c13: THE LANDING BELOW A LOCK THE GUARD VIEWS PLACES THE ROW EXACTLY, so DEF-390's by-value road lays no coarse whole beside its exact
+        // row for it. A guard has one lock ref here (`jg_b_r`: `r.b`, path none), and that one landing laid both `f<b>/f<value>/f<lp>/f<l>` and the
+        // whole (the write is two dereferences below the by-value holder); R6's j == k judging then read the whole at the lent arm's own ref
+        // (`lb_whole_value`) and refused every right program that lends one arm and writes below a lock through another. The exact row is the
+        // struct spelling's, and the caller's hop walk re-resolves it (G). Where the landing places no exact row (through an unwrap, or the
+        // path empty) the whole is still laid.
+        x.gl = true;
+        drop record_mut_of_place(x, tp, hp);
+        x.gl = false;
+    }
+    x.hv_depth = x.hv_depth - 1i32;
+    pass NIL;
+};
+
+// V504c6 trial (DEF-956, rulings l.70459 item 5): A WRITE THROUGH A POINTER WHOSE TARGET IS A GUARD'S VALUE IS A WRITE BELOW THE LOCK THE GUARD VIEWS.
+// `record_mut_below_guard` finds the guard on the written place's OWN chain, and q1 (`record_mut_at_chain_targets`) names parameter targets only. A
+// place rooted at a pointer local whose target is `g.value` (`HPO->:hp = @(g.value); (<-((<-hp).lp)).l = v`) has no guard on its chain and no
+// parameter among its targets (the guard is a local), so its summary had NO row (`t_hp_w`, `s_hp_w`: accepted, exit 1, a freed read under the
+// detector; the by-name spelling `(<-(g.value.lp)).l = v` records `MUT k f<value>/f<lp>/f<l>` and is refused). Here the root pointer's rule-A
+// targets are asked (`escape_pointer_targets`, quietly, as `record_mut_below_value_as` reads them): a target whose own chain passes through a
+// guard value takes the path, joined below the target's, through `record_mut_below_guard`, so the row is the by-name spelling's. A target
+// crossed or retyped by a cast, or whose path ends at neither the pointer's type nor its pointee's, is written whole there (nothing places the
+// path). A target rooted at another pointer local (a pointer to a slot reached through the first: `@((<-hp).lp)`) is asked in turn,
+// `BORROW_FUEL` deep at most. A parameter the body never re-pointed is not asked: its targets are the caller's, and its row is laid below
+// it as before.
+// V504c7 (rulings l.70498 item 3): ONE VISIT PER STORAGE, as D348c's key in `record_mut_below_value_as`: (root symbol, path from the root with the
+// written sub-path joined, pointer level). A local's targets are read by its SYMBOL (`collect_view_refs`), and everything below is a function of
+// that key, so a place met again under another expression node records the row it recorded. Keyed on the node (trial a15), chained pointer
+// copies (`r3 = @(<-r2)`) brought the same storage back under new nodes until the bound: `addr_via_pointer_deep_ok` and `_store_ok` were
+// refused BORROW-007 and compiled 6 to 8 times slower. `path_join` cuts at `PATH_MAX_STEPS`, so a cycle cannot mint keys without end.
+// V504c8 (rulings l.70530 item 4), DEF-956'S READ-OUT FAMILY, BY TYPE. A pointer READ OUT of a guard's value (`H->:q = g.value.lp`), by whatever
+// road it reaches the write (a call's result, a holder's member, a copy, a ternary's arm, a binding), carries the LOCK among its view refs: a guard
+// views its lock (DEF-438). Rule A's targets are filtered by type and drop it (a lock holds no `H` by value), so `(<-q).l = v` laid no row
+// (`s_nl_w`, `s_id_w`, `s_ho_w`: accepted, 1/97). Here the type places the write: CAN THE LOCK'S VALUE TYPE `v` REACH A `t`, by pointer, array,
+// slice, list-element, optional, result and field steps? Unknown, open, or out of fuel: yes.
+func:tr_reach = bool(Escape->:x, int32:v, int32:t, int32:fuel) decreases fuel never fails {
+    if ((v == 0i32) || (t == 0i32) || (fuel <= 0i32)) { pass true; }
+    if (v == t) { pass true; }
+    if (raw escape_type_open(x, v)) { pass true; }
+    int32:k = raw type_kind(x.types, v);
+    if ((k == (raw TY_POINTER())) || (k == (raw TY_ARRAY())) || (k == (raw TY_OPTIONAL())) || (k == (raw TY_RESULT())) || (k == (raw TY_SLICE())) || (k == (raw TY_MUTEX())) || (k == (raw TY_RWLOCK())) || (k == (raw TY_GUARD())) || (k == (raw TY_RGUARD()))) {
+        pass (raw tr_reach(x, raw type_elem(x.types, v), t, fuel - 1i32));
+    }
+    if (k != (raw TY_STRUCT())) { pass (raw escape_holder_type(x, v)); }
+    if (raw type_is_list(x.tr, v)) { pass (raw tr_reach(x, raw list_elem_type(x.tr, v), t, fuel - 1i32)); }
+    int32:sdi = raw type_decl(x.types, v);
+    if ((sdi < 0i32) || (sdi >= (raw ast_decl_count(x.ast)))) { pass true; }
+    DeclNode:d = raw ast_decl(x.ast, DeclId{ index: sdi });
+    for (int32:mi in 0i32...(raw item_member_count(x.ast, d))) {
+        DeclNode:m = raw ast_decl(x.ast, raw item_member(x.ast, d, mi));
+        if (m.kind != DeclKind.DeclFieldDecl) { continue; }
+        if (raw tr_reach(x, raw struct_member_type(x.tr, v, m, 0i32), t, fuel - 1i32)) { pass true; }
+    }
+    pass false;
+};
+// V504c9 (rulings l.70585 item 3), THE GATE, BY SCOPE: is a guard in scope ANYWHERE in what this pass walks -- a local, a PARAMETER, a field? Each is
+// an expression of a guard's type, or of a pointer, optional, result, array or slice over one. Scanned once, at the first write that asks.
+func:tr_gate = bool(Escape->:x) never fails {
+    if (x.tr_seen) { pass true; }
+    if (x.tr_scanned) { pass false; }
+    x.tr_scanned = true;
+    for (int32:i in 1i32...(raw ast_expr_count(x.ast))) {
+        int32:t = raw exprtypes_get(x.etypes, ExprId{ index: i });
+        for (int32:lv in 0i32...6i32) {
+            if (t == 0i32) { break; }
+            int32:k = raw type_kind(x.types, t);
+            if ((k == (raw TY_GUARD())) || (k == (raw TY_RGUARD()))) { x.tr_seen = true; pass true; }
+            if ((k != (raw TY_POINTER())) && (k != (raw TY_OPTIONAL())) && (k != (raw TY_RESULT())) && (k != (raw TY_ARRAY())) && (k != (raw TY_SLICE()))) { break; }
+            t = raw type_elem(x.types, t);
+        }
+    }
+    pass false;
+};
 func:record_mut_of_place = NIL(Escape->:x, ExprId:place, int32:sub) never fails {
     drop record_mut_of_place_u(x, place, sub, false);
     pass NIL;
