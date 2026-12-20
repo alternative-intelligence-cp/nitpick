@@ -5482,6 +5482,49 @@ func:tr_chain_thru = bool(Escape->:x, ExprId:e) never fails {
     }
     pass false;
 };
+// A WRITTEN PLACE (`place` as written, `pl` with its outer dereference peeled, `rid` its root's name, `sub` the path written below it): where the
+// write goes through a pointer step, the root's refs are asked for the written storage's type.
+func:tr_place = NIL(Escape->:x, ExprId:place, ExprId:pl, ExprId:rid, int32:sub) never fails {
+    if (x.mt_on) { pass NIL; }
+    if (!(raw expr_is_none(raw escape_guard_step_near_root(x, pl)))) { pass NIL; }
+    if ((place.index == pl.index) && (sub == 0i32) && (!(raw tr_chain_thru(x, pl)))) { pass NIL; }   // the root's own storage: no pointer step
+    int32:pt = raw exprtypes_get(x.etypes, place);
+    int32:wt = 0i32;
+    if (pt != 0i32) { wt = raw escape_path_end_type(x, pt, sub); }
+    drop tr_refs(x, rid, wt);
+    if (!((sub == 0i32) && (raw tr_root_only(x, place, pl, rid)) && (raw tr_pv(x, rid)))) { drop tr_closed(x, wt); }   // V504c10: not proved, so the closed rows
+    pass NIL;
+};
+// V504c9 (rulings l.70585 item 3), A WRITTEN PLACE WITH NO ROOT NAME (`(<-(raw idp(g.value.lp))).l = v`): the same question goes to its BASE
+// POINTER, the lowest pointer-typed operand on the place's chain (a call's result, a temporary), by the written storage's type.
+func:tr_rootless = NIL(Escape->:x, ExprId:place, ExprId:pl, int32:sub) never fails {
+    if (x.mt_on || x.tr_on) { pass NIL; }
+    ExprId:cur = pl;
+    ExprId:bp = pl;
+    bool:have = (place.index != pl.index);   // the outer dereference was peeled: `pl` is itself a pointer
+    for (int32:hop in 0i32...(raw BORROW_FUEL())) {
+        if (raw expr_is_none(cur)) { break; }
+        ExprNode:n = raw ast_expr(x.ast, cur);
+        if (n.kind == ExprKind.ExprDerefExpr) { cur = raw expr_operand(n); bp = cur; have = true; continue; }
+        if ((n.kind == ExprKind.ExprMemberAccessExpr) || (n.kind == ExprKind.ExprSafeNavExpr) || (n.kind == ExprKind.ExprIndexExpr)) {
+            ExprId:op = raw expr_operand(n);
+            if (n.kind == ExprKind.ExprIndexExpr) { op = raw expr_lhs(n); }
+            int32:ot = raw exprtypes_get(x.etypes, op);
+            if ((ot == 0i32) || ((raw type_kind(x.types, ot)) == (raw TY_POINTER())) || ((raw type_kind(x.types, ot)) == (raw TY_SLICE()))) { bp = op; have = true; }
+            cur = op;
+            continue;
+        }
+        if ((n.kind == ExprKind.ExprCastExpr) || (n.kind == ExprKind.ExprUncheckedCastExpr)) { cur = raw expr_operand(n); continue; }
+        break;
+    }
+    if ((!have) || (raw expr_is_none(bp))) { pass NIL; }
+    int32:pt = raw exprtypes_get(x.etypes, place);
+    int32:wt = 0i32;
+    if (pt != 0i32) { wt = raw escape_path_end_type(x, pt, sub); }
+    drop tr_refs(x, bp, wt);
+    if (!(raw tr_pv(x, bp))) { drop tr_closed(x, wt); }   // V504c10: a base pointer that is not proved
+    pass NIL;
+};
 // V504c10 (rulings l.70634 item 9), DEF-956 DEFAULT CLOSED. THE PROOF WALK: is the pointer value `e` PROVED (l.70530 item 4)? A parameter
 // never re-pointed; `@` of a local's own storage; a local never redefined whose declaration's initialiser is proved. A fresh allocation is a
 // call's result and is NOT read as proved here (the closed direction). Nothing else is: a read out of any holder (a member, an element, a
@@ -5564,6 +5607,90 @@ func:tr_greach = bool(Escape->:x, int32:c, int32:fuel) decreases fuel never fail
         if (raw tr_greach(x, raw struct_member_type(x.tr, c, m, 0i32), fuel - 1i32)) { pass true; }
     }
     pass false;
+};
+// THE CLOSED ROWS below every guard the place `tp` (a parameter's name) reaches by type: at `base` (the path to the type `c`), each guard
+// whose value can reach a `wt` takes a45's rows below its `value` (`tr_lay`), or its own place whole where they do not enumerate. Answers
+// false where the walk did not reach every guard (the caller then lays the parameter whole). No `decreases`, as `tr_lay`.
+func:tr_glay = bool(Escape->:x, ExprId:tp, int32:base, int32:c, int32:wt, int32:fuel) never fails {
+    if ((c == 0i32) || (fuel <= 0i32)) { pass false; }
+    if (raw escape_type_open(x, c)) { pass true; }   // V504c10 a4: nothing to lay below an open type
+    int32:k = raw type_kind(x.types, c);
+    if ((k == (raw TY_GUARD())) || (k == (raw TY_RGUARD()))) {
+        int32:v = raw type_elem(x.types, c);
+        if (!(raw tr_reach(x, v, wt, 8i32))) { pass true; }
+        int32:vb = raw path_join(x, base, raw path_intern(x, string_concat("f", int_to_string((raw intern_add(x.tr.interns, "value")) => int64))));
+        if ((wt == 0i32) || (!(raw tr_lay(x, tp, vb, v, wt, false, 6i32)))) { drop record_mut_of_place(x, tp, base); }
+        pass true;
+    }
+    if (k == (raw TY_POINTER())) { pass (raw tr_glay(x, tp, base, raw type_elem(x.types, c), wt, fuel - 1i32)); }
+    if ((k == (raw TY_ARRAY())) || (k == (raw TY_SLICE()))) { pass (raw tr_glay(x, tp, raw path_join(x, base, raw path_intern(x, "E")), raw type_elem(x.types, c), wt, fuel - 1i32)); }
+    if (k != (raw TY_STRUCT())) { pass (!(raw tr_greach(x, c, 8i32))); }   // a wrapper or a lock with no step here that can still reach a guard: not enumerated
+    if (raw type_is_list(x.tr, c)) { pass (raw tr_glay(x, tp, raw path_join(x, base, raw path_intern(x, "E")), raw list_elem_type(x.tr, c), wt, fuel - 1i32)); }
+    int32:sdi = raw type_decl(x.types, c);
+    if ((sdi < 0i32) || (sdi >= (raw ast_decl_count(x.ast)))) { pass false; }
+    DeclNode:d = raw ast_decl(x.ast, DeclId{ index: sdi });
+    bool:ok = true;
+    for (int32:mi in 0i32...(raw item_member_count(x.ast, d))) {
+        DeclNode:m = raw ast_decl(x.ast, raw item_member(x.ast, d, mi));
+        if (m.kind != DeclKind.DeclFieldDecl) { continue; }
+        int32:ft = raw struct_member_type(x.tr, c, m, 0i32);
+        if (!(raw tr_greach(x, ft, 8i32))) { continue; }
+        if (!(raw tr_glay(x, tp, raw path_join(x, base, raw path_intern(x, string_concat("f", int_to_string((raw decl_name(m)) => int64)))), ft, wt, fuel - 1i32))) { ok = false; }
+    }
+    pass ok;
+};
+// A WRITE THROUGH A POINTER THAT IS NOT PROVED, of storage of type `wt` (0: unknown): the rows below every guard that a parameter of the
+// function being walked reaches by type. The parameters the body names whose type can reach a guard are listed once a function (one scan of
+// the expressions, at the first write of it that asks), one identifier each.
+func:tr_closed = NIL(Escape->:x, int32:wt) never fails {
+    if (x.mt_on || x.tr_on || (x.cur_fn < 0i32) || (!(raw tr_gate(x)))) { pass NIL; }
+    bool:have = false;
+    for (int64:fi in 0i64...x.tr_cf.count) { if (x.tr_cf[fi] == x.cur_fn) { have = true; } }
+    if (!have) {
+        drop list_push(@x.tr_cf, x.cur_fn);
+        for (int32:i in 1i32...(raw ast_expr_count(x.ast))) {
+            ExprNode:n = raw ast_expr(x.ast, ExprId{ index: i });
+            if ((n.kind != ExprKind.ExprIdentifierExpr) || (n.a == 0i32)) { continue; }
+            int32:k = raw param_index_of(x, n.a);
+            if (k < 0i32) { continue; }
+            if (k >= 31i32) {   // V504c11 a18: past the 31st no closed row is laid (a row there is "any"): the parameter is DEEP where it can reach a guard
+                if (raw tr_greach(x, raw exprtypes_get(x.etypes, ExprId{ index: i }), 8i32)) { drop tr_deep_set(x, k); }
+                continue;
+            }
+            if (!(raw tr_greach(x, raw exprtypes_get(x.etypes, ExprId{ index: i }), 8i32))) { continue; }
+            bool:dup = false;
+            for (int64:pj in 0i64...x.tr_cpf.count) {
+                if ((x.tr_cpf[pj] == x.cur_fn) && ((raw ast_expr(x.ast, ExprId{ index: x.tr_cpe[pj] })).a == n.a)) { dup = true; }
+            }
+            if (!dup) { drop list_push(@x.tr_cpf, x.cur_fn); drop list_push(@x.tr_cpe, i); }
+        }
+    }
+    x.tr_on = true;
+    for (int64:pj in 0i64...x.tr_cpf.count) {
+        if (x.tr_cpf[pj] != x.cur_fn) { continue; }
+        ExprId:tp = ExprId{ index: x.tr_cpe[pj] };
+        if (!(raw tr_glay(x, tp, 0i32, raw exprtypes_get(x.etypes, tp), wt, 6i32))) { drop record_mut_of_place(x, tp, 0i32); drop tr_deep_set(x, raw param_index_of(x, (raw ast_expr(x.ast, tp)).a)); }   // V504c11: whole because the walk did not end: DEEP
+    }
+    x.tr_on = false;
+    pass NIL;
+};
+// V504c11 (rulings l.70714 item 8 (1)), THE CALLER'S MAP OF A WHOLE ROW. `tr_closed` lays a parameter WHOLE where its walk did not reach
+// every guard: the holder sat past `tr_glay`'s fuel (`s_pd_w`: six structs below the parameter) or behind a wrapper it does not step
+// (`s_po2_w`: an optional guard pointer). That row says "anything this argument reaches", but a caller read it as the argument's OWN
+// storage (`tr_place` returns at "the root's own storage"), so a local holder of a guard pointer handed to such a helper laid nothing
+// below the lock: accepted, 1/97 (`s_pd_w`, `s_pdc_w` through a second helper, `s_po2_w`). A whole STORE (`(<-p) = v`) has the same
+// row and writes nothing below a pointer, so the row alone cannot be asked: the parameter is MARKED deep where the closed row is laid.
+pub func:tr_deep = bool(Escape->:x, int32:f, int32:k) never fails {
+    for (int64:i in 0i64...x.tr_dff.count) { if ((x.tr_dff[i] == f) && (x.tr_dfk[i] == k)) { pass true; } }
+    pass false;
+};
+func:tr_deep_set = NIL(Escape->:x, int32:k) never fails {
+    if ((k < 0i32) || (x.cur_fn < 0i32)) { pass NIL; }   // V504c11 a18: any index, the mark is a list entry and no bit
+    if (raw tr_deep(x, x.cur_fn, k)) { pass NIL; }
+    drop list_push(@x.tr_dff, x.cur_fn);
+    drop list_push(@x.tr_dfk, k);
+    x.changed = true;
+    pass NIL;
 };
 func:record_mut_guard_ptr_w = NIL(Escape->:x, ExprId:pl, ExprId:rid, int32:sub, List<int32>->:seen, int32:fuel) never fails {
     if ((raw expr_is_none(pl)) || (raw expr_is_none(rid))) { pass NIL; }
