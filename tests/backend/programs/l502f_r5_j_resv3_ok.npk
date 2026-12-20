@@ -1,0 +1,71 @@
+// expect-exit: 67
+// 2026-12-16 (the open-faces landing, row R5; ruling l.71037). Cell `j_resv3_ok` (`H/cells/b5j/j_resv3_ok/j_resv3_ok.npk`, fd02aca1330adec7).
+// The right twin of `l502f_r5_j_resv3_w`: accepted on main and on every row.
+mod:l502f_r5_j_resv3_ok;
+error:E5;
+fixed Duration:J2 = Duration{ ns: 20000000000i64 };
+struct:RM = { Mutex<int64, 1i32>->:p; };
+struct:RM2 = { Mutex<int64, 1i32>->:a; Mutex<int64, 1i32>->:b; };
+thread async func:taskm = NIL(Mutex<int64, 1i32>->:p) joins J2 {
+    for (int64:i in 0i64...20000i64) { Guard<int64>:g = await p.acquire(raw duration_ms(5000i64)) ?! E5; g.value = g.value + 1i64; }
+    pass NIL;
+};
+thread async func:taskrm = NIL(RM:r) joins J2 {
+    for (int64:i in 0i64...20000i64) { Guard<int64>:g = await r.p.acquire(raw duration_ms(5000i64)) ?! E5; g.value = g.value + 1i64; }
+    pass NIL;
+};
+async func:g1 = int64(RM2:r) {
+    { drop taskm(r.a); for (int64:i in 0i64...2000i64) { <-(r.b) = mutex(0i64) ?! E5; } }
+    pass 0i64;
+};
+func:mkrm = RM(Mutex<int64, 1i32>->:p) never fails { pass RM{ p: p }; };
+async func:g2 = int64(Mutex<int64, 1i32>->[2]:ar) {
+    { drop taskm(ar[0i64]); for (int64:i in 0i64...2000i64) { <-(ar[1i64]) = mutex(0i64) ?! E5; } }
+    pass 0i64;
+};
+async func:g5 = int64(RM:r, Mutex<int64, 1i32>->:pb) {
+    { drop taskrm(r); for (int64:i in 0i64...2000i64) { <-pb = mutex(0i64) ?! E5; } }
+    pass 0i64;
+};
+async func:g6 = int64(RM:ra, RM:rb) {
+    { drop taskrm(ra); for (int64:i in 0i64...2000i64) { <-(rb.p) = mutex(0i64) ?! E5; } }
+    pass 0i64;
+};
+async func:g = int64(Mutex<int64, 1i32>->:pa, Mutex<int64, 1i32>->:pb) {
+    { drop taskm(pa); for (int64:i in 0i64...2000i64) { <-pb = mutex(0i64) ?! E5; } }
+    pass 0i64;
+};
+async func:h1 = int64(RM2:r) { int64:q = (await g(r.a, r.b)) ?! E5; pass q; };
+async func:g7v = int64(Result<RM>:r, Mutex<int64, 1i32>->:pb) {
+    if (!(r.is_error)) { drop taskm(r.value.p); for (int64:i in 0i64...2000i64) { <-pb = mutex(0i64) ?! E5; } }
+    pass 0i64;
+};
+async func:main = int32(cstring[]:_~argv) {
+    Mutex<int64, 1i32>:m = mutex(0i64) ?! E5; Mutex<int64, 1i32>:m2 = mutex(0i64) ?! E5;
+    Mutex<int64, 1i32>->:pa = @m;
+    Mutex<int64, 1i32>->:pc = @m2;
+    int64:z = (await g7v(Result{ value: RM{ p: pa } }, pc)) ?! E5;
+    Guard<int64>:gq = await m.acquire(raw duration_ms(5000i64)) ?! E5;
+    if (gq.value != 20000i64) { exit 1i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (DeadlineExceeded) { exit 87i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};
