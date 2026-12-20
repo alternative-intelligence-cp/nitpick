@@ -5378,6 +5378,38 @@ func:tr_reach = bool(Escape->:x, int32:v, int32:t, int32:fuel) decreases fuel ne
     }
     pass false;
 };
+// THE ROWS: below the lock place `tp`, at `base` (the path to the type `c`), one row for each place of `c`'s type at which a `t` sits. A path
+// keeps no `<-` (the step after a pointer looks through it), so a pointer field steps to its pointee at the same path. Answers false where the
+// enumeration did not reach every place (the caller then lays the lock whole). No `decreases`: its recursive group states none (D-304).
+func:tr_lay = bool(Escape->:x, ExprId:tp, int32:base, int32:c, int32:t, bool:thru, int32:fuel) never fails {
+    if ((c == 0i32) || (fuel <= 0i32)) { pass false; }
+    if (raw escape_type_open(x, c)) { pass false; }
+    int32:k = raw type_kind(x.types, c);
+    if (k == (raw TY_POINTER())) { pass (raw tr_lay(x, tp, base, raw type_elem(x.types, c), t, true, fuel - 1i32)); }
+    if (c == t) {
+        int32:p = 0i32;
+        if (thru) { p = raw path_intern(x, "D"); }   // the whole pointee of a pointer slot: `D` below the slot (`escape_end_derefs`)
+        drop record_mut_of_place(x, tp, raw path_join(x, base, p));
+    }
+    if ((k == (raw TY_ARRAY())) || (k == (raw TY_SLICE()))) { pass (raw tr_lay(x, tp, raw path_join(x, base, raw path_intern(x, "E")), raw type_elem(x.types, c), t, false, fuel - 1i32)); }
+    if (k != (raw TY_STRUCT())) {
+        if (c == t) { pass true; }
+        pass (!(raw tr_reach(x, c, t, 8i32)));   // a wrapper with no step here that can still reach a `t`: not enumerated
+    }
+    if (raw type_is_list(x.tr, c)) { pass (raw tr_lay(x, tp, raw path_join(x, base, raw path_intern(x, "E")), raw list_elem_type(x.tr, c), t, false, fuel - 1i32)); }
+    int32:sdi = raw type_decl(x.types, c);
+    if ((sdi < 0i32) || (sdi >= (raw ast_decl_count(x.ast)))) { pass false; }
+    DeclNode:d = raw ast_decl(x.ast, DeclId{ index: sdi });
+    bool:ok = true;
+    for (int32:mi in 0i32...(raw item_member_count(x.ast, d))) {
+        DeclNode:m = raw ast_decl(x.ast, raw item_member(x.ast, d, mi));
+        if (m.kind != DeclKind.DeclFieldDecl) { continue; }
+        int32:ft = raw struct_member_type(x.tr, c, m, 0i32);
+        if (!(raw tr_reach(x, ft, t, 8i32))) { continue; }
+        if (!(raw tr_lay(x, tp, raw path_join(x, base, raw path_intern(x, string_concat("f", int_to_string((raw decl_name(m)) => int64)))), ft, t, false, fuel - 1i32))) { ok = false; }
+    }
+    pass ok;
+};
 // V504c9 (rulings l.70585 item 3), THE GATE, BY SCOPE: is a guard in scope ANYWHERE in what this pass walks -- a local, a PARAMETER, a field? Each is
 // an expression of a guard's type, or of a pointer, optional, result, array or slice over one. Scanned once, at the first write that asks.
 func:tr_gate = bool(Escape->:x) never fails {
@@ -5393,6 +5425,60 @@ func:tr_gate = bool(Escape->:x) never fails {
             if ((k != (raw TY_POINTER())) && (k != (raw TY_OPTIONAL())) && (k != (raw TY_RESULT())) && (k != (raw TY_ARRAY())) && (k != (raw TY_SLICE()))) { break; }
             t = raw type_elem(x.types, t);
         }
+    }
+    pass false;
+};
+// THE VIEW REFS OF `pe` (a root's name, or a pointer with no place), UNFILTERED: each that ends at a lock whose value can reach the written
+// storage's type `wt` (0: unknown) takes the rows.
+func:tr_refs = NIL(Escape->:x, ExprId:pe, int32:wt) never fails {
+    if (x.mt_on || x.tr_on || (raw expr_is_none(pe)) || (!(raw tr_gate(x)))) { pass NIL; }   // V504c9: the gate by scope
+    if (!(raw expr_is_none(raw escape_guard_step_near_root(x, pe)))) { pass NIL; }   // by name: `record_mut_below_guard` has it
+    List<ViewRef>:lr = raw list_init::<ViewRef>(4i64);
+    bool:lwas = x.reporting;
+    x.reporting = false;
+    drop collect_view_refs(x, pe, raw ESCAPE_DEPTH(), @lr);
+    x.reporting = lwas;
+    x.tr_on = true;
+    for (int64:li in 0i64...lr.count) {
+        if ((raw vr_twin_before(@lr, li)) >= 0i64) { continue; }
+        ExprId:lp = ExprId{ index: lr[li].place };
+        if (raw expr_is_none(lp)) { continue; }
+        int32:lpe = raw escape_path_end_type(x, raw exprtypes_get(x.etypes, lp), lr[li].path);
+        int32:lt = lpe;
+        if ((lt != 0i32) && ((raw type_kind(x.types, lt)) == (raw TY_POINTER()))) { lt = raw type_elem(x.types, lt); }
+        if (lt == 0i32) { continue; }
+        int32:lk = raw type_kind(x.types, lt);
+        if ((lk != (raw TY_MUTEX())) && (lk != (raw TY_RWLOCK())) && (lk != (raw TY_GUARD())) && (lk != (raw TY_RGUARD()))) { continue; }   // V504c9: a ref that ends at a GUARD (a guard parameter's) lays below that guard's value
+        int32:v = raw type_elem(x.types, lt);
+        if (!(raw tr_reach(x, v, wt, 8i32))) { continue; }
+        ExprId:tp = lp;
+        int32:tpath = lr[li].path;
+        int32:vb = raw path_join(x, tpath, raw path_intern(x, string_concat("f", int_to_string((raw intern_add(x.tr.interns, "value")) => int64))));
+    if ((wt == 0i32) || (!(raw tr_lay(x, tp, vb, v, wt, false, 6i32)))) { drop record_mut_of_place(x, tp, tpath); }   // not enumerated to its end: the lock whole, beside what was found
+    }
+    x.tr_on = false;
+    pass NIL;
+};
+// DOES THE CHAIN OF `e` PASS THROUGH A POINTER STEP (a dereference, a member below a pointer, an element of a slice, a list or a pointer)?
+func:tr_chain_thru = bool(Escape->:x, ExprId:e) never fails {
+    ExprId:cur = e;
+    for (int32:hop in 0i32...(raw BORROW_FUEL())) {
+        if (raw expr_is_none(cur)) { break; }
+        ExprNode:n = raw ast_expr(x.ast, cur);
+        if (n.kind == ExprKind.ExprDerefExpr) { pass true; }
+        if ((n.kind == ExprKind.ExprMemberAccessExpr) || (n.kind == ExprKind.ExprSafeNavExpr) || (n.kind == ExprKind.ExprIndexExpr)) {
+            ExprId:op = raw expr_operand(n);
+            if (n.kind == ExprKind.ExprIndexExpr) { op = raw expr_lhs(n); }
+            int32:ot = raw exprtypes_get(x.etypes, op);
+            if (ot == 0i32) { pass true; }
+            int32:ok = raw type_kind(x.types, ot);
+            if (ok == (raw TY_POINTER())) { pass true; }
+            if ((n.kind == ExprKind.ExprIndexExpr) && ((ok == (raw TY_SLICE())) || (raw type_is_list(x.tr, ot)))) { pass true; }
+            cur = op;
+            continue;
+        }
+        if ((n.kind == ExprKind.ExprCastExpr) || (n.kind == ExprKind.ExprUncheckedCastExpr)) { cur = raw expr_operand(n); continue; }
+        break;
     }
     pass false;
 };

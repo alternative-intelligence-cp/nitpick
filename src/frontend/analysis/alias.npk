@@ -3573,6 +3573,53 @@ func:check_hop_ptr_same = bool(Alias->:x, ExprId:place, int32:path, Span:at, int
 // (`check_pointer_targets`): `put2(@sx, hq)` writing `(<-((<-p).q)).lp` writes `sx.q`'s `lp`, where `sx`'s chain says `sx.q` points (`@m`), not into `sx`
 // (`escape_path_hop` reads the hop off the types). A target that is the pointee takes the rest of the path, re-resolved at its own next hop; any other target
 // is written whole (DEF-591's closed direction).
+// V504c2 trial G1b (b), rulings l.69945 item 4 (b): D1 NEVER DISCARDS A ROW. A row below a lock's value is judged where its path leaves the cell
+// through a pointer (`check_hop_written`). Where that walk left a level with nothing judged (`gd_n`), or judged no target at all (`gj_n`), the
+// frame cannot name what the pointer aims at, and the row is read in the CLOSED direction (`check_hop_closed`).
+// V504c4 trial (v), rulings l.70267 item 4: THE WALK'S CANDIDATES ARE THE REFS OF THE LOCK'S ORIGIN. A callee that stores a pointer into a
+// lock's value through a guard (`reaim(@m, @h)`: `g.value.lp = hv`) leaves that chain as it was, so the walk judged the stale target and the
+// row was saved by it (`reaim_helper_w`: accepted, 1/97). THE RULED FALLBACK: once a row that may re-aim has been read in this walk, judged
+// candidates no longer end a row below a lock's value: the closed reading runs too (`check_hop_g`).
+// CAN A VALUE OF TYPE `t` HOLD A POINTER? Unknown, or out of fuel: yes.
+func:g_reaim_type = bool(Alias->:x, int32:t, int32:fuel) decreases fuel never fails {
+    if ((t == 0i32) || (fuel <= 0i32)) { pass true; }
+    int32:k = raw type_kind(x.types, t);
+    if ((k == (raw TY_POINTER())) || (k == (raw TY_SLICE()))) { pass true; }
+    if ((k == (raw TY_ARRAY())) || (k == (raw TY_OPTIONAL())) || (k == (raw TY_RESULT())) || (k == (raw TY_MUTEX())) || (k == (raw TY_RWLOCK()))) {
+        pass (raw g_reaim_type(x, raw type_elem(x.types, t), fuel - 1i32));
+    }
+    if (k != (raw TY_STRUCT())) { pass (raw escape_holder_type(x.esc, t)); }
+    if (raw type_is_list(x.tr, t)) { pass (raw g_reaim_type(x, raw list_elem_type(x.tr, t), fuel - 1i32)); }
+    int32:sdi = raw type_decl(x.types, t);
+    if ((sdi < 0i32) || (sdi >= (raw ast_decl_count(x.ast)))) { pass true; }
+    DeclNode:d = raw ast_decl(x.ast, DeclId{ index: sdi });
+    for (int32:mi in 0i32...(raw item_member_count(x.ast, d))) {
+        DeclNode:m = raw ast_decl(x.ast, raw item_member(x.ast, d, mi));
+        if (m.kind != DeclKind.DeclFieldDecl) { continue; }
+        if (raw g_reaim_type(x, raw struct_member_type(x.tr, t, m, 0i32), fuel - 1i32)) { pass true; }
+    }
+    pass false;
+};
+// DOES A VALUE OF TYPE `t` HOLD ONE OF TYPE `pte` BY VALUE? Unknown, or out of fuel: yes (the closed direction).
+func:g_type_holds = bool(Alias->:x, int32:t, int32:pte, int32:fuel) decreases fuel never fails {
+    if ((t == 0i32) || (t == pte)) { pass true; }
+    if (fuel <= 0i32) { pass true; }
+    int32:k = raw type_kind(x.types, t);
+    if ((k == (raw TY_ARRAY())) || (k == (raw TY_OPTIONAL())) || (k == (raw TY_RESULT())) || (k == (raw TY_SLICE())) || (k == (raw TY_MUTEX())) || (k == (raw TY_RWLOCK()))) {
+        pass (raw g_type_holds(x, raw type_elem(x.types, t), pte, fuel - 1i32));
+    }
+    if (k != (raw TY_STRUCT())) { pass false; }
+    if (raw type_is_list(x.tr, t)) { pass (raw g_type_holds(x, raw list_elem_type(x.tr, t), pte, fuel - 1i32)); }
+    int32:sdi = raw type_decl(x.types, t);
+    if ((sdi < 0i32) || (sdi >= (raw ast_decl_count(x.ast)))) { pass true; }
+    DeclNode:d = raw ast_decl(x.ast, DeclId{ index: sdi });
+    for (int32:mi in 0i32...(raw item_member_count(x.ast, d))) {
+        DeclNode:m = raw ast_decl(x.ast, raw item_member(x.ast, d, mi));
+        if (m.kind != DeclKind.DeclFieldDecl) { continue; }
+        if (raw g_type_holds(x, raw struct_member_type(x.tr, t, m, 0i32), pte, fuel - 1i32)) { pass true; }
+    }
+    pass false;
+};
 func:check_hop_written = bool(Alias->:x, ExprId:place, int32:path, Span:at, int32:mode, int32:fuel) never fails {
     List<int32>:seen = raw list_init::<int32>(8i64);
     pass (raw check_hop_written_s(x, place, path, at, mode, fuel, @seen));
