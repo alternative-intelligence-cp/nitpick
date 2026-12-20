@@ -175,6 +175,24 @@ pub struct:AliasR3 = {
     int64:lbd;             // R6 = J2 (F): `lb_judge` is judging a part that did not resolve: the live parties from this index on make DEEP bits; below 0: none
     bool:lbw;              // R6 = J2 (G): `lb_judge` is judging at j == k: a row at a value built in place is judged at the arm its path reaches
     bool:lvd;                // V2La6R2 (vii-a), 177d2v: `lv_judge` is judging: `alias_err` drops a report equal by cause to a refusing one at its site
+    int64:gd_n;            // V504c2 G1b (b): the hop walk's DISCARDS, every one counted (a level left with nothing judged)
+    int64:gj_n;            // V504c2 G1b (b): the hop walk's JUDGED targets, every one counted
+    bool:g_on;             // V504c2 G1b (b): D1's own walk is running (read by the planted control alone)
+    bool:g_rwf;            // V504c4 (v): a callee's row read in this walk may have re-aimed a pointer inside a lock's value (`g_rw_scan`)
+    List<int32>:g_at;      // V504c5 (v): the types handed to this walk's calls so far, as pairs (the call, the type) (`g_args_note`)
+    int32:g_cur;           // V504c5 (v): the call whose rows are being judged (its own arguments reach nothing for it)
+    List<int32>:g2;        // V504d1 G2: the targets a live spawn may write below a lock's value, five ints each (`g2_push`)
+    List<int64>:g2k;       // V504d1 G2: a named target's steps, `g2s[s0...s1]`, two ints a note
+    List<Step>:g2s;
+    List<int64>:g2f;       // V504d1 G2: `g2`'s count at each open frame (`frame_push`)
+    bool:g2_rec;           // V504d1 G2: the row being judged is a spawn's
+    bool:g2_open;          // V504d1 (iii): the closed reading left a path unread
+    int32:g2_lv;           // V504d1 G2: the value type of the lock whose row is being judged
+    bool:og_on;            // V504c13: the place being judged is the frame's own guard and its rows re-aim nothing (`check_written_runs`)
+    int32:og;              // V504c13: ... and that guard's expression
+    int64:g2_nn;           // V504d1 G2: the judged targets noted, every one counted
+    int64:g2_hl;           // V504d1 G2: a defer body is judged after the join: the notes `g2[g2_hl...g2_hh]` are not asked
+    int64:g2_hh;
     int64:ae_n;            // alias_err's calls, every one counted (a suppressed one too)
     List<CmEnt>:cm;        // the entries
     List<CmTg>:cm_tg;      // their targets, `t0...t1` of an entry
@@ -258,7 +276,7 @@ pub struct:Alias = {
 
 // D348h (d): the moved fields, initialised as the `Alias` literal initialised them.
 pub func:alias_r3_init = AliasR3() never fails {
-    pass AliasR3{ cm_on: false, adr: false, lbv: false, lbd: 0i64 - 1i64, lbw: false, lvd: false,
+    pass AliasR3{ cm_on: false, adr: false, lbv: false, lbd: 0i64 - 1i64, lbw: false, lvd: false, gd_n: 0i64, gj_n: 0i64, g_on: false, g_rwf: false, g_at: raw list_init::<int32>(8i64), g_cur: 0i32, g2: raw list_init::<int32>(8i64), g2k: raw list_init::<int64>(4i64), g2s: raw list_init::<Step>(8i64), g2f: raw list_init::<int64>(8i64), g2_rec: false, g2_open: false, g2_lv: 0i32, og_on: false, og: 0i32, g2_nn: 0i64, g2_hl: 0i64, g2_hh: 0i64,
                  ae_n: 0i64,
                  cm: raw list_init::<CmEnt>(8i64),
                  cm_tg: raw list_init::<CmTg>(8i64),
@@ -1933,6 +1951,57 @@ func:check_slice_targets = bool(Alias->:x, ExprId:sb, ExprId:self_site, int32:ak
 // skipped here as the same-root loop skips them; the slice dispatch reaches this
 // judge from `check_access_reported`'s root==0 block, where the same-root loop's
 // `self_site` never applied (build 13 self-conflicted `slice_targets.npk`'s s14).
+// V504c13 (rulings l.70888 item 5, Root 2): THE OWN-GUARD EXEMPTION OF l.70007 FOR A CALL HANDED THE FRAME'S OWN GUARD (`wg(@g)`). `g2_judge` asks
+// it for a direct access; a callee's rows at `@g` are read by type (`runs_by_type`), against a LENT party that R6's lend road raises for a lock
+// pointer read out of a struct parameter's arm, and nothing asked it there (`jg_a_r`: refused at the call inside the lending function).
+// EVERY ROW OF THE CALLEE AT THIS POSITION IS KNOWN, NAMES A PATH, AND WRITES NOTHING THAT CAN HOLD A POINTER (`g_reaim_row`, the limit of
+// `g2_judge`'s comment): an unknown callee, the whole, or a row that may re-aim the lock is not exempt.
+func:og_rows_quiet = bool(Alias->:x, int32:t0, int32:callee, int32:pos) never fails {
+    int32:e = raw escape_mut_first(x.esc, callee, pos);
+    if (e < 0i32) { pass false; }
+    while (e >= 0i32) decreases e + 1i32 {
+        int32:pth = raw escape_mut_path(x.esc, e);
+        if ((pth == 0i32) || (raw g_reaim_row(x, t0, pth))) { pass false; }
+        e = raw escape_mut_next(x.esc, e);
+    }
+    pass true;
+};
+// THE TYPE OF THE LOCK THE OWN GUARD VIEWS (the pointer to it, or the lock), by the guard's first ref; 0, the closed answer, where it has none.
+// `g_reaim_row` reads a row's `value` step below a LOCK: the path walk (`escape_path_end_walk`) has an arm for a lock's `value` and none for a
+// guard's, so the guard's own type answered "unknown: may hold a pointer" for every row (a6: `jg_a_r` still refused at 13:105).
+func:og_lock_type = int32(Alias->:x, ExprId:g) never fails {
+    List<ViewRef>:vs = raw list_init::<ViewRef>(4i64);
+    drop escape_value_views(x.esc, g, @vs);
+    if (vs.count == 0i64) { pass 0i32; }
+    ViewRef:r = vs[0i64];
+    pass (raw escape_path_end_type(x.esc, raw exprtypes_get(x.etypes, ExprId{ index: r.place }), r.path));
+};
+// THE SAME NAMED PLACE: field steps alone, one for one. An index, a range or an opaque step is never read as the same lock.
+func:og_steps_same = bool(List<Step>:a, List<Step>:b) never fails {
+    if (a.count != b.count) { pass false; }
+    for (int64:i in 0i64...a.count) {
+        if ((a[i].kind != 0i32) || (b[i].kind != 0i32) || (a[i].name != b[i].name)) { pass false; }
+    }
+    pass true;
+};
+// IS THE LENT PARTY `p` (its steps `pp`) THE LOCK OF THE OWN GUARD BEING JUDGED? Every ref the guard carries must name that party's place: the
+// same root, no cast, the same field steps. A guard that may view another lock, or one no root names, is not exempt (the closed direction).
+func:og_same_lock = bool(Alias->:x, Party:p, List<Step>:pp) never fails {
+    if (p.kind != (raw PARTY_LENT())) { pass false; }
+    List<ViewRef>:vs = raw list_init::<ViewRef>(4i64);
+    drop escape_value_views(x.esc, ExprId{ index: x.r3.og }, @vs);
+    bool:got = false;
+    for (int64:i in 0i64...vs.count) {
+        ViewRef:r = vs[i];
+        if ((r.root == 0i32) || (r.root != p.root) || (r.xc != 0i32)) { pass false; }
+        List<Step>:gs = raw list_init::<Step>(8i64);
+        if (!(raw path_steps(x, ExprId{ index: r.place }, raw expr_none(), @gs))) { pass false; }
+        drop decode_path(x, r.path, @gs);
+        if (!(raw og_steps_same(gs, pp))) { pass false; }
+        got = true;
+    }
+    pass got;
+};
 func:check_view_parties_at = bool(Alias->:x, ViewRef:tgt, List<Step>:ap, int32:self_holder, int32:own, ExprId:self_site,
                                   int32:akind, Span:at, int32:mode) never fails {
     for (int64:i in 0i64...x.live.count) {
@@ -3508,6 +3577,47 @@ func:check_written = NIL(Alias->:x, ExprId:place, int32:callee, int32:pos, Span:
     pass NIL;
 };
 
+// V504c11 (rulings l.70714 item 8 (1)), THE SAME FRAME. An argument handed to a DEEP parameter (`tr_deep`: the callee may write anything
+// the argument reaches; its row is the parameter whole) is a write-capable access of what each lock and guard it reaches holds. In a
+// frame where that lock is a local, no summary row carries it (`s_p1_w`: accepted, the freed element read). Each such place
+// (`tr_whole_list`) is judged here as `check_written_runs` judges a place handed to a callee no summary names: every run its type
+// can hold, against the view parties.
+func:deep_written = NIL(Alias->:x, ExprId:a, Span:at) never fails {
+    if (!(raw any_view_party(x))) { pass NIL; }
+    drop tr_whole_list(x.esc, a);
+    List<int32>:wl = raw list_init::<int32>(4i64);
+    for (int64:i in 0i64...x.esc.tr_wl.count) { drop list_push(@wl, x.esc.tr_wl[i]); }   // copied: the judgment may ask the escape analysis again
+    for (int64:i2 in 0i64...wl.count) {
+        ExprId:place = ExprId{ index: wl[i2] };
+        int32:t = raw exprtypes_get(x.etypes, place);
+        if (t == 0i32) { continue; }
+        bool:ptr = (raw type_kind(x.types, raw type_unwrapped(x.types, t))) == (raw TY_POINTER());
+        if (ptr) { continue; }   // a lock behind a pointer: its summary row carries the write to the frame that holds the lock
+        int32:bt = t;
+        while (bt != 0i32) unbounded {
+            if ((raw type_kind(x.types, raw type_unwrapped(x.types, bt))) != (raw TY_POINTER())) { break; }
+            bt = raw type_elem(x.types, raw type_unwrapped(x.types, bt));
+        }
+        if (bt == 0i32) { continue; }
+        int32:bk = raw type_kind(x.types, raw type_unwrapped(x.types, bt));
+        if ((bk != (raw TY_MUTEX())) && (bk != (raw TY_RWLOCK()))) { continue; }   // a guard is not judged: its lock is
+        List<int32>:ets = raw list_init::<int32>(4i64);
+        List<int32>:ffs = raw list_init::<int32>(4i64);
+        if (!(raw callee_run_elems_calc(x, bt, 0i32 - 2i32, @ets, @ffs, false))) { continue; }
+        List<int32>:seen = raw list_init::<int32>(4i64);
+        int32:was = x.via_field;
+        x.via_field = 0i32 - 2i32;
+        bool:hit = false;
+        if (!ptr) {
+            int32:pr = raw place_root_symbol(x, place);
+            if (pr != 0i32) { drop list_push(@seen, pr); }
+            hit = raw runs_by_type(x, place, raw expr_none(), @ets, at);
+        }
+        if (!hit) { discard(raw pointees_by_type(x, place, raw expr_none(), @ets, at, raw ALIAS_DEPTH(), @seen)); }
+        x.via_field = was;
+    }
+    pass NIL;
+};
 func:check_written_mode = NIL(Alias->:x, ExprId:place, int32:callee, int32:pos, Span:at,
                               int32:mode) never fails {
     drop cm_clear(x);   // D348f (b1): the resolution memo lives one call
@@ -3646,6 +3756,22 @@ func:g_type_holds = bool(Alias->:x, int32:t, int32:pte, int32:fuel) decreases fu
         if (raw g_type_holds(x, raw struct_member_type(x.tr, t, m, 0i32), pte, fuel - 1i32)) { pass true; }
     }
     pass false;
+};
+// ONE PARTY AGAINST ONE WRITE at `tp` below the party's own root, reported as `check_view_parties_at` reports it.
+func:g_closed_report = bool(Alias->:x, Party:p, List<Step>:pp, List<Step>:tp, Span:at) never fails {
+    int32:cls = raw overlap_class(x, pp, tp);
+    if (cls == (raw OV_DISJOINT())) { pass false; }
+    if (p.kind == (raw PARTY_ELEM_ADDR())) {
+        if (raw write_into_elements(x, tp, raw elem_party_level(x, p, pp))) { pass false; }
+        drop report_elem_addr_conflict(x, p, raw ACC_WRITE(), p.root, tp, cls, at);
+        pass true;
+    }
+    if (p.kind == (raw PARTY_VIEW())) {
+        drop report_view_conflict(x, p, raw ACC_WRITE(), p.root, tp, cls, at);
+        pass true;
+    }
+    drop report_lent_conflict(x, p, raw ACC_WRITE(), p.root, tp, at);
+    pass true;
 };
 func:check_hop_written = bool(Alias->:x, ExprId:place, int32:path, Span:at, int32:mode, int32:fuel) never fails {
     List<int32>:seen = raw list_init::<int32>(8i64);

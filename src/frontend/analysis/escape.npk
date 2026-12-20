@@ -5797,6 +5797,12 @@ pub func:tr_whole_list = NIL(Escape->:x, ExprId:aj) never fails {
     x.tr_wc = false;
     pass NIL;
 };
+func:record_mut_guard_ptr = NIL(Escape->:x, ExprId:pl, ExprId:rid, int32:sub) never fails {
+    if (x.mt_on) { pass NIL; }
+    List<int32>:seen = raw list_init::<int32>(8i64);
+    drop record_mut_guard_ptr_w(x, pl, rid, sub, @seen, raw BORROW_FUEL());
+    pass NIL;
+};
 func:record_mut_guard_ptr_w = NIL(Escape->:x, ExprId:pl, ExprId:rid, int32:sub, List<int32>->:seen, int32:fuel) never fails {
     if ((raw expr_is_none(pl)) || (raw expr_is_none(rid))) { pass NIL; }
     if (!(raw expr_is_none(raw escape_guard_step_near_root(x, pl)))) { pass NIL; }   // a guard on the place's own chain: `record_mut_below_guard` has it
@@ -5946,6 +5952,26 @@ pub func:escape_path_hop = int32(Escape->:x, int32:t0, int32:path, List<int32>->
     }
     if (x.rb_mh[pi] != 0i32) { drop list_push(out, x.rb_mp[pi]); drop list_push(out, x.rb_mr[pi]); }
     pass x.rb_mh[pi];
+};
+
+// V504c9 (rulings l.70557 item 4, the joint (iii) item): "UNKNOWN", APART FROM "NO POINTER HERE". `escape_path_hop` answers 0 both where no step of
+// the path is a pointer inside `t0` and where a prefix of the path cannot be typed (`escape_path_hop_calc`'s `pt == 0`) or `t0` itself is unknown.
+// This answers true for the second alone: a hop may hide past the step no type names. A pointer `t0` is main's own road, as there.
+pub func:escape_path_hop_open = bool(Escape->:x, int32:t0, int32:path) never fails {
+    if (path == 0i32) { pass false; }
+    if (t0 == 0i32) { pass true; }
+    if ((raw type_kind(x.types, t0)) == (raw TY_POINTER())) { pass false; }
+    string:txt = string_concat("", raw path_text(x, path));
+    int32:prev = t0;   // the type of the last prefix a type names
+    for (int64:i in 0i64...txt.len) {
+        if (txt.ptr[i] != 47u8) { continue; }   // '/': the prefix before it
+        int32:pre = raw path_intern(x, string_slice(txt, 0i64, i) ?! ProvenSlice);
+        int32:pt = raw escape_path_end_type(x, t0, pre);
+        if (pt == 0i32) { pass (!(raw type_is_list(x.tr, prev))); }   // directly below a `List`: its own header and buffer, the holder's storage (S1b mend (a)), no hidden hop
+        prev = pt;
+        if ((raw type_kind(x.types, pt)) == (raw TY_POINTER())) { pass false; }
+    }
+    pass false;
 };
 
 // RB-1m: the search itself, as RB-1 built it
