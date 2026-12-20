@@ -5482,6 +5482,125 @@ func:tr_chain_thru = bool(Escape->:x, ExprId:e) never fails {
     }
     pass false;
 };
+// V504c10 (rulings l.70634 item 9), DEF-956 DEFAULT CLOSED. THE PROOF WALK: is the pointer value `e` PROVED (l.70530 item 4)? A parameter
+// never re-pointed; `@` of a local's own storage; a local never redefined whose declaration's initialiser is proved. A fresh allocation is a
+// call's result and is NOT read as proved here (the closed direction). Nothing else is: a read out of any holder (a member, an element, a
+// dereference), a call's result, a cast, a ternary, a binding.
+func:tr_pv = bool(Escape->:x, ExprId:e) never fails {
+    ExprId:cur = e;
+    for (int32:hop in 0i32...(raw BORROW_FUEL())) {
+        if (raw expr_is_none(cur)) { pass false; }
+        ExprNode:n = raw ast_expr(x.ast, cur);
+        if ((n.kind == ExprKind.ExprAddressOfExpr) || (n.kind == ExprKind.ExprBorrowExpr)) {
+            ExprId:op = raw expr_operand(n);
+            if (raw tr_chain_thru(x, op)) { pass false; }
+            if (!(raw expr_is_none(raw escape_guard_step_near_root(x, op)))) { pass false; }
+            ExprId:r = raw root_ident_id(x, op);
+            if (raw expr_is_none(r)) { pass false; }
+            ExprNode:rn = raw ast_expr(x.ast, r);
+            if (rn.a == 0i32) { pass false; }
+            if ((raw symtab_get(x.tab, rn.a)).origin_kind != (raw SYM_STMT())) { pass false; }
+            int32:rt = raw exprtypes_get(x.etypes, r);
+            if (rt == 0i32) { pass false; }
+            int32:rk = raw type_kind(x.types, rt);
+            if ((rk == (raw TY_GUARD())) || (rk == (raw TY_RGUARD())) || (rk == (raw TY_MUTEX())) || (rk == (raw TY_RWLOCK()))) { pass false; }
+            pass true;
+        }
+        if ((n.kind != ExprKind.ExprIdentifierExpr) || (n.a == 0i32)) { pass false; }
+        Symbol:s = raw symtab_get(x.tab, n.a);
+        if ((raw param_index_of(x, n.a)) >= 0i32) { pass (!x.predef[s.origin => int64]); }
+        if (s.origin_kind != (raw SYM_STMT())) { pass false; }
+        if ((s.origin < 0i32) || (s.origin >= x.holds_count)) { pass false; }
+        if (x.redef[s.origin => int64]) { pass false; }
+        StmtNode:ds = raw ast_stmt(x.ast, StmtId{ index: s.origin });
+        if (ds.kind != StmtKind.StmtVarDeclStmt) { pass false; }
+        cur = raw stmt_decl_init(x.ast, ds);
+    }
+    pass false;
+};
+// IS THE ONE POINTER STEP ON THE WRITTEN PLACE'S CHAIN THE ROOT'S OWN VALUE (`(<-q).l`, `q.l`, `<-q`)? A step whose operand is anything else
+// (`<-(o.lp)`, `(<-((<-q).lp)).l`, an element of a slice or a list, a cast) is a read out of a holder: false.
+func:tr_root_only = bool(Escape->:x, ExprId:place, ExprId:pl, ExprId:rid) never fails {
+    if (place.index != pl.index) { pass (pl.index == rid.index); }   // the outer dereference was peeled: its operand must be the root itself
+    ExprId:cur = pl;
+    for (int32:hop in 0i32...(raw BORROW_FUEL())) {
+        if (raw expr_is_none(cur)) { pass false; }
+        if (cur.index == rid.index) { pass true; }
+        ExprNode:n = raw ast_expr(x.ast, cur);
+        if (n.kind == ExprKind.ExprDerefExpr) { pass ((raw expr_operand(n)).index == rid.index); }
+        if ((n.kind == ExprKind.ExprMemberAccessExpr) || (n.kind == ExprKind.ExprSafeNavExpr) || (n.kind == ExprKind.ExprIndexExpr)) {
+            ExprId:op = raw expr_operand(n);
+            if (n.kind == ExprKind.ExprIndexExpr) { op = raw expr_lhs(n); }
+            int32:ot = raw exprtypes_get(x.etypes, op);
+            if (ot == 0i32) { pass false; }
+            int32:ok = raw type_kind(x.types, ot);
+            if (ok == (raw TY_POINTER())) { pass (op.index == rid.index); }
+            if ((n.kind == ExprKind.ExprIndexExpr) && ((ok == (raw TY_SLICE())) || (raw type_is_list(x.tr, ot)))) { pass false; }
+            cur = op;
+            continue;
+        }
+        pass false;
+    }
+    pass false;
+};
+// CAN THE TYPE `c` REACH A GUARD, by pointer, array, slice, list-element, optional, result, lock-value and field steps? Unknown, open, or out
+// of fuel: yes.
+func:tr_greach = bool(Escape->:x, int32:c, int32:fuel) decreases fuel never fails {
+    if ((c == 0i32) || (fuel <= 0i32)) { pass true; }
+    if (raw escape_type_open(x, c)) { pass false; }   // V504c10 a4: a generic body cannot name a guard inside its open type
+    int32:k = raw type_kind(x.types, c);
+    if ((k == (raw TY_GUARD())) || (k == (raw TY_RGUARD()))) { pass true; }
+    if ((k == (raw TY_POINTER())) || (k == (raw TY_ARRAY())) || (k == (raw TY_OPTIONAL())) || (k == (raw TY_RESULT())) || (k == (raw TY_SLICE())) || (k == (raw TY_MUTEX())) || (k == (raw TY_RWLOCK()))) {
+        pass (raw tr_greach(x, raw type_elem(x.types, c), fuel - 1i32));
+    }
+    if (k != (raw TY_STRUCT())) { pass false; }
+    if (raw type_is_list(x.tr, c)) { pass (raw tr_greach(x, raw list_elem_type(x.tr, c), fuel - 1i32)); }
+    int32:sdi = raw type_decl(x.types, c);
+    if ((sdi < 0i32) || (sdi >= (raw ast_decl_count(x.ast)))) { pass true; }
+    DeclNode:d = raw ast_decl(x.ast, DeclId{ index: sdi });
+    for (int32:mi in 0i32...(raw item_member_count(x.ast, d))) {
+        DeclNode:m = raw ast_decl(x.ast, raw item_member(x.ast, d, mi));
+        if (m.kind != DeclKind.DeclFieldDecl) { continue; }
+        if (raw tr_greach(x, raw struct_member_type(x.tr, c, m, 0i32), fuel - 1i32)) { pass true; }
+    }
+    pass false;
+};
+func:record_mut_guard_ptr_w = NIL(Escape->:x, ExprId:pl, ExprId:rid, int32:sub, List<int32>->:seen, int32:fuel) never fails {
+    if ((raw expr_is_none(pl)) || (raw expr_is_none(rid))) { pass NIL; }
+    if (!(raw expr_is_none(raw escape_guard_step_near_root(x, pl)))) { pass NIL; }   // a guard on the place's own chain: `record_mut_below_guard` has it
+    int32:rt = raw type_unwrapped(x.types, raw exprtypes_get(x.etypes, rid));
+    if ((rt == 0i32) || ((raw type_kind(x.types, rt)) != (raw TY_POINTER()))) { pass NIL; }
+    int32:sub2 = sub;
+    if ((sub2 != 0i32) && (raw escape_place_crosses_cast(x, pl))) { sub2 = 0i32; }   // q1's rule: a sub-path below a pointee-changing cast is the cast target's
+    int32:wp = raw path_join(x, raw path_rel(x, pl), sub2);
+    int32:hrt = (raw ast_expr(x.ast, rid)).a;
+    if (hrt != 0i32) { if (raw view_hop_seen(seen, hrt, wp, raw view_place_levels(x, pl), 0i32, true)) { pass NIL; } }
+    else { if (raw view_hop_seen(seen, pl.index, 0i32 - 1i32, wp, 0i32, true)) { pass NIL; } }   // no symbol at the root: the place itself, once
+    if (fuel <= 0i32) { drop escape_err(x, raw BORROW_TOO_DEEP(), "this write goes through a pointer that points into a place reached through another pointer, 64 or more deep, past what the escape analysis will follow (DEF-956), so whether it lands below a lock's value cannot be read -- bind a nearer pointer to a local and write through it", (raw ast_expr(x.ast, pl)).span); pass NIL; }
+    int32:ep = raw type_elem(x.types, rt);
+    List<ViewRef>:tg = raw list_init::<ViewRef>(4i64);
+    bool:hwas = x.reporting;
+    x.reporting = false;
+    drop escape_pointer_targets(x, rid, @tg);
+    x.reporting = hwas;
+    for (int64:ti in 0i64...tg.count) {
+        if ((raw vr_twin_before(@tg, ti)) >= 0i64) { continue; }
+        ExprId:tp = ExprId{ index: tg[ti].place };
+        if (raw expr_is_none(tp)) { continue; }
+        int32:pet = raw escape_path_end_type(x, raw exprtypes_get(x.etypes, tp), tg[ti].path);
+        int32:hp = raw path_join(x, tg[ti].path, wp);
+        if ((tg[ti].xc != 0i32) || (pet == 0i32) || ((pet != rt) && (pet != ep))) { hp = 0i32; }   // nothing places the path there: the target whole
+        if (!(raw expr_is_none(raw escape_guard_step_near_root(x, tp)))) { drop record_mut_below_guard(x, tp, hp); continue; }
+        ExprId:r2 = raw root_ident_id(x, tp);
+        if ((raw expr_is_none(r2)) || (r2.index == tp.index)) { continue; }
+        ExprNode:n2 = raw ast_expr(x.ast, r2);
+        if (n2.a == 0i32) { continue; }
+        if (((raw param_index_of(x, n2.a)) >= 0i32) && (!x.predef[(raw symtab_get(x.tab, n2.a)).origin => int64])) { continue; }
+        drop record_mut_guard_ptr_w(x, tp, r2, hp, seen, fuel - 1i32);
+    }
+    pass NIL;
+};
+
 func:record_mut_of_place = NIL(Escape->:x, ExprId:place, int32:sub) never fails {
     drop record_mut_of_place_u(x, place, sub, false);
     pass NIL;
