@@ -1,0 +1,114 @@
+// expect-exit: 0
+mod:nuri;
+use "../../../lib/nuri.npk" as uri;
+use "../../../lib/nuri.npk".{Nuri, EUriSyntax};
+
+func:expected_syntax_error = bool(Result<Nuri>:r) never fails {
+    if (r.is_error) { pass (r.err == EUriSyntax); }
+    pass false;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    string:absolute = "https://user:pass@example.test:8443/a/b?x=1&y=%2F#part";
+    Result<Nuri>:parsed = uri.nuri_parse(absolute);
+    if (parsed.is_error) { exit 10i32; }
+    Nuri:address = move(parsed.value);
+    if (!(raw uri.nuri_has_scheme(@address))) { exit 11i32; }
+    if (!(raw uri.nuri_has_authority(@address))) { exit 12i32; }
+    if (!(raw uri.nuri_has_query(@address))) { exit 13i32; }
+    if (!(raw uri.nuri_has_fragment(@address))) { exit 14i32; }
+    if (!string_equals(raw uri.nuri_scheme(@address), "https")) { exit 15i32; }
+    if (!string_equals(raw uri.nuri_authority(@address), "user:pass@example.test:8443")) { exit 16i32; }
+    if (!string_equals(raw uri.nuri_path(@address), "/a/b")) { exit 17i32; }
+    if (!string_equals(raw uri.nuri_query(@address), "x=1&y=%2F")) { exit 18i32; }
+    if (!string_equals(raw uri.nuri_fragment(@address), "part")) { exit 19i32; }
+
+    Result<Nuri>:relative = uri.nuri_parse("../images/logo.png?size=2#top");
+    if (relative.is_error) { exit 20i32; }
+    Nuri:rel = move(relative.value);
+    if (raw uri.nuri_has_scheme(@rel)) { exit 21i32; }
+    if (raw uri.nuri_has_authority(@rel)) { exit 22i32; }
+    if (!string_equals(raw uri.nuri_path(@rel), "../images/logo.png")) { exit 23i32; }
+    if (!string_equals(raw uri.nuri_query(@rel), "size=2")) { exit 24i32; }
+    if (!string_equals(raw uri.nuri_fragment(@rel), "top")) { exit 25i32; }
+
+    Result<Nuri>:empty_parts = uri.nuri_parse("?#");
+    if (empty_parts.is_error) { exit 26i32; }
+    Nuri:empty = move(empty_parts.value);
+    if (!(raw uri.nuri_has_query(@empty))) { exit 27i32; }
+    if (!(raw uri.nuri_has_fragment(@empty))) { exit 28i32; }
+    if (!string_equals(raw uri.nuri_query(@empty), "")) { exit 29i32; }
+    if (!string_equals(raw uri.nuri_fragment(@empty), "")) { exit 30i32; }
+    if (raw uri.nuri_has_scheme(@empty)) { exit 31i32; }
+    if (raw uri.nuri_has_authority(@empty)) { exit 32i32; }
+
+    Result<Nuri>:blank_ref = uri.nuri_parse("");
+    if (blank_ref.is_error) { exit 33i32; }
+    Nuri:blank = move(blank_ref.value);
+    if (!string_equals(raw uri.nuri_path(@blank), "")) { exit 34i32; }
+
+    Result<Nuri>:empty_authority = uri.nuri_parse("//");
+    if (empty_authority.is_error) { exit 35i32; }
+    Nuri:bare_authority = move(empty_authority.value);
+    if (!(raw uri.nuri_has_authority(@bare_authority))) { exit 36i32; }
+    if (!string_equals(raw uri.nuri_authority(@bare_authority), "")) { exit 37i32; }
+
+    Result<Nuri>:ipv6 = uri.nuri_parse("http://[2001:db8::1]:8080/path");
+    if (ipv6.is_error) { exit 38i32; }
+    Nuri:ip = move(ipv6.value);
+    if (!string_equals(raw uri.nuri_authority(@ip), "[2001:db8::1]:8080")) { exit 39i32; }
+
+    Result<Nuri>:encoded = uri.nuri_parse("urn:example:a%2Fb?x=%E2%9C%93");
+    if (encoded.is_error) { exit 40i32; }
+    Nuri:urn = move(encoded.value);
+    if (!string_equals(raw uri.nuri_scheme(@urn), "urn")) { exit 41i32; }
+    if (!string_equals(raw uri.nuri_path(@urn), "example:a%2Fb")) { exit 42i32; }
+    if (!string_equals(raw uri.nuri_query(@urn), "x=%E2%9C%93")) { exit 43i32; }
+
+    Result<Nuri>:bad_percent = uri.nuri_parse("https://example.test/%");
+    if (!raw expected_syntax_error(bad_percent)) { exit 44i32; }
+    Result<Nuri>:bad_hex = uri.nuri_parse("https://example.test/%0G");
+    if (!raw expected_syntax_error(bad_hex)) { exit 45i32; }
+    Result<Nuri>:bad_space = uri.nuri_parse("https://example.test/a b");
+    if (!raw expected_syntax_error(bad_space)) { exit 46i32; }
+    Result<Nuri>:bad_scheme = uri.nuri_parse("1abc:value");
+    if (!raw expected_syntax_error(bad_scheme)) { exit 47i32; }
+    Result<Nuri>:scheme_ref = uri.nuri_parse("a:b/c");
+    if (scheme_ref.is_error) { exit 48i32; }
+    Result<Nuri>:empty_port = uri.nuri_parse("http://example.test:/");
+    if (empty_port.is_error) { exit 49i32; }
+    Result<Nuri>:bad_port = uri.nuri_parse("http://example.test:abc/");
+    if (!raw expected_syntax_error(bad_port)) { exit 50i32; }
+    Result<Nuri>:bad_bracket = uri.nuri_parse("http://[example.test/path");
+    if (!raw expected_syntax_error(bad_bracket)) { exit 51i32; }
+    Result<Nuri>:bad_user = uri.nuri_parse("http://user%2@example.test/");
+    if (!raw expected_syntax_error(bad_user)) { exit 52i32; }
+    Result<Nuri>:bad_host = uri.nuri_parse("http://example.test:80:90/");
+    if (!raw expected_syntax_error(bad_host)) { exit 53i32; }
+    Result<Nuri>:bad_multi_user = uri.nuri_parse("http://a@b@host/");
+    if (!raw expected_syntax_error(bad_multi_user)) { exit 54i32; }
+    Result<Nuri>:bad_path_char = uri.nuri_parse("relative|path");
+    if (!raw expected_syntax_error(bad_path_char)) { exit 55i32; }
+    Result<Nuri>:bad_fragment = uri.nuri_parse("path#bad%");
+    if (!raw expected_syntax_error(bad_fragment)) { exit 56i32; }
+    Result<Nuri>:bad_relative_colon = uri.nuri_parse("1:a");
+    if (!raw expected_syntax_error(bad_relative_colon)) { exit 57i32; }
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (nuri.EUriSyntax) { exit 1i32; },
+        (HeapBadRequest) { exit 1i32; },
+        (HeapOom) { exit 1i32; },
+        (Unreachable) { exit 1i32; },
+        (WildLeak) { exit 1i32; },
+        (StackExhausted) { exit 1i32; },
+        (MachineFault) { exit 1i32; },
+        (OutOfBounds) { exit 1i32; },
+        (DecreasesViolated) { exit 1i32; },
+        (IntOverflow) { exit 1i32; },
+        (*) { exit 1i32; }
+    }
+    exit 1i32;
+};
