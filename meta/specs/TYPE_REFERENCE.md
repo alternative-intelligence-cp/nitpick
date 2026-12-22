@@ -2007,7 +2007,7 @@ is AUTOMATIC after every operation, never a call:
   value fits, because a `frac`'s whole is balanced and the width's most negative
   value has no place in it; `=>!` is the road, and turns that value into ERR
   (D-380). *[The same-width rule added at landing 177d2v2's record,
-  ⟦FILL: DATE⟧; D-380 landed with 177d2o.]* No `pick` selectors — ERR is the only nameable case,
+  2026-12-21; D-380 landed with 177d2o.]* No `pick` selectors — ERR is the only nameable case,
   and `is_err` is the look.
 - **Members `.whole` / `.num` / `.denom`** are read-only component views
   (values, not places — the invariants cannot be broken through them), and

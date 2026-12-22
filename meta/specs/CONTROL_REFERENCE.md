@@ -539,7 +539,7 @@ Two checks that the compiler enforces aggressively:
     the form that named both is retired (DEF-373, landing 171, 2026-10-30), and
     a literal naming both is `NITPICK-TYPE-101` at the literal
     (`TYPE_REFERENCE.md` l.1655, "A literal writes ONE field"). *[Corrected at
-    landing 177d2v2's record, ⟦FILL: DATE⟧: this bullet still
+    landing 177d2v2's record, 2026-12-21: this bullet still
     called the literal the only way to return a value and an error together.]*
 *   **Every path of a function body ends in one of these, or in `exit` (in
     `main` and `failsafe`) or a trap** (D-323, 1.6.0 step 5c; `NITPICK-FLOW-001`

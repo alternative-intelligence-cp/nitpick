@@ -474,7 +474,7 @@ so the cast target is where a program says the result is unmanaged. A checked `=
 into a `wild` target is `NITPICK-BORROW-011`, and `=>!` (`UncheckedCastExpr`, which
 carries `quals` in the same slot) is the spelling. `quals` is on `DynCastExpr` too,
 in the same slot, because a qualifier a node cannot record is one nothing can
-refuse. *[Corrected at landing 177d2v2's record, ⟦FILL: DATE⟧:
+refuse. *[Corrected at landing 177d2v2's record, 2026-12-21:
 the example was the checked `p => wild int8->`, which is BORROW-011.]*
 
 ## 3.6 Construction and async
