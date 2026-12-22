@@ -24554,6 +24554,12 @@ landing 167, which already rewrites the queue.
 
 *[2026-11-01, 1.6.1e landing 177b — a dated note (DEF-345 FIXED).]* BUILT at landing 177b (the placement above read landing 169; DEF-345's row carried it, management_13's ruling of 16:07:27 EST, item 3): `assign_mark_place`'s bare-name branch (bindings.npk) reports `NITPICK-ASSIGN-001` when the claimed binding is a LOCAL (`origin_kind == SYM_STMT`; a `for`, `pick`, parameter or module binding is written at its binding -- the eighth build, review B's finding 2) not definitely assigned on every path reaching the `$$m` (`state_must`) and its type drops nothing (`type_drops`; a `TY_PARAM` counted as non-dropping, the closed direction), one report per site (D-332); a dropping type keeps D-225's vacant value and its `$$m` stays legal (`Front:f; … $$m f` in npkc.npk and check.npk). The tree's census: 153 `$$m` claims, 15 declarations without an initialiser first mentioned as `$$m name`, ten sites in nine test files re-spelled (landing 173's vacant-discriminant trap tests among them, a dropping field keeping their trap road; `claim_index.npk`'s `$$m k` inside an index the tenth). The tests: `tests/analysis/rejection/claim_unassigned_nodrop.npk` (11 rows; 85 is a sibling frame's byte read as assigned, 74 the trap reached through the hole) and `tests/backend/programs/claim_unassigned_drop_ok.npk`. The libraries' PLAYBOOK §2 write-none holds until a re-pin carries the fix (their pin stays `2e1cb4a`). The `out` relaxation above stays later.
 
+## D-367 — HELD: the strict build's escape-hatch guarantee in three tiers; its row DEF-693; its text enters with that landing
+
+## D-368 — HELD: a fill array literal `[v; N]`, with the value explicit at the site; its row DEF-702; its text enters with that landing
+
+## D-369 — HELD: `=>` narrows plain integers with a runtime check that traps `IntOverflow`; its rows DEF-701 and DEF-693; its text enters with that landing
+
 ## D-370 — A COERCION TO `dyn` IS A TRANSFER: AN OWNING PLACE IS NO ARGUMENT TO A `dyn` PARAMETER THAT ISN'T `move` (`NITPICK-TYPE-116`) — **SETTLED (management_70's ruling, 2026-11-20 05:17:29 EST, rulings l.20925, route (R) in its any-trait form, after the independent read `team-d370-read-2026-11-20`; a narrowing that applies D-065 and D-183, so not one of the author's very major matters, and the author told in the status file's plain words)**
 
 **A coercion to `dyn` is a transfer.** An argument to a `dyn` parameter that isn't `move` may not be a place -- a name, a field, an
@@ -24604,6 +24610,12 @@ slice of a concrete type into a `..*(dyn Tr)[]` tail is a type mismatch (`NITPIC
 a struct that holds only `T->` at a `T`, or a `Copy`-bounded `Bx<T>`, refused by `type_may_drop`'s answer from the type arguments and
 hidden today by DEF-717's `EMIT-002` -- is written on DEF-717's row.
 
+## D-371 — HELD: one trust-point table drives both the audit listing (`npkc --audit`) and `--extra-picky=no-<kind>`; its row DEF-727; its text enters with that landing
+
+## D-372 — HELD: `\x80` to `\xFF` are refused in string literals, and `\xNN` stays the byte in a `char8`; its row DEF-807; its text enters with that landing
+
+## D-373 — HELD: `tbb` ordering, behind three conditions; its rows DEF-811 and DEF-812; its text enters with that landing
+
 ## D-374 — A `tfp` OR `frac` CAST BY `=>!` TO A PLAIN INTEGER IS CHECKED FOR ERR, TRUNCATED TOWARD ZERO, AND TRAPS `CastRange` (4117) WHERE THE TRUNCATION DOESN'T FIT THE TARGET; THE GUARD STANDS ONLY AT THE PAIRS THAT CAN LEAVE — **SETTLED (the author's answer of 2026-11-27, "im fine with all the recommendations for 1,2,3.1,3.2,3.3 and 3.4", relayed by top_5, rulings l.34495; ruled by management_94 at l.34509 as DEF-802's option B; the entry at the row's landing, l.34544)**
 
 **The premise (DEF-802).** Under `=>!`, a `tfp` whose truncated value doesn't fit the target integer wrapped to
@@ -24645,6 +24657,10 @@ Not touched: a `tfp` narrowing (D-386), a `tfp` or `frac` exit to a float (DEF-7
 
 Credit: the author, for the answer; DSF (`nitpick-compiler_220`, Fable 5.2) for the study and option B, and Neon
 (Gemini) for the independent cross-family read; Duet for the faces; `top_5` for carrying the answer.
+
+## D-375 — HELD: no ranges over `tfp` or `frac` for now; its rows DEF-808 and DEF-809; its text enters with that landing
+
+## D-376 — HELD: `abs` on `tbb`; its row: none named; its text enters with its own landing
 
 ## D-377 — `for` WALKS A RANGE, A SLICE OR AN ARRAY; AN `Iterator` IS WALKED WITH `while`, ITS COUNT THE MEASURE (`NITPICK-TYPE-117`) — **SETTLED (the author's decision, relayed by `top_6` on 2026-11-30 at about 22:55 and recorded as interim at rulings l.38045; made final by management_101's ruling of 2026-12-01 01:19:12 EST, rulings l.38138 item 4, when the author withdrew the iterator design it waited for; DEF-827)**
 
@@ -24972,6 +24988,8 @@ with the guard seeing a read-only view, would be the refusal plus about 13 state
 
 **Why management's** (rulings l.49014 item 2). It isn't a change to `pick`'s design: it refuses one unsafe use inside a
 guard, as TYPE-089 and TYPE-067 do.
+
+## D-382 — HELD: fallible allocation; no register row: a decision only; its text enters with its own landing
 
 ## D-383 — AN ARRAY'S LENGTH, A STATIC ASSERTION AND A `comptime` VALUE DON'T READ THE SIZE OF A TYPE THAT HOLDS A TYPE PARAMETER, AN UNBOUND `Self` OR A PROJECTION: EACH IS `NITPICK-TYPE-004` (`NITPICK-TYPE-069` FOR `assert_static`) AT THE SIZE EXPRESSION — **SETTLED (management_130's design call, 2026-12-07 17:03:14 EST, rulings l.53955 items 4 and 5, on DEF-856; built by landing 177d2p's row 2, R2p)**
 

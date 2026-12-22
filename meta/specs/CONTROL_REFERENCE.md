@@ -534,8 +534,13 @@ Two checks that the compiler enforces aggressively:
     hand-writing the equivalent — `if (r.is_error) { fail r.err; }` — is
     written wrong often enough to matter: the prototype's own stdlib forwards the
     original code in **0 of 19** such sites, substituting `fail 1;`.
-*   **`return Result{ … };`** — the literal form, the only way to return a value
-    *and* an error simultaneously.
+*   **`return Result{value: v};`** / **`return Result{err: e};`** — the literal
+    form, the long spelling of `pass` and of `fail`. A literal names ONE field:
+    the form that named both is retired (DEF-373, landing 171, 2026-10-30), and
+    a literal naming both is `NITPICK-TYPE-101` at the literal
+    (`TYPE_REFERENCE.md` l.1655, "A literal writes ONE field"). *[Corrected at
+    landing 177d2v2's record, ⟦FILL: DATE⟧: this bullet still
+    called the literal the only way to return a value and an error together.]*
 *   **Every path of a function body ends in one of these, or in `exit` (in
     `main` and `failsafe`) or a trap** (D-323, 1.6.0 step 5c; `NITPICK-FLOW-001`
     at the function). A body that can reach its own closing brace is refused: a

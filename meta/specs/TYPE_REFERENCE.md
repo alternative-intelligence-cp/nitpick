@@ -2001,8 +2001,13 @@ is AUTOMATIC after every operation, never a call:
   operand at a comparison traps (−4100); overflow during normalization — a
   reduced form that still exceeds the width — is ERR: the family's promise
   is "exact or ERR", never "rounded".
-- **No literals** — `int => frac` is the lossless entry (`{v, 0, 1}`), and a
-  ratio is division. No `pick` selectors — ERR is the only nameable case,
+- **No literals** — `int => frac` is the lossless entry (`{v, 0, 1}`) when the
+  integer is narrower than the `frac`, and a ratio is division. A SAME-WIDTH
+  `intN => fracN` is `NITPICK-TYPE-009`, unless its operand is a constant whose
+  value fits, because a `frac`'s whole is balanced and the width's most negative
+  value has no place in it; `=>!` is the road, and turns that value into ERR
+  (D-380). *[The same-width rule added at landing 177d2v2's record,
+  ⟦FILL: DATE⟧; D-380 landed with 177d2o.]* No `pick` selectors — ERR is the only nameable case,
   and `is_err` is the look.
 - **Members `.whole` / `.num` / `.denom`** are read-only component views
   (values, not places — the invariants cannot be broken through them), and

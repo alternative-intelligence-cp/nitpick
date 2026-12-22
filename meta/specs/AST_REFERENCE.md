@@ -467,12 +467,15 @@ the parse path — so it is recorded here rather than left to the semantic phase
 
 Only these two. `cast<T>` / `#cast<T>` / `@cast<T>` do not exist (D-021).
 
-**A cast target carries a memory qualifier** — `p => wild int8->` — and it is
+**A cast target carries a memory qualifier** — `p =>! wild int8->` — and it is
 load-bearing rather than decoration: to LLVM a `wild` pointer and a managed one are
 the same word, and the distinction is enforced entirely by the type checker (D-038),
-so the cast target is where a program says the result is unmanaged. `quals` is on
-`DynCastExpr` too, in the same slot, because a qualifier a node cannot record is one
-nothing can refuse.
+so the cast target is where a program says the result is unmanaged. A checked `=>`
+into a `wild` target is `NITPICK-BORROW-011`, and `=>!` (`UncheckedCastExpr`, which
+carries `quals` in the same slot) is the spelling. `quals` is on `DynCastExpr` too,
+in the same slot, because a qualifier a node cannot record is one nothing can
+refuse. *[Corrected at landing 177d2v2's record, ⟦FILL: DATE⟧:
+the example was the checked `p => wild int8->`, which is BORROW-011.]*
 
 ## 3.6 Construction and async
 
