@@ -6941,6 +6941,36 @@ one and converting it is a decision somebody must make in the source.
 > now has its binding's declared type (`fold_stamp`), and an untyped `comptime` value must fit the slot it takes its
 > width from (NITPICK-TYPE-031).
 
+> *[⟦FILL: DATE⟧, 1.6.1e, landing F761 — a dated note on D-092: where a number with no suffix gets its type at
+> compile time.]* Section 1's rule now holds in the compile-time evaluator too. Before this landing a number with
+> no suffix was folded at no width, and the place's type was put on the result afterwards, so one constant could
+> hold one number and fold as another (DEF-973): `fixed uint8:MASK = ~15;` held 240 and was folded as -16, and in
+> an ordinary function `uint32:k = ((~0) >> 28) + 20;` stored 19, not 35. Now a number with no suffix takes the
+> type of the place it stands in, by the checker's own rule: the other operand, a cast's target, a parameter, a
+> local, a result, a binding, a pattern's selector. Inside `comptime(…)` it is an exact number first, takes the
+> place's width only for an operator that needs one (`~`, `<<`, `+%`, `-%` and `*%`), and must fit where it lands;
+> when any part of an expression needs a width and every number in it is unsuffixed, all of it is computed at the
+> place's type, as outside, so `comptime((5 - 10 + 20) + (~0 & 1))` in a `uint8`, where main gave 16, is refused,
+> as its ordinary twin is; beside a suffixed operand, an unsuffixed part is still computed exactly first, and may
+> be accepted where ordinary code refuses it, as on main (DEF-977), so `comptime((5 - 10 + 20) + (~0u8 & 1))` gives
+> 16 on main and here alike; where nothing gives that width, as in `comptime((1 << 3) == 8)`, it is refused as it
+> is outside `comptime(…)`, and `1i64 << 3` is the right form. One road stays open: a number passed to a generic
+> parameter whose type is inferred, not written, is still computed exactly at compile time (DEF-991). Outside
+> `comptime(…)`, an expression the checker has typed is computed at that type at once, so
+> `int8:x = (0 - 100 - 28) % (0 - 1);` is refused (`NITPICK-TYPE-004`), as with every suffix written (DEF-983). In
+> a `comptime func:`'s place that is no integer's, a value lands only as the checker's own rules would let it: a
+> value of the place's type or of an `Optional`'s or an `atomic`'s element, a fraction with no suffix in a float
+> place, or a non-raw string literal with no NUL, written in a plain `cstring` place or given there by the chosen
+> arm of a `pick`; a `dyn` place takes what the checker
+> typed there (DEF-982). Section 2's rule holds there too: two integer types in one operation are refused
+> (`NITPICK-TYPE-007`); write the cast. A value its type can't hold is no constant. Nothing is computed in a
+> ternary or `tbb` type at compile time, since their operators are not the integers': a literal in such a place is
+> of that type, and `trit:y = (-1) & 1;` in a `comptime func:`, which is -1 at run time, was folded as 1; an
+> unsuffixed literal so placed in a `tbb` type is accepted where ordinary code refuses it. The author decided on
+> 2026-12-22, for a later landing, that a bare number in a `tbb` place takes the `tbb` type if it fits (DEF-993).
+> A library's `comptime func:` and module constant are computed in the module that declares them, not in the
+> module that reads them (DEF-996).
+
 ## D-093 — A range is a typed value, and ordering is narrower than equality
 
 **Settled in cycle 0.4.2.** Two questions the specs left implicit, decided
@@ -11017,6 +11047,8 @@ constant that used to wrap.
 > the checker of every literal it types and by the compile-time evaluator of a literal it alone reads (a
 > `comptime(…)` operand), and held by the emitter, which has no constant for one. A subnormal result is rounding and
 > stays; an exact zero is a zero written.
+
+*[⟦FILL: DATE⟧, 1.6.1e landing F761 — a dated note (DEF-761).]* "Checked against its type's exact range at the literal's own span" now reaches a literal inside `comptime(…)` too. The checker never typed a `comptime(…)` operand, and the compile-time evaluator, which alone read it, never asked a literal whether it fits its suffix's type: `comptime(300u8)` held 44, and a `fixed` binding's proof was told the number as written (DEF-761). The evaluator now asks the checker's own question (`int_fit_refusal`) and refuses in the checker's words (`NITPICK-TYPE-031`), as it asks a float's (D-346). So the bullet above on a signed width's most negative value holds inside `comptime(…)` as well. Three spellings that held the right value before are refused now, each with its right form: `comptime(-128i8)`, written `0b4bni8` or `-127i8 - 1i8`; `comptime(-32768i16)`, written `-32767i16 - 1i16`; and `comptime(-2147483648i32)`, written `-2147483647i32 - 1i32`; or each in a balanced base, as the bullet says. Each right form, `int64`'s too, was compiled and holds the right value. Where a number with no suffix gets its type at compile time is D-092's, in its note of this landing.
 
 ## D-149 — The FFI barrier is the process boundary; `extern` declares a driver interface — **SETTLED; D-163 reuses the retired `never fails`**: a driver method may always fail, so `raw`/`drop` are never licensed on a driver call (falls out of D-163 rules 3–4), and when the Bridge lands (1.1) `VerifyNeverFails` becomes the one node for the one word**
 
