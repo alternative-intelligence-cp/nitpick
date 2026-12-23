@@ -1236,12 +1236,15 @@ func:check_value_patterns = NIL(ExprTyper->:e, int32:selt, int32:start, int32:co
     List<int32>:seen_arm = raw list_init::<int32>(8i64);
     List<int32>:seen_guarded = raw list_init::<int32>(8i64);
     List<int32>:seen_expr = raw list_init::<int32>(8i64);
+    // AND WHAT EACH UNGUARDED INTEGER OR `char` ALTERNATIVE COVERS, as numbers (DEF-765): a value covers itself.
+    List<TakenSpan>:taken = raw list_init::<TakenSpan>(8i64);
     TypeResolver:cmp = raw etyper_resolver(e);
     for (int32:i in 0i32...count) {
         StmtNode:arm = raw ast_stmt(e.ast, raw pick_arm_at(e.ast, start, i));
         PatId:vp = raw arm_pattern(arm);
         int32:guarded = 0i32;
         if (!(raw expr_is_none(raw arm_guard(arm)))) { guarded = 1i32; }
+        bool:labelled = ((raw arm_label(arm)) != 0i32);
         // EVERY ALTERNATIVE of a value list is a value pattern of its own (D-363).
         int32:nalt = raw pat_alt_count(e.ast, vp);
         for (int32:ai in 0i32...nalt) {
@@ -1250,7 +1253,13 @@ func:check_value_patterns = NIL(ExprTyper->:e, int32:selt, int32:start, int32:co
                 ExprId:v = raw pat_value(pn);
                 ConstVal:cv = raw fold_pattern_constant(e, selt, v);
                 if (cv.kind == (raw CV_NONE())) { continue; }
-                drop refuse_repeated_value(e, @cmp, @seen, @seen_arm, @seen_guarded, @seen_expr, cv, i, guarded, v);
+                bool:said = raw refuse_repeated_value(e, @cmp, @seen, @seen_arm, @seen_guarded, @seen_expr, cv, i, guarded,
+                                                      labelled, v);
+                if ((cv.kind == (raw CV_INT())) || (cv.kind == (raw CV_CHAR()))) {
+                    TakenSpan:one = TakenSpan{ lo: cv.num, hi: cv.num, wide: false, at: pn.span };
+                    if (!(said || labelled)) { drop refuse_covered_span(e, @taken, one, selt, cv.kind == (raw CV_CHAR()), guarded); }
+                    if (guarded == 0i32) { drop list_push(@taken, one); }
+                }
                 drop list_push(@seen, move(cv));
                 drop list_push(@seen_arm, i);
                 drop list_push(@seen_guarded, guarded);
@@ -1265,9 +1274,23 @@ func:check_value_patterns = NIL(ExprTyper->:e, int32:selt, int32:start, int32:co
                         pn.span));
                     continue;
                 }
-                if (raw check_pattern_constant(e, selt, raw pat_range_lo(pn))) {
-                    discard(raw check_pattern_constant(e, selt, raw pat_range_hi(pn)));
+                if ((raw expr_is_none(raw pat_range_lo(pn))) || (raw expr_is_none(raw pat_range_hi(pn)))) { continue; }
+                ConstVal:lo = raw fold_pattern_constant(e, selt, raw pat_range_lo(pn));
+                if (lo.kind == (raw CV_NONE())) { continue; }
+                ConstVal:hi = raw fold_pattern_constant(e, selt, raw pat_range_hi(pn));
+                bool:is_char = (lo.kind == (raw CV_CHAR()));
+                if ((lo.kind != (raw CV_INT())) && (!is_char)) { continue; }
+                if (hi.kind != lo.kind) { continue; }
+                // `...` leaves its upper bound out; a range that holds no value covers nothing and is not judged.
+                if (!(raw num_at_most(e, selt, is_char, lo.num, hi.num))) { continue; }
+                int64:top = hi.num;
+                if (!(raw pat_range_inclusive(pn))) {
+                    if (lo.num == hi.num) { continue; }
+                    top = hi.num - 1i64;
                 }
+                TakenSpan:span = TakenSpan{ lo: lo.num, hi: top, wide: true, at: pn.span };
+                if (!labelled) { drop refuse_covered_span(e, @taken, span, selt, is_char, guarded); }
+                if (guarded == 0i32) { drop list_push(@taken, span); }
             }
             // A PATH OVER A SELECTOR THAT IS NO ENUM (landing 151): `(m.K)`, `(Some(x))` over an `int32` named
             // nothing the emitter could compare and died there as EMIT-002 (an enum's variants are
@@ -1290,18 +1313,19 @@ func:check_value_patterns = NIL(ExprTyper->:e, int32:selt, int32:start, int32:co
 // A VALUE ALREADY TAKEN (D-363, landing 151; DEF-212): the second spelling of a constant one list holds twice, or an
 // earlier UNGUARDED arm took, is `NITPICK-PICK-004` -- the exhaustiveness analysis's code for what nothing can reach,
 // since the first spelling matches first -- with a note at the first. A guarded arm takes nothing from the arms after
-// it and is taken from nothing before it (the exhaustiveness analysis's own rule); a repeat inside ONE arm's list is
-// dead whatever the guard. Two BARE NAMES are not compared here: the exhaustiveness analysis compares them by
+// it, and its own guard doesn't save it from an unguarded arm before it (DEF-562): a guard only narrows an arm, so the
+// guarded logic never ran, in silence. A guarded arm with a LABEL is left alone, since a `fall` enters it past its
+// pattern and its guard. A repeat inside ONE arm's list is dead whatever the guard. Two BARE NAMES are not compared here: the exhaustiveness analysis compares them by
 // spelling (`alt_matched_before`), and one mistake has one report (D-240).
-func:refuse_repeated_value = NIL(ExprTyper->:e, TypeResolver->:cmp, List<ConstVal>->:seen, List<int32>->:seen_arm,
+func:refuse_repeated_value = bool(ExprTyper->:e, TypeResolver->:cmp, List<ConstVal>->:seen, List<int32>->:seen_arm,
                                  List<int32>->:seen_guarded, List<int32>->:seen_expr, ConstVal:cv, int32:arm_i,
-                                 int32:guarded, ExprId:v) never fails {
+                                 int32:guarded, bool:labelled, ExprId:v) never fails {
     ExprNode:vn = raw ast_expr(e.ast, v);
     int64:n = seen.count;
     for (int64:j in 0i64...n) {
         bool:same_arm = ((<-seen_arm)[j] == arm_i);
         if (!same_arm) {
-            if (guarded != 0i32) { continue; }
+            if ((guarded != 0i32) && labelled) { continue; }
             if ((<-seen_guarded)[j] != 0i32) { continue; }
         }
         ExprNode:en = raw ast_expr(e.ast, ExprId{ index: (<-seen_expr)[j] });
@@ -1310,9 +1334,51 @@ func:refuse_repeated_value = NIL(ExprTyper->:e, TypeResolver->:cmp, List<ConstVa
         }
         if ((raw cv_matches(cmp, (<-seen)[j], cv)) != 1i32) { continue; }
         string:m = "an earlier arm already matches this value, so it can never run (D-363): drop it, or guard the arm that should take it";
+        if (guarded != 0i32) { m = raw dead_guarded_arm("value"); }
         if (same_arm) { m = "this value is listed twice in one arm, and a value matches once (D-363): drop the second"; }
         discard(raw te_error(e, raw PICK_UNREACHABLE_ARM(), move(m), vn.span));
         drop diaglist_push(e.diags, raw diag_note(raw PICK_UNREACHABLE_ARM(), "first matched here", en.span));
+        pass true;
+    }
+    pass false;
+};
+
+// The report for a guarded arm that an unguarded one before it leaves nothing to: here and in the exhaustiveness
+// analysis's half says the remedy, the order.
+func:dead_guarded_arm = string(string:what) never fails {
+    string:m = string_concat("an earlier arm with no guard already matches this ", what);
+    pass string_concat(m, ", so this one can never run, whatever its guard (D-363): put the guarded arm first, or drop it");
+};
+
+// WHAT AN UNGUARDED ALTERNATIVE COVERS: the numbers from `lo` to `hi`, both included, as the selector's type orders them.
+struct:TakenSpan = { int64:lo; int64:hi; bool:wide; Span:at; };
+
+// `a <= b` under the selector's type: a character's and a `uint64`'s number is unsigned, as the emitter's compare is.
+func:num_at_most = bool(ExprTyper->:e, int32:selt, bool:is_char, int64:a, int64:b) never fails {
+    TypeResolver:r = raw etyper_resolver(e);
+    FoldWidth:w = raw fold_width(@r, selt);
+    if (is_char || ((w.bits == 64i32) && (!w.signed))) { pass ((a =>! uint64) <= (b =>! uint64)); }
+    pass (a <= b);
+};
+
+// AN ALTERNATIVE INSIDE AN EARLIER UNGUARDED RANGE (DEF-765): `(0i64..10i64)` then `(7i64)`, or then `(2i64..5i64)`.
+// The rule above compares constants and saw neither. One earlier alternative has to cover the whole of this one: a
+// range that several cover between them is not judged. Two equal single values are the rule's above.
+func:refuse_covered_span = NIL(ExprTyper->:e, List<TakenSpan>->:taken, TakenSpan:s, int32:selt, bool:is_char,
+                               int32:guarded) never fails {
+    int64:n = taken.count;
+    for (int64:j in 0i64...n) {
+        TakenSpan:t = (<-taken)[j];
+        if (!(t.wide || s.wide)) { continue; }
+        if (!(raw num_at_most(e, selt, is_char, t.lo, s.lo))) { continue; }
+        if (!(raw num_at_most(e, selt, is_char, s.hi, t.hi))) { continue; }
+        string:what = "value";
+        if (s.wide) { what = "range"; }
+        string:m = string_concat("an earlier arm already matches all of this ", what);
+        m = string_concat(m, ", so it can never run (D-363): drop it, or put it first");
+        if (guarded != 0i32) { m = raw dead_guarded_arm(what); }
+        discard(raw te_error(e, raw PICK_UNREACHABLE_ARM(), move(m), s.at));
+        drop diaglist_push(e.diags, raw diag_note(raw PICK_UNREACHABLE_ARM(), "first matched here", t.at));
         pass NIL;
     }
     pass NIL;

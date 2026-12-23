@@ -169,12 +169,12 @@ func:pat_bool = int32(Ast->:ast, PatNode:pn) never fails {
 
 pub func:check_pick = NIL(Exhaust->:x, ExprId:selector, int32:start,
                           int32:count, Span:at) never fails {
-    // AN ARM AFTER AN UNGUARDED `(*)` CANNOT RUN, whatever the selector's type is,
-    // so it is reported before the type is even asked about.
-    drop check_unreachable(x, start, count);
-
+    // AN ARM AFTER AN UNGUARDED `(*)` CANNOT RUN, whatever the selector's type is.
+    // After an unguarded struct destructure it cannot either (DEF-562), and that is
+    // a struct selector's question.
     int32:ty = raw exprtypes_get(x.etypes, selector);
     int32:kind = raw type_kind(x.types, ty);
+    drop check_unreachable(x, start, count, kind == (raw TY_STRUCT()));
 
     bool:has_wild = false;
     bool:has_err = false;
@@ -347,8 +347,15 @@ func:check_bool_coverage = NIL(Exhaust->:x, int32:start, int32:count, Span:at) n
 // TWO WAYS AN ARM IS DEAD, and they are one code because they are one mistake:
 // something earlier already matched everything this arm could.
 
-func:check_unreachable = NIL(Exhaust->:x, int32:start, int32:count) never fails {
+//
+// AFTER A STRUCT DESTRUCTURE WITH NO GUARD (DEF-562): it takes every value, as
+// `(*)` does, so an arm after it is dead, `(*)` included. Until this fix nothing
+// said so. An arm with a LABEL is left alone there: a `fall` enters it past its
+// pattern and its guard, so its pattern doesn't say whether it runs.
+
+func:check_unreachable = NIL(Exhaust->:x, int32:start, int32:count, bool:over_struct) never fails {
     bool:after_wildcard = false;
+    bool:after_struct = false;
     for (int32:i in 0i32...count) {
         StmtId:aid = raw pick_arm_at(x.ast, start, i);
         StmtNode:arm = raw ast_stmt(x.ast, aid);
@@ -356,6 +363,10 @@ func:check_unreachable = NIL(Exhaust->:x, int32:start, int32:count) never fails 
         if (after_wildcard) {
             drop exhaust_err(x, raw PICK_UNREACHABLE_ARM(),
                 "an earlier `(*)` already matches everything, so this arm can never run",
+                arm.span);
+        } else if (after_struct && ((raw arm_label(arm)) == 0i32)) {
+            drop exhaust_err(x, raw PICK_UNREACHABLE_ARM(),
+                "an earlier struct pattern with no `where` guard already matches everything, so this arm can never run (D-363): drop it, or put it first if it has a guard",
                 arm.span);
         } else {
             // EVERY ALTERNATIVE IS ASKED (D-363, landing 151): a path or a bare
@@ -378,7 +389,11 @@ func:check_unreachable = NIL(Exhaust->:x, int32:start, int32:count) never fails 
                 PatId:first = raw alt_matched_before(x, start, i, j);
                 if (!(raw pat_is_none(first))) {
                     PatNode:ap = raw ast_pat(x.ast, raw pat_alt_at(x.ast, p, j));
-                    if (na > 1i32) {
+                    if ((raw arm_is_guarded(arm)) && (na == 1i32)) {
+                        drop exhaust_err(x, raw PICK_UNREACHABLE_ARM(),
+                            "an earlier arm with no guard already matches this pattern, so this one can never run, whatever its guard (D-363): put the guarded arm first, or drop it",
+                            ap.span);
+                    } else if (na > 1i32) {
                         drop exhaust_err(x, raw PICK_UNREACHABLE_ARM(),
                             "an earlier arm, or an earlier value of this list, already matches this value, so it can never run (D-363)",
                             ap.span);
@@ -394,16 +409,18 @@ func:check_unreachable = NIL(Exhaust->:x, int32:start, int32:count) never fails 
         }
 
         if (raw arm_is_wildcard(x.ast, arm)) { after_wildcard = true; }
+        if (over_struct && (raw arm_is_struct_destructure(x.ast, arm))) { after_struct = true; }
     }
     pass NIL;
 };
 
 // WHICH SPELLING ALREADY MATCHES THE j-TH ALTERNATIVE OF ARM i -- an alternative
-// of an unguarded earlier arm (when arm i is unguarded), or an earlier
-// alternative of arm i itself -- or none (`pat_none`). A GUARD makes an arm
-// conditional, so a same-pattern arm behind or after one is not provably dead
-// and guarded arms never take part across arms; a repeat inside ONE arm's list
-// is dead whatever its guard. The search runs in SOURCE ORDER, the earlier arms
+// of an unguarded earlier arm, or an earlier alternative of arm i itself -- or
+// none (`pat_none`). A GUARD makes an arm conditional, so a same-pattern arm
+// AFTER one is not provably dead; its own guard doesn't save an arm from an
+// unguarded one before it, since a guard only narrows (DEF-562). A guarded arm
+// with a LABEL is left alone: a `fall` enters it past its pattern and its guard.
+// A repeat inside ONE arm's list is dead whatever its guard. The search runs in SOURCE ORDER, the earlier arms
 // before arm i's own alternatives, so the answer is the FIRST spelling, where
 // the report's note stands (DEF-285, landing 153; the checker's half notes the
 // first spelling the same way, `refuse_repeated_value`).
@@ -411,7 +428,7 @@ func:alt_matched_before = PatId(Exhaust->:x, int32:start, int32:i, int32:j) neve
     StmtNode:arm = raw ast_stmt(x.ast, raw pick_arm_at(x.ast, start, i));
     PatId:ap = raw arm_pattern(arm);
     PatNode:p = raw ast_pat(x.ast, raw pat_alt_at(x.ast, ap, j));
-    if (raw expr_is_none(raw arm_guard(arm))) {
+    if ((raw expr_is_none(raw arm_guard(arm))) || ((raw arm_label(arm)) == 0i32)) {
         for (int32:a in 0i32...i) {
             StmtNode:prev = raw ast_stmt(x.ast, raw pick_arm_at(x.ast, start, a));
             if (!(raw expr_is_none(raw arm_guard(prev)))) { continue; }
