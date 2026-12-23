@@ -4494,7 +4494,8 @@ def check_verify_program(path, name, exp, tmp):
         return ["%s: a verify test with no expect-obligation is a failing test" % name]
     base = os.path.join(tmp, "verify_" + os.path.basename(path).replace(".", "_"))
     obl = base + ".obl"
-    r = subprocess.run([COMPILER, path, "--obligations", obl, "-o", base + ".plain.ll"],
+    # DEF-726: the first emission accepts a trailing slash on the absolute path.
+    r = subprocess.run([COMPILER, path, "--obligations", obl + "/", "-o", base + ".plain.ll"],
                        capture_output=True, text=True, timeout=300)
     if r.returncode != 0:
         return ["%s: expected IR, got a refusal (%s)" % (name, r.stderr.strip().replace("\n", ", ")[:300])]

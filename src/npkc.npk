@@ -222,7 +222,7 @@ async func:main = int32(cstring[]:argv) {
         // the obligations): a function the trim dropped has no rows.
         drop obl_keep_held(@obl, raw irw_text(@w));
         if (!(raw obl_write_dir(obl_dir, @obl))) {
-            await diag_say("npkc: --obligations: the directory or a file in it could not be written") ?| NIL;
+            await diag_say(string_concat("npkc: --obligations: the directory or a file in it could not be written: ", obl_dir)) ?| NIL;
             exit 2i32;
         }
     }
@@ -269,6 +269,15 @@ func:obl_write_dir = bool(string:dir, ObTable->:t) never fails {
         Result<string>:cw = sys_cwd();
         if (cw.is_error) { pass false; }
         abs = raw path_normalise(raw path_join(cw.value, dir));
+    }
+    // Strip trailing separators before the split, keeping the root slash.
+    int64:endp = abs.len;
+    while (endp > 1i64) decreases endp {
+        if (abs.ptr[endp - 1i64] != 47u8) { break; }
+        endp = endp - 1i64;
+    }
+    if (endp < abs.len) {
+        abs = raw slice_proven(abs, 0i64, endp);
     }
     Result<Path>:parent = path_parse(raw path_dirname(abs));
     if (parent.is_error) { pass false; }
