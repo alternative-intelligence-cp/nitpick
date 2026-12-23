@@ -73,6 +73,32 @@ pub func:stmt_assigned = ExprId(StmtNode:s) never fails    { ExprId:i = ExprId{ 
 // value-statement carries, in slot `a`.
 pub func:stmt_operand = ExprId(StmtNode:s) never fails     { ExprId:i = ExprId{ index: s.a }; pass i; };
 pub func:stmt_op = TokenKind(StmtNode:s) never fails       { pass ((s.payload =>! int32) =>! TokenKind); };
+
+// The operator inside `x op= v`, for the paths that need the REAL operator —
+// the `dim256` unit algebra is the one consumer: `*=` and `/=` combine units
+// where `+= -= %=` demand agreement, a difference `type_arithmetic` (which
+// never sees the operator) cannot carry.
+pub func:assign_base_op = TokenKind(TokenKind:op) never fails {
+    if (op == TokenKind.OpPlusAssign)    { pass TokenKind.OpPlus; }
+    if (op == TokenKind.OpMinusAssign)   { pass TokenKind.OpMinus; }
+    if (op == TokenKind.OpStarAssign)    { pass TokenKind.OpStar; }
+    if (op == TokenKind.OpSlashAssign)   { pass TokenKind.OpSlash; }
+    if (op == TokenKind.OpPercentAssign) { pass TokenKind.OpPercent; }
+    // The bitwise five too (1.4.8): a flag set's rule reads the real operator.
+    if (op == TokenKind.OpAmpAssign)     { pass TokenKind.OpAmp; }
+    if (op == TokenKind.OpPipeAssign)    { pass TokenKind.OpPipe; }
+    if (op == TokenKind.OpCaretAssign)   { pass TokenKind.OpCaret; }
+    if (op == TokenKind.OpShlAssign)     { pass TokenKind.OpShl; }
+    if (op == TokenKind.OpShrAssign)     { pass TokenKind.OpShr; }
+    // The wrapping compound forms (D-312, 1.5.8b step 4): `x +%= v` IS
+    // `x = x +% v`, so every path that reads the real operator reads the
+    // wrapping one.
+    if (op == TokenKind.OpPlusWrapAssign)  { pass TokenKind.OpPlusWrap; }
+    if (op == TokenKind.OpMinusWrapAssign) { pass TokenKind.OpMinusWrap; }
+    if (op == TokenKind.OpStarWrapAssign)  { pass TokenKind.OpStarWrap; }
+    pass op;
+};
+
 pub func:stmt_label = int32(StmtNode:s) never fails        { pass (s.payload =>! int32); };
 pub func:stmt_name = int32(StmtNode:s) never fails         { pass (s.payload =>! int32); };
 

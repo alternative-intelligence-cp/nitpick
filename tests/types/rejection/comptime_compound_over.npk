@@ -1,0 +1,31 @@
+// expect-error: NITPICK-TYPE-076
+// expect-error-at: 12:5
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 17:5
+//
+// `x op= v` IS `x = x op v` INSIDE A `comptime func:` (DEF-976), so its overflow
+// is refused as the operator's is (TYPE-076): the evaluator stored 100 and went on.
+mod:comptime_compound_over;
+
+comptime func:over = int8() never fails {
+    int8:a = 100i8;
+    a += 100i8;
+    pass a;
+};
+comptime func:by_zero = int64() never fails {
+    int64:a = 7i64;
+    a /= 0i64;
+    pass a;
+};
+
+func:main = int32(cstring[]:argv) {
+    int8:a = comptime(raw over());
+    int64:b = comptime(raw by_zero());
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (*) { exit 70i32; }
+    }
+};

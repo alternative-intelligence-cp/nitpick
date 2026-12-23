@@ -2690,6 +2690,14 @@ func:fold_stmt = FoldFlow(TypeResolver->:r, StmtId:id, int32:scope, int32:fuel) 
         ConstVal:held = raw foldenv_get(@r.env, tsym.origin_kind, tsym.origin);   // a held value has its local's declared type (`fold_land`)
         ConstVal:v = raw fold_into(r, raw stmt_assigned(st), scope, f, held.type_id);
         if (!(raw cv_folded(v))) { pass (raw flow_fail()); }
+        // `x op= v` IS `x = x op v` (DEF-976), as the checker reads it (`check_assign`). The operator was not read here, so `a += 4` stored 4.
+        TokenKind:aop = raw stmt_op(st);
+        if (aop != TokenKind.OpAssign) {
+            int32:slot = held.type_id;
+            target.span = st.span;
+            v = raw fold_land(r, raw fold_binary_values(r, target, scope, f, raw assign_base_op(aop), move(held), move(v)), slot);
+            if (!(raw cv_folded(v))) { pass (raw flow_fail()); }
+        }
         drop foldenv_set(@r.env, tsym.origin_kind, tsym.origin, move(v));
         pass (raw flow_none());
     }

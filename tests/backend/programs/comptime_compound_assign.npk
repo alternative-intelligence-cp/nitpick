@@ -1,0 +1,93 @@
+// expect-exit: 0
+//
+// `x op= v` IS `x = x op v` INSIDE A `comptime func:` TOO (DEF-976). The
+// evaluator never read the operator, so `a += 3` stored 3. One function and one
+// exit code for each of the thirteen, each held against the number written here
+// and against the same statement run on a variable.
+
+mod:comptime_compound_assign;
+
+comptime func:plus = int64() never fails { int64:a = 20i64; a += 3i64; pass a; };
+comptime func:minus = int64() never fails { int64:a = 20i64; a -= 3i64; pass a; };
+comptime func:star = int64() never fails { int64:a = 20i64; a *= 3i64; pass a; };
+comptime func:slash = int64() never fails { int64:a = 20i64; a /= 3i64; pass a; };
+comptime func:percent = int64() never fails { int64:a = 20i64; a %= 3i64; pass a; };
+comptime func:and = uint8() never fails { uint8:a = 12u8; a &= 10u8; pass a; };
+comptime func:or = uint8() never fails { uint8:a = 12u8; a |= 3u8; pass a; };
+comptime func:xor = uint8() never fails { uint8:a = 12u8; a ^= 10u8; pass a; };
+comptime func:shl = uint8() never fails { uint8:a = 200u8; a <<= 3u8; pass a; };
+comptime func:shr = uint8() never fails { uint8:a = 200u8; a >>= 3u8; pass a; };
+comptime func:plus_wrap = uint8() never fails { uint8:a = 200u8; a +%= 100u8; pass a; };
+comptime func:minus_wrap = uint8() never fails { uint8:a = 50u8; a -%= 100u8; pass a; };
+comptime func:star_wrap = uint8() never fails { uint8:a = 200u8; a *%= 3u8; pass a; };
+comptime func:bare = uint8() never fails { uint8:a = 200; a |= ~15; a -= 100; pass a; };
+comptime func:looped = int64() never fails { int64:t = 0i64; till (5i64, 1i64) { t += $; } pass t; };
+
+func:main = int32(cstring[]:argv) {
+    int64:n = 0i64;
+    uint8:u = 0u8;
+    if (argv.len > 99i64) { n = 1i64; u = 1u8; }
+
+    int64:r1 = 20i64 + n;
+    r1 += 3i64;
+    if ((comptime(raw plus()) != r1) || (r1 != 23i64)) { exit 1i32; }
+    int64:r2 = 20i64 + n;
+    r2 -= 3i64;
+    if ((comptime(raw minus()) != r2) || (r2 != 17i64)) { exit 2i32; }
+    int64:r3 = 20i64 + n;
+    r3 *= 3i64;
+    if ((comptime(raw star()) != r3) || (r3 != 60i64)) { exit 3i32; }
+    int64:r4 = 20i64 + n;
+    r4 /= 3i64;
+    if ((comptime(raw slash()) != r4) || (r4 != 6i64)) { exit 4i32; }
+    int64:r5 = 20i64 + n;
+    r5 %= 3i64;
+    if ((comptime(raw percent()) != r5) || (r5 != 2i64)) { exit 5i32; }
+    uint8:r6 = 12u8 + u;
+    r6 &= 10u8;
+    if ((comptime(raw and()) != r6) || (r6 != 8u8)) { exit 6i32; }
+    uint8:r7 = 12u8 + u;
+    r7 |= 3u8;
+    if ((comptime(raw or()) != r7) || (r7 != 15u8)) { exit 7i32; }
+    uint8:r8 = 12u8 + u;
+    r8 ^= 10u8;
+    if ((comptime(raw xor()) != r8) || (r8 != 6u8)) { exit 8i32; }
+    uint8:r9 = 200u8 + u;
+    r9 <<= 3u8;
+    if ((comptime(raw shl()) != r9) || (r9 != 64u8)) { exit 9i32; }
+    uint8:r10 = 200u8 + u;
+    r10 >>= 3u8;
+    if ((comptime(raw shr()) != r10) || (r10 != 25u8)) { exit 10i32; }
+    uint8:r11 = 200u8 + u;
+    r11 +%= 100u8;
+    if ((comptime(raw plus_wrap()) != r11) || (r11 != 44u8)) { exit 11i32; }
+    uint8:r12 = 50u8 + u;
+    r12 -%= 100u8;
+    if ((comptime(raw minus_wrap()) != r12) || (r12 != 206u8)) { exit 12i32; }
+    uint8:r13 = 200u8 + u;
+    r13 *%= 3u8;
+    if ((comptime(raw star_wrap()) != r13) || (r13 != 88u8)) { exit 13i32; }
+
+    // An unsuffixed operand takes the target's type, and a counter in a loop adds up.
+    if (comptime(raw bare()) != 148u8 + u) { exit 14i32; }
+    if (comptime(raw looped()) != 10i64 + n) { exit 15i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (LimitViolated)  { exit 88i32; },
+        (Unreachable)    { exit 60i32; },
+        (HeapOom)        { exit 61i32; },
+        (HeapBadRequest) { exit 62i32; },
+        (WildLeak)       { exit 63i32; },
+        (StackExhausted) { exit 64i32; },
+        (MachineFault)   { exit 65i32; },
+        (IntOverflow)    { exit 66i32; },
+        (OutOfBounds)    { exit 67i32; },
+        (DivByZero)       { exit 70i32; },
+        (DivOverflow)     { exit 68i32; },
+        (ShiftRange)      { exit 69i32; },
+        (*)              { exit 79i32; }
+    }
+    exit 79i32;
+};
