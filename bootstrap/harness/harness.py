@@ -4437,11 +4437,11 @@ def elided_ir_checks(full, ir_text, name):
     for lab, body in ct_blocks:
         held = sum(1 for l in body if re.search(r"@npk_trap\(i32 %s\)" % ct_trap, l))
         if held != 1 or body[-1:] != ["unreachable"]:
-            fails.append("%s: the counted step's block `%s` holds %d %s traps and ends `%s` -- one trap, then `unreachable` (rulings l.40463)"
+            fails.append("%s: the counted step's block `%s` holds %d %s traps and ends `%s` -- one trap, then `unreachable`"
                          % (name, lab, held, ct_trap, body[-1] if body else ""))
     ct_next = len(re.findall(r"^ct\.next\d+:", ir_text, re.M))
     if len(ct_blocks) != ct_next:
-        fails.append("%s: the verified IR holds %d `ct.ovf` blocks for %d `ct.next` labels -- one of each per counted head (rulings l.40463)"
+        fails.append("%s: the verified IR holds %d `ct.ovf` blocks for %d `ct.next` labels -- one of each per counted head"
                      % (name, len(ct_blocks), ct_next))
     # THE TRAPS BY GROUP (1.5.3 step 2, L-13): the rows one guard shares -- a
     # loop's entry, preservation and `continue` rows, a function's entry

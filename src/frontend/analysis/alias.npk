@@ -5987,11 +5987,13 @@ func:lend_spawn_args = NIL(Alias->:x, ExprId:id, int32:start, int32:count, int32
     pass NIL;
 };
 
-// A177d2v2 MSG: THE BOUND THAT FOLDED A CALLEE, in the words of the folded call's report and the spawned call's: R3a's, word for word,
-// where R3a's bound folded it or its fold's origin; the guard road's where that bound did (`escape_fold_bound`).
+// THE LIMIT THAT FOLDED A CALLEE, in the words of the folded call's report and the spawned call's: the one on writes below a guard where
+// that one folded it or its fold's origin (`escape_fold_bound`), else the one on writes below a pointer. The number is the constant's own.
 func:fold_bound_words = string(Alias->:x, int32:callee) never fails {
-    if ((raw escape_fold_bound(x.esc, callee)) == 2i32) { pass "the guard road's row bound (177d2v2 A2)"; }
-    pass "R3a's row bound (D348j c10)";
+    if ((raw escape_fold_bound(x.esc, callee)) == 2i32) {
+        pass (string_concat(string_concat("the limit of ", int_to_string((raw GUARD_FOLD_ROWS()) => int64)), " written paths below a guard"));
+    }
+    pass (string_concat(string_concat("the limit of ", int_to_string((raw R3A_FOLD_ROWS()) => int64)), " written paths below a pointer"));
 };
 // D348j c10: THE FOLDED CALL'S JUDGMENT (`acc_call`): one report, at the call, at the first live party a position meets.
 func:check_folded_call = bool(Alias->:x, ExprId:recv, int32:start, int32:count, int32:pos_base, int32:callee, Span:at) never fails {
