@@ -1323,6 +1323,9 @@ pointer field read their true size. A size that depends on itself, directly or t
   `failsafe` exactly as a fixed array's static check does. This is where
   out-of-bounds detection comes from, and it is why pointers carry no bounds
   metadata (D-038).
+- **An index is an integer of at most 64 bits** (a wider one is `NITPICK-TYPE-007`), and it
+  widens to 64 bits by its own signedness: a `uint8` 200 is element 200, an `int8` -56 is out
+  of bounds. The same holds for a range's bounds, and for every indexed type (DEF-440, DEF-457).
 - **`.len`** is available on every slice.
 - **Every built-in length lies in `[0, 2^47]`, and the verifier knows it**
   (D-308 §7; landed 1.5.8b step 6c). A `string`'s, a `cstring`'s, a slice's

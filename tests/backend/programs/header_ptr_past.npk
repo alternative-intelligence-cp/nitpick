@@ -4,6 +4,7 @@
 // the bytes past the block before. The bound is per kind: `i < len` for a `string`, a `buffer` and a slice; `i <= len` for a `cstring`, whose terminator is its
 // own. `ptr` and `len` load after the index is evaluated (`wild_door_reads.npk`'s `i2a`). Each case runs in a child of this program, whose own `failsafe` reads
 // `OutOfBounds` as 98; a case that returns reads as its cell's value instead, so a missing guard is seen. `r8` is the control: a slice's own index, the same trap.
+// `u1` and `u2` index with a `uint8` 200 over 300 elements, in bounds: they trapped while it was read as -56, and read element 200 since DEF-440's fix.
 mod:header_ptr_past;
 
 use "../../../lib/nproc.npk".*;
@@ -164,7 +165,9 @@ async func:main = int32(cstring[]:argv) {
     string[16]:cases = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"];
     for (int64:c in 0i64...16i64) {
         int64:r = (await child(self, @env, cases[c])) ?! E9;
-        if (r != 98i64) { exit ((10i64 + c) =>! int32); }   // the case's position, 0 based, from 10
+        int64:want = 98i64;
+        if (c >= 14i64) { want = 60i64; }                   // `u1` and `u2`, in bounds
+        if (r != want) { exit ((10i64 + c) =>! int32); }    // the case's position, 0 based, from 10
     }
     drop args_free(@env);
     exit 0i32;

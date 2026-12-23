@@ -590,6 +590,16 @@ func:range_read_only = bool(ExprTyper->:e, ExprId:base) never fails {
     pass (raw place_lent_through_views(e, base));
 };
 
+// AN INDEX FITS 64 BITS, A RANGE'S BOUND TOO (DEF-457; DEF-136's rule for a loop's bound): the bounds compare and the walk
+// work at `int64`, and a wider one reached `llc` as a `sext i128 to i64`, which is no instruction.
+func:index_width_ok = bool(ExprTyper->:e, int32:t, Span:at) never fails {
+    if (!(raw type_is_integer(e.types, t))) { pass true; }
+    if ((raw type_int_bits(e.types, t)) <= 64i32) { pass true; }
+    string:w1 = string_concat("an index is an integer of at most 64 bits, as a length is an `int64`, and this is `", raw type_display(e.types, e.interns, t));
+    discard(raw te_error(e, raw TYPE_MISMATCH(), string_concat(w1, "`"), at));
+    pass false;
+};
+
 pub func:type_index = int32(ExprTyper->:e, ExprNode:n) never fails {
     e.ptr_ok = (raw expr_lhs(n)).index;   // I3: the base of an index
     int32:base = raw type_of_expr(e, raw expr_lhs(n));
@@ -605,6 +615,7 @@ pub func:type_index = int32(ExprTyper->:e, ExprNode:n) never fails {
     // — a conformance file the seed compiles — was a type error here.
     if (idx != 0i32) {
         if ((raw type_kind(e.types, idx)) == (raw TY_RANGE())) {
+            if (!(raw index_width_ok(e, raw type_elem(e.types, idx), n.span))) { pass 0i32; }
             if (base == 0i32) { pass 0i32; }
             int32:bk = raw type_kind(e.types, base);
             // A RANGE OF `fixed` STORAGE IS THE READ-ONLY VIEW (D-348 (ii), D-350;
@@ -661,6 +672,7 @@ pub func:type_index = int32(ExprTyper->:e, ExprNode:n) never fails {
                 discard(raw te_error(e, raw TYPE_MISMATCH(),
                               string_concat(m1, "`"), n.span));
             }
+            discard(raw index_width_ok(e, idx, n.span));
         }
     }
 

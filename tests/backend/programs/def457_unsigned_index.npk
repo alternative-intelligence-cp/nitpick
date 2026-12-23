@@ -1,0 +1,106 @@
+// expect-exit: 67
+// DEF-440 and DEF-457: AN INDEX IS WIDENED BY ITS OWN SIGNEDNESS. An unsigned index narrower than 64 bits was sign-extended,
+// so a `uint8` 200 was -56: a right program trapped `OutOfBounds`, and `a[0u8..255u8]` over 256 elements was an empty view
+// in silence. In a verified build the prover read 200 and removed the guard, and the program read the memory before the
+// array. What still traps is def457_negative_index_oob.npk and def457_unsigned_index_oob.npk; a 128-bit index is
+// tests/types/rejection/def457_wide_index.npk.
+//
+// Every road an index takes: an array, read, written and by address; a slice; a slice's `.ptr`; a `List`; a `buffer`; a
+// range's low and high bounds, `..` and `...`, over an array, a slice, a `List` and a `buffer`; a range of `char8`; a constant;
+// a `uint16` past 32767; and the signed and 64-bit indices, as before.
+mod:def457_unsigned_index;
+
+fixed uint8:K = 200u8;
+
+func:same = int32(int64:got, int64:want) never fails { if (got == want) { pass 1i32; } pass 0i32; };
+
+func:over_array = int32(int64[300]->:a, uint8:k, uint16:w) never fails {
+    int32:n = (raw same((<-a)[k], 200i64)) + (raw same((<-a)[K], 200i64)) + (raw same((<-a)[200u8], 200i64));
+    n = n + (raw same((<-a)[w], 299i64)) + (raw same((<-a)[299u32], 299i64)) + (raw same((<-a)[299u64], 299i64));
+    n = n + (raw same((<-a)[100i8], 100i64)) + (raw same((<-a)[299i16], 299i64)) + (raw same((<-a)[299i32], 299i64));
+    int64->:p = @(<-a)[k];
+    n = n + (raw same(<-p, 200i64));
+    pass n;                                                              // 10
+};
+
+func:over_slice = int32(int64[]:v, uint8:k) never fails {
+    int32:n = (raw same(v[k], 200i64)) + (raw same(v.ptr[k], 200i64));
+    int64[]:up_to = v[0u8..k];
+    int64[]:before = v[0u8...k];
+    int64[]:from = v[(k => uint16)...300u16];
+    n = n + (raw same(up_to.len, 201i64)) + (raw same(before.len, 200i64));
+    n = n + (raw same(from.len, 100i64)) + (raw same(from[0i64], 200i64));
+    int64[]:letters = v[0char8...200char8];
+    n = n + (raw same(letters.len, 200i64));
+    pass n;                                                              // 7
+};
+
+func:over_list = int32(uint8:k) never fails {
+    List<int64>:l = raw list_init::<int64>(300i64);
+    for (int64:i in 0i64...300i64) { drop list_push(@l, i); }
+    int32:n = raw same(l[k], 200i64);
+    l[k] = 7i64;
+    n = n + (raw same(l[200i64], 7i64));
+    int64[]:v = l[k..250u8];
+    n = n + (raw same(v.len, 51i64));
+    pass n;                                                              // 3
+};
+
+func:over_buffer = int32(uint8:k, uint16:w) never fails {
+    buffer:b = buffer_new(50000i64);
+    b[200i64] = 9u8;
+    b[w] = 8u8;
+    int32:n = (raw same(b[k] => int64, 9i64)) + (raw same(b[40000i64] => int64, 8i64));
+    uint8[]:v = b[0u16...w];
+    n = n + (raw same(v.len, 40000i64));
+    pass n;                                                              // 3
+};
+
+func:main = int32(cstring[]:argv) {
+    int64[300]:a = [
+        0i64, 1i64, 2i64, 3i64, 4i64, 5i64, 6i64, 7i64, 8i64, 9i64, 10i64, 11i64, 12i64, 13i64, 14i64, 15i64, 16i64, 17i64, 18i64, 19i64,
+        20i64, 21i64, 22i64, 23i64, 24i64, 25i64, 26i64, 27i64, 28i64, 29i64, 30i64, 31i64, 32i64, 33i64, 34i64, 35i64, 36i64, 37i64, 38i64, 39i64,
+        40i64, 41i64, 42i64, 43i64, 44i64, 45i64, 46i64, 47i64, 48i64, 49i64, 50i64, 51i64, 52i64, 53i64, 54i64, 55i64, 56i64, 57i64, 58i64, 59i64,
+        60i64, 61i64, 62i64, 63i64, 64i64, 65i64, 66i64, 67i64, 68i64, 69i64, 70i64, 71i64, 72i64, 73i64, 74i64, 75i64, 76i64, 77i64, 78i64, 79i64,
+        80i64, 81i64, 82i64, 83i64, 84i64, 85i64, 86i64, 87i64, 88i64, 89i64, 90i64, 91i64, 92i64, 93i64, 94i64, 95i64, 96i64, 97i64, 98i64, 99i64,
+        100i64, 101i64, 102i64, 103i64, 104i64, 105i64, 106i64, 107i64, 108i64, 109i64, 110i64, 111i64, 112i64, 113i64, 114i64, 115i64, 116i64, 117i64, 118i64, 119i64,
+        120i64, 121i64, 122i64, 123i64, 124i64, 125i64, 126i64, 127i64, 128i64, 129i64, 130i64, 131i64, 132i64, 133i64, 134i64, 135i64, 136i64, 137i64, 138i64, 139i64,
+        140i64, 141i64, 142i64, 143i64, 144i64, 145i64, 146i64, 147i64, 148i64, 149i64, 150i64, 151i64, 152i64, 153i64, 154i64, 155i64, 156i64, 157i64, 158i64, 159i64,
+        160i64, 161i64, 162i64, 163i64, 164i64, 165i64, 166i64, 167i64, 168i64, 169i64, 170i64, 171i64, 172i64, 173i64, 174i64, 175i64, 176i64, 177i64, 178i64, 179i64,
+        180i64, 181i64, 182i64, 183i64, 184i64, 185i64, 186i64, 187i64, 188i64, 189i64, 190i64, 191i64, 192i64, 193i64, 194i64, 195i64, 196i64, 197i64, 198i64, 199i64,
+        200i64, 201i64, 202i64, 203i64, 204i64, 205i64, 206i64, 207i64, 208i64, 209i64, 210i64, 211i64, 212i64, 213i64, 214i64, 215i64, 216i64, 217i64, 218i64, 219i64,
+        220i64, 221i64, 222i64, 223i64, 224i64, 225i64, 226i64, 227i64, 228i64, 229i64, 230i64, 231i64, 232i64, 233i64, 234i64, 235i64, 236i64, 237i64, 238i64, 239i64,
+        240i64, 241i64, 242i64, 243i64, 244i64, 245i64, 246i64, 247i64, 248i64, 249i64, 250i64, 251i64, 252i64, 253i64, 254i64, 255i64, 256i64, 257i64, 258i64, 259i64,
+        260i64, 261i64, 262i64, 263i64, 264i64, 265i64, 266i64, 267i64, 268i64, 269i64, 270i64, 271i64, 272i64, 273i64, 274i64, 275i64, 276i64, 277i64, 278i64, 279i64,
+        280i64, 281i64, 282i64, 283i64, 284i64, 285i64, 286i64, 287i64, 288i64, 289i64, 290i64, 291i64, 292i64, 293i64, 294i64, 295i64, 296i64, 297i64, 298i64, 299i64
+    ];
+    uint8:one = argv.len =>! uint8;                                      // 1 at run time
+    uint8:k = 199u8 + one;
+    int32:n = raw over_array(@a, k, 298u16 + (one => uint16));           // 10
+    n = n + (raw over_slice(a[0i64...300i64], k));                       // 17
+    n = n + (raw over_list(k)) + (raw over_buffer(k, 39999u16 + (one => uint16)));   // 23
+    a[k] = 5i64;
+    n = n + (raw same(a[200i64], 5i64));                                   // 24
+    int64[]:whole = a[0u8..(254u8 + one)];
+    n = n + (raw same(whole.len, 256i64));                                 // 25
+    int64[]:part = a[(k)..(k)];
+    n = n + (raw same(part[0i64], 5i64));                                  // 26
+    exit n + 41i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapOom)           { exit 70i32; },
+        (HeapBadRequest)    { exit 71i32; },
+        (IntOverflow)       { exit 72i32; },
+        (OutOfBounds)       { exit 73i32; },
+        (Unreachable)       { exit 74i32; },
+        (WildLeak)          { exit 75i32; },
+        (StackExhausted)    { exit 76i32; },
+        (MachineFault)      { exit 77i32; },
+        (LimitViolated)     { exit 78i32; },
+        (DecreasesViolated) { exit 79i32; },
+        (*)                 { exit 88i32; }
+    }
+    exit 99i32;
+};

@@ -2340,14 +2340,20 @@ pub func:emit_cond = IrVal(ExprEmitter->:x, ExprId:id) never fails {
     pass (raw iv("i1", move(c), 0i32));
 };
 
-// The index, as i64, for a bounds compare: narrower indices sign-extend, so a
-// negative index of any width becomes a huge unsigned value and ONE unsigned
-// compare rejects both "negative" and "past the end" (D-070).
+// The index, as i64, for a bounds compare, WIDENED BY ITS OWN SIGNEDNESS as a loop's bound is (`loop_i64`; DEF-440,
+// DEF-457): an unsigned one, or a range's `char`, is `zext`, a signed one `sext`. So a negative index of any width becomes a
+// huge unsigned value and ONE unsigned compare rejects both "negative" and "past the end" (D-070). Until this every width
+// was `sext`: a `uint8` 200 was -56, a trap over an array of 300, and in the verified build, where the prover reads 200 and
+// discharges the row, a read of the memory before it. A wider index is the checker's refusal (TYPE-007).
 func:index_as_i64 = string(ExprEmitter->:x, IrVal:ix) never fails {
     // cloned, not passed through: the parameter is lent (D-183)
     if (raw string_eq(ix.ll, "i64")) { pass (string_concat(ix.ref, "")); }
+    int32:k = raw type_kind(x.fe.ctx.types, ix.type_id);
+    string:ext = " = sext ";
+    if (k == (raw TY_INT())) { if (!(raw type_is_signed(x.fe.ctx.types, ix.type_id))) { ext = " = zext "; } }
+    if (k == (raw TY_CHAR())) { ext = " = zext "; }
     string:w = raw irw_temp(x.fe.w);
-    drop irw_line(x.fe.w, raw cat5(w, " = sext ", ix.ll, " ",
+    drop irw_line(x.fe.w, raw cat5(w, ext, ix.ll, " ",
                       string_concat(ix.ref, " to i64")));
     pass w;
 };
