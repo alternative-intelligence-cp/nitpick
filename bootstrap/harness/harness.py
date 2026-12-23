@@ -1312,8 +1312,8 @@ WALKER_DEFAULT_OK = {
         "TY_ANY": _NOT_REGISTERED,
         "TY_POINTER": _NOT_REGISTERED,
         "TY_SLICE": _NOT_REGISTERED,
-        "TY_OPTIONAL": _NOT_REGISTERED,
-        "TY_RESULT": _NOT_REGISTERED,
+        "TY_OPTIONAL": ("tag 0 is absent, so a zero fill drops nothing, "
+                        "whatever the payload's own vacant value is"),
         "TY_TRAIT": _NOT_REGISTERED,
         "TY_DYN": ("gates on a NULL handle; its own drop comment already "
                         "names a zeroed slot as the inert case"),

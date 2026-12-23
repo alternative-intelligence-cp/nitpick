@@ -2046,7 +2046,7 @@ func:emit_one_drop = NIL(IrWriter->:w, LlCtx->:c, TypeResolver->:tr,
 // `zeroinitializer` over the whole slot first, so this writes only what a zero
 // fill gets WRONG.
 //
-// Today that is `OwnedFd` and nothing else. Its drop gates on
+// Today that is `OwnedFd` and whatever holds one. Its drop gates on
 // `icmp slt i32 %f, 0`, so a zeroed slot holds descriptor 0 -- stdin -- and the
 // unconditional overwrite-drop would close it silently, with no trap: strictly
 // worse than the -4102 D-225 was written to fix. Re-biasing the representation
@@ -2069,6 +2069,22 @@ func:emit_one_vacant = NIL(IrWriter->:w, LlCtx->:c, TypeResolver->:tr,
 
     if (k == (raw TY_OWNEDFD())) {
         drop irw_raw(w, "  store i32 -1, ptr %v");
+        drop irw_raw(w, "  ret void");
+        drop irw_raw(w, "}");
+        pass NIL;
+    }
+
+    // A ZEROED `Result<T>` READS AS OK (`err` 0), so its drop drops the value slot
+    // (DEF-471): the vacant value is OK carrying T's OWN vacant value, not T's zero.
+    // An `Optional` needs no arm: its zero is tag 0, absent, and the drop stops there.
+    if (k == (raw TY_RESULT())) {
+        int32:inner = raw type_elem(c.types, dty);
+        if (raw type_drops_recorded(c.types, inner, 64i32)) {
+            drop irw_raw(w, raw cat5("  %vp = getelementptr ", t.text,
+                              ", ptr %v, i32 0, i32 0", "", ""));
+            drop irw_raw(w, raw cat4("  call void ", raw vacant_fn_sym(c, inner),
+                              "(ptr %vp)", ""));
+        }
         drop irw_raw(w, "  ret void");
         drop irw_raw(w, "}");
         pass NIL;
