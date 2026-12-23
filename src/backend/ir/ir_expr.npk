@@ -1165,7 +1165,7 @@ func:emit_k_comptime_expr = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never 
     if (ct.state != (raw LL_OK())) {
         pass (raw iv_from_ll_at(x, ct, ctid, n.span));
     }
-    ConstVal:cv = raw fold_const_at(x.tr, ExprId{ index: n.a }, x.scope, ctid);
+    ConstVal:cv = raw fold_const_at(x.tr, id, x.scope, ctid);   // the node the checker typed: its operand it never did (DEF-983)
     if (!(raw cv_folded(cv))) { pass (raw iv_broken(n.span)); }
     if (cv.kind == (raw CV_STRING())) {
         // A FOLDED `cstring` CARRIES ITS TERMINATOR as a literal does (`emit_string`; DEF-995): the kernel reads to the NUL. The length is the text's.

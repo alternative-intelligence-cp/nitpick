@@ -1,0 +1,38 @@
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 20:31
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 21:32
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 26:29
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 27:30
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 28:31
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 29:46
+//
+// A CONSTANT EXPRESSION THE CHECKER TYPED IS COMPUTED AT THAT TYPE (DEF-983).
+// `(0 - 100 - 28) % (0 - 1)` in an `int8` is the minimum by -1, which traps at
+// run time; folded as an exact number first it was 0, and the trap was gone.
+// Inside `comptime(...)` the operand is an exact number, and 0 is right.
+mod:constant_at_its_type;
+
+fixed int8:M = (0 - 100 - 28) % (0 - 1);
+fixed int8:Q = ((0 - 100 - 28) / (0 - 1)) >> 1;
+fixed int8:EXACT = comptime((0 - 100 - 28) % (0 - 1));
+fixed int8:RIGHT = (0 - 100 - 28) % (0 - 3);
+
+func:main = int32(cstring[]:_~argv) {
+    int8:a = (0 - 100 - 28) % (0 - 1);
+    int8:b = ((0 - 100 - 28) % (0 - 1)) + 5;
+    int8:c = (((0 - 100 - 28) / (0 - 1)) >> 1) + 5;
+    int64:d = ((0 - 9223372036854775807 - 1) / (0 - 1)) + 1;
+    int8:e = (0 - 100 - 27) % (0 - 1);
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (*) { exit 70i32; }
+    }
+};

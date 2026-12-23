@@ -384,7 +384,7 @@ func:check_assert_static = NIL(ExprTyper->:e, StmtNode:s) never fails {
     if (e.fn_comptime) { pass NIL; }
     TypeResolver:r = raw etyper_resolver(e);
     // A literal with no width in a proposition is the checker's report (TYPE-001): with an error already in the list nothing more is said of it (D-240).
-    ConstVal:cv = raw fold_const_open(@r, ax, e.scope, 0i32);
+    ConstVal:cv = raw fold_const_open(@r, ax, e.scope, 0i32, false);
     if (!(raw cv_folded(cv)) || (cv.kind != (raw CV_BOOL()))) {
         if (!(raw fold_gave_up(@r)) && !(r.fold_widthless && (raw diaglist_has_errors(e.diags)))) {
             discard(raw te_error(e, raw TYPE_ASSERT_STATIC(),
@@ -4022,7 +4022,7 @@ func:const_init_verdict = int32(ExprTyper->:e, ExprId:eid) never fails {
     }
     if (n.kind == ExprKind.ExprSentinelLiteral) { pass 0i32; }
     TypeResolver:cr = raw etyper_resolver(e);
-    ConstVal:cv = raw fold_const_open(@cr, eid, e.scope, raw exprtypes_get(e.expr_types, eid));
+    ConstVal:cv = raw fold_const_open(@cr, eid, e.scope, raw exprtypes_get(e.expr_types, eid), true);
     // A FOLD THAT ALREADY SAID WHAT WENT WRONG -- a constant overflow (D-310),
     // a division by zero -- is not also "not a constant" (D-240: one mistake,
     // one report; the specific sentence is the useful one).
