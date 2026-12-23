@@ -1,0 +1,82 @@
+// expect-exit: 57
+// DEF-466's OTHER SIDE: EVERY COUNT A READER CAN HONESTLY GIVE STILL READS. The whole block (512, the bound itself), one byte,
+// none at all, and a line that crosses three refills. It passes before and after the row; def466_count_past_block.npk traps.
+mod:def466_honest_counts;
+
+error:E9;
+
+// Gives `total` bytes, at most `step` a call and never more than the view holds: `a`s, with a line's end at every `every`th byte.
+struct:Drip = { int64:total; int64:step; int64:every; int64:at; bool:idle; };
+impl:Drip:Reader = {
+    async func:read = int64(Drip->:self, uint8[]:dest, Duration:within) {
+        if (self.at >= self.total) { fail IoEof; }
+        // every other call has nothing yet, and says so
+        self.idle = !self.idle;
+        if (self.idle) { pass 0i64; }
+        int64:n = self.step;
+        if (n > dest.len) { n = dest.len; }
+        if (n > (self.total - self.at)) { n = self.total - self.at; }
+        for (int64:i in 0i64...n) {
+            dest[i] = 97u8;
+            if (((self.at + i + 1i64) % self.every) == 0i64) { dest[i] = 10u8; }
+        }
+        self.at = self.at + n;
+        pass n;
+    };
+};
+
+// The lengths of the lines, summed, with 1 more for each line.
+async func:sum_of = int64(int64:total, int64:step, int64:every) {
+    TextReader<Drip>:tr = raw text_reader(Drip{ total: total, step: step, every: every, at: 0i64, idle: false });
+    int64:sum = 0i64;
+    bool:more = true;
+    int64:left = 5000i64;
+    while (more) decreases left {
+        left = left - 1i64;
+        Result<string>:l = await text_read_line(@tr, raw duration_ms(5000i64));
+        if (l.is_error) {
+            if (l.err != IoEof) { fail l.err; }
+            more = false;
+        } else {
+            sum = sum + l.value.len + 1i64;
+        }
+    }
+    pass sum;
+};
+
+async func:main = int32(cstring[]:_~argv) {
+    // the block whole, twice, as one line of 1023 bytes and its end
+    int64:whole = await sum_of(1024i64, 512i64, 1024i64) ?! E9;
+    if (whole != 1024i64) { exit 1i32; }
+    // a reader that would give more than the view holds is held by the view's own length
+    int64:big = await sum_of(1500i64, 4096i64, 1500i64) ?! E9;
+    if (big != 1500i64) { exit 2i32; }
+    // one byte a call
+    int64:drip = await sum_of(60i64, 1i64, 20i64) ?! E9;
+    if (drip != 60i64) { exit 3i32; }
+    // a last line with no end is still a line
+    int64:tail = await sum_of(25i64, 7i64, 10i64) ?! E9;
+    if (tail != 26i64) { exit 4i32; }
+    exit 57i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)               { exit 91i32; },
+        (IoEof)            { exit 93i32; },
+        (DeadlineExceeded) { exit 94i32; },
+        (HeapBadRequest)   { exit 95i32; },
+        (HeapOom)          { exit 96i32; },
+        (OutOfBounds)      { exit 97i32; },
+        (Unreachable)      { exit 98i32; },
+        (WildLeak)         { exit 80i32; },
+        (StackExhausted)   { exit 81i32; },
+        (MachineFault)     { exit 82i32; },
+        (IntOverflow)      { exit 83i32; },
+        (DivByZero)        { exit 85i32; },
+        (DivOverflow)      { exit 86i32; },
+        (DecreasesViolated) { exit 84i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 99i32;
+};
