@@ -2475,6 +2475,17 @@ func:fold_stmt = FoldFlow(TypeResolver->:r, StmtId:id, int32:scope, int32:fuel) 
         pass (raw flow_ret(move(v)));
     }
 
+    // `return Result{value: v};` IS `pass v;` WRITTEN OUT (DEF-379), and folds as it does. A literal
+    // that carries an `err` is a failure: not evaluated, as `fail e;` is not.
+    if (st.kind == StmtKind.StmtReturnStmt) {
+        ExprNode:lit = raw ast_expr(r.ast, raw stmt_operand(st));
+        if (lit.kind != ExprKind.ExprResultLiteralExpr) { pass (raw flow_fail()); }
+        if (!(raw expr_is_none(raw expr_rhs(lit)))) { pass (raw flow_fail()); }
+        ConstVal:v = raw fold_expr(r, raw expr_lhs(lit), scope, f);
+        if (!(raw cv_folded(v))) { pass (raw flow_fail()); }
+        pass (raw flow_ret(move(v)));
+    }
+
     if (st.kind == StmtKind.StmtWhileStmt) {
         pass (raw fold_while(r, st, scope, f));
     }

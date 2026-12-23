@@ -1,0 +1,31 @@
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 13:17
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 14:17
+//
+// THE COUNTERPART OF `def379_comptime_return.npk`: a `return` that carries an `err` has no value to fold, as `fail e;` has
+// none, in either spelling.
+mod:def379_comptime_return_err;
+
+comptime func:long_form  = int64() { return Result{ err: Unreachable }; };
+comptime func:short_form = int64() { fail Unreachable; };
+
+fixed int64:A = comptime(long_form());
+fixed int64:B = comptime(short_form());
+
+func:main = int32(cstring[]:_~argv) { exit ((A + B) =>! int32); };
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 1i32; },
+        (HeapOom) { exit 1i32; },
+        (Unreachable) { exit 1i32; },
+        (WildLeak) { exit 1i32; },
+        (StackExhausted) { exit 1i32; },
+        (MachineFault) { exit 1i32; },
+        (DecreasesViolated) { exit 1i32; },
+        (IntOverflow) { exit 1i32; },
+        (*) { exit 1i32; }
+    }
+    exit 1i32;
+};
