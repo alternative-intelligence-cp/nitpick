@@ -1378,6 +1378,10 @@ pointer it views the pointee and freezes nothing of the frame. The words "in
 `wild` context only" were struck by D-315.]* *[1.6.1e landing 177c, DEF-423's W3: the operand takes its written cast now, `#wild_slice<uint8>(x.ptr =>! wild uint8->, n)`,
 and the view stays rooted at `x` through it (BORROW-015 at an assignment over `x`).]*
 
+*[2026-12-23, DEF-808:]* **A range view's twisted end holding ERR traps `TbbErr`**, asked before the
+fit, as a `for`'s end is (CONTROL_REFERENCE §2.3). It trapped `OutOfBounds`, the fit's own error, read
+off the carrier.
+
 `T[]` **never owns**. Growable owning sequences are a library concern, per D-041.
 
 A slice does not cross an `extern` boundary as a view — nothing

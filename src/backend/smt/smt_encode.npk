@@ -1884,6 +1884,21 @@ func:record_unencoded_err_exit = NIL(Encoder->:e, int32:site, Span:at) never fai
     pass NIL;
 };
 
+// THE `err-exit` ROW OF A TWISTED RANGE'S TWO ENDS (DEF-808), at a `for`'s head and at a range view: the emitter's one guard
+// for the pair (`emit_twisted_cmp_guard`), the goal neither end ERR, the site the range's own expression. No row for a plain
+// kind. An end with no term, and so a range VALUE, whose ends are read out of it, leaves the row `unencoded` and the guard kept.
+func:record_range_err = NIL(Encoder->:e, int32:ty, Term:lo, Term:hi, ExprId:range_id) never fails {
+    if (!(raw is_twisted(e, ty))) { pass NIL; }
+    Span:at = (raw ast_expr(e.ast, range_id)).span;
+    if (!(lo.ok && hi.ok && (!lo.is_bool) && (!hi.is_bool))) { drop record_unencoded_err_exit(e, range_id.index, at); pass NIL; }
+    Term:err = raw term_lit(raw tw_min(e, ty), false);
+    Term:el = raw term_app2("=", lo, err, true);
+    Term:eh = raw term_app2("=", hi, err, true);
+    drop record_err_exit(e, raw smt_app2("and", raw smt_app1("not", el.text), raw smt_app1("not", eh.text)),
+                         raw syms_union(el.syms, eh.syms), range_id.index, at);
+    pass NIL;
+};
+
 // D-374: THE `cast-range` ROW OF A `tfp` OR `frac` INTEGER EXIT, at a pair
 // `twisted_exit_guarded` names. Over a term, the emitter's integer guard read
 // back as its condition, a fact past the site as `err-exit`'s is; over a
@@ -5819,6 +5834,7 @@ func:enc_k_index_expr = Term(Encoder->:e, ExprId:id, ExprNode:n, int32:ty) never
     if (rn2.kind == ExprKind.ExprRangeExpr) {
         Term:rlo = raw enc_expr(e, raw expr_lhs(rn2));
         Term:rhi = raw enc_expr(e, raw expr_rhs(rn2));
+        drop record_range_err(e, raw ty_of(e, raw expr_lhs(rn2)), rlo, rhi, raw expr_rhs(n));
         if (rn2.payload == 1i64) {
             if (rhi.ok && (!rhi.is_bool)) {
                 rhi = raw term_app2("+", rhi, raw term_lit("1", false), false);
@@ -7120,6 +7136,7 @@ func:walk_k_for_stmt = NIL(Encoder->:e, StmtId:sid, StmtNode:s) never fails {
         ExprNode:rn = raw ast_expr(e.ast, iter);
         Term:lo = raw enc_expr(e, raw expr_lhs(rn));
         Term:hi = raw enc_expr(e, raw expr_rhs(rn));
+        drop record_range_err(e, bt, lo, hi, iter);
         ctr.ranged = true;
         ctr.start = raw term_capture(e, bt, lo);
         // THE BOUND AS WRITTEN (D-329; DEF-831): `hi` is a value of the element type in both
@@ -7139,7 +7156,10 @@ func:walk_k_for_stmt = NIL(Encoder->:e, StmtId:sid, StmtNode:s) never fails {
         // ARRAY binds an ELEMENT (kind 3), which nothing advances (`emit_for_indexed`); until DEF-555's refusal
         // lands, an invariant that names the element is assumed here over a havoced element that no head check saw:
         // DEF-555's open face, which its ASSIGN-001 is to close (rulings l.38523 item 4).
-        if ((raw type_kind(e.types, raw ty_of(e, iter))) == (raw TY_RANGE())) { ctr.ranged = true; }
+        if ((raw type_kind(e.types, raw ty_of(e, iter))) == (raw TY_RANGE())) {
+            ctr.ranged = true;
+            drop record_range_err(e, bt, raw term_none(), raw term_none(), iter);   // DEF-808: `unencoded`, its guard kept
+        }
         else { ctr.kind = 3i32; }
     }
     int64:mark = raw scope_mark(e);
