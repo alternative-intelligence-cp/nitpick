@@ -3529,7 +3529,11 @@ func:fold_ident = ConstVal(TypeResolver->:r, ExprNode:e, int32:scope, int32:fuel
     // twice, so the long-lived evaluators do not gather every constant of the program.
     int32:nest = r.fold_nest;
     r.fold_nest = nest + 1i32;
+    // UNDER NONE OF THE READER'S WINDOWS (DEF-984), as its declared type is resolved (DEF-847): `#size_of<T>()` in an initialiser is the module's `T`, and
+    // read from a generic with a parameter of that name it was the argument's size, so the proof was told 0 of a constant that holds 15.
+    OwnWindows:reader = raw own_enter(r, raw generic_scope_none(), 0i32, 0i32);
     ConstVal:gv = raw fold_fixed(r, sym, fuel);
+    drop own_leave(r, reader);
     r.fold_nest = nest;
     if ((nest > 1i32) && (raw cv_folded(gv))) {
         drop foldenv_set(@r.env, raw SYM_DECL(), sym.origin,

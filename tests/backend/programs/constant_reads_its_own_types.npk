@@ -1,0 +1,39 @@
+// expect-exit: 67
+//
+// A MODULE CONSTANT'S INITIALISER IS READ IN ITS OWN MODULE, NEVER UNDER THE TYPE
+// PARAMETERS OF ITS READER (DEF-984). `LAST` is 15, from the module's struct `T`.
+// Read inside `at<T>` at `int8`, it was folded as 0: the proof was told that index
+// 0 is in bounds and the check was dropped, while the program loaded 15. The index
+// is out of bounds, so the read traps (OutOfBounds, exit 67).
+mod:constant_reads_its_own_types;
+
+struct:T = { int64:a; int64:b; };
+fixed int64:LAST = #size_of<T>() - 1;
+
+func:at<T> = int32(T->:_~x, int32[8]->:p) never fails { pass (<-p)[LAST + 0i64]; };
+func:last<T> = int64(T->:_~x) never fails { pass LAST + 0i64; };
+
+func:main = int32(cstring[]:_~argv) {
+    int8:v = 1i8;
+    int32[8]:a = [1i32, 1i32, 1i32, 1i32, 1i32, 1i32, 1i32, 1i32];
+    if ((raw last::<int8>(@v)) != 15i64) { exit 1i32; }
+    int32:r = raw at::<int8>(@v, @a);
+    if (r == 0i32) { exit 2i32; }
+    exit 3i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (LimitViolated)  { exit 88i32; },
+        (Unreachable)    { exit 60i32; },
+        (HeapOom)        { exit 61i32; },
+        (HeapBadRequest) { exit 62i32; },
+        (WildLeak)       { exit 63i32; },
+        (StackExhausted) { exit 64i32; },
+        (MachineFault)   { exit 65i32; },
+        (IntOverflow)    { exit 66i32; },
+        (OutOfBounds)    { exit 67i32; },
+        (*)              { exit 79i32; }
+    }
+    exit 79i32;
+};
