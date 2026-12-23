@@ -707,6 +707,19 @@ pub func:ast_stmt = StmtNode(Ast->:ast, StmtId:id) never fails {
     pass ast.stmts[id.index => int64];
 };
 
+// THE ARM A `give` LEAVES (DEF-566): the scope of the `pick` expression's arm it
+// stands in, in slot `b` of a `StmtGiveStmt`, which holds nothing else. Resolve is
+// the one writer, as each `give` is met; 0 where no such arm encloses it (TYPE-094).
+pub func:ast_set_give_arm = NIL(Ast->:ast, StmtId:id, int32:arm) never fails {
+    if (id.index < 0i32) { !!! BoundsId; }
+    if ((id.index => int64) >= ast.stmts.count) { !!! BoundsId; }
+    StmtNode:n = ast.stmts[id.index => int64];
+    n.b = arm;
+    ast.stmts[id.index => int64] = n;
+    pass NIL;
+};
+pub func:stmt_give_arm = int32(StmtNode:s) never fails { pass s.b; };
+
 pub func:ast_stmt_count = int32(Ast->:ast) never fails { pass (raw ast_id(ast.stmts.count)); };
 
 // --- declarations -------------------------------------------------------------

@@ -8592,6 +8592,7 @@ func:escape_stmt = NIL(Escape->:x, StmtId:id) never fails {
         if (s.kind == StmtKind.StmtGiveStmt) {
             int64:top = x.givex.count - 1i64;
             if (top >= 0i64) { if (borrowy) { x.givex[top] = 1i32; } }
+            if (borrowy) { drop refuse_give_scope(x, s); }
         }
         pass NIL;
     }
@@ -9847,6 +9848,41 @@ func:check_holder_scope = NIL(Escape->:x, int32:holder_scope, ExprId:val, Span:a
     drop escape_err(x, raw BORROW_STORED(),
         "a borrow cannot be stored here: this binding is declared outside the block that declares the borrowed local, so it outlives the storage the borrow names (D-004 rule 3, DEF-42) -- declare the holder inside that block, or pass the borrow down",
         at);
+    pass NIL;
+};
+
+// RULE 3 FOR A `give` (DEF-566). A holder needs no check at its declaration, since
+// its roots are in scope there -- but for a `pick` expression as the initialiser,
+// whose arm declares locals of its own: `b = pick (n) { (*) { string:s = ...; give
+// string_bytes(s); } }` left `b` on bytes the arm had freed. Whatever takes the value
+// -- a declaration, a call's argument, a `for`'s iterable, an operand -- stands
+// outside the arm, so a borrow rooted at anything declared in the arm, or bound by
+// its pattern, may not be given. Under the store's own guard: a value that carries
+// no borrow, or a parameter's alone, isn't asked.
+// THE ARM'S SCOPE AND NOT THE ONE ITS `pick` STANDS IN: in a macro's body that one is
+// the module's (D-057), which encloses the caller's own locals, and a macro may give
+// a borrow its argument names.
+func:refuse_give_scope = NIL(Escape->:x, StmtNode:s) never fails {
+    ExprId:val = raw stmt_expr(s);
+    if (raw borrows_only_param_rooted(x, val, raw ESCAPE_DEPTH())) { pass NIL; }
+    int32:arm = raw stmt_give_arm(s);
+    List<int32>:roots = raw list_init::<int32>(4i64);
+    drop collect_local_roots(x, val, raw ESCAPE_DEPTH(), @roots);
+    int32:vr = 0i32;
+    for (int64:i in 0i64...roots.count) {
+        int32:rscope = (raw symtab_get(x.tab, roots[i])).scope;
+        if ((vr == 0i32) && ((rscope == arm) || (raw scope_strictly_inside(x.tab, rscope, arm)))) { vr = roots[i]; }
+    }
+    if (vr == 0i32) { pass NIL; }
+    if (raw sym_is_loop_binding(x, vr)) {
+        drop escape_err(x, raw BORROW_STORED(),
+            "a borrow of a `for` binding cannot be given here: the `pick` stands outside the loop, and a `for` binding lives only for its loop -- its address is its own slot, and a view of it views the element it copies (D-004 rule 3, DEF-288, DEF-566) -- give a borrow of the element itself, or a copy",
+            s.span);
+        pass NIL;
+    }
+    drop escape_err(x, raw BORROW_STORED(),
+        "a borrow cannot be given here: it names something this arm declares or binds, or is held by it, and that ends with the arm while whatever takes the `pick`'s value goes on (D-004 rule 3, DEF-566) -- declare it outside the `pick`, give the borrow itself where it names something outside, or give a copy",
+        s.span);
     pass NIL;
 };
 

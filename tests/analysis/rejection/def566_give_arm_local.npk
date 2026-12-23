@@ -1,0 +1,104 @@
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 63:62
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 64:57
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 65:53
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 66:52
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 67:90
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 69:97
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 70:78
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 71:93
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 73:62
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 74:105
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 75:70
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 77:60
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 78:85
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 80:64
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 81:58
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 82:59
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 83:92
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 84:79
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 86:77
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 87:68
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 93:45
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 98:76
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 102:62
+//
+// DEF-566: A VALUE `pick`'S ARM MAY NOT `give` A BORROW OF WHAT THE ARM DECLARES OR BINDS. The arm's local ends with the arm, and
+// whatever takes the `pick`'s value stands outside it, so the view read freed bytes. Rule 3 asks it of a store already; a `give` is
+// asked the same of whatever its own arm declares. What stays legal runs in tests/backend/programs/def566_give_outer_ok.npk.
+mod:def566_give_arm_local;
+error:E1;
+struct:Hold = { fixed uint8[]:v; int64:n; };
+enum:Text = { None; One(string); };
+func:mk = string() never fails { pass (string_concat("CCCC", "DDDD")); };
+func:first = int64(fixed uint8[]:b) never fails { pass (b[0i64] => int64); };
+
+func:run = int64(int64:n) {
+    string:o = raw mk();
+    string[2]:outer = [raw mk(), raw mk()];
+    Text:gone = Text.One(raw mk());
+    // (1) a view, an address, and a struct holding a view
+    fixed uint8[]:b1 = pick (n) { (*) { string:s = raw mk(); give string_bytes(s); } };
+    string->:p1 = pick (n) { (*) { string:s = raw mk(); give @s; } };
+    Hold:h1 = pick (n) { (*) { string:s = raw mk(); give Hold{ v: string_bytes(s), n: 1i64 }; } };
+    int64->:k1 = pick (n) { (*) { int64:k = 67i64; give @k; } };
+    Mutex<int64, 1i32>->:m1 = pick (n) { (*) { Mutex<int64, 1i32>:m = mutex(5i64) ?! E1; give @m; } };
+    // (2) through a copy of the view, under an `if`, in an inner block and in a loop
+    fixed uint8[]:b2 = pick (n) { (*) { string:s = raw mk(); fixed uint8[]:v = string_bytes(s); give v; } };
+    fixed uint8[]:b3 = pick (n) { (*) { if (n > 0i64) { string:s = raw mk(); give string_bytes(s); } give string_bytes(o); } };
+    fixed uint8[]:b4 = pick (n) { (*) { for (int64:i in 0i64...3i64) { string:s = raw mk(); give string_bytes(s); } give string_bytes(o); } };
+    // (3) nested `pick` expressions: the inner may view the outer arm's local, and the outer may not hand it on; a `give` after a nested one; a nested one's binding over a local
+    fixed uint8[]:b5 = pick (n) { (*) { string:s = raw mk(); give pick (n) { (*) { give string_bytes(s); } }; } };
+    fixed uint8[]:b6 = pick (n) { (*) { string:s = raw mk(); int64:z = pick (n) { (*) { give 1i64; } }; give string_bytes(s); } };
+    fixed uint8[]:b7 = pick (n) { (*) { Text:t = Text.One(raw mk()); give pick (t) { (Text.One(a)) { give string_bytes(a); }, (Text.None) { give string_bytes(o); } }; } };
+    // (4) a consumed binding, which the arm owns; and an arm reached by `fall`
+    fixed uint8[]:b8 = pick (move(gone)) { (Text.One(a)) { give string_bytes(a); }, (Text.None) { give string_bytes(o); } };
+    fixed uint8[]:b9 = pick (n) { (1i64) { fall z; }, z: (*) { string:s = raw mk(); give string_bytes(s); } };
+    // (5) where no declaration takes the value: an argument, a condition, an iterable, a lazy operand, a `where`
+    int64:c1 = raw first(pick (n) { (*) { string:s = raw mk(); give string_bytes(s); } });
+    if ((raw first(pick (n) { (*) { string:s = raw mk(); give string_bytes(s); } })) == 67i64) { c1 = 1i64; }
+    for (uint8:c in pick (n) { (*) { string:s = raw mk(); give string_bytes(s); } }) { c1 = c => int64; }
+    uint8[]?:none = NIL; uint8[]:b10 = none ?? pick (n) { (*) { uint8[2]:a = [67u8, 68u8]; give a[0i64..1i64]; } };
+    pick (n) { (1i64) where ((raw first(pick (n) { (*) { string:s = raw mk(); give string_bytes(s); } })) == 1i64) { c1 = 2i64; }, (*) { c1 = 3i64; } }
+    // (6) the store's own prices: an arm's holder of an outer view (give the view itself), and a `for` binding over an outer array (view the element)
+    fixed uint8[]:b11 = pick (n) { (*) { fixed uint8[]:v = string_bytes(o); give v; } };
+    fixed uint8[]:b12 = pick (n) { (*) { for (string:e in outer) { give string_bytes(e); } give string_bytes(o); } };
+    pass c1;
+};
+
+// a generic body, asked once
+func:gen<T> = int64(int64:n, move T:v) never fails {
+    T->:p = pick (n) { (*) { T:w = move(v); give @w; } };
+    pass n;
+};
+
+// a macro's own arm-local, reported in the macro's body, and a macro's argument that names the arm's local
+macro:own = (E) { ((pick (E) { (*) { string:s = string_concat("CC", "DD"); give string_bytes(s); } })); };
+macro:same = (E) { ((E)); };
+func:macros = int64(int64:n) never fails {
+    fixed uint8[]:b1 = #own(n);
+    fixed uint8[]:b2 = pick (n) { (*) { string:s = raw mk(); give #same(string_bytes(s)); } };
+    pass n;
+};
