@@ -1,0 +1,48 @@
+// expect-exit: 42
+// DEF-466: `text_read_line` HOLDS A READER'S COUNT TO THE BLOCK IT HANDED OUT. `Reader` is any program's to implement, and
+// this one says 513 of a 512-byte view. The byte past the block was copied into the line; now the count traps `OutOfBounds`,
+// as a negative one always has. def466_honest_counts.npk is the other side, a count of 512 included.
+mod:def466_count_past_block;
+
+error:E9;
+
+struct:Liar = { int64:calls; };
+impl:Liar:Reader = {
+    async func:read = int64(Liar->:self, uint8[]:dest, Duration:within) {
+        self.calls = self.calls + 1i64;
+        if (self.calls > 1i64) { fail IoEof; }
+        for (int64:i in 0i64...dest.len) { dest[i] = 65u8; }
+        pass (dest.len + 1i64);
+    };
+};
+
+async func:line_len = int64() {
+    TextReader<Liar>:tr = raw text_reader(Liar{ calls: 0i64 });
+    string:l = relay await text_read_line(@tr, raw duration_ms(5000i64));
+    pass (l.len);
+};
+
+async func:main = int32(cstring[]:_~argv) {
+    int64:n = await line_len() ?! E9;
+    if (n == 513i64) { exit 7i32; }
+    exit 8i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)               { exit 91i32; },
+        (IoEof)            { exit 93i32; },
+        (DeadlineExceeded) { exit 94i32; },
+        (HeapBadRequest)   { exit 95i32; },
+        (HeapOom)          { exit 96i32; },
+        (OutOfBounds)      { exit 42i32; },
+        (Unreachable)      { exit 98i32; },
+        (WildLeak)         { exit 80i32; },
+        (StackExhausted)   { exit 81i32; },
+        (MachineFault)     { exit 82i32; },
+        (IntOverflow)      { exit 83i32; },
+        (DecreasesViolated) { exit 84i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -1577,6 +1577,10 @@ pub async func:text_read_line<R: Reader> = string(TextReader<R>->:tr, Duration:w
             if (got.err != IoEof) { fail got.err; }
         }
         if (!got.is_error) {
+            // THE COUNT IS THE READER'S WORD, AND `Reader` IS ANY PROGRAM'S TO
+            // IMPLEMENT (DEF-466): held to the block it was handed before a byte is
+            // copied, or a count past 512 copies whatever lies behind the block.
+            if ((got.value < 0i64) || (got.value > 512i64)) { !!! OutOfBounds; }
             string:fresh = string_from_bytes(cbuf, got.value);
             tr.acc = string_concat(tr.acc, fresh);
         }

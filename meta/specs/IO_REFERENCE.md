@@ -68,6 +68,9 @@ Three properties, each load-bearing:
   There is no unbounded read.
 - **Buffers are slices** (D-070), so a read cannot be told a length that disagrees
   with the storage behind it.
+  The count a `read` gives back is the implementer's word, so whoever copies by it
+  checks it: `text_read_line` traps `OutOfBounds` on a count outside `[0, 512]`, the
+  block it handed over (DEF-466).
 
 ### 1.1 Why a trait
 
