@@ -1,0 +1,50 @@
+// expect-exit: 67
+// DEF-966's legal side: a store through a pointer of an owned copy, of a value read out of the pointee, of a pointer the pointee held, and
+// of a part of a slice, whose pointee owns nothing. The refused forms: tests/analysis/rejection/def966_deref_self_view.npk.
+mod:def966_deref_store_ok;
+error:E9;
+struct:D = { string:text; int64:n; };
+struct:H = { string->:sp; int64:n; };
+struct:V = { uint8[]:v; int64:n; };
+struct:HV = { string->:sp; fixed uint8[]:v; };
+func:mk = string() never fails { pass string_concat("CC", "DDD"); };
+func:right = bool(string:s) never fails { if (s.len != 5i64) { pass false; } fixed uint8[]:b = string_bytes(s); pass ((b[0i64] == 67u8) && (b[4i64] == 68u8)); };
+func:copied = NIL(string->:p) never fails { <-p = string_concat("", <-p); pass NIL; };
+func:joined = NIL(string->:p, string->:q) never fails { <-p = string_concat(<-p, <-q); pass NIL; };
+func:read_len = NIL(D->:p) never fails { <-p = D{ text: raw mk(), n: p.text.len }; pass NIL; };
+func:moved = NIL(D->:p) never fails { string:t = string_concat("", p.text); <-p = D{ text: move(t), n: 2i64 }; pass NIL; };
+func:kept_ptr = NIL(H->:h) never fails { <-h = H{ sp: h.sp, n: (<-(h.sp)).len }; pass NIL; };
+func:narrowed = NIL(V->:p) never fails { <-p = V{ v: p.v[0i64...2i64], n: 1i64 }; pass NIL; };
+// a view of what the pointee's own pointer names, which the store doesn't free
+func:beyond = NIL(HV->:h) never fails { <-h = HV{ sp: h.sp, v: string_bytes(<-(h.sp)) }; pass NIL; };
+func:counted = NIL(int64->:p) never fails { <-p = (<-p) + 1i64; pass NIL; };
+func:main = int32(cstring[]:_~argv) {
+    string:a = raw mk(); drop copied(@a); if (!(raw right(a))) { exit 1i32; }
+    string:b = "CC"; string:c = "DDD"; drop joined(@b, @c); if (!(raw right(b))) { exit 2i32; }
+    D:d = D{ text: string_concat("x", "yz"), n: 0i64 }; drop read_len(@d); if (!(raw right(d.text)) || (d.n != 3i64)) { exit 3i32; }
+    drop moved(@d); if (!(raw right(d.text)) || (d.n != 2i64)) { exit 4i32; }
+    string:e = raw mk(); H:h = H{ sp: @e, n: 0i64 }; drop kept_ptr(@h); if (h.n != 5i64) { exit 5i32; }
+    uint8[3]:f = [1u8, 2u8, 3u8]; V:v = V{ v: f[0i64...3i64], n: 0i64 }; drop narrowed(@v); if ((v.v.len != 2i64) || (v.v[1i64] != 2u8)) { exit 6i32; }
+    string:g = raw mk(); HV:w = HV{ sp: @g, v: string_bytes(g) }; drop beyond(@w); if (w.v[4i64] != 68u8) { exit 7i32; }
+    int64:i = 66i64; drop counted(@i); exit (i =>! int32);
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
