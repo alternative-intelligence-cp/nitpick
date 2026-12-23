@@ -1,0 +1,49 @@
+// expect-exit: 67
+// DEF-534's legal side: in a generic body, a `fixed` binding's value read, cloned or copied under a `Copy` bound, a pointer or a plain field taken out of
+// one, and a plain binding moved. The refused forms: tests/types/rejection/def534_fixed_generic_move.npk.
+mod:def534_fixed_generic_ok;
+error:E9;
+struct:Bx<T> = { T:v; int64:n; };
+enum:Op<T> = { Y(T); N; };
+func:mk = string() never fails { pass string_concat("CCCCCCCCCCCCCCCCCCCC", "CCCCCCCCCCCCCCCCCCCC"); };
+func:first = int32(string:s) never fails { pass (string_bytes(s)[0i64] => int32); };
+func:eat<T> = int64(move T:x) never fails { pass 1i64; };
+func:copied<T: Copy> = T(T:x) never fails { fixed T:y = x; pass y; };
+func:copied_move<T: Copy> = T(T:x) never fails { fixed Bx<T>:y = Bx{ v: x, n: 0i64 }; pass move(y.v); };
+func:pointer<T> = T->(T->:x) never fails { fixed T->:y = x; pass y; };
+func:number<T> = int64(move T:x) never fails { fixed Bx<T>:y = Bx{ v: move(x), n: 7i64 }; pass y.n; };
+func:cloned<T: Clone> = T(move T:x) { fixed T:y = move(x); pass relay y.clone(); };
+func:plain<T> = T(move T:x) never fails { T:y = move(x); Bx<T>:z = Bx{ v: move(y), n: 0i64 }; pass move(z.v); };
+func:main = int32(cstring[]:_~argv) {
+    if ((raw copied::<int32>(5i32)) != 5i32) { exit 1i32; }
+    if ((raw copied_move::<int64>(6i64)) != 6i64) { exit 2i32; }
+    string:a = raw mk();
+    string->:p = raw pointer::<string>(@a);
+    if ((raw first(<-p)) != 67i32) { exit 3i32; }
+    if ((raw number::<string>(raw mk())) != 7i64) { exit 4i32; }
+    string:c = cloned::<string>(raw mk()) ?! E9;
+    if ((raw first(c)) != 67i32) { exit 5i32; }
+    string:d = raw plain::<string>(raw mk());
+    exit raw first(d);
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (TbbErr)            { exit 88i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

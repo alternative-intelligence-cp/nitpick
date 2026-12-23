@@ -1,0 +1,61 @@
+// expect-error: NITPICK-TYPE-084
+// expect-error-at: 31:71
+// expect-error: NITPICK-TYPE-084
+// expect-error-at: 32:66
+// expect-error: NITPICK-TYPE-084
+// expect-error-at: 33:73
+// expect-error: NITPICK-TYPE-084
+// expect-error-at: 34:92
+// expect-error: NITPICK-TYPE-084
+// expect-error-at: 35:93
+// expect-error: NITPICK-TYPE-084
+// expect-error-at: 36:93
+// expect-error: NITPICK-TYPE-084
+// expect-error-at: 37:79
+// expect-error: NITPICK-TYPE-084
+// expect-error-at: 38:77
+// expect-error: NITPICK-TYPE-084
+// expect-error-at: 39:85
+// expect-error: NITPICK-TYPE-084
+// expect-error-at: 40:91
+// DEF-534: a `fixed` local whose type is a type parameter, or holds one, was moved out of in a generic body, where the same body with `string` written out
+// is TYPE-084 (DEF-99). A generic body is checked once for every type it's built at, so `T` owns there unless `Copy` bounds it (D-264, D-327). Each of
+// these was accepted. What stays legal runs in tests/backend/programs/def534_fixed_generic_ok.npk.
+mod:def534_fixed_generic_move;
+error:E9;
+struct:Bx<T> = { T:v; int64:n; };
+enum:Op<T> = { Y(T); N; };
+func:mk = string() never fails { pass string_concat("CCCCCCCCCCCCCCCCCCCC", "CCCCCCCCCCCCCCCCCCCC"); };
+func:first = int32(string:s) never fails { pass (string_bytes(s)[0i64] => int32); };
+func:eat<T> = int64(move T:x) never fails { pass 1i64; };
+func:by_move<T> = T(move T:x) never fails { fixed T:y = move(x); pass move(y); };
+func:by_pass<T> = T(move T:x) never fails { fixed T:y = move(x); pass y; };
+func:to_local<T> = T(move T:x) never fails { fixed T:y = move(x); T:z = move(y); pass z; };
+func:to_argument<T> = int64(move T:x) never fails { fixed T:y = move(x); pass raw eat::<T>(move(y)); };
+func:a_field<T> = T(move T:x) never fails { fixed Bx<T>:y = Bx{ v: move(x), n: 0i64 }; pass move(y.v); };
+func:a_struct<T> = Bx<T>(move T:x) never fails { fixed Bx<T>:y = Bx{ v: move(x), n: 0i64 }; pass y; };
+func:an_element<T> = T(move T:x) never fails { fixed T[1]:y = [move(x)]; pass move(y[0i64]); };
+func:an_optional<T> = T?(move T:x) never fails { fixed T?:y = move(x); pass move(y); };
+func:an_enum<T> = Op<T>(move T:x) never fails { fixed Op<T>:y = Op.Y(move(x)); pass move(y); };
+trait:Tk = { func:tk = Self(move Self:self) never fails { fixed Self:y = move(self); pass move(y); }; };
+func:main = int32(cstring[]:_~argv) { exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -469,8 +469,7 @@ pub func:refuse_move_out_of_fixed = NIL(ExprTyper->:e, ExprId:id, int32:ty,
     if (ty == 0i32) { pass NIL; }
     if (raw expr_is_none(id)) { pass NIL; }
     if (!(raw place_fixed(e, id, 64i32))) { pass NIL; }
-    TypeResolver:r = raw etyper_resolver(e);
-    if (!(raw type_drops(@r, ty, e.scope, 64i32))) { pass NIL; }
+    if (!(raw type_owns_for_copy(e, ty))) { pass NIL; }   // a generic body is checked once for every type it is built at (D-264, DEF-534)
     discard(raw te_error(e, raw TYPE_FIXED_MOVE(),
         "a `fixed` binding cannot be moved out of when it owns (D-287): the vacant value a move leaves behind is a write to immutable storage -- a `fixed` module binding is read-only memory and the store faults -- so take a copy with `.clone()`, or declare the binding plain",
         at));
