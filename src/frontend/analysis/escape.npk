@@ -762,6 +762,8 @@ func:escape_place_crosses_cast = bool(Escape->:x, ExprId:place) never fails {
 
 // R6 = J2 (the open-faces landing): a place's path below its root, for the lend bit's `pj` (alias.npk's `lb_party_path`).
 pub func:escape_place_path = int32(Escape->:x, ExprId:place) never fails { pass (raw path_rel(x, place)); };
+// A path with a place's own steps laid below it (DEF-967: a selector's steps below what its pointer points at).
+pub func:escape_path_with_place = int32(Escape->:x, int32:path, ExprId:place) never fails { pass (raw path_join(x, path, raw path_rel(x, place))); };
 func:path_rel_compute = int32(Escape->:x, ExprId:place) never fails {
     List<string>:rev = raw list_init::<string>(4i64);
     ExprId:cur = place;

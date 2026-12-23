@@ -1673,6 +1673,48 @@ func:check_access_ex = NIL(Alias->:x, ExprId:place, int32:extra, int32:akind, Ex
 // report: a callee's several written paths stop at the first conflict).
 func:check_access_reported = bool(Alias->:x, ExprId:place, int32:extra, int32:akind, ExprId:self_site, Span:at,
                                   int32:mode) never fails {
+    List<int64>:own = raw list_init::<int64>(1i64);
+    if ((extra == 0i32) && ((akind == (raw ACC_WRITE())) || (akind == (raw ACC_EXCLUSIVE())))) { drop own_arm_parties(x, place, @own); }
+    for (int64:i in 0i64...own.count) { x.live[own[i]].kind = raw PARTY_ADDR(); }   // a plain address: no judge of a rootless write asks one
+    bool:res = raw check_access_judged(x, place, extra, akind, self_site, at, mode);
+    for (int64:j in 0i64...own.count) { x.live[own[j]].kind = raw PARTY_VIEW(); }
+    pass res;
+};
+// THE ROOTLESS SELECTORS' PARTIES A WRITE THROUGH A POINTER THE ARM ITSELF BINDS CAN'T REACH (DEF-967): `pick (<-(raw get(q))) { (PF{ p, k }) { (<-p).h = …; } }`
+// writes what `p` points at. That is the selector's storage only where one's type may stand inside the other's (`escape_type_holds`, which follows no
+// pointer), so where neither does, the arm's own party isn't asked. Every other party is (`def902_l_dpk`, `def902_g_dpk` store so).
+func:own_arm_parties = NIL(Alias->:x, ExprId:place, List<int64>->:out) never fails {
+    if ((x.live.count == 0i64) || ((raw place_root_symbol(x, place)) != 0i32)) { pass NIL; }
+    ExprId:cur = place;
+    int32:pte = 0i32;   // the written storage's type: the pointee of the last pointer on the way to it
+    for (int32:hop in 0i32...(raw BORROW_FUEL())) {
+        ExprNode:n = raw ast_expr(x.ast, cur);
+        if (n.kind == ExprKind.ExprIdentifierExpr) {
+            if ((n.a == 0i32) || (pte == 0i32) || (!(raw sym_is_view(x.tab, x.ast, n.a)))) { pass NIL; }
+            cur = ExprId{ index: (raw symtab_get(x.tab, n.a)).link };
+            int32:st = raw exprtypes_get(x.etypes, cur);
+            if ((st != 0i32) && (!(raw escape_type_holds(x.esc, st, pte, 8i32))) && (!(raw escape_type_holds(x.esc, pte, st, 8i32)))) {
+                for (int64:i in 0i64...x.live.count) {
+                    Party:p = x.live[i];
+                    if ((p.kind == (raw PARTY_VIEW())) && (p.holder < 0i32) && (p.site.index == cur.index)) { drop list_push(out, i); }
+                }
+            }
+            continue;
+        }
+        ExprId:op = raw expr_none();
+        if ((n.kind == ExprKind.ExprMemberAccessExpr) || (n.kind == ExprKind.ExprSafeNavExpr) || (n.kind == ExprKind.ExprDerefExpr)) { op = raw expr_operand(n); }
+        if (n.kind == ExprKind.ExprIndexExpr) { op = raw expr_lhs(n); }
+        if (raw expr_is_none(op)) { pass NIL; }
+        if (pte == 0i32) {
+            int32:t = raw exprtypes_get(x.etypes, op);
+            if ((t != 0i32) && ((raw type_kind(x.types, t)) == (raw TY_POINTER()))) { pte = raw type_elem(x.types, t); }
+        }
+        cur = op;
+    }
+    pass NIL;
+};
+func:check_access_judged = bool(Alias->:x, ExprId:place, int32:extra, int32:akind, ExprId:self_site, Span:at,
+                                int32:mode) never fails {
     int32:root = raw place_root_symbol(x, place);
     if (root == 0i32) {
         // A WRITE THROUGH A CALL-RESULT POINTER (DEF-305, landing 161): a pointer
@@ -3241,12 +3283,52 @@ func:check_addr_window = NIL(Alias->:x, ExprId:place, Span:at) never fails {
     pass NIL;
 };
 
+// THE POINTER A PLACE WITH NO NAMED ROOT STANDS BELOW: `raw get(hp)` in `<-(raw get(hp))`, `(<-(raw get(hp))).e` and `(raw get(hp)).e`. None for a value.
+func:rootless_place_pointer = ExprId(Alias->:x, ExprId:place) never fails {
+    ExprId:cur = place;
+    for (int32:hop in 0i32...(raw BORROW_FUEL())) {
+        ExprNode:n = raw ast_expr(x.ast, cur);
+        ExprId:op = raw expr_none();
+        if ((n.kind == ExprKind.ExprMemberAccessExpr) || (n.kind == ExprKind.ExprSafeNavExpr) || (n.kind == ExprKind.ExprDerefExpr)) { op = raw expr_operand(n); }
+        if (n.kind == ExprKind.ExprIndexExpr) { op = raw expr_lhs(n); }
+        if (raw expr_is_none(op)) { pass op; }
+        int32:t = raw exprtypes_get(x.etypes, op);
+        if ((t != 0i32) && ((raw type_kind(x.types, raw type_unwrapped(x.types, t))) == (raw TY_POINTER()))) { pass op; }
+        cur = op;
+    }
+    pass (raw expr_none());
+};
+// A LENDING `pick` WHOSE SELECTOR HAS NO NAMED ROOT (DEF-967): `pick (<-(raw get(hp))) { (EB.A(v)) { hp.b = …; } }`. The arm's binding views what the pointer
+// points at, so each target rule A gives (`escape_pointer_targets`, as a write through such a pointer is resolved) is held with the selector's steps below
+// it, or WHOLE where the steps are another type's (DEF-346, DEF-591). A selector that is a value holds the views it carries, as a `for`'s iterable does.
+func:push_rootless_selector_parties = NIL(Alias->:x, ExprId:sel) never fails {
+    ExprId:pe = raw rootless_place_pointer(x, sel);
+    if (raw expr_is_none(pe)) { drop push_value_view_parties(x, sel, false); pass NIL; }
+    bool:erase = (raw casts_change_pointee(x, pe)) || (raw pointee_is_any(x, pe));
+    List<ViewRef>:tg = raw list_init::<ViewRef>(4i64);
+    drop escape_pointer_targets(x.esc, pe, @tg);
+    for (int64:i in 0i64...tg.count) {
+        ViewRef:vr = tg[i];
+        if (vr.root == 0i32) { continue; }
+        ExprId:pl = ExprId{ index: vr.place };
+        if ((vr.kind == (raw REF_PASS())) && (vr.rm > 0i32)) { pl = ExprId{ index: vr.rm }; }   // DEF-714, as `ptr_target_steps`
+        ExprNode:pn = raw ast_expr(x.ast, pl);
+        if (pn.kind == ExprKind.ExprAddressOfExpr) { pl = raw expr_operand(pn); }
+        int32:path = vr.path;
+        if ((!erase) && (raw target_is_pointee(x, vr, pe))) { path = raw escape_path_with_place(x.esc, path, sel); }
+        drop list_push(@x.live, Party{ site: sel, kind: raw PARTY_VIEW(), root: vr.root, holder: 0i32 - 1i32, place: pl, view_kind: raw VIEW_DIRECT(),
+                                       root_ptr: raw root_ident_is_pointer(x, pl), path: path });
+    }
+    pass NIL;
+};
 // A LENDING ARM'S BINDING IS A VIEW OF THE SELECTOR'S PLACE, LIVE FOR THE ARM (P of 177a; management_12's rulings of 2026-11-01 10:55 and 11:18): a write through a held pointer, a holder or a pointer parameter changed the variant under the binding, and the arm read the old payload: MachineFault at a fabricated address (97, `q9_wild_ptr`, `q10_wild_param`), OutOfBounds (98), a freed string (89). Both spellings of `pick` walk their arms through here, so the existing judges (pointer, holder, D-325) see the party. An arm that binds nothing raises none (`arm_binds_in`). `q6_two_params_num`, two parameters of one owner, is DEF-418's.
 func:alias_pick_arm = NIL(Alias->:x, ExprId:sel, StmtId:arm, int32:dd) never fails {
     drop frame_push(x);
     if (((raw place_root_symbol(x, sel)) != 0i32) && (raw arm_binds_in(x.ast, x.it, raw ast_stmt(x.ast, arm)))) {
         drop list_push(@x.live, Party{ site: sel, kind: raw PARTY_VIEW(), root: raw place_root_symbol(x, sel), holder: 0i32 - 1i32, place: sel,
                                        view_kind: raw VIEW_DIRECT(), root_ptr: raw root_ident_is_pointer(x, sel), path: 0i32 });
+    } else {
+        if (raw arm_binds_in(x.ast, x.it, raw ast_stmt(x.ast, arm))) { drop push_rootless_selector_parties(x, sel); }
     }
     drop alias_stmt(x, arm, dd);
     drop frame_pop(x);

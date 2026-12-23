@@ -1,0 +1,75 @@
+// expect-exit: 67
+// DEF-967's legal side: beside a `pick` on what a call's pointer points at, a write of something else, one in an arm that binds nothing, one after the
+// `pick`, one through a pointer the arm binds, and a write of the struct whose copy or owned value the arm holds. The refused forms: tests/analysis/rejection/def967_rootless_pick.npk.
+mod:def967_rootless_pick_ok;
+error:E9;
+enum:EB = { A(string); B; };
+struct:HP = { EB:b; EB:c; int64:n; };
+struct:HS = { string:s; int64:n; };
+struct:HQ = { HS:a; HS:b; int64:n; };
+struct:LP = { List<EB>:l; int64:n; };
+struct:PF = { HS->:p; int64:k; };
+func:mk = string() never fails { pass string_concat("CCCCCCCCCCCCCCCCCCCC", "CCCCCCCCCCCCCCCCCCCC"); };
+func:first = int32(string:v) never fails { pass (string_bytes(v)[0i64] => int32); };
+func:get_b = EB->(HP->:hp) never fails { pass @hp.b; };
+func:same = HP->(HP->:hp) never fails { pass hp; };
+func:same_p = PF->(PF->:q) never fails { pass q; };
+func:same_q = HQ->(HQ->:q) never fails { pass q; };
+func:set_b = NIL(HP->:hp) never fails { hp.b = EB.B; pass NIL; };
+func:get_n = int64->(HP->:hp) never fails { pass @hp.n; };
+func:get_two = EB->(HP->:a, HP->:b) never fails { if (b.n == 7i64) { pass @a.c; } pass @a.b; };
+func:owned = EB(HP->:hp) never fails { pass EB.A(raw mk()); };
+func:other = bool(HP->:hp, HP->:gp) never fails { pick (<-(raw get_b(hp))) { (EB.A(v)) { gp.b = EB.B; drop set_b(gp); pass (raw first(v)) == 67i32; }, (*) { } } pass false; };
+func:other_arg = bool(HP->:hp, HP->:gp) never fails { pick (<-(raw get_two(hp, gp))) { (EB.A(v)) { gp.b = EB.B; pass (raw first(v)) == 67i32; }, (*) { } } pass false; };
+func:other_field = bool(HQ->:q) never fails { pick ((<-(raw same_q(q))).a) { (HS{ s, n }) { q.b.s = "D"; q.n = 4i64; pass (raw first(s)) == 67i32; } } pass false; };
+func:reads = bool(HP->:hp) never fails { pick (<-(raw get_b(hp))) { (EB.A(v)) { int64:k = hp.n; pass ((raw first(v)) == 67i32) && (k == 0i64); }, (*) { } } pass false; };
+func:unbound = bool(HP->:hp) never fails { pick (<-(raw get_b(hp))) { (EB.A(_)) { hp.b = EB.B; }, (*) { } } pick (hp.b) { (EB.B) { pass true; }, (*) { } } pass false; };
+func:after = bool(HP->:hp) never fails { int32:r = 0i32; pick (<-(raw get_b(hp))) { (EB.A(v)) { r = raw first(v); }, (*) { } } hp.b = EB.B; pass r == 67i32; };
+func:number = bool(HP->:hp) never fails { pick (<-(raw get_n(hp))) { (0i64) { hp.n = 5i64; hp.b = EB.B; pass hp.n == 5i64; }, (*) { } } pass false; };
+func:through = bool(HP->:hp) never fails { HS:t = HS{ s: raw mk(), n: 0i64 }; pass raw through_in(@t); };
+func:through_in = bool(HS->:t) never fails { PF:x = PF{ p: t, k: 1i64 }; drop store(@x); pass (string_bytes(t.s)[0i64] == 68u8) && (t.n == 9i64); };
+func:store = NIL(PF->:q) never fails { pick (<-(raw same_p(q))) { (PF{ p, k }) { (<-p).s = string_concat("D", "D"); (<-p).n = 9i64; } } pass NIL; };
+func:value = bool(HP->:hp) never fails { pick (raw owned(hp)) { (EB.A(v)) { hp.b = EB.B; pass (raw first(v)) == 67i32; }, (*) { } } pass false; };
+func:mkh = HP() never fails { pass HP{ b: EB.A(raw mk()), c: EB.A(raw mk()), n: 0i64 }; };
+func:main = int32(cstring[]:_~argv) {
+    HP:g = raw mkh();
+    HP:h0 = raw mkh();
+    if (!(raw other(@h0, @g))) { exit 1i32; }
+    HP:h1 = raw mkh();
+    if (!(raw other_arg(@h1, @g))) { exit 2i32; }
+    HP:h2 = raw mkh();
+    if (!(raw reads(@h2))) { exit 3i32; }
+    HP:h3 = raw mkh();
+    if (!(raw unbound(@h3))) { exit 4i32; }
+    HP:h4 = raw mkh();
+    if (!(raw after(@h4))) { exit 5i32; }
+    HP:h5 = raw mkh();
+    if (!(raw number(@h5))) { exit 6i32; }
+    HP:h6 = raw mkh();
+    if (!(raw through(@h6))) { exit 7i32; }
+    HP:h7 = raw mkh();
+    if (!(raw value(@h7))) { exit 8i32; }
+    HQ:q = HQ{ a: HS{ s: raw mk(), n: 0i64 }, b: HS{ s: raw mk(), n: 0i64 }, n: 0i64 };
+    if (!(raw other_field(@q))) { exit 20i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
