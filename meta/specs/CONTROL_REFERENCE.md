@@ -75,6 +75,8 @@ In a lending `pick` these names are views of `event`'s fields and payload
         the selector may not hold; fall only to an arm whose pattern binds nothing (a value, a
         payload-less variant, `(*)`). A label no arm of the `pick` carries is the identifier's own
         RESOLVE-002. The falling arm's own bindings are dropped at the `fall`, as at every exit from it.
+    *   **One arm to a label** (DEF-559; `NITPICK-RESOLVE-001`): two arms of one `pick` with the same
+        label are refused at the second. A nested `pick` has labels of its own.
     *   **Only inside a `pick` arm** (DEF-233, 1.6.1e landing 111; `NITPICK-TYPE-094`): a `fall` outside
         any `pick` arm, and a `give` outside a `pick` EXPRESSION's arm (a statement `pick`'s arm gives
         nothing, whatever encloses it: the INNERMOST pick governs, for `give` as for `fall`, so a `give`

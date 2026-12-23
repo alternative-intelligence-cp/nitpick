@@ -1,0 +1,52 @@
+// expect-exit: 57
+// DEF-559: THE LABELS THAT STAND, beside tests/types/rejection/def559_repeated_label.npk: two labels in one `pick`, the
+// same one in a nested `pick` and in the next `pick`, a `pick` inside a loop that carries it, and one in each of two
+// value `pick`s.
+mod:def559_labels_apart;
+
+func:two = int32(int64:k) never fails { pick (k) { (1i64) { fall a; }, a: (2i64) { fall b; }, b: (3i64) { pass 8i32; }, (*) { pass 90i32; } } };
+func:nested = int32(int64:k) never fails {
+    pick (k) {
+        (1i64)    { fall a; },
+        a: (2i64) { pick (k) { (1i64) { fall a; }, a: (*) { pass 11i32; } } },
+        (*)       { pass 90i32; }
+    }
+};
+func:in_turn = int32(int64:k) never fails {
+    int32:t = 0i32;
+    pick (k) { (1i64) { fall a; }, a: (*) { t = t + 1i32; } }
+    pick (k) { (1i64) { fall a; }, a: (*) { t = t + 4i32; } }
+    pass t;
+};
+func:in_loop = int32(int64:k) never fails {
+    int32:t = 0i32;
+    a: for (int32:i in 0i32...9i32) {
+        t = t + 1i32;
+        pick (k) { (1i64) { fall a; }, a: (*) { if (i == 2i32) { break a; } } }
+    }
+    pass t;
+};
+func:values = int32(int64:k) never fails {
+    int32:p = pick (k) { (1i64) { fall a; }, a: (*) { give 10i32; } };
+    int32:q = pick (k) { (1i64) { fall a; }, a: (*) { give 20i32; } };
+    pass p + q;
+};
+
+func:main = int32(cstring[]:argv) {
+    int64:k = argv.len;                                                  // 1 at run time
+    exit (raw two(k)) + (raw nested(k)) + (raw in_turn(k)) + (raw in_loop(k)) + (raw values(k));   // 8 + 11 + 5 + 3 + 30
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapOom)        { exit 91i32; },
+        (HeapBadRequest) { exit 92i32; },
+        (IntOverflow)    { exit 93i32; },
+        (Unreachable)    { exit 94i32; },
+        (WildLeak)       { exit 95i32; },
+        (StackExhausted) { exit 96i32; },
+        (MachineFault)   { exit 97i32; },
+        (*)              { exit 98i32; }
+    }
+    exit 99i32;
+};

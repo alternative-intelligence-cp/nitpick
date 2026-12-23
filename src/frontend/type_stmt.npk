@@ -712,7 +712,27 @@ func:check_arm_control = NIL(ExprTyper->:e, ExprId:selid, int32:start, int32:cou
         StmtNode:arm = raw ast_stmt(e.ast, raw pick_arm_at(e.ast, start, i));
         e.guard_deep_said = false;
         drop guard_move_of_binding(e, raw arm_guard(arm), selid, raw AST_DEPTH_MAX());
+        drop refuse_repeated_label(e, arm, start, i);
         drop fall_targets_in(e, raw arm_body(arm), start, count, i, raw AST_DEPTH_MAX());
+    }
+    pass NIL;
+};
+
+// ONE ARM TO A LABEL (DEF-559). A `fall` reads its label as the first arm that carries it, here and in the emitter, so a
+// second arm of one `pick` with the same label was never the one meant and nothing said so. It's refused at the second arm,
+// whether or not a `fall` names it, as any second declaration of a name is. A nested `pick` has labels of its own.
+func:refuse_repeated_label = NIL(ExprTyper->:e, StmtNode:arm, int32:start, int32:upto) never fails {
+    int32:label = raw arm_label(arm);
+    if (label == 0i32) { pass NIL; }
+    for (int32:i in 0i32...upto) {
+        StmtNode:prev = raw ast_stmt(e.ast, raw pick_arm_at(e.ast, start, i));
+        if ((raw arm_label(prev)) != label) { continue; }
+        string:r1 = string_concat("two arms of this `pick` are labelled `", raw intern_get(e.interns, label));
+        drop diaglist_push(e.diags, raw diag_error(raw RESOLVE_DUPLICATE(),
+            string_concat(r1, "` (DEF-559): a `fall` goes to the first of them, so the second could never be the one meant. Give each arm a label of its own"),
+            arm.span));
+        drop diaglist_push(e.diags, raw diag_note(raw RESOLVE_DUPLICATE(), "first labelled here", prev.span));
+        pass NIL;
     }
     pass NIL;
 };

@@ -1,0 +1,42 @@
+// expect-error: NITPICK-RESOLVE-001
+// expect-error-at: 31:105
+// expect-error: NITPICK-RESOLVE-001
+// expect-error-at: 32:82
+// expect-error: NITPICK-RESOLVE-001
+// expect-error-at: 33:80
+// expect-error: NITPICK-RESOLVE-001
+// expect-error-at: 33:106
+// expect-error: NITPICK-RESOLVE-001
+// expect-error-at: 34:102
+// expect-error: NITPICK-RESOLVE-001
+// expect-error-at: 35:99
+// expect-error: NITPICK-RESOLVE-001
+// expect-error-at: 36:97
+// expect-error: NITPICK-RESOLVE-001
+// expect-error-at: 37:110
+// expect-error: NITPICK-RESOLVE-001
+// expect-error-at: 38:104
+// expect-error: NITPICK-RESOLVE-001
+// expect-error-at: 39:92
+// DEF-559: ONE ARM TO A LABEL. Two arms of one `pick` could carry one label, and a `fall` to it went to the first, in
+// silence. The second is refused, whether or not a `fall` names it, as any second declaration of a name is. What stands is
+// tests/backend/programs/def559_labels_apart.npk.
+//
+// The sites, in order: a `fall` before both arms; no `fall` at all; three arms with one label (two reports); on `(*)`; with a
+// guard; over an enum; in a value `pick`; in a nested `pick`; and in a generic body made twice (one report).
+mod:def559_repeated_label;
+
+enum:E = { A; B; C; };
+
+func:fall_first = int32(int64:k) never fails { pick (k) { (1i64) { fall a; }, a: (2i64) { pass 7i32; }, a: (3i64) { pass 8i32; }, (*) { pass 9i32; } } };
+func:no_fall = int32(int64:k) never fails { pick (k) { a: (1i64) { pass 7i32; }, a: (3i64) { pass 8i32; }, (*) { pass 9i32; } } };
+func:three = int32(int64:k) never fails { pick (k) { a: (1i64) { pass 7i32; }, a: (3i64) { pass 8i32; }, a: (*) { pass 9i32; } } };
+func:any_arm = int32(int64:k) never fails { pick (k) { (1i64) { fall a; }, a: (2i64) { pass 7i32; }, a: (*) { pass 9i32; } } };
+func:guarded = int32(int64:k) never fails { pick (k) { a: (2i64) where (k > 0i64) { pass 7i32; }, a: (2i64) { pass 8i32; }, (*) { pass 9i32; } } };
+func:variants = int32(E:k) never fails { pick (k) { (E.A) { fall a; }, a: (E.B) { pass 7i32; }, a: (E.C) { pass 8i32; } } };
+func:value = int32(int64:k) never fails { int32:r = pick (k) { (1i64) { fall a; }, a: (2i64) { give 7i32; }, a: (3i64) { give 8i32; }, (*) { give 9i32; } }; pass r; };
+func:nested = int32(int64:k) never fails { pick (k) { a: (1i64) { pick (k) { b: (1i64) { pass 1i32; }, b: (*) { pass 2i32; } } }, (*) { pass 9i32; } } };
+func:generic<T> = int32(T:_~x, int64:k) never fails { pick (k) { a: (1i64) { pass 7i32; }, a: (3i64) { pass 8i32; }, (*) { pass 9i32; } } };
+
+func:main = int32(cstring[]:_~argv) { exit (raw generic(1i32, 1i64)) + (raw generic(1i64, 1i64)); };
+func:failsafe = int32(Error:_~e) { exit 1i32; };
