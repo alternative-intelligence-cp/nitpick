@@ -1,0 +1,37 @@
+// expect-exit: 7
+// DEF-449: THE TWIN THAT RUNS of tests/types/rejection/def449_char32_from_16_bits.npk. `=>!` is
+// the explicit road from 16 bits to a `char32` and keeps the value, from a `uint16` and from a
+// `char16`, at run time and as a constant; 8 bits still widen with `=>`, no 8-bit value being a
+// surrogate. Without the rule this file compiles too: its refusals are the twin's to hold.
+mod:def449_char32_from_16_bits_bang;
+
+func:from_u16 = char32(uint16:x) never fails { pass (x =>! char32); };
+func:from_c16 = char32(char16:x) never fails { pass (x =>! char32); };
+func:from_u8 = char32(uint8:x) never fails { pass (x => char32); };
+func:from_c8 = char32(char8:x) never fails { pass (x => char32); };
+
+func:main = int32(cstring[]:argv) {
+    uint16:n = (argv.len =>! uint16) + 9786u16;      // U+263B at run time
+    if (((raw from_u16(n)) => uint32) != 9787u32)                  { exit 1i32; }
+    if (((raw from_c16(n => char16)) => uint32) != 9787u32)        { exit 2i32; }
+    if (((raw from_u16(65533u16)) => uint32) != 65533u32)          { exit 3i32; }
+    if (((65u16 =>! char32) => uint32) != 65u32)                     { exit 4i32; }
+    uint8:b = (argv.len =>! uint8) + 254u8;           // 255 at run time
+    if (((raw from_u8(b)) => uint32) != 255u32)                      { exit 5i32; }
+    if (((raw from_c8(b => char8)) => uint32) != 255u32)             { exit 6i32; }
+    exit 7i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapOom)        { exit 90i32; },
+        (HeapBadRequest) { exit 91i32; },
+        (IntOverflow)    { exit 92i32; },
+        (Unreachable)    { exit 93i32; },
+        (WildLeak)       { exit 94i32; },
+        (StackExhausted) { exit 95i32; },
+        (MachineFault)   { exit 96i32; },
+        (*)              { exit 97i32; }
+    }
+    exit 98i32;
+};

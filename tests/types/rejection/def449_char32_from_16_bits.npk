@@ -1,0 +1,31 @@
+// expect-error: NITPICK-TYPE-009
+// expect-error-at: 19:56
+// expect-error: NITPICK-TYPE-009
+// expect-error-at: 20:56
+// expect-error: NITPICK-TYPE-009
+// expect-error-at: 22:52
+// expect-error: NITPICK-TYPE-009
+// expect-error-at: 25:65
+//
+// DEF-449: A 16-BIT VALUE CAN BE A SURROGATE, 0xD800 to 0xDFFF, which is no Unicode scalar
+// value, so `uint16 => char32` and `char16 => char32` need `=>!`, as `uint32 => char32` does
+// (D-095). Each was accepted, because the cast was judged by range alone and 16 bits fit one.
+//
+// The sites, in order: the two pairs; a constant, which is refused as `1u32 => char32` is; a
+// call's argument. The sources of 8 bits below them are silent: 0xD800 needs 16.
+// The twin that runs is tests/backend/programs/def449_char32_from_16_bits_bang.npk.
+mod:def449_char32_from_16_bits;
+
+func:from_u16 = char32(uint16:x) never fails { pass (x => char32); };
+func:from_c16 = char32(char16:x) never fails { pass (x => char32); };
+
+func:constant = char32() never fails { pass (65u16 => char32); };
+
+func:code = uint32(char32:c) never fails { pass (c => uint32); };
+func:argument = uint32(uint16:x) never fails { pass (raw code(x => char32)); };
+
+func:from_u8 = char32(uint8:x) never fails { pass (x => char32); };
+func:from_c8 = char32(char8:x) never fails { pass (x => char32); };
+
+func:main = int32(cstring[]:_~argv) { pass 0i32; };
+func:failsafe = int32(Error:_~e) { exit 1i32; };

@@ -487,6 +487,12 @@ pub func:cast_class = int32(TypeTable->:tyt, int32:from, int32:to) never fails {
         if (tk != (raw TY_FLOAT())) { pass (raw CAST_LOSSY()); }
     }
 
+    // A `char32` IS NEVER A SURROGATE (DEF-449), which is a question of validity and not of
+    // width: 0xD800 needs 16 bits, so a 16-bit source fits the range and can still be one.
+    if ((tk == (raw TY_CHAR())) && ((raw type_int_bits(tyt, to)) == 32i32)) {
+        if (fr.mag_bits >= 16i32) { pass (raw CAST_LOSSY()); }
+    }
+
     if (raw range_fits(fr, tr)) { pass (raw CAST_OK()); }
     pass (raw CAST_LOSSY());
 };
@@ -668,6 +674,9 @@ pub func:why_lossy = string(TypeTable->:tyt, int32:from, int32:to) never fails {
     }
     if (tk == (raw TY_CHAR())) {
         if ((raw type_int_bits(tyt, to)) == 32i32) {
+            if (raw range_fits(fr, tr)) {
+                pass "a 16-bit value can be a surrogate, 0xD800 to 0xDFFF, which is no Unicode scalar value and which a `char32` never holds";
+            }
             pass "not every 32-bit number is a Unicode scalar value — the surrogate range is excluded and the maximum is U+10FFFF";
         }
     }
