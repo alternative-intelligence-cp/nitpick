@@ -1,0 +1,35 @@
+// expect-exit: 6
+// DEF-884, D-266: an arm that binds nothing lends nothing, so its selector is not frozen and the arm may write it. The
+// payloads left at `_` own storage, and the store drops them.
+mod:def884_wild_arm_writes_selector;
+
+enum:Text = { Pair(string, string); Mixed(string, int64, string); };
+
+func:main = int32(cstring[]:_~argv) {
+    Text:t = Text.Pair(string_concat("a", "b"), string_concat("c", "d"));
+    int64:r = 0i64;
+    pick (t) {
+        (Text.Pair(_, _))     { t = Text.Mixed(string_concat("e", "f"), 5i64, string_concat("g", "h")); r = 1i64; },
+        (Text.Mixed(_, k, _)) { r = k; }
+    }
+    int64:r2 = pick (t) {
+        (Text.Pair(_, _))     { give 100i64; },
+        (Text.Mixed(_, k, _)) { give k; }
+    };
+    exit ((r + r2) =>! int32);                               // 1 + 5
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (LimitViolated)     { exit 80i32; },
+        (IntOverflow)       { exit 81i32; },
+        (HeapOom)           { exit 82i32; },
+        (HeapBadRequest)    { exit 83i32; },
+        (Unreachable)       { exit 84i32; },
+        (WildLeak)          { exit 85i32; },
+        (StackExhausted)    { exit 86i32; },
+        (MachineFault)      { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
