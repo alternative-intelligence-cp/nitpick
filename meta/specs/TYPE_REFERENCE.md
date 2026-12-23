@@ -1832,6 +1832,11 @@ For example (the rule for every instance is the note below the table):
 > and nothing lowers to a libcall. Casts are elementwise under the scalar
 > rules and never change N. Shuffles are OUT by decision (D-194): no
 > consumer in evidence.
+>
+> *[2026-12-23, DEF-783:]* **A float `.min()` or `.max()` is IEEE 754-2019's
+> `minimum` or `maximum`** (§9.6), folded in lane order: a NaN in any lane is
+> the answer, and `-0` orders below `+0`. `simd(1.0f64, nan, 3.0f64).min()` is
+> NaN wherever the NaN stands; `simd(0.0f64, -0.0f64).max()` is `+0`.
 
 > **To the verifier (D-282, 1.5.4b step 4).** A `simd<T, N>` value is N
 > scalar terms under its element's theory and no term of its own; a

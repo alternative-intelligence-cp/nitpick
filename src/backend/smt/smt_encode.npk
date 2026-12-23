@@ -2666,6 +2666,7 @@ func:t2_term = string(Encoder->:e, SxP:p, T2->:t, int64:k) never fails {
     if (string_equals(head, "fp.neg")) { nh = "-"; }
     if (string_equals(head, "fp.sqrt")) { t.ok = false; pass "false"; }
     if (string_equals(head, "fp.isNaN")) { t.ok = false; pass "false"; }
+    if (string_equals(head, "fp.isNegative")) { t.ok = false; pass "false"; }   // a Real zero has no sign
     string:out = string_concat("(", nh);
     for (int64:i in from...nk) {
         out = string_concat(out, " ");
@@ -2695,6 +2696,17 @@ func:t2_hyp = string(Encoder->:e, T2->:t, string:text) never fails {
                     int32:ty = e.fpdefs[di].ty;
                     if ((string_equals(op, "neg")) || (string_equals(op, "widen"))) {
                         pass (raw smt_app2("=", sym, raw t2_term(e, p, t, rhs)));
+                    }
+                    if ((string_equals(op, "min")) || (string_equals(op, "max"))) {
+                        // `(ite keep A B)` (`float_minmax_step`): the lesser or the
+                        // greater of two finite numbers, exact. `keep` itself has no
+                        // twin and needs none: no value here is a NaN (condition (i)),
+                        // and two zeros are one Real whichever is kept.
+                        string:ma = raw t2_term(e, p, t, raw sx_kid(p, rhs, 2i64));
+                        string:mb = raw t2_term(e, p, t, raw sx_kid(p, rhs, 3i64));
+                        string:rel = "<=";
+                        if (string_equals(op, "max")) { rel = ">="; }
+                        pass (raw smt_app2("=", sym, raw smt_app3("ite", raw smt_app2(rel, ma, mb), ma, mb)));
                     }
                     string:eps = raw t2_eps(e, ty);
                     if (string_equals(op, "sqrt")) {
@@ -3137,9 +3149,9 @@ func:flag_word_cast = Term(Encoder->:e, Term:t, int32:from, int32:to) never fail
 // lane's `==`/`!=`/`&`/`|`/`^`), `[i]` with a numeral index the lane's
 // term, `.len` the count, `.any()`/`.all()` the disjunction/conjunction, the
 // ordered reductions folded in the emitter's order (`sum` left to right;
-// `min`/`max` as its `select` over the strict compare -- `fcmp olt`/`ogt`
-// for floats, false on NaN, so a NaN lane is passed over as the machine
-// does), an elementwise cast the scalar cast per lane; anything else -- a
+// `min`/`max` as its `select` over the strict compare, a float step under the
+// emitter's IEEE `minimum`/`maximum` rule -- a NaN lane is the answer and -0
+// orders below +0, `float_minmax_step`), an elementwise cast the scalar cast per lane; anything else -- a
 // local's read, a call's value, a computed index -- N opaque lanes of the
 // element type (D-282 as ratified: lanes ride expressions, not bindings).
 // The vector itself has no scalar term. THE ROWS: a `simd` division's
@@ -3417,6 +3429,27 @@ func:enc_simd_cast = NIL(Encoder->:e, ExprId:operand, int32:st, int32:vt, int32:
     pass NIL;
 };
 
+// ONE STEP OF A FLOAT `.min()`/`.max()` (DEF-783): the emitter's
+// `simd_float_keep` as a term, IEEE 754-2019's `minimum`/`maximum`. SMT-LIB's
+// `fp.min`/`fp.max` are not it: they drop a NaN and leave the sign of two
+// unlike zeros open. The accumulator stands five times in a step, so each step
+// is NAMED, as a float sum's is; the twin reads the op (`t2_hyp`).
+func:float_minmax_step = Term(Encoder->:e, int32:elem, bool:want_max, Term:acc, Term:ln) never fails {
+    string:op = "min";
+    string:less = "fp.lt";
+    string:side = raw smt_app1("fp.isNegative", acc.text);
+    if (want_max) {
+        op = "max";
+        less = "fp.gt";
+        side = raw smt_app1("not", side);
+    }
+    string:tie = raw smt_app2("and", raw smt_app2("fp.eq", acc.text, ln.text), side);
+    string:keep = raw smt_app3("or", raw smt_app2(less, acc.text, ln.text),
+                               raw smt_app1("fp.isNaN", acc.text), tie);
+    pass (raw fp_make(e, op, elem, acc.text, ln.text, raw smt_app3("ite", keep, acc.text, ln.text),
+                      raw syms_union(acc.syms, ln.syms)));
+};
+
 // The reductions and the verdict collapses, in the emitter's order.
 func:enc_simd_method = Term(Encoder->:e, string:m, ExprId:recv, int32:rt, int32:ty,
                              int32:site, Span:at) never fails {
@@ -3479,12 +3512,13 @@ func:enc_simd_method = Term(Encoder->:e, string:m, ExprId:recv, int32:rt, int32:
             }
             continue;
         }
+        if (raw is_float(e, elem)) {
+            acc2 = raw float_minmax_step(e, elem, raw string_eq(m, "max"), acc2, l[i2]);
+            if (!acc2.ok) { pass (raw term_opaque(e, ty)); }
+            continue;
+        }
         string:pred = "<";
         if (raw string_eq(m, "max")) { pred = ">"; }
-        if (raw is_float(e, elem)) {
-            pred = "fp.lt";
-            if (raw string_eq(m, "max")) { pred = "fp.gt"; }
-        }
         Term:c2 = raw term_app2(pred, acc2, l[i2], true);
         acc2 = Term{ ok: true, is_bool: false, text: raw smt_app3("ite", c2.text, acc2.text, l[i2].text),
                      syms: raw syms_union(c2.syms, raw list_init::<int32>(1i64)) };

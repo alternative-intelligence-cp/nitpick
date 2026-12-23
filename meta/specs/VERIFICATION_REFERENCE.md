@@ -1118,7 +1118,8 @@ elide (D-219); the subcycle column says where its rows are produced.
 > compares, a float's IEEE operations, a `bool` lane's `==`/`!=`/`&`/`|`/
 > `^` — `[i]` with a numeral index the lane's term, `.len` the count,
 > `.any()`/`.all()` the disjunction/conjunction, `sum`/`min`/`max` folded in
-> the emitter's order with its `select` over the strict compare, an
+> the emitter's order with its `select` over the strict compare (a float's
+> under IEEE `minimum`/`maximum` since DEF-783, §7c), an
 > elementwise cast the scalar cast per lane) AND BINDINGS: a `simd` local's
 > lanes are N symbols of the element type, a new set at every write, defined
 > equal to the written value's lanes where those are known, and fresh and
@@ -1320,9 +1321,12 @@ a float's IEEE operations; a `bool` lane's `==`/`!=`/`&`/`|`/`^`), `[i]`
 with a numeral index the lane's term (a computed index opaque, its `bounds`
 row live since 1.5.8b step 5), `.len` the count, `.any()`/`.all()` the disjunction and
 conjunction, `sum`/`min`/`max` folded in the emitter's order (`sum` left to
-right; `min`/`max` as its `select` over the strict compare, `fcmp olt`/`ogt`
-on floats — false on NaN, so a NaN lane is passed over as the machine does;
-a float sum named lane by lane for the twin), an elementwise cast the
+right; `min`/`max` as its `select` over the strict compare, on floats IEEE
+754-2019's `minimum`/`maximum` since DEF-783 — a NaN lane is the answer and
+`-0` orders below `+0`, never SMT-LIB's `fp.min`/`fp.max`, which drop a NaN and
+leave the sign of two unlike zeros open; a float sum, `min` or `max` named lane
+by lane for the twin, where a `min` or `max` step is the lesser or the greater
+of two Reals, exact), an elementwise cast the
 scalar cast per lane — AND through bindings: a `simd` local's lanes are N
 symbols of the element type, a new set at every write, defined equal to the
 written value's lanes where those are known, and fresh and opaque at every
