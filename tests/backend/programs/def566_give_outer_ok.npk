@@ -1,0 +1,72 @@
+// expect-exit: 67
+// DEF-566's OTHER SIDE: WHAT A VALUE `pick`'S ARM MAY STILL `give`. A borrow of something declared outside the `pick`, a parameter's
+// view, a lending `pick`'s binding over an outer selector, a copy, a moved value, and a scalar read through a view of an arm's local.
+// The refused forms are tests/analysis/rejection/def566_give_arm_local.npk.
+mod:def566_give_outer_ok;
+
+struct:Hold = { fixed uint8[]:v; int64:n; };
+enum:Text = { None; One(string); };
+func:mk = string() never fails { pass (string_concat("CCCC", "DDDD")); };
+// A macro's body resolves in the module (D-057), and its argument where it is written: the macro's arm gives the caller's view.
+macro:pickv = (E, V) { ((pick (E) { (*) { string:s = string_concat("CC", "DD"); give V; } })); };
+func:view = fixed uint8[](string:s, int64:k) never fails { pass string_bytes(s); };
+
+func:run = int64(int64:n, string:par) never fails {
+    string:o = raw mk();
+    string:o2 = raw mk();
+    int64[3]:a = [1i64, 67i64, 3i64];
+    Text:t = Text.One(raw mk());
+    int64:bad = 0i64;
+
+    fixed uint8[]:b1 = pick (n) { (*) { string:s = raw mk(); give string_bytes(o); } };
+    if (b1[7i64] != 68u8) { bad = 1i64; }
+    string->:p = pick (n) { (*) { give @o2; } };
+    if (p.len != 8i64) { bad = 2i64; }
+    Hold:h = pick (n) { (*) { give Hold{ v: string_bytes(o), n: 1i64 }; } };
+    if (h.v[0i64] != 67u8) { bad = 3i64; }
+    fixed uint8[]:b2 = pick (n) { (*) { give string_bytes(par); } };
+    if (b2[0i64] != 67u8) { bad = 4i64; }
+    fixed uint8[]:b3 = pick (t) { (Text.One(q)) { give string_bytes(q); }, (Text.None) { give string_bytes(o); } };
+    if (b3[0i64] != 67u8) { bad = 5i64; }
+    fixed uint8[]:b4 = pick (n) { (*) { int64:k = 1i64; give raw view(o, k); } };
+    if (b4[0i64] != 67u8) { bad = 6i64; }
+    int64->:e = pick (n) { (*) { int64:i = 1i64; give @a[i]; } };   // the index is the arm's, the element isn't
+    if ((<-e) != 67i64) { bad = 7i64; }
+
+    string:c = pick (n) { (*) { string:s = raw mk(); give (string_slice(s, 0i64, 4i64) ?| ""); } };
+    if (c.len != 4i64) { bad = 8i64; }
+    string:m = pick (n) { (*) { string:s = raw mk(); give move(s); } };
+    if (m.len != 8i64) { bad = 9i64; }
+
+    // the inner `pick` stands in the arm that declares `s`, and what the arm gives is a number
+    int64:r = pick (n) { (*) { string:s = raw mk(); fixed uint8[]:v = pick (n) { (*) { give string_bytes(s); } }; give (v[0i64] => int64); } };
+    if (r != 67i64) { bad = 10i64; }
+    // a loop's binding, viewed by a `pick` in the loop's own body
+    string[2]:l = [raw mk(), raw mk()];
+    for (string:x in l) {
+        fixed uint8[]:v = pick (n) { (*) { give string_bytes(x); } };
+        if (v[0i64] != 67u8) { bad = 11i64; }
+    }
+    fixed uint8[]:b5 = #pickv(n, string_bytes(o));
+    if (b5[7i64] != 68u8) { bad = 12i64; }
+    if (bad != 0i64) { pass bad; }
+    pass 67i64;
+};
+
+func:main = int32(cstring[]:_~argv) { int64:r = raw run(1i64, raw mk()); exit (r =>! int32); };
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest)   { exit 95i32; },
+        (HeapOom)          { exit 96i32; },
+        (OutOfBounds)      { exit 97i32; },
+        (Unreachable)      { exit 98i32; },
+        (WildLeak)         { exit 80i32; },
+        (StackExhausted)   { exit 81i32; },
+        (MachineFault)     { exit 82i32; },
+        (IntOverflow)      { exit 83i32; },
+        (DecreasesViolated) { exit 84i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 99i32;
+};

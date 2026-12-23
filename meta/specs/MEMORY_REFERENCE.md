@@ -414,6 +414,8 @@ free(buffer);   // NITPICK-019 — use after move, and separately
   (DEF-272) -- refuses as the direct `(<-p) = …` does, since a holder's block bounds the
   pointer and not what it points at (a pointer PARAMETER's pointee outlives the frame and has
   its own sentence). Declare the holder inside the block, store a copy, or pass the borrow down.
+  A `give` in a `pick` expression's arm is asked the same of what the arm declares or binds
+  (DEF-566): the arm is the one place an initialiser declares a local of its own.
   **A moved-out OWNING value carries what its place holds, not its root's identity**
   (DEF-125, 1.6.1d step 4): `move(self.v)` of a `string` — a `cstring`, a `buffer`, an
   `OwnedFd`, a struct or an enum of such, a `List` of such: a type holding no FOREIGN
