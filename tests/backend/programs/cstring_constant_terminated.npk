@@ -1,0 +1,42 @@
+// expect-exit: 0
+mod:cstring_constant_terminated;
+// DEF-995: A `cstring` CONSTANT THE COMPILER COMPUTED CARRIES THE TERMINATOR BYTE PAST ITS LENGTH, as a literal does (D-049, D-328): the kernel
+// reads a `cstring` to its NUL, the program reads `len`. A module `cstring` was emitted without it, so the kernel read on past the path into the
+// constants that follow, and opened another file or none. Each path here is handed to the kernel (`read_file`), beside its literal twin, and
+// its length is read too: the byte is past the length, never in it.
+comptime func:devnull = cstring() never fails { pass "/dev/null"; };
+fixed cstring:PATH = "/dev/null";
+fixed cstring:MADE = raw devnull();
+struct:Where = { int64:n; cstring:path; };
+fixed Where:AT = Where{ n: 1i64, path: "/dev/null" };
+fixed string:AFTER = "/no/such/file";
+func:main = int32(cstring[]:_~argv) {
+    Result<string>:lit = read_file("/dev/null");
+    if (lit.is_error) { exit 1i32; }
+    Result<string>:a = read_file(PATH);
+    if (a.is_error) { exit 2i32; }
+    Result<string>:b = read_file(MADE);
+    if (b.is_error) { exit 3i32; }
+    Result<string>:c = read_file(AT.path);
+    if (c.is_error) { exit 4i32; }
+    if (PATH.len != 9i64) { exit 5i32; }
+    if (MADE.len != 9i64) { exit 6i32; }
+    if (AT.path.len != 9i64) { exit 7i32; }
+    if (AFTER.len != 13i64) { exit 8i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (LimitViolated)  { exit 88i32; },
+        (Unreachable)    { exit 60i32; },
+        (HeapOom)        { exit 61i32; },
+        (HeapBadRequest) { exit 62i32; },
+        (WildLeak)       { exit 63i32; },
+        (StackExhausted) { exit 64i32; },
+        (MachineFault)   { exit 65i32; },
+        (IntOverflow)    { exit 66i32; },
+        (OutOfBounds)    { exit 67i32; },
+        (*)              { exit 79i32; }
+    }
+    exit 79i32;
+};

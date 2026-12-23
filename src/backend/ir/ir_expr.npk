@@ -1141,6 +1141,15 @@ func:emit_k_template_literal = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) nev
     pass (raw emit_template(x, id, n));
 };
 
+// IS A FOLDED STRING A `cstring` (DEF-995)? As the checker typed the node it is emitted for (an `Optional`'s element too), which is what
+// `emit_string` asks of a literal, or as the evaluator landed it (`fold_land`). A `cstring` constant carries a terminator byte past its length.
+func:folded_is_cstring = bool(ExprEmitter->:x, int32:ty, ConstVal:cv) never fails {
+    int32:t = ty;
+    if ((t > 0i32) && ((raw type_kind(x.fe.ctx.types, t)) == (raw TY_OPTIONAL()))) { t = raw type_elem(x.fe.ctx.types, t); }
+    if ((t > 0i32) && ((raw type_kind(x.fe.ctx.types, t)) == (raw TY_CSTRING()))) { pass true; }
+    pass ((cv.type_id > 0i32) && ((raw type_kind(x.fe.ctx.types, cv.type_id)) == (raw TY_CSTRING())));
+};
+
 // THE `ExprComptimeExpr` ARM OF `emit_expr_kind`, MOVED VERBATIM INTO A FRAME OF ITS OWN (DEF-176, landing 142): allocas are
 // hoisted to the entry block (D-173), so every arm's locals sat in the one frame every level of an expression's
 // recursion paid for -- a non-folding chain of 54 operands exhausted the compiler's stack. The dispatch calls it.
@@ -1159,7 +1168,10 @@ func:emit_k_comptime_expr = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never 
     ConstVal:cv = raw fold_const_at(x.tr, ExprId{ index: n.a }, x.scope, ctid);
     if (!(raw cv_folded(cv))) { pass (raw iv_broken(n.span)); }
     if (cv.kind == (raw CV_STRING())) {
-        string:sg = raw strtab_add(x.strs, string_concat(cv.text, ""));
+        // A FOLDED `cstring` CARRIES ITS TERMINATOR as a literal does (`emit_string`; DEF-995): the kernel reads to the NUL. The length is the text's.
+        string:sbody = string_concat(cv.text, "");
+        if (raw folded_is_cstring(x, ctid, cv)) { sbody = string_concat(cv.text, "\0"); }
+        string:sg = raw strtab_add(x.strs, move(sbody));
         string:slen = int_to_string(cv.text.len);
         string:s1 = raw irw_temp(x.fe.w);
         drop irw_line(x.fe.w, raw cat4(s1,
@@ -12161,7 +12173,10 @@ pub func:emit_global_const_into = bool(ExprEmitter->:x, ExprId:eid,
         pass followed;
     }
     if (cv.kind == (raw CV_STRING())) {
-        string:g = raw strtab_add(x.strs, string_concat(cv.text, ""));
+        // A MODULE `cstring` CARRIES ITS TERMINATOR as a literal does (`emit_string`; DEF-995): the kernel reads to the NUL. The length is the text's.
+        string:gbody = string_concat(cv.text, "");
+        if (raw folded_is_cstring(x, gcid, cv)) { gbody = string_concat(cv.text, "\0"); }
+        string:g = raw strtab_add(x.strs, move(gbody));
         string:ln = int_to_string(cv.text.len);
         drop sink_write(out, "{ ptr ");
         drop sink_write(out, g);
