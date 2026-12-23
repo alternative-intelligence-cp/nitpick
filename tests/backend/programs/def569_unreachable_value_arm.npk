@@ -1,0 +1,48 @@
+// expect-exit: 56
+//
+// `#unreachable();` IS A STATEMENT IN A VALUE `pick`'S ARM TOO (DEF-569). It takes whatever type its position expects, and
+// in a value arm that was still the pick's, so the statement was NITPICK-TYPE-039, a value thrown away, where the same line
+// at a function's top level or in a statement `pick`'s arm built.
+mod:def569_unreachable_value_arm;
+
+func:may = NIL(bool:ok) {
+    if (ok) { pass NIL; }
+    fail Unreachable;
+};
+
+func:cases = int64(int64:n) never fails {
+    int64:v = pick (n) {
+        // Under an `if`, and beside a `give`.
+        (1i64) { if (n == 2i64) { #unreachable(); } give 5i64; },
+        // Alone in the arm, in a block.
+        (2i64) { { #unreachable(); } },
+        // In a `defer`, whose body never gets there.
+        (3i64) {
+            defer { if (n == 1i64) { #unreachable(); } }
+            // A call run as a statement: its argument is typed by the parameter, not by the pick around it.
+            may(pick (n) { (3i64) { give true; }, (*) { give false; } }) ?! Unreachable;
+            give 6i64;
+        },
+        (*) { #unreachable(); }
+    };
+    pass v;
+};
+
+func:main = int32(cstring[]:argv) {
+    exit (((raw cases(argv.len)) * 10i64 + (raw cases(3i64))) =>! int32);
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 1i32; },
+        (HeapOom) { exit 1i32; },
+        (Unreachable) { exit 1i32; },
+        (WildLeak) { exit 1i32; },
+        (StackExhausted) { exit 1i32; },
+        (MachineFault) { exit 1i32; },
+        (DecreasesViolated) { exit 1i32; },
+        (IntOverflow) { exit 1i32; },
+        (*) { exit 1i32; }
+    }
+    exit 1i32;
+};

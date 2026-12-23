@@ -1,0 +1,31 @@
+// expect-error: NITPICK-TYPE-039
+// expect-error-at: 13:18
+// expect-error: NITPICK-TYPE-039
+// expect-error-at: 14:31
+//
+// THE COUNTERPART OF `def569_unreachable_value_arm.npk`: a value thrown away in a value `pick`'s arm is still refused,
+// where it is the pick's own type and where it stands after the statement that never returns.
+mod:def569_value_in_value_arm;
+
+func:main = int32(cstring[]:argv) {
+    int64:v = pick (argv.len) {
+        // each of these is a value nothing takes
+        (1i64) { 5i64; give 5i64; },
+        (*) { #unreachable(); 6i64; }
+    };
+    exit (v =>! int32);
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 1i32; },
+        (HeapOom) { exit 1i32; },
+        (Unreachable) { exit 1i32; },
+        (WildLeak) { exit 1i32; },
+        (StackExhausted) { exit 1i32; },
+        (MachineFault) { exit 1i32; },
+        (DecreasesViolated) { exit 1i32; },
+        (*) { exit 1i32; }
+    }
+    exit 1i32;
+};

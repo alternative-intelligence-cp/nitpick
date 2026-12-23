@@ -269,56 +269,13 @@ pub func:check_stmt = NIL(ExprTyper->:e, StmtId:id) never fails {
     // deal with the error — and everything else is refused: a bare call (its
     // `Result` dropped), a computed value thrown away, or `raw` in statement
     // position (its unwrapped value discarded).
+    // IT FILLS NO SLOT (DEF-569): in a value `pick`'s arm `e.expected` is still the pick's
+    // type, and `#unreachable();` took it and was refused as a value thrown away.
     if (s.kind == StmtKind.StmtExprStmt) {
-        ExprId:xid = raw stmt_expr(s);
-        ExprNode:xn = raw ast_expr(e.ast, xid);
-        if (xn.kind == ExprKind.ExprDropExpr)          { discard(raw type_of_expr(e, xid)); pass NIL; }
-        bool:kw = xn.kind == ExprKind.ExprRelayExpr;
-        if (xn.kind == ExprKind.ExprEmphaticUnwrapExpr) { kw = true; }
-        if (xn.kind == ExprKind.ExprSafeUnwrapExpr)     { kw = true; }
-        if (kw) {
-            // `raw f();` / `f() ?! c;` / `f() ?| NIL;` — the keyword deals
-            // with the ERROR; the statement's own type must still be `NIL`, or
-            // a VALUE is being discarded (rule 6: `discard(…)` is the spelling
-            // for that, and it must be deliberate).
-            int32:kt = raw type_of_expr(e, xid);
-            if (kt == 0i32) { pass NIL; }
-            if (raw type_is_invalid(e.types, kt)) { pass NIL; }
-            if (kt != e.types.t_nil) {
-                discard(raw te_error(e, raw TYPE_RESULT_DISCARDED(),
-                    "the error is handled but the VALUE is discarded (D-163): a statement is an effect — `discard(…)` it deliberately, or use the value",
-                    s.span));
-            }
-            pass NIL;
-        }
-        if (xn.kind == ExprKind.ExprRawUnwrapExpr) {
-            discard(raw type_of_expr(e, xid));
-            discard(raw te_error(e, raw TYPE_RESULT_DISCARDED(),
-                "`raw f()` in statement position discards the unwrapped value; run it for effect with `drop f();` (D-163)",
-                s.span));
-            pass NIL;
-        }
-        // (A BARE BUILTIN CALL used to be caught HERE, by shape, because it
-        // typed as unknown and the Result test below could not see it. Since
-        // D-201 it has a real type and the general rules answer: a may-fail
-        // builtin's statement is a discarded `Result`, a never-fails one
-        // returning a value is a discarded value, and one returning nothing is
-        // a statement — `dalloc(p);`, which is what it reads as. 1.4.2.)
-        int32:xt = raw type_of_expr(e, xid);
-        if (xt == 0i32) { pass NIL; }
-        if (raw type_is_invalid(e.types, xt)) { pass NIL; }
-        if ((raw type_kind(e.types, xt)) == (raw TY_RESULT())) {
-            discard(raw te_error(e, raw TYPE_RESULT_DISCARDED(),
-                "a `Result` is discarded here with no keyword (D-163): `drop` it (a `never fails` call), `relay` it, or handle it with `?|`, `?!`, `is_err`, or a `pick`",
-                s.span));
-            pass NIL;
-        }
-        if (xt != e.types.t_nil) {
-            discard(raw te_error(e, raw TYPE_RESULT_DISCARDED(),
-                "this expression's value is discarded (D-163): a statement is an effect, not a computed value thrown away",
-                s.span));
-            pass NIL;
-        }
+        int32:saved_exp = e.expected;
+        e.expected = 0i32;
+        drop check_expr_stmt(e, s);
+        e.expected = saved_exp;
         pass NIL;
     }
     // `discard(expr)` throws away a plain value ON PURPOSE — but a `Result` is
@@ -366,6 +323,61 @@ pub func:check_stmt = NIL(ExprTyper->:e, StmtId:id) never fails {
     discard(raw te_error(e, raw TYPE_INTERNAL(),
         "this statement kind has no entry in the checker's walk, so its contents cannot be checked",
         s.span));
+    pass NIL;
+};
+
+// THE EXPRESSION-STATEMENT ARM, factored out so its expectation is cleared once around every typing in it (DEF-569);
+// the body is unchanged.
+func:check_expr_stmt = NIL(ExprTyper->:e, StmtNode:s) never fails {
+    ExprId:xid = raw stmt_expr(s);
+    ExprNode:xn = raw ast_expr(e.ast, xid);
+    if (xn.kind == ExprKind.ExprDropExpr)          { discard(raw type_of_expr(e, xid)); pass NIL; }
+    bool:kw = xn.kind == ExprKind.ExprRelayExpr;
+    if (xn.kind == ExprKind.ExprEmphaticUnwrapExpr) { kw = true; }
+    if (xn.kind == ExprKind.ExprSafeUnwrapExpr)     { kw = true; }
+    if (kw) {
+        // `raw f();` / `f() ?! c;` / `f() ?| NIL;` — the keyword deals
+        // with the ERROR; the statement's own type must still be `NIL`, or
+        // a VALUE is being discarded (rule 6: `discard(…)` is the spelling
+        // for that, and it must be deliberate).
+        int32:kt = raw type_of_expr(e, xid);
+        if (kt == 0i32) { pass NIL; }
+        if (raw type_is_invalid(e.types, kt)) { pass NIL; }
+        if (kt != e.types.t_nil) {
+            discard(raw te_error(e, raw TYPE_RESULT_DISCARDED(),
+                "the error is handled but the VALUE is discarded (D-163): a statement is an effect — `discard(…)` it deliberately, or use the value",
+                s.span));
+        }
+        pass NIL;
+    }
+    if (xn.kind == ExprKind.ExprRawUnwrapExpr) {
+        discard(raw type_of_expr(e, xid));
+        discard(raw te_error(e, raw TYPE_RESULT_DISCARDED(),
+            "`raw f()` in statement position discards the unwrapped value; run it for effect with `drop f();` (D-163)",
+            s.span));
+        pass NIL;
+    }
+    // (A BARE BUILTIN CALL used to be caught HERE, by shape, because it
+    // typed as unknown and the Result test below could not see it. Since
+    // D-201 it has a real type and the general rules answer: a may-fail
+    // builtin's statement is a discarded `Result`, a never-fails one
+    // returning a value is a discarded value, and one returning nothing is
+    // a statement — `dalloc(p);`, which is what it reads as. 1.4.2.)
+    int32:xt = raw type_of_expr(e, xid);
+    if (xt == 0i32) { pass NIL; }
+    if (raw type_is_invalid(e.types, xt)) { pass NIL; }
+    if ((raw type_kind(e.types, xt)) == (raw TY_RESULT())) {
+        discard(raw te_error(e, raw TYPE_RESULT_DISCARDED(),
+            "a `Result` is discarded here with no keyword (D-163): `drop` it (a `never fails` call), `relay` it, or handle it with `?|`, `?!`, `is_err`, or a `pick`",
+            s.span));
+        pass NIL;
+    }
+    if (xt != e.types.t_nil) {
+        discard(raw te_error(e, raw TYPE_RESULT_DISCARDED(),
+            "this expression's value is discarded (D-163): a statement is an effect, not a computed value thrown away",
+            s.span));
+        pass NIL;
+    }
     pass NIL;
 };
 
