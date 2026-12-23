@@ -1,0 +1,73 @@
+// expect-exit: 61
+// DEF-884: `_` in an enum pattern binds nothing, so a pattern may write it for more than one payload. `(EN.A(_, _))` was
+// NITPICK-RESOLVE-001, a name declared twice, where the same pattern with one `_` built.
+//
+// Each case adds its own part to the exit code, so a wrong arm or a wrong payload changes the sum.
+mod:def884_enum_two_wilds;
+
+enum:Nums = { Two(int64, int64); Three(int64, int64, int64); None; };
+enum:Text = { Pair(string, string); Mixed(string, int64, string); };
+
+// A lending `pick` statement: every payload `_`, and a name between two of them, which must read its own payload.
+func:lend = int64(Nums:n) never fails {
+    pick (n) {
+        (Nums.Two(_, _))      { pass 1i64; },
+        (Nums.Three(_, k, _)) { pass k; },
+        (Nums.None)           { pass 100i64; }
+    }
+};
+
+// The expression form, and an arm whose guard fails before the arm that is taken.
+func:value = int64(Nums:n, int64:want) never fails {
+    int64:v = pick (n) {
+        (Nums.Two(_, _)) where (want > 5i64) { give 100i64; },
+        (Nums.Two(_, _))                     { give 4i64; },
+        (Nums.Three(_, _, k))                { give k; },
+        (Nums.None)                          { give 100i64; }
+    };
+    pass v;
+};
+
+// A consuming `pick`: the payloads left at `_` own storage, and the arm drops them.
+func:consume = int64(move Text:t) never fails {
+    int64:v = pick (move(t)) {
+        (Text.Pair(_, _))     { give 8i64; },
+        (Text.Mixed(_, k, _)) { give k; }
+    };
+    pass v;
+};
+
+// `_` declares nothing, so inside the arm the name still means the local outside it.
+func:outer = int64(Nums:n) never fails {
+    int64:_ = 32i64;
+    pick (n) {
+        (Nums.Two(_, _)) { pass _; },
+        (*)              { pass 100i64; }
+    }
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int64:sum = raw lend(Nums.Two(50i64, 51i64));                                        // 1
+    sum = sum + (raw lend(Nums.Three(50i64, 2i64, 51i64)));                              // 2
+    sum = sum + (raw value(Nums.Two(50i64, 51i64), 0i64));                               // 4
+    sum = sum + (raw value(Nums.Three(50i64, 51i64, 3i64), 0i64));                       // 3
+    sum = sum + (raw consume(Text.Pair(string_concat("a", "b"), string_concat("c", "d")))); // 8
+    sum = sum + (raw consume(Text.Mixed(string_concat("a", "b"), 11i64, string_concat("c", "d")))); // 11
+    sum = sum + (raw outer(Nums.Two(50i64, 51i64)));                                     // 32
+    exit (sum =>! int32);
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (LimitViolated)     { exit 80i32; },
+        (IntOverflow)       { exit 81i32; },
+        (HeapOom)           { exit 82i32; },
+        (HeapBadRequest)    { exit 83i32; },
+        (Unreachable)       { exit 84i32; },
+        (WildLeak)          { exit 85i32; },
+        (StackExhausted)    { exit 86i32; },
+        (MachineFault)      { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -21,6 +21,7 @@ exists to demonstrate.
 |---|---|
 | `duplicate.npk` | `NITPICK-RESOLVE-001` — two declarations, one name |
 | `unknown_name.npk` | `NITPICK-RESOLVE-002` — a name that is nowhere |
+| `wild_payload_read.npk` | `NITPICK-RESOLVE-002` — reading `_` in the arm of an enum pattern that writes it: `_` binds nothing (DEF-884) |
 | `private_name.npk` | `NITPICK-RESOLVE-003` — importing a private symbol |
 | `mod_ambiguous.npk` | `NITPICK-RESOLVE-004` — `name.npk` **and** `name/mod.npk` |
 | `no_such_file.npk` | `NITPICK-RESOLVE-005` — a `use` naming nothing |
