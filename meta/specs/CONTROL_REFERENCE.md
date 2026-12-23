@@ -138,6 +138,11 @@ In a lending `pick` these names are views of `event`'s fields and payload
 > **`pick` must be exhaustive**, and a `tbb` selector additionally **requires an
 > explicit `ERR:` arm** (D-008 §5.1). `(*)` may not absorb the ERR case, or a
 > tainted value ends up steering a branch.
+>
+> *[2026-12-23, DEF-812:]* **A guarded `(*)` before the `ERR:` arm lets ERR by.** Arms are
+> tried in source order, and `(*) where (g)` may stand before `ERR:` (an unguarded `(*)`
+> may not: every arm after one is `NITPICK-PICK-004`). A selector holding ERR goes past it
+> to the `ERR:` arm, and `g` isn't evaluated.
 
 ### 1.3 `pick` Guards and Macros
 The `pick` construct can also match on macro invocations, and individual arms can be guarded by a conditional `where` clause:

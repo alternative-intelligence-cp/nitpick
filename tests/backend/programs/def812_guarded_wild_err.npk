@@ -1,0 +1,203 @@
+// expect-exit: 0
+// DEF-812: IN A `pick` OVER A TWISTED VALUE, A GUARDED `(*)` WRITTEN BEFORE THE
+// `ERR:` ARM LETS ERR BY. `(*)` may not absorb the ERR case (D-008 section 5.1;
+// CONTROL_REFERENCE 1.2), and an unguarded `(*)` can't stand there: every arm
+// after one is NITPICK-PICK-004. A guarded one can, and the arms are tested in
+// source order, so when its guard held it took the sentinel, in silence, at both
+// levels. ERR goes to the `ERR:` arm now, and the guard isn't run for it.
+//
+// Every kind that holds ERR is here, each with ERR and with two values: one the
+// guard takes and one it refuses. Every exit code is a case.
+mod:def812_guarded_wild_err;
+
+// --- the four families, every width: 1 the guarded arm, 6 `ERR:`, 2 the last `(*)`
+func:b8  = int32(tbb8:v, bool:g)   never fails { pick (v) { (*) where (g) { pass 1i32; }, ERR: { pass 6i32; }, (*) { pass 2i32; } } pass 9i32; };
+func:b16 = int32(tbb16:v, bool:g)  never fails { pick (v) { (*) where (g) { pass 1i32; }, ERR: { pass 6i32; }, (*) { pass 2i32; } } pass 9i32; };
+func:b32 = int32(tbb32:v, bool:g)  never fails { pick (v) { (*) where (g) { pass 1i32; }, ERR: { pass 6i32; }, (*) { pass 2i32; } } pass 9i32; };
+func:b64 = int32(tbb64:v, bool:g)  never fails { pick (v) { (*) where (g) { pass 1i32; }, ERR: { pass 6i32; }, (*) { pass 2i32; } } pass 9i32; };
+func:q32  = int32(tfp32:v, bool:g)  never fails { pick (v) { (*) where (g) { pass 1i32; }, ERR: { pass 6i32; }, (*) { pass 2i32; } } pass 9i32; };
+func:q64  = int32(tfp64:v, bool:g)  never fails { pick (v) { (*) where (g) { pass 1i32; }, ERR: { pass 6i32; }, (*) { pass 2i32; } } pass 9i32; };
+func:q128 = int32(tfp128:v, bool:g) never fails { pick (v) { (*) where (g) { pass 1i32; }, ERR: { pass 6i32; }, (*) { pass 2i32; } } pass 9i32; };
+func:q256 = int32(tfp256:v, bool:g) never fails { pick (v) { (*) where (g) { pass 1i32; }, ERR: { pass 6i32; }, (*) { pass 2i32; } } pass 9i32; };
+func:dm   = int32(dim256<Meters>:v, bool:g) never fails { pick (v) { (*) where (g) { pass 1i32; }, ERR: { pass 6i32; }, (*) { pass 2i32; } } pass 9i32; };
+func:t1   = int32(trit:v, bool:g)   never fails { pick (v) { (*) where (g) { pass 1i32; }, ERR: { pass 6i32; }, (*) { pass 2i32; } } pass 9i32; };
+func:t10  = int32(tryte:v, bool:g)  never fails { pick (v) { (*) where (g) { pass 1i32; }, ERR: { pass 6i32; }, (*) { pass 2i32; } } pass 9i32; };
+func:n1   = int32(nit:v, bool:g)    never fails { pick (v) { (*) where (g) { pass 1i32; }, ERR: { pass 6i32; }, (*) { pass 2i32; } } pass 9i32; };
+func:n5   = int32(nyte:v, bool:g)   never fails { pick (v) { (*) where (g) { pass 1i32; }, ERR: { pass 6i32; }, (*) { pass 2i32; } } pass 9i32; };
+
+// --- the value form
+func:val = int32(tbb8:v, bool:g) never fails {
+    int32:r = pick (v) { (*) where (g) { give 1i32; }, ERR: { give 6i32; }, (*) { give 2i32; } };
+    pass r;
+};
+
+// --- a guard that reads the selector: `==` over ERR traps (D-008 section 5), so
+// this one stopped the program where the `ERR:` arm was written to handle it
+func:reads = int32(tfp64:v) never fails {
+    pick (v) { (*) where (v > 3tfp64) { pass 1i32; }, ERR: { pass 6i32; }, (*) { pass 2i32; } }
+    pass 9i32;
+};
+
+// --- the guard isn't run for ERR: it counts its own runs
+func:count_up = bool(int32->:n) never fails { <-n = (<-n) + 1i32; pass true; };
+func:runs = int32(tbb16:v) never fails {
+    int32:n = 0i32;
+    pick (v) { (*) where (raw count_up($$m n)) { pass n; }, ERR: { pass 60i32 + n; }, (*) { pass 2i32; } }
+    pass 9i32;
+};
+
+// --- two guarded wildcards, value and range arms around them, the `ERR:` arm next to last
+func:many = int32(tbb32:v, bool:g, bool:h) never fails {
+    pick (v) {
+        (7tbb32) { pass 7i32; },
+        (*) where (g) { pass 1i32; },
+        (-3tbb32...3tbb32) { pass 3i32; },
+        (*) where (h) { pass 4i32; },
+        ERR: { pass 6i32; },
+        (*) { pass 2i32; }
+    }
+    pass 9i32;
+};
+
+// --- `ERR:` first, and a guarded `(*)` on each side of it: no change
+func:after = int32(tbb8:v, bool:g) never fails {
+    pick (v) { ERR: { pass 6i32; }, (*) where (g) { pass 1i32; }, (*) { pass 2i32; } }
+    pass 9i32;
+};
+func:both = int32(tbb8:v, bool:g) never fails {
+    pick (v) { (*) where (g) { pass 1i32; }, ERR: { pass 6i32; }, (*) where (!g) { pass 3i32; }, (*) { pass 2i32; } }
+    pass 9i32;
+};
+
+// --- a labelled guarded `(*)`: a `fall` still enters its body, past pattern and guard
+func:falls = int32(tryte:v, bool:g) never fails {
+    pick (v) {
+        (5) { fall tail; },
+        tail: (*) where (g) { pass 1i32; },
+        ERR: { pass 6i32; },
+        (*) { pass 2i32; }
+    }
+    pass 9i32;
+};
+
+// --- a generic `pick`, at a twisted type and at a plain one, whose least value is a value
+func:gen<T> = int32(T:v, bool:g) never fails {
+    pick (v) { (*) where (g) { pass 1i32; }, ERR: { pass 6i32; }, (*) { pass 2i32; } }
+    pass 9i32;
+};
+
+// --- in an `async` body
+async func:later = int32(tbb64:v, bool:g) {
+    pick (v) { (*) where (g) { pass 1i32; }, ERR: { pass 6i32; }, (*) { pass 2i32; } }
+    pass 9i32;
+};
+
+async func:main = int32(cstring[]:_~argv) {
+    tbb8:eb8 = ERR;     tbb16:eb16 = ERR;   tbb32:eb32 = ERR;   tbb64:eb64 = ERR;
+    tfp32:eq32 = ERR;   tfp64:eq64 = ERR;   tfp128:eq128 = ERR; tfp256:eq256 = ERR;
+    dim256<Meters>:edm = ERR;
+    trit:et1 = ERR;     tryte:et10 = ERR;   nit:en1 = ERR;      nyte:en5 = ERR;
+
+    if ((raw b8(eb8, true)) != 6i32)      { exit 1i32; }
+    if ((raw b8(eb8, false)) != 6i32)     { exit 2i32; }
+    if ((raw b8(-127tbb8, true)) != 1i32) { exit 3i32; }
+    if ((raw b8(-127tbb8, false)) != 2i32) { exit 4i32; }
+    if ((raw b16(eb16, true)) != 6i32)    { exit 5i32; }
+    if ((raw b16(9tbb16, true)) != 1i32)  { exit 6i32; }
+    if ((raw b16(9tbb16, false)) != 2i32) { exit 7i32; }
+    if ((raw b32(eb32, true)) != 6i32)    { exit 8i32; }
+    if ((raw b32(9tbb32, true)) != 1i32)  { exit 9i32; }
+    if ((raw b32(9tbb32, false)) != 2i32) { exit 10i32; }
+    if ((raw b64(eb64, true)) != 6i32)    { exit 11i32; }
+    if ((raw b64(9tbb64, true)) != 1i32)  { exit 12i32; }
+    if ((raw b64(9tbb64, false)) != 2i32) { exit 13i32; }
+
+    if ((raw q32(eq32, true)) != 6i32)          { exit 14i32; }
+    if ((raw q32(1.5tfp32, true)) != 1i32)      { exit 15i32; }
+    if ((raw q32(1.5tfp32, false)) != 2i32)     { exit 16i32; }
+    if ((raw q64(eq64, true)) != 6i32)          { exit 17i32; }
+    if ((raw q64(1.5tfp64, true)) != 1i32)      { exit 18i32; }
+    if ((raw q64(1.5tfp64, false)) != 2i32)     { exit 19i32; }
+    if ((raw q128(eq128, true)) != 6i32)        { exit 20i32; }
+    if ((raw q128(1.5tfp128, true)) != 1i32)    { exit 21i32; }
+    if ((raw q128(1.5tfp128, false)) != 2i32)   { exit 22i32; }
+    if ((raw q256(eq256, true)) != 6i32)        { exit 23i32; }
+    if ((raw q256(1.5tfp256, true)) != 1i32)    { exit 24i32; }
+    if ((raw q256(1.5tfp256, false)) != 2i32)   { exit 25i32; }
+    if ((raw dm(edm, true)) != 6i32)                  { exit 26i32; }
+    if ((raw dm(2.0dim256<Meters>, true)) != 1i32)    { exit 27i32; }
+    if ((raw dm(2.0dim256<Meters>, false)) != 2i32)   { exit 28i32; }
+
+    if ((raw t1(et1, true)) != 6i32)      { exit 29i32; }
+    if ((raw t1(-1, true)) != 1i32)       { exit 30i32; }
+    if ((raw t1(-1, false)) != 2i32)      { exit 31i32; }
+    if ((raw t10(et10, true)) != 6i32)    { exit 32i32; }
+    if ((raw t10(5, true)) != 1i32)       { exit 33i32; }
+    if ((raw t10(5, false)) != 2i32)      { exit 34i32; }
+    if ((raw n1(en1, true)) != 6i32)      { exit 35i32; }
+    if ((raw n1(4, true)) != 1i32)        { exit 36i32; }
+    if ((raw n1(4, false)) != 2i32)       { exit 37i32; }
+    if ((raw n5(en5, true)) != 6i32)      { exit 38i32; }
+    if ((raw n5(5, true)) != 1i32)        { exit 39i32; }
+    if ((raw n5(5, false)) != 2i32)       { exit 40i32; }
+
+    if ((raw val(eb8, true)) != 6i32)     { exit 41i32; }
+    if ((raw val(5tbb8, true)) != 1i32)   { exit 42i32; }
+    if ((raw val(5tbb8, false)) != 2i32)  { exit 43i32; }
+
+    if ((raw reads(eq64)) != 6i32)        { exit 44i32; }
+    if ((raw reads(4tfp64)) != 1i32)      { exit 45i32; }
+    if ((raw reads(3tfp64)) != 2i32)      { exit 46i32; }
+
+    if ((raw runs(eb16)) != 60i32)        { exit 47i32; }
+    if ((raw runs(5tbb16)) != 1i32)       { exit 48i32; }
+
+    if ((raw many(eb32, true, true)) != 6i32)     { exit 49i32; }
+    if ((raw many(eb32, false, true)) != 6i32)    { exit 50i32; }
+    if ((raw many(eb32, false, false)) != 6i32)   { exit 51i32; }
+    if ((raw many(7tbb32, true, true)) != 7i32)   { exit 52i32; }
+    if ((raw many(1tbb32, true, true)) != 1i32)   { exit 53i32; }
+    if ((raw many(1tbb32, false, true)) != 3i32)  { exit 54i32; }
+    if ((raw many(9tbb32, false, true)) != 4i32)  { exit 55i32; }
+    if ((raw many(9tbb32, false, false)) != 2i32) { exit 56i32; }
+
+    if ((raw after(eb8, true)) != 6i32)   { exit 57i32; }
+    if ((raw after(5tbb8, true)) != 1i32) { exit 58i32; }
+    if ((raw both(eb8, true)) != 6i32)    { exit 59i32; }
+    if ((raw both(eb8, false)) != 6i32)   { exit 60i32; }
+    if ((raw both(5tbb8, false)) != 3i32) { exit 61i32; }
+
+    if ((raw falls(et10, true)) != 6i32)  { exit 62i32; }
+    if ((raw falls(5, false)) != 1i32)    { exit 63i32; }
+    if ((raw falls(4, true)) != 1i32)     { exit 64i32; }
+    if ((raw falls(4, false)) != 2i32)    { exit 65i32; }
+
+    if ((raw gen::<tbb8>(eb8, true)) != 6i32)      { exit 66i32; }
+    if ((raw gen::<tfp32>(eq32, true)) != 6i32)    { exit 67i32; }
+    if ((raw gen::<tbb8>(5tbb8, true)) != 1i32)    { exit 68i32; }
+    int8:least = -127i8 - 1i8;
+    if ((raw gen::<int8>(least, true)) != 1i32)    { exit 69i32; }
+
+    int32:l1 = (await later(eb64, true)) ?| 0i32;
+    if (l1 != 6i32)                       { exit 70i32; }
+    int32:l2 = (await later(5tbb64, true)) ?| 0i32;
+    if (l2 != 1i32)                       { exit 71i32; }
+
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (TbbErr) { exit 110i32; },
+        (DeadlineExceeded) { exit 108i32; },
+        (IntOverflow) { exit 97i32; },
+        (Unreachable) { exit 95i32; },
+        (HeapOom) { exit 92i32; },
+        (HeapBadRequest) { exit 91i32; },
+        (WildLeak) { exit 96i32; },
+        (StackExhausted) { exit 106i32; },
+        (MachineFault) { exit 107i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};
