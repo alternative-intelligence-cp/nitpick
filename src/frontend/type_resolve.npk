@@ -2277,9 +2277,12 @@ func:fold_binary_values = ConstVal(TypeResolver->:r, ExprNode:e, int32:scope, in
         pass (raw cv_none());
     }
 
-    // EQUALITY ON STRINGS AND CHARS FOLDS; ARITHMETIC ON THEM DOES NOT. A `char` is
-    // not an integer and permits no arithmetic (D-036), and that rule does not
-    // relax because the compiler is the one evaluating it.
+    // COMPARISON ON STRINGS AND CHARS FOLDS; ARITHMETIC ON THEM DOES NOT. A `char`
+    // is not an integer and permits no arithmetic (D-036), and that rule does not
+    // relax because the compiler is the one evaluating it. A `char` ORDERS, though
+    // (DEF-941), so its four orderings fold as the UNSIGNED comparisons of its code
+    // values the run time makes: a code value is held non-negative here, so the
+    // plain compare of the two is that unsigned compare.
     if (l.kind == (raw CV_STRING())) {
         if (rr.kind != (raw CV_STRING())) { pass (raw cv_none()); }
         if (op == TokenKind.OpEqEq) {
@@ -2295,6 +2298,10 @@ func:fold_binary_values = ConstVal(TypeResolver->:r, ExprNode:e, int32:scope, in
         if (rr.kind != (raw CV_CHAR())) { pass (raw cv_none()); }
         if (op == TokenKind.OpEqEq)  { pass (raw cv_bool(r.types.t_bool, l.num == rr.num)); }
         if (op == TokenKind.OpNotEq) { pass (raw cv_bool(r.types.t_bool, l.num != rr.num)); }
+        if (op == TokenKind.OpLt)    { pass (raw cv_bool(r.types.t_bool, l.num < rr.num)); }
+        if (op == TokenKind.OpLtEq)  { pass (raw cv_bool(r.types.t_bool, l.num <= rr.num)); }
+        if (op == TokenKind.OpGt)    { pass (raw cv_bool(r.types.t_bool, l.num > rr.num)); }
+        if (op == TokenKind.OpGtEq)  { pass (raw cv_bool(r.types.t_bool, l.num >= rr.num)); }
         pass (raw cv_none());
     }
 
