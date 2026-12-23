@@ -1,0 +1,94 @@
+// expect-exit: 0
+//
+// ONE EVALUATION FOLDS A MODULE `fixed` NAME ONCE (DEF-978). A link of the `B`
+// chain is folded as an exact number first and then at its declared width, so a
+// link that also folded the one before it afresh each time would double the work:
+// forty links would not come back. The values of the `A` chain, whose links name
+// the last one twice, are compared with the same steps run in a loop.
+mod:fixed_chain_folds_once;
+
+comptime func:keep<T: Copy> = T(uint8:x, T:y) never fails { T:z = y; pass z; };
+
+fixed uint64:A0 = 5u64;
+fixed uint64:A1 = (A0 *% 3) ^ (A0 >> 2);
+fixed uint64:A2 = (A1 *% 3) ^ (A1 >> 2);
+fixed uint64:A3 = (A2 *% 3) ^ (A2 >> 2);
+fixed uint64:A4 = (A3 *% 3) ^ (A3 >> 2);
+fixed uint64:A5 = (A4 *% 3) ^ (A4 >> 2);
+fixed uint64:A6 = (A5 *% 3) ^ (A5 >> 2);
+fixed uint64:A7 = (A6 *% 3) ^ (A6 >> 2);
+fixed uint64:A8 = (A7 *% 3) ^ (A7 >> 2);
+fixed uint64:A9 = (A8 *% 3) ^ (A8 >> 2);
+fixed uint64:A10 = (A9 *% 3) ^ (A9 >> 2);
+fixed uint64:A11 = (A10 *% 3) ^ (A10 >> 2);
+fixed uint64:A12 = (A11 *% 3) ^ (A11 >> 2);
+
+fixed uint8:B0 = ~5;
+fixed uint8:B1 = comptime((raw keep(B0, 5)) +% 1);
+fixed uint8:B2 = comptime((raw keep(B1, 5)) +% 2);
+fixed uint8:B3 = comptime((raw keep(B2, 5)) +% 3);
+fixed uint8:B4 = comptime((raw keep(B3, 5)) +% 4);
+fixed uint8:B5 = comptime((raw keep(B4, 5)) +% 5);
+fixed uint8:B6 = comptime((raw keep(B5, 5)) +% 6);
+fixed uint8:B7 = comptime((raw keep(B6, 5)) +% 0);
+fixed uint8:B8 = comptime((raw keep(B7, 5)) +% 1);
+fixed uint8:B9 = comptime((raw keep(B8, 5)) +% 2);
+fixed uint8:B10 = comptime((raw keep(B9, 5)) +% 3);
+fixed uint8:B11 = comptime((raw keep(B10, 5)) +% 4);
+fixed uint8:B12 = comptime((raw keep(B11, 5)) +% 5);
+fixed uint8:B13 = comptime((raw keep(B12, 5)) +% 6);
+fixed uint8:B14 = comptime((raw keep(B13, 5)) +% 0);
+fixed uint8:B15 = comptime((raw keep(B14, 5)) +% 1);
+fixed uint8:B16 = comptime((raw keep(B15, 5)) +% 2);
+fixed uint8:B17 = comptime((raw keep(B16, 5)) +% 3);
+fixed uint8:B18 = comptime((raw keep(B17, 5)) +% 4);
+fixed uint8:B19 = comptime((raw keep(B18, 5)) +% 5);
+fixed uint8:B20 = comptime((raw keep(B19, 5)) +% 6);
+fixed uint8:B21 = comptime((raw keep(B20, 5)) +% 0);
+fixed uint8:B22 = comptime((raw keep(B21, 5)) +% 1);
+fixed uint8:B23 = comptime((raw keep(B22, 5)) +% 2);
+fixed uint8:B24 = comptime((raw keep(B23, 5)) +% 3);
+fixed uint8:B25 = comptime((raw keep(B24, 5)) +% 4);
+fixed uint8:B26 = comptime((raw keep(B25, 5)) +% 5);
+fixed uint8:B27 = comptime((raw keep(B26, 5)) +% 6);
+fixed uint8:B28 = comptime((raw keep(B27, 5)) +% 0);
+fixed uint8:B29 = comptime((raw keep(B28, 5)) +% 1);
+fixed uint8:B30 = comptime((raw keep(B29, 5)) +% 2);
+fixed uint8:B31 = comptime((raw keep(B30, 5)) +% 3);
+fixed uint8:B32 = comptime((raw keep(B31, 5)) +% 4);
+fixed uint8:B33 = comptime((raw keep(B32, 5)) +% 5);
+fixed uint8:B34 = comptime((raw keep(B33, 5)) +% 6);
+fixed uint8:B35 = comptime((raw keep(B34, 5)) +% 0);
+fixed uint8:B36 = comptime((raw keep(B35, 5)) +% 1);
+fixed uint8:B37 = comptime((raw keep(B36, 5)) +% 2);
+fixed uint8:B38 = comptime((raw keep(B37, 5)) +% 3);
+fixed uint8:B39 = comptime((raw keep(B38, 5)) +% 4);
+fixed uint8:B40 = comptime((raw keep(B39, 5)) +% 5);
+
+func:chain = uint64(uint64:start, int64:links) never fails {
+    uint64:v = start;
+    till (links, 1i64) { v = (v *% 3u64) ^ (v >> 2u64); }
+    pass v;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    if (A12 != raw chain(5u64, 12i64)) { exit 1i32; }
+    if (A1 != 14u64) { exit 2i32; }
+    if (B40 != 10u8) { exit 3i32; }
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)    { exit 60i32; },
+        (HeapOom)        { exit 61i32; },
+        (HeapBadRequest) { exit 62i32; },
+        (WildLeak)       { exit 63i32; },
+        (StackExhausted) { exit 64i32; },
+        (MachineFault)   { exit 65i32; },
+        (IntOverflow)    { exit 66i32; },
+        (OutOfBounds)    { exit 67i32; },
+        (*)              { exit 79i32; }
+    }
+    exit 79i32;
+};

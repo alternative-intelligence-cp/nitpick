@@ -195,7 +195,7 @@ pub struct:TypeResolver = {
     // `fold_frames` WHERE THE INNERMOST `comptime` OPERAND WAS OPENED. The checker types a function's body and never such an operand, so an expression
     // here was typed exactly when more frames than this are open. Set and restored by `fold_placed` alone.
     int32:fold_loose;
-    // HOW MANY `fold_placed` ARE OPEN THAT MAY TRY TWICE, one inside another, and how many second tries the outermost has paid for.
+    // HOW MANY `fold_placed` ARE OPEN THAT MAY TRY TWICE, one inside another, and how many of them are in their second try now, one inside another.
     int32:fold_nest;
     int32:fold_twice;
 
@@ -1649,8 +1649,9 @@ func:fold_under = ConstVal(TypeResolver->:r, ExprId:id, int32:scope, int32:fuel,
 // FOLD id IN ITS PLACE. `typed`: the checker typed the expression there, so it is folded once, under the place's type (and a `pick` in it may assign to
 // the frame it stands in). Otherwise it is part of a `comptime` operand: AN EXACT NUMBER FIRST, THEN THE PLACE'S WIDTH (D-092's note of 2026-10-01,
 // DEF-973). With no width written, `200 - 100` is 100 and has only to fit where it lands. `~15` is no number until a width is known, so it is folded
-// again under the place's type. ONE SECOND TRY, AND ONLY WHERE THERE IS A WIDTH TO TRY. A nest whose every level tries twice costs 2^depth, so one
-// evaluation may pay for 65,536 of them, and past that it did not finish, and says so. What an expression means never depends on how deep it stands.
+// again under the place's type. ONE SECOND TRY, AND ONLY WHERE THERE IS A WIDTH TO TRY. A nest whose every level tries twice costs 2^depth, so 16
+// second tries may be open one inside another (2^16 = 65,536 times the work), and past that it did not finish, and says so. Second tries made one after
+// another, as a loop makes one at each trip, are not counted: their cost is the loop's, which its fuel bounds. What an expression means never depends on how deep it stands.
 // THERE IS NO EXACT TRY IN A `tbb` OR A TERNARY PLACE: its operators are not the integers' (`&` is the minimum, and a sum past the range is ERR), so a number
 // computed exactly is not the program's. The literal is typed, and this evaluator computes nothing in those types (`fold_computes`).
 func:fold_placed = ConstVal(TypeResolver->:r, ExprId:id, int32:scope, int32:fuel, int32:place, bool:typed) never fails {
@@ -1661,13 +1662,15 @@ func:fold_placed = ConstVal(TypeResolver->:r, ExprId:id, int32:scope, int32:fuel
     r.fold_nest = r.fold_nest + 1i32;
     ConstVal:v = raw fold_under(r, id, scope, fuel, 0i32);
     if (r.fold_widthless && !(raw cv_folded(v)) && (want != 0i32)) {
-        r.fold_twice = r.fold_twice + 1i32;
-        if (r.fold_twice > 65536i32) { drop fold_exhausted(r, (raw ast_expr(r.ast, id)).span); }
-        else { v = raw fold_under(r, id, scope, fuel, want); }
+        if (r.fold_twice >= 16i32) { drop fold_exhausted(r, (raw ast_expr(r.ast, id)).span); }
+        else {
+            r.fold_twice = r.fold_twice + 1i32;
+            v = raw fold_under(r, id, scope, fuel, want);
+            r.fold_twice = r.fold_twice - 1i32;
+        }
         r.fold_widthless = false;
     }
     r.fold_nest = r.fold_nest - 1i32;
-    if (r.fold_nest == 0i32) { r.fold_twice = 0i32; }
     r.fold_loose = loose;
     pass v;
 };
@@ -3441,8 +3444,28 @@ func:fold_ident = ConstVal(TypeResolver->:r, ExprNode:e, int32:scope, int32:fuel
     int32:symid = raw fixed_global_sym(r, e, scope);
     if (symid == 0i32) { pass (raw cv_none()); }
     Symbol:sym = raw symtab_get(r.tab, symid);
-    DeclNode:d = raw ast_decl(r.ast, DeclId{ index: sym.origin });
+    if (e.a == 0i32) {   // a name inside a type, which the first question above left out
+        ConstVal:known = raw foldenv_get(@r.env, raw SYM_DECL(), sym.origin);
+        if (raw cv_folded(known)) { pass known; }
+    }
 
+    // ONE EVALUATION FOLDS A NAME ONCE (DEF-978): its value is kept beside the frame's locals, under its own declaration. Folded at every read, a chain
+    // of constants that each name the last one twice cost 2^n. A name read straight from the expression asked about is not kept, since nothing folds that
+    // twice, so the long-lived evaluators do not gather every constant of the program.
+    int32:nest = r.fold_nest;
+    r.fold_nest = nest + 1i32;
+    ConstVal:gv = raw fold_fixed(r, sym, fuel);
+    r.fold_nest = nest;
+    if ((nest > 1i32) && (raw cv_folded(gv))) {
+        drop foldenv_set(@r.env, raw SYM_DECL(), sym.origin,
+                         ConstVal{ kind: gv.kind, type_id: gv.type_id, num: gv.num, text: string_concat("", gv.text) });
+    }
+    pass gv;
+};
+
+// THE VALUE OF THE MODULE `fixed` BINDING `sym`, from its initialiser and its declared type.
+func:fold_fixed = ConstVal(TypeResolver->:r, Symbol:sym, int32:fuel) never fails {
+    DeclNode:d = raw ast_decl(r.ast, DeclId{ index: sym.origin });
     // THE INITIALISER IS FOLDED IN THE SCOPE IT WAS WRITTEN IN, not the one the
     // reference stands in. A `const` in another module means what it meant there.
     // The fuel is what stops `const A = B; const B = A;` — a cycle the resolver

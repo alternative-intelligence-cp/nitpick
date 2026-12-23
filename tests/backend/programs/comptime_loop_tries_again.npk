@@ -1,0 +1,51 @@
+// expect-exit: 0
+//
+// A LOOP THAT TRIES A NUMBER TWICE AT EACH TRIP IS NO NEST (DEF-978). `1 << 1` in
+// `comptime(...)` has no width of its own, so it is folded once exactly and once at
+// `int64`. 90,000 trips are 90,000 second tries, one after another, and the limit
+// is for second tries open inside one another, whose cost doubles per level: so
+// too where the whole loop stands inside another second try, as in `K2` and `K3`.
+// `edge` makes the most trips a loop may make in its place, as main allows
+// (its fuel: 4,096 less the depth it stands at); one more is refused, as on main.
+mod:comptime_loop_tries_again;
+
+comptime func:sum = int64() never fails {
+    int64:acc = 0i64;
+    loop(0i64, 300i64, 1i64) {
+        loop(0i64, 300i64, 1i64) { acc = acc + comptime(1 << 1); }
+    }
+    pass acc;
+};
+
+comptime func:id = int64(int64:a) never fails { pass a; };
+
+comptime func:edge = int64() never fails { int64:acc = 0; loop(0i64, 4084i64, 1i64) { acc = acc + comptime(1 << 1); } pass acc; };
+
+fixed int64:K = comptime(raw sum());
+fixed int64:K2 = comptime((1 << 1) + (raw sum()));
+fixed int64:K3 = comptime(raw id((~0 & (raw sum()))));
+fixed int64:K4 = comptime((1 << 1) + (raw edge()));
+
+func:main = int32(cstring[]:_~argv) {
+    if (K != 180000i64) { exit 1i32; }
+    if (K2 != 180002i64) { exit 2i32; }
+    if (K3 != 180000i64) { exit 3i32; }
+    if (K4 != 8170i64) { exit 4i32; }
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (LimitViolated)  { exit 88i32; },
+        (Unreachable)    { exit 60i32; },
+        (HeapOom)        { exit 61i32; },
+        (HeapBadRequest) { exit 62i32; },
+        (WildLeak)       { exit 63i32; },
+        (StackExhausted) { exit 64i32; },
+        (MachineFault)   { exit 65i32; },
+        (IntOverflow)    { exit 66i32; },
+        (OutOfBounds)    { exit 67i32; },
+        (*)              { exit 79i32; }
+    }
+    exit 79i32;
+};
