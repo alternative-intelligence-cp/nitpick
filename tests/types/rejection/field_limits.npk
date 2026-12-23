@@ -121,19 +121,29 @@ Rules<char8>:r_char_le = { $ <= 'z' };
 Rules<char8>:r_char_ne = { $ != 'x' };
 Rules<char8>:r_char_ge = { $ >= 0char8 };
 Rules<char8>:r_char_a = { $ >= 'a' };
+Rules<char8>:r_char_lt = { $ < 128char8 };
+Rules<char8>:r_char_gt = { 128char8 > $ };
+Rules<char8>:r_char_top = { $ <= 255char8 };
+Rules<char8>:r_char_pos = { $ > 0char8 };
 
-// ACCEPTED: the three rules that hold of the vacant value.
+// ACCEPTED: the rules that hold of the vacant value.
 struct:GoodChar = {
     limit<r_char_le> char8:hi;
     limit<r_char_ne> char8:other;
     limit<r_char_ge> char8:lo;
+    limit<r_char_lt> char8:below;
+    limit<r_char_gt> char8:above;
+    limit<r_char_top> char8:top;
 };
 
 // THE VACANT `char8` FAILS AN ORDERING TOO: `0 >= 'a'` is false.
 struct:BadChar = {
     // expect-error: NITPICK-TYPE-077
-    // expect-error-at: 136
+    // expect-error-at: 143
     limit<r_char_a> char8:c;
+    // expect-error: NITPICK-TYPE-077
+    // expect-error-at: 146
+    limit<r_char_pos> char8:pos;
 };
 
 func:main = int32(cstring[]:argv) {
