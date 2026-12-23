@@ -1527,8 +1527,10 @@ pub func:prelude_trait_named = int32(SymbolTable->:tab, InternTable->:interns,
 // field or payload of the target's declaration, resolved with the target's
 // arguments bound, is a bare parameter no bound licenses (`T` without `: Copy`
 // on the impl); (3) it is a named type, an instance or a scalar that does not
-// implement `Copy`. A pointer, a `simd`, an array, a slice, an `Optional`, a
-// function value, a `cstring` or `any` passes by kind once (1) holds: none owns.
+// implement `Copy`. A pointer, a `simd`, a slice, a function value, a `cstring` or
+// `any` passes by kind once (1) holds: none owns. (4) An array or an `Optional`
+// holds its element by value, and (1) can't answer for a `T` it doesn't know, so
+// what it holds answers (DEF-447, `copy_held_ok`).
 // One judge for a hand-written impl and a derived one; the derive's own refusals
 // (DERIVE-006) are the subset it can state at the declaration.
 func:check_copy_impl = NIL(ImplTable->:impls, BoundTable->:bounds, TypeResolver->:r,
@@ -1590,13 +1592,43 @@ func:copy_member_ok = bool(ImplTable->:impls, BoundTable->:bounds, TypeResolver-
     if (k == (raw TY_SELF()))          { pass true; }
     if (k == (raw TY_POINTER()))       { pass true; }
     if (k == (raw TY_SIMD()))          { pass true; }
-    if (k == (raw TY_ARRAY()))         { pass true; }
+    if (k == (raw TY_ARRAY()))         { pass (raw copy_held_ok(impls, bounds, r, ty, copy_id, 64i32)); }
     if (k == (raw TY_SLICE()))         { pass true; }
-    if (k == (raw TY_OPTIONAL()))      { pass true; }
+    if (k == (raw TY_OPTIONAL()))      { pass (raw copy_held_ok(impls, bounds, r, ty, copy_id, 64i32)); }
     if (k == (raw TY_FUNC()))          { pass true; }
     if (k == (raw TY_FUNC_VARIADIC())) { pass true; }
     if (k == (raw TY_ANY()))           { pass true; }
     pass (raw type_implements(impls, bounds, r.ast, r.types, ty, copy_id, raw IMPL_FUEL()));
+};
+
+// WHAT AN ARRAY OR AN `Optional` HOLDS, WHERE A TYPE PARAMETER IS IN IT (DEF-447).
+// `impl:<T>:H<T>:Copy` over a `T[2]` or a `T?` passed by the member's kind, and
+// `H<string>` was `Copy`: two owners of one string, freed twice. So the element
+// answers, at any depth: a parameter by its own `Copy` bound; an array, an
+// `Optional`, a `Result` and an atomic by their element; a struct or an enum by its
+// own `Copy`, or else by its type arguments. WHERE NO PARAMETER IS IN IT the answer
+// is yes: `type_drops` has read the whole type and found no owner. A projection and
+// `Self` have no bound to read here, so they, and the fuel's end, answer no.
+func:copy_held_ok = bool(ImplTable->:impls, BoundTable->:bounds, TypeResolver->:r,
+                         int32:ty, int32:copy_id, int32:fuel) decreases fuel never fails {
+    if (fuel <= 0i32) { pass false; }
+    if (!(raw type_holds_param(r.types, r.ast, ty, fuel))) { pass true; }
+    int32:k = raw type_kind(r.types, ty);
+    if (k == (raw TY_PARAM())) {
+        pass (raw param_declares(bounds, raw type_decl_of(r.types, ty), copy_id, r.ast));
+    }
+    if ((k == (raw TY_ARRAY())) || (k == (raw TY_OPTIONAL())) || (k == (raw TY_RESULT())) || (k == (raw TY_ATOMIC()))) {
+        pass (raw copy_held_ok(impls, bounds, r, raw type_elem(r.types, ty), copy_id, fuel - 1i32));
+    }
+    if ((k == (raw TY_STRUCT())) || (k == (raw TY_ENUM()))) {
+        if (raw type_implements(impls, bounds, r.ast, r.types, ty, copy_id, raw IMPL_FUEL())) { pass true; }
+        int32:s = raw type_args_start_of(r.types, ty);
+        for (int32:i in 0i32...(raw type_args_count_of(r.types, ty))) {
+            if (!(raw copy_held_ok(impls, bounds, r, raw ast_id_at(r.ast, s, i), copy_id, fuel - 1i32))) { pass false; }
+        }
+        pass true;
+    }
+    pass false;
 };
 
 func:copy_member_error = NIL(TypeResolver->:r, ImplEntry:e, DeclNode:idl, string:member,

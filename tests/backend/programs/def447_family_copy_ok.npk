@@ -1,0 +1,56 @@
+// expect-exit: 42
+// DEF-447's OTHER SIDE: A FAMILY `Copy` IMPL WHOSE HELD PARAMETER IS BOUNDED STILL COPIES, through an array, an `Optional` and an
+// enum's payload, and one that holds only a pointer copies at an owning type. The refused forms are
+// tests/types/rejection/def447_family_copy_members.npk.
+mod:def447_family_copy_ok;
+
+struct:Two<T> = { T[2]:a; T?:b; };
+impl:<T: Copy>:Two<T>:Copy = { };
+enum:Either<T> = { Pair(T[2]); Maybe(T?); None; };
+impl:<T: Copy>:Either<T>:Copy = { };
+struct:Look<T> = { T->[2]:p; };
+impl:<T>:Look<T>:Copy = { };
+
+func:dup<T: Copy> = T(T->:p) never fails { T:x = <-p; pass x; };
+
+func:sum = int64(Either<int64>:e) never fails {
+    pick (e) {
+        (Either.Pair(a))  { pass (a[0i64] + a[1i64]); },
+        (Either.Maybe(m)) { pass (m ?? 0i64); },
+        (Either.None)     { pass 0i64; }
+    }
+};
+
+func:main = int32(cstring[]:_~argv) {
+    Two<int64>:t = Two{ a: [3i64, 4i64], b: 5i64 };
+    Two<int64>:u = raw dup(@t);
+    t.a[0i64] = 100i64;                                   // the copy is its own
+    int64:n = u.a[0i64] + u.a[1i64] + (u.b ?? 0i64);      // 12
+
+    Either<int64>:p = Either.Pair([6i64, 7i64]);
+    Either<int64>:m = Either.Maybe(8i64);
+    n = n + (raw sum(raw dup(@p))) + (raw sum(raw dup(@m)));   // 33
+
+    string:s = string_concat("abcd", "e");
+    string:z = string_concat("fgh", "i");
+    Look<string>:l = Look{ p: [@s, @z] };
+    Look<string>:k = raw dup(@l);
+    n = n + k.p[0i64].len + k.p[1i64].len;                // 42
+    exit (n =>! int32);
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest)   { exit 95i32; },
+        (HeapOom)          { exit 96i32; },
+        (OutOfBounds)      { exit 97i32; },
+        (Unreachable)      { exit 98i32; },
+        (WildLeak)         { exit 80i32; },
+        (StackExhausted)   { exit 81i32; },
+        (MachineFault)     { exit 82i32; },
+        (IntOverflow)      { exit 83i32; },
+        (DecreasesViolated) { exit 84i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 99i32;
+};

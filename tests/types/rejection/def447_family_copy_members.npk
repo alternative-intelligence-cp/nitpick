@@ -1,0 +1,96 @@
+// expect-error: NITPICK-TYPE-087
+// expect-error-at: 32:1
+// expect-error: NITPICK-TYPE-087
+// expect-error-at: 36:1
+// expect-error: NITPICK-TYPE-087
+// expect-error-at: 40:1
+// expect-error: NITPICK-TYPE-087
+// expect-error-at: 44:1
+// expect-error: NITPICK-TYPE-087
+// expect-error-at: 48:1
+// expect-error: NITPICK-TYPE-087
+// expect-error-at: 51:1
+// expect-error: NITPICK-TYPE-087
+// expect-error-at: 56:1
+// expect-error: NITPICK-TYPE-087
+// expect-error-at: 61:1
+// expect-error: NITPICK-TYPE-087
+// expect-error-at: 65:1
+// expect-error: NITPICK-TYPE-087
+// expect-error-at: 68:1
+// expect-error: NITPICK-TYPE-087
+// expect-error-at: 72:1
+// expect-error: NITPICK-TYPE-087
+// expect-error-at: 76:1
+//
+// DEF-447: A FAMILY `Copy` IMPL ANSWERS FOR WHAT ITS MEMBERS HOLD. A bare `T` with no `Copy` bound was refused (copy_rules.npk), and a
+// `T[2]`, a `T?` or a payload of either passed by its kind, so `A1<string>` was `Copy` and a copy of it freed one string twice.
+mod:def447_family_copy_members;
+
+// (1) an array of the parameter
+struct:A1<T> = { T[2]:a; };
+impl:<T>:A1<T>:Copy = { };
+
+// (2) an `Optional` of it
+struct:A2<T> = { T?:a; };
+impl:<T>:A2<T>:Copy = { };
+
+// (3) an enum's payload, an array
+enum:A3<T> = { Some(T[2]); None; };
+impl:<T>:A3<T>:Copy = { };
+
+// (4) an enum's payload, an `Optional`
+enum:A4<T> = { Some(T?); None; };
+impl:<T>:A4<T>:Copy = { };
+
+// (5) at a depth: an array of arrays, and an `Optional` of an array
+struct:A5<T> = { T[2][2]:a; };
+impl:<T>:A5<T>:Copy = { };
+
+struct:A6<T> = { T[2]?:a; };
+impl:<T>:A6<T>:Copy = { };
+
+// (6) through a generic struct that is not `Copy`, and through one that is only where its parameter is
+struct:G<T> = { T:v; };
+struct:A7<T> = { G<T>[2]:a; };
+impl:<T>:A7<T>:Copy = { };
+
+struct:GC<T> = { T:v; };
+impl:<T: Copy>:GC<T>:Copy = { };
+struct:A8<T> = { GC<T>?:a; };
+impl:<T>:A8<T>:Copy = { };
+
+// (7) one parameter bounded, the other not; and a bound that is not `Copy`
+struct:A9<A, B> = { A[2]:a; B?:b; };
+impl:<A: Copy, B>:A9<A, B>:Copy = { };
+
+struct:A10<T> = { T[2]:a; };
+impl:<T: Clone>:A10<T>:Copy = { };
+
+// (8) a `Result` in an array
+struct:A11<T> = { Result<T>[2]:a; };
+impl:<T>:A11<T>:Copy = { };
+
+// (9) a projection, which has no bound to read
+struct:A12<I: Iterator> = { I.Item[2]:a; };
+impl:<I: Iterator>:A12<I>:Copy = { };
+
+// CONTROLS, carrying no code: the bound, a pointer or a slice (which own nothing they reach), a member with no parameter in it, a
+// generic struct with its own `Copy`, and an instance judged as itself
+struct:C1<T> = { T[2]:a; T?:b; T[2]?:c; };
+impl:<T: Copy>:C1<T>:Copy = { };
+enum:C2<T> = { Two(T[2]); One(T?); None; };
+impl:<T: Clone & Copy>:C2<T>:Copy = { };
+struct:C3<T> = { T->[2]:p; T->?:q; T[]:s; };
+impl:<T>:C3<T>:Copy = { };
+struct:Plain = { int32:x; };
+struct:C4<T> = { Plain[2]:a; int32?:b; T->:p; };
+impl:<T>:C4<T>:Copy = { };
+struct:C5<T> = { GC<T>[2]:a; };
+impl:<T: Copy>:C5<T>:Copy = { };
+struct:P<T> = { T->:p; };
+impl:<T>:P<T>:Copy = { };
+struct:C6<T> = { P<T>[2]:a; };
+impl:<T>:C6<T>:Copy = { };
+struct:C7<T> = { T[2]:a; };
+impl:C7<int32>:Copy = { };
