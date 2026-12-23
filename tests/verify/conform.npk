@@ -1,6 +1,7 @@
 // expect-exit: 32
-// expect-obligation: requires discharged 2
+// expect-obligation: requires discharged 1
 // expect-obligation: requires open 3
+// expect-obligation: requires unencoded 1
 // expect-obligation: ensures discharged 4
 // expect-obligation: failsafe-post discharged 16
 // expect-obligation: exhaustive checker 1
@@ -15,7 +16,8 @@
 // `1i32`: 32. The rows: two entry rows `open` and `Narrow`'s conformance
 // `open`; `Wide`'s two conformance rows, `Narrow`'s `ensures` conformance and
 // the two seams (literals) discharged; the one `dyn` call site's row (held,
-// inside `through`) discharged on the literal `1i32`.
+// inside `through`) `unencoded`: a `dyn` receiver names no impl, so the
+// trait's clause is not read at the call (DEF-563).
 mod:conform;
 error:E9;
 

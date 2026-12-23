@@ -1,0 +1,12 @@
+// The fixture of tests/verify/contract_home_scope.npk (DEF-563). `Wx` is PRIVATE and 8 bytes here; the test has a `Wx` of its own, 24 bytes.
+// Every clause below reads `Wx`, and each must be judged at this module's 8 whoever asks.
+mod:contract_home_scope_lib;
+struct:Wx = { int64:a; };
+pub func:g = int64(int64:i) requires (i >= 0i64) && (i < (#size_of<Wx>() + 0i64)) never fails { int64[8]:t = [1i64, 2i64, 3i64, 4i64, 5i64, 6i64, 7i64, 8i64]; pass t[i]; };
+pub func:get = int64() ensures (result >= 0i64) && (result < (32i64 - #size_of<Wx>())) never fails { pass 20i64; };
+pub Rules<int64>:r_cap = { $ >= 0i64 && $ < (#size_of<Wx>() + 0i64) };
+pub func:gl = int64(limit<r_cap> int64:i) never fails { int64[8]:t = [1i64, 2i64, 3i64, 4i64, 5i64, 6i64, 7i64, 8i64]; pass t[i]; };
+pub struct:Bag = { int64[8]:w; };
+impl:Bag = { pub func:at = int64(Bag->:self, int64:i) requires (i >= 0i64) && (i < (#size_of<Wx>() + 0i64)) never fails { pass self.w[i]; }; };
+pub func:mk = Bag() never fails { pass Bag{ w: [1i64, 2i64, 3i64, 4i64, 5i64, 6i64, 7i64, 8i64] }; };
+pub func:op = int64() never fails { pass 20i64; };

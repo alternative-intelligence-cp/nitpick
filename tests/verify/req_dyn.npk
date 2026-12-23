@@ -1,14 +1,16 @@
 // expect-exit: 0
-// expect-obligation: requires discharged 2
-// expect-obligation: requires open 2
+// expect-obligation: requires discharged 1
+// expect-obligation: requires open 1
+// expect-obligation: requires unencoded 2
 // expect-obligation: failsafe-post discharged 16
 // expect-obligation: exhaustive checker 1
 // expect-obligation: overflow open 1
 //
 // A `dyn` CALL'S ROW (D-268) is against the TRAIT method's `requires`, and it
 // is `held`: the vtable's target is the impl's checked entry, which no build
-// bypasses, so the manifest word is `retained` whatever the verdict. `s.size(k)`
-// with `k` a parameter is `open`; `s.size(2i32)` is `discharged`. The impl
+// bypasses, so the manifest word is `retained` whatever the verdict. A `dyn`
+// receiver names no impl, so the trait's clause is not read at the call
+// (DEF-563): `s.size(k)` and `s.size(2i32)` are both `unencoded`. The impl
 // restates the trait's clause, so its conformance row discharges (trait
 // implies impl), and its own entry row is `open`.
 mod:req_dyn;

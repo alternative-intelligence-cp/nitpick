@@ -1,0 +1,46 @@
+// expect-exit: 7
+// expect-obligation: failsafe-post discharged 15
+// expect-obligation: exhaustive checker 1
+// expect-obligation: requires open 2
+// expect-obligation: requires discharged 2
+// expect-obligation: bounds open 1
+// expect-obligation: bounds discharged 1
+// A GENERIC CALLEE'S CLAUSE NEEDS NO TYPE PARAMETER OF THE CALLER'S (DEF-563). These are right programs the prover REFUSED with TYPE-001 while
+// the ordinary build accepted them: `plain` has no type parameter at all, and the prover looked the callee's `T` up in the caller; `first`,
+// `second`, `third` name their parameters differently. Now each clause is read under the call's own type arguments: the rows are true and
+// discharged, and the program answers 7 at -O0 and at -O2.
+mod:contract_generic_plain_caller;
+error:E5;
+func:h<T> = int64(T->:x, int64:n) never fails requires n >= 0i64 && n < (#size_of<T>() + 0i64) { int64[8]:t = [1i64, 2i64, 3i64, 4i64, 5i64, 6i64, 7i64, 8i64]; pass t[n]; };
+func:plain = int64() never fails { int64:v = 1i64; pass (raw h::<int64>(@v, 5i64)); };
+func:third<V> = int64(V->:x, int64:n) never fails requires n >= 0i64 && n < (#size_of<V>() + 0i64) { int64[2]:t = [5i64, 6i64]; pass t[n]; };
+func:second<U> = int64(U->:x) never fails { pass (raw third::<U>(x, 1i64)); };
+func:first<T> = int64(T->:x) never fails { pass (raw second::<T>(x)); };
+
+func:main = int32(cstring[]:_~argv) {
+    int64:v = 1i64;
+    int64:p = raw plain();
+    int64:r = raw first::<int64>(@v);
+    if ((p == 6i64) && (r == 6i64)) { exit 7i32; }
+    exit 8i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (RequiresViolated)  { exit 84i32; },
+        (EnsuresViolated)   { exit 85i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 86i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (Unreachable)       { exit 74i32; },
+        (E5)                { exit 80i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

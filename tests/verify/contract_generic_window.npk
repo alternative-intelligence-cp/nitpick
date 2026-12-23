@@ -1,0 +1,69 @@
+// expect-exit: 84
+// expect-obligation: failsafe-post discharged 15
+// expect-obligation: exhaustive checker 1
+// expect-obligation: overflow open 7
+// expect-obligation: overflow discharged 3
+// expect-obligation: stack-depth open 1
+// expect-obligation: requires open 7
+// expect-obligation: requires discharged 5
+// expect-obligation: bounds open 1
+// expect-obligation: bounds discharged 3
+// expect-obligation: terminate open 1
+// expect-obligation: terminate discharged 1
+// A GENERIC CALLEE'S CLAUSE IS READ UNDER ITS OWN TYPE ARGUMENTS, NOT THE CALLER'S (DEF-563). `h<T>` requires `n < #size_of<T>()`. Called as
+// `h::<int8>` from `narrow<T>` at `int64`, the prover read the callee's `T` as the CALLER's `int64`: 5 < 8, discharged, and the call went to
+// the unchecked body of `h<int8>`. Now `T` is the call's own `int8`: 5 < 1 is open and the call is stopped (`RequiresViolated`, 84) at -O0
+// and at -O2. `same<T>` passes its own `T` on and stays discharged. `swap<T, U>` passes its two parameters on in the other order.
+// `guard<T>` reads its OWN `T` after a call to `h::<int8>` and keeps its bounds row open. `down<T>` calls `down::<int64>`: its measure is the
+// callee instance's, so `down<int8>`'s recursive call is no longer proved to descend.
+mod:contract_generic_window;
+error:E5;
+func:h<T> = int64(T->:x, int64:n) never fails requires n >= 0i64 && n < (#size_of<T>() + 0i64) { int64[8]:t = [1i64, 2i64, 3i64, 4i64, 5i64, 6i64, 7i64, 8i64]; pass t[n]; };
+func:same<T> = int64(T->:y) never fails { pass (raw h::<T>(y, 0i64)); };
+func:narrow<T> = int64(T->:y) never fails { int8:b = 1i8; pass (raw h::<int8>(@b, 5i64)); };
+func:pair<T, U> = int64(T->:x, U->:y, int64:n) never fails requires n >= 0i64 && n < (#size_of<T>() + 0i64) { int64[8]:t = [1i64, 2i64, 3i64, 4i64, 5i64, 6i64, 7i64, 8i64]; pass t[n]; };
+func:swap<T, U> = int64(T->:x, U->:y) never fails { pass (raw pair::<U, T>(y, x, 5i64)); };
+func:guard<T> = int64(T->:y, int64:n) never fails {
+    int8:b = 1i8;
+    int64:z = raw h::<int8>(@b, 0i64);
+    int64[4]:t = [5i64, 6i64, 7i64, 8i64];
+    if (n >= 0i64 && n < (#size_of<T>() + 0i64)) { pass t[n]; }
+    pass z;
+};
+func:down<T> = int64(int64:n) requires n >= 0i64 decreases (n * (#size_of<T>() + 0i64)) {
+    if (n <= 0i64) { pass 0i64; }
+    int64:r = down::<int64>(n - 1i64) ?! E5;
+    pass r + 1i64;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int64:v = 1i64;
+    int8:w = 1i8;
+    int64:p = raw same::<int64>(@v);
+    int64:q = raw narrow::<int64>(@v);
+    int64:r = raw swap::<int64, int8>(@v, @w);
+    int64:s = raw guard::<int64>(@v, 5i64);
+    int64:u = down::<int8>(3i64) ?! E5;
+    if (p + q + r + s + u == 0i64) { exit 7i32; }
+    exit 8i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (RequiresViolated)  { exit 84i32; },
+        (EnsuresViolated)   { exit 85i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 86i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (Unreachable)       { exit 74i32; },
+        (E5)                { exit 80i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};

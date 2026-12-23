@@ -133,6 +133,7 @@ use "../../frontend/expr_types.npk".*;
 use "../../frontend/type_layout.npk".*;   // type_is_list: a `List`'s length is its `count` (1.5.8b step 5)
 use "../../frontend/symbols.npk".*;   // a free call's callee, by its symbol (1.5.2 step 3)
 use "../../frontend/type_resolve.npk".*;
+use "../../frontend/type_trait.npk".{ImplTable, ImplEntry, impl_at, impl_method_named};   // a member callee's impl (DEF-563)
 use "../../../lib/nhash.npk".*;
 use "../ir/ir_types.npk".*;
 use "../cast_bounds.npk".*;   // D-306's bounds, in the SMT spelling (1.5.8b step 5); len_ceiling_text (D-308 SS7, step 6c)
@@ -3602,7 +3603,9 @@ func:enc_rule = Term(Encoder->:e, int32:rule, Term:subject, int32:fuel) never fa
         e.subject = raw term_copy(subject);
         e.quiet = e.quiet + 1i32;
         int64:pm = raw prop_begin(e);
+        ClauseAt:at = raw clause_enter(e, raw clause_at_home(raw symtab_home_scope(e.tab, rule, e.scope)));   // the rule's home, no windows (DEF-563)
         Term:c = raw prop_end(e, pm, raw enc_expr(e, raw rule_clause(e.ast, d, j)));
+        drop clause_leave(e, at);
         e.quiet = e.quiet - 1i32;
         e.subject = move(saved);
         if (!(c.ok && c.is_bool)) { c = raw clause_opaque(e, d, j); }
@@ -3711,6 +3714,7 @@ struct:CallEnc = {
     int32:cd;              // the callee's declaration, 0 for none usable
     bool:coroutine;        // `async` or `thread`: the entry check runs at state 0, never bypassed
     bool:through_dyn;      // the receiver is a `dyn`: the vtable's target is the entry, never bypassed
+    ClauseWhere:at;        // where the callee's clauses are read (DEF-563)
     List<int32>:names;
     List<int32>:types;
     List<Term>:terms;
@@ -3777,7 +3781,7 @@ func:enc_call = CallEnc(Encoder->:e, ExprId:id, ExprNode:n) never fails {
     }
     CallEnc:none = CallEnc{ cd: 0i32, coroutine: false, through_dyn: false,
                             names: raw list_init::<int32>(1i64), types: raw list_init::<int32>(1i64),
-                            terms: raw list_init::<Term>(1i64), inst: "" };
+                            terms: raw list_init::<Term>(1i64), inst: "", at: raw clause_here() };
     int32:cd = raw call_decl_of(e, id, n);
     if (cd == 0i32) { pass none; }
     DeclNode:cdn = raw ast_decl(e.ast, DeclId{ index: cd });
@@ -3829,8 +3833,15 @@ func:enc_call = CallEnc(Encoder->:e, ExprId:id, ExprNode:n) never fails {
             inst = string_concat(inst, string_concat(".r", int_to_string(rty => int64)));
         }
     }
+    ClauseWhere:at = raw clause_here();
+    if (((raw fn_contract_count(e.ast, cdn)) > 0i32) || (!(raw verify_is_none(raw fn_measure(e.ast, cdn))))) {
+        // The receiver as the emitter takes it: the call's operand, or for the `Trait.method(x, ...)` form the FIRST ARGUMENT.
+        int32:crt = rty;
+        if ((argc > 0i32) && (raw call_trait_qualified(e, n))) { crt = atys[0i64]; }
+        at = raw clause_where(e, id, cd, cdn, crt);
+    }
     pass CallEnc{ cd: cd, coroutine: co, through_dyn: dy, names: move(names),
-                  types: move(types), terms: move(terms), inst: move(inst) };
+                  types: move(types), terms: move(terms), inst: move(inst), at: at };
 };
 
 // The two call-site rows of a recorded callee (L-10, D-268): its role is
@@ -3858,12 +3869,15 @@ func:record_call_rows = NIL(Encoder->:e, ExprId:id, ExprNode:n, CallEnc:ce) neve
 func:measure_under = Term(Encoder->:e, CallEnc:ce, DeclNode:cdn) never fails {
     VerifyId:mv = raw fn_measure(e.ast, cdn);
     if (raw verify_is_none(mv)) { pass (raw term_none()); }
+    if (!ce.at.readable) { pass (raw term_none()); }
     int64:mark = raw scope_mark(e);
     for (int64:i in 0i64...ce.names.count) {
         drop bind_define(e, ce.names[i], ce.types[i], raw term_copy(ce.terms[i]), 0i32, true);
     }
     e.quiet = e.quiet + 1i32;
+    ClauseAt:at = raw clause_enter(e, ce.at);   // the callee's measure, where its own body reads it (DEF-563)
     Term:t = raw enc_expr(e, raw contract_cond(raw ast_verify(e.ast, mv)));
+    drop clause_leave(e, at);
     e.quiet = e.quiet - 1i32;
     drop scope_release(e, mark);
     if (!(t.ok && (!t.is_bool))) { pass (raw term_none()); }
@@ -3991,7 +4005,7 @@ func:record_requires = NIL(Encoder->:e, ExprId:id, ExprNode:n, CallEnc:ce, int32
     DeclNode:cdn = raw ast_decl(e.ast, DeclId{ index: ce.cd });
     if ((raw contract_count(e, cdn, raw CONTRACT_REQUIRES())) == 0i32) { pass NIL; }
     Term:g = raw enc_under(e, ce.names, ce.types, ce.terms, cdn, raw CONTRACT_REQUIRES(), false,
-                           raw term_none(), false);
+                           raw term_none(), false, ce.at);
     if (!g.ok) {
         List<int32>:none = raw list_init::<int32>(1i64);
         drop record_at(e, raw OK_REQUIRES(), "", none, raw SITE_EXPR(), id.index, n.span, false,
@@ -4014,7 +4028,7 @@ func:push_callee_ensures = NIL(Encoder->:e, CallEnc:ce, Term:val) never fails {
     DeclNode:cdn = raw ast_decl(e.ast, DeclId{ index: ce.cd });
     if ((raw contract_count(e, cdn, raw CONTRACT_ENSURES())) == 0i32) { pass NIL; }
     Term:h = raw enc_under(e, ce.names, ce.types, ce.terms, cdn, raw CONTRACT_ENSURES(), true,
-                           raw term_copy(val), true);
+                           raw term_copy(val), true, ce.at);
     if (h.ok) { drop hyp_push(e, h.text, h.syms); }
     pass NIL;
 };
@@ -4188,8 +4202,151 @@ func:invariant_clauses = int32(Encoder->:e, VerifyId:inv) never fails {
 // the ways a body writes a parameter is kept, so no way can be missed. The price is a caller's fact drawn from a bare parameter its callee never writes: spell it `old(k)`.
 // THE OTHER READER OF AN `ensures` THROUGH HERE, the conformance row's goal (`enc_conformance`), isn't a call and is left as it was: it and the impl's own clauses
 // beside it both read a bare parameter as its entry value, which is wrong of an impl whose body writes one, and that row guards nothing (DEF-564).
+// ---- DEF-563: A CLAUSE IS READ WHERE ITS OWN BODY READS IT ----------------------------------------------------------------------
+// A `requires`, an `ensures`, a `Rules` clause or a `decreases` of ANOTHER declaration is encoded for a row of the function being walked.
+// The encoder has one scope and one resolver, the asker's, and a name in such a clause was looked up through them: a type of the asker's
+// module, or the asker's own type parameter, stood in for the declaration's, and a row was discharged against a clause its callee's body
+// never had. `ClauseWhere` says where a clause's own body reads it: the declaration's home scope and its OWN windows. `home` 0 moves
+// nothing (the asker's own clauses and the conformance rows). An unreadable place answers no term: the row stays open and no hypothesis
+// is pushed.
+struct:ClauseWhere = { int32:home; GenericScope:own; GenericScope:encl; int32:sty; int32:strait; bool:readable; };
+struct:ClauseAt = { int32:scope; OwnWindows:w; bool:moved; };
+
+// Is this method call's operand a trait's name, the `Trait.method(x, ...)` form? The twin of the emitter's `emit_is_trait_qualified`
+// (ir_expr.npk): told the same way, by the operand's symbol.
+func:call_trait_qualified = bool(Encoder->:e, ExprNode:n) never fails {
+    if (n.kind != ExprKind.ExprMethodCallExpr) { pass false; }
+    if (n.a == 0i32) { pass false; }
+    ExprNode:bn = raw ast_expr(e.ast, ExprId{ index: n.a });
+    if (bn.kind != ExprKind.ExprIdentifierExpr) { pass false; }
+    if (bn.a == 0i32) { pass false; }
+    Symbol:s = raw symtab_get(e.tab, bn.a);
+    if (s.origin_kind != (raw SYM_DECL())) { pass false; }
+    DeclNode:d = raw ast_decl(e.ast, DeclId{ index: s.origin });
+    pass (d.kind == DeclKind.DeclTraitDecl);
+};
+
+func:clause_here = ClauseWhere() never fails {
+    pass ClauseWhere{ home: 0i32, own: raw generic_scope_none(), encl: raw generic_scope_none(), sty: 0i32, strait: 0i32, readable: true };
+};
+
+// A declaration with a home and no windows of its own: a `Rules`.
+func:clause_at_home = ClauseWhere(int32:home) never fails {
+    ClauseWhere:w = raw clause_here();
+    w.home = home;
+    pass w;
+};
+
+func:clause_enter = ClauseAt(Encoder->:e, ClauseWhere:w) never fails {
+    ClauseAt:s = ClauseAt{ scope: e.scope, w: raw own_enter(e.tr, w.own, w.sty, w.strait), moved: true };
+    if (w.home == 0i32) {
+        drop own_leave(e.tr, s.w);
+        s.moved = false;
+        pass s;
+    }
+    e.scope = w.home;
+    e.tr.enclosing = w.encl;
+    pass s;
+};
+
+func:clause_leave = NIL(Encoder->:e, ClauseAt:s) never fails {
+    if (!s.moved) { pass NIL; }
+    drop own_leave(e.tr, s.w);
+    e.scope = s.scope;
+    pass NIL;
+};
+
+// Where the clauses of the callee `cd` are read for the call `id` (asked only for a callee that has a clause or a measure).
+//   A free function: its home scope, and its own window bound to the call's recorded type arguments, each made concrete under the asker's
+//     instance as `fninst_concrete` does. A call whose arguments are inferred (none recorded) enters the window UNBOUND: a size its
+//     parameter decides is not folded, the term is opaque and the row stays open.
+//   A member (a declaration with no home): the scope of the impl it runs for, which is where its body is emitted. First the impl that
+//     holds the declaration as its own member, else the impl for (the call's trait, the receiver's type), as `impl_decl_for` finds it.
+//     The asker's own impl at the asker's own `Self` moves nothing. An impl with parameters is entered with its window UNBOUND.
+//     No impl found (a `dyn` receiver, a blanket impl): unreadable.
+func:clause_where = ClauseWhere(Encoder->:e, ExprId:id, int32:cd, DeclNode:cdn, int32:rty) never fails {
+    ClauseWhere:w = raw clause_here();
+    IdSpan:gw = raw decl_generic_window(e.ast, cdn);
+    if (gw.count > 0i32) {
+        w.own = GenericScope{ params_start: gw.start, params_count: gw.count, args_start: 0i32, args_count: 0i32 };
+        int32:ta = raw exprtypes_callee_targs(e.et, id);
+        if (ta != 0i32) {   // ta == 0 (no type arguments recorded): no known call reaches it, since the checker records every checked call's (type_members.npk, `exprtypes_set_callee_targs`); the window then stays UNBOUND, which fails closed
+            int32:mark = raw ast_scratch_mark(e.ast);
+            for (int32:k in 0i32...gw.count) {
+                drop ast_scratch_push(e.ast, raw subst_emitted_type(e.ctx, raw ast_id_at(e.ast, ta - 1i32, k)));
+            }
+            IdSpan:aw = raw ast_scratch_commit(e.ast, mark);
+            w.own.args_start = aw.start;
+            w.own.args_count = aw.count;
+        }
+    }
+    w.home = raw symtab_home_scope(e.tab, cd, 0i32);
+    if (w.home != 0i32) { pass w; }
+    w.readable = false;
+    if (e.ctx.impls == NULL) { pass w; }
+    wild ImplTable->:t = e.ctx.impls;
+    // The receiver's type by the emitter's steps (ir_expr.npk, `emit_qualified_call`): the pointer stripped; a `Self` receiver is the walked
+    // function's own `Self`; any other is made concrete under the walked instance, then stripped.
+    int32:recv = rty;
+    bool:selfrecv = false;
+    if (recv != 0i32) {
+        if ((raw type_kind(e.types, recv)) == (raw TY_POINTER())) { recv = raw type_elem(e.types, recv); }
+        if ((raw type_kind(e.types, recv)) == (raw TY_SELF())) {
+            selfrecv = true;
+            recv = e.tr.self_type;
+        } else {
+            recv = raw subst_emitted_type(e.ctx, rty);
+            if ((raw type_kind(e.types, recv)) == (raw TY_POINTER())) { recv = raw type_elem(e.types, recv); }
+        }
+    }
+    int32:name = raw decl_name(cdn);
+    int32:trt = raw exprtypes_callee_trait(e.et, id);
+    bool:found = false;
+    int32:hit = 0i32;
+    int32:i = 0i32;
+    while ((i => int64) < t.v.count) decreases t.v.count - (i => int64) {
+        ImplEntry:mine = raw impl_at(t =>! ImplTable->, i);
+        if ((!found) && ((raw impl_method_named(e.ast, e.interns, mine.decl, name)) == cd)) { found = true; hit = i; }
+        i = i + 1i32;
+    }
+    // A `Self` receiver whose callee no impl holds as its own member (a trait's default, a required method): the walked function's own
+    // impl, as the emitter takes `x.cur_impl`. Nothing moves.
+    if ((!found) && selfrecv && (e.impl_decl != 0i32)) { w.readable = true; pass w; }
+    if ((!found) && (trt != 0i32) && (recv != 0i32)) {
+        int32:tdecl = raw type_decl_of(e.types, recv);
+        int32:j = 0i32;
+        while ((j => int64) < t.v.count) decreases t.v.count - (j => int64) {
+            ImplEntry:b = raw impl_at(t =>! ImplTable->, j);
+            if ((!found) && (!b.blanket) && (b.trait_id == trt)) {
+                if (b.target == recv) { found = true; hit = j; }
+                else {
+                    if ((b.target != 0i32) && (tdecl != 0i32)) {
+                        if (((raw impl_generic_count(e.ast, raw ast_decl(e.ast, DeclId{ index: b.decl }))) > 0i32)
+                            && ((raw type_decl_of(e.types, b.target)) == tdecl)) { found = true; hit = j; }
+                    }
+                }
+            }
+            j = j + 1i32;
+        }
+    }
+    if (!found) { pass w; }
+    ImplEntry:f = raw impl_at(t =>! ImplTable->, hit);
+    w.readable = true;
+    if ((f.decl == e.impl_decl) && (recv == e.tr.self_type)) { pass w; }   // the callee's OWN window stays unentered here: right only while a member cannot carry type parameters of its own (TYPE-019 today); a landing that makes `func:a<U>` a member must enter it here
+    w.home = f.scope;
+    w.sty = recv;
+    w.strait = f.trait_id;
+    IdSpan:iw = raw decl_generic_window(e.ast, raw ast_decl(e.ast, DeclId{ index: f.decl }));
+    if (iw.count > 0i32) {
+        w.encl = GenericScope{ params_start: iw.start, params_count: iw.count, args_start: 0i32, args_count: 0i32 };
+    }
+    pass w;
+};
+
 func:enc_under = Term(Encoder->:e, List<int32>:names, List<int32>:types, List<Term>:terms,
-                      DeclNode:d, int32:kind, bool:partial, Term:result_term, bool:returned) never fails {
+                      DeclNode:d, int32:kind, bool:partial, Term:result_term, bool:returned,
+                      ClauseWhere:w) never fails {
+    if (!w.readable) { pass (raw term_none()); }
     int64:mark = raw scope_mark(e);
     for (int64:i in 0i64...names.count) {
         drop bind_define(e, names[i], types[i], raw term_copy(terms[i]), 0i32, true);
@@ -4201,7 +4358,9 @@ func:enc_under = Term(Encoder->:e, List<int32>:names, List<int32>:types, List<Te
     Term:saved_res = raw term_copy(e.res_term);
     e.res_term = raw term_copy(result_term);
     e.quiet = e.quiet + 1i32;
+    ClauseAt:at = raw clause_enter(e, w);   // the clause only: the actuals were encoded before, in the asker's scope (DEF-563)
     Term:t = raw contract_conj(e, d, kind, partial);
+    drop clause_leave(e, at);
     e.quiet = e.quiet - 1i32;
     e.res_term = move(saved_res);
     drop scope_release(e, mark);
@@ -4283,7 +4442,7 @@ func:enc_conformance = NIL(Encoder->:e, DeclNode:d) never fails {
     int32:im_n = raw contract_count(e, d, raw CONTRACT_REQUIRES());
     if ((tr_n > 0i32) || (im_n > 0i32)) {
         drop region_enter(e);
-        Term:th = raw enc_under(e, names, types, terms, tm, raw CONTRACT_REQUIRES(), true, raw term_none(), false);
+        Term:th = raw enc_under(e, names, types, terms, tm, raw CONTRACT_REQUIRES(), true, raw term_none(), false, raw clause_here());
         if (th.ok) { drop hyp_push(e, th.text, th.syms); }
         e.quiet = e.quiet + 1i32;
         Term:ig = raw contract_conj(e, d, raw CONTRACT_REQUIRES(), false);
@@ -4304,7 +4463,7 @@ func:enc_conformance = NIL(Encoder->:e, DeclNode:d) never fails {
         drop region_enter(e);
         // The trait's precondition is knowledge here too: the trait's
         // postcondition is claimed only for calls that satisfied it.
-        Term:th2 = raw enc_under(e, names, types, terms, tm, raw CONTRACT_REQUIRES(), true, raw term_none(), false);
+        Term:th2 = raw enc_under(e, names, types, terms, tm, raw CONTRACT_REQUIRES(), true, raw term_none(), false, raw clause_here());
         if (th2.ok) { drop hyp_push(e, th2.text, th2.syms); }
         Term:r = raw term_opaque(e, e.ret_type);
         Term:saved_res = raw term_copy(e.res_term);
@@ -4314,7 +4473,7 @@ func:enc_conformance = NIL(Encoder->:e, DeclNode:d) never fails {
         e.quiet = e.quiet - 1i32;
         e.res_term = move(saved_res);
         if (ih.ok) { drop hyp_push(e, ih.text, ih.syms); }
-        Term:tg = raw enc_under(e, names, types, terms, tm, raw CONTRACT_ENSURES(), false, raw term_copy(r), false);
+        Term:tg = raw enc_under(e, names, types, terms, tm, raw CONTRACT_ENSURES(), false, raw term_copy(r), false, raw clause_here());
         if (tg.ok) {
             drop record_at(e, raw OK_ENSURES(), tg.text, tg.syms, raw SITE_CONF(), e.fn_decl, d.span, true,
                            raw ROLE_CONFORM(), e.fn_decl, 0i32);

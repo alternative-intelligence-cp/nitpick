@@ -1,0 +1,61 @@
+// expect-exit: 84
+// expect-obligation: failsafe-post discharged 15
+// expect-obligation: exhaustive checker 1
+// expect-obligation: overflow open 4
+// expect-obligation: requires open 2
+// expect-obligation: requires discharged 1
+// expect-obligation: bounds open 2
+// expect-obligation: limit-subsume open 1
+// A CLAUSE IS READ WHERE ITS OWN BODY READS IT, NEVER WHERE THE ASKER STANDS (DEF-563). The library's `requires`, its `ensures`, the rule its
+// parameter's `limit` names and its impl's method all read the library's PRIVATE `Wx`, 8 bytes; this file has a `Wx` of its own, 24 bytes.
+// The prover read each clause in THIS file's scope: `g(10)` was judged against 24 and discharged, the call went to the unchecked body, and
+// the body indexed eight elements with 10. Now each row is judged at the library's 8 and stays open: `by_requires` is stopped at the call
+// (`RequiresViolated`, 84) at -O0 and at -O2; `by_ensures` keeps its bounds check (the library promises `result < 24`, not `< 8`);
+// `by_limit` and `by_method` keep theirs; and `own_guard`, whose guard reads THIS file's `Wx` after a call, keeps its bounds row open.
+mod:contract_home_scope;
+error:E5;
+use "./lib/contract_home_scope_lib.npk".*;
+struct:Wx = { int64:a; int64:b; int64:c; };
+
+func:by_requires = int32() { int64:v = raw g(10i64); if (v == 6i64) { pass 7i32; } pass 8i32; };
+func:by_ensures = int32() { int64:r = raw get(); int64[8]:t = [1i64, 2i64, 3i64, 4i64, 5i64, 6i64, 7i64, 8i64]; int64:v = t[r]; if (v == 6i64) { pass 7i32; } pass 8i32; };
+func:by_limit = int32() { int64:v = raw gl(10i64); if (v == 6i64) { pass 7i32; } pass 8i32; };
+func:by_method = int32() { Bag:b = raw mk(); int64:v = raw b.at(10i64); if (v == 6i64) { pass 7i32; } pass 8i32; };
+func:own_guard = int32() {
+    int64[8]:t = [1i64, 2i64, 3i64, 4i64, 5i64, 6i64, 7i64, 8i64];
+    int64:i = raw op();
+    int64:k = raw g(1i64);
+    if ((i < 0i64) || (i >= (#size_of<Wx>() + 0i64))) { pass 8i32; }
+    int64:v = t[i];
+    if (v == k) { pass 7i32; }
+    pass 8i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:a = by_requires() ?! E5;
+    int32:b = by_ensures() ?! E5;
+    int32:c = by_limit() ?! E5;
+    int32:d = by_method() ?! E5;
+    int32:e = own_guard() ?! E5;
+    exit a + b + c + d + e;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (RequiresViolated)  { exit 84i32; },
+        (EnsuresViolated)   { exit 85i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 86i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (Unreachable)       { exit 74i32; },
+        (E5)                { exit 80i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};
