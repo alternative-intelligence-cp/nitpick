@@ -1,0 +1,39 @@
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 27:63
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 28:66
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 29:55
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 30:61
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 31:66
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 32:70
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 33:61
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 34:75
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 35:81
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 36:75
+// DEF-457: AN INDEX IS AN INTEGER OF AT MOST 64 BITS, and a range's bounds are too, as a counted loop's bound is (DEF-136).
+// A wider one passed the checker and reached `llc` as a `sext i128 to i64`, which is no instruction: no binary, and no
+// message that names the program's line. The sites: an `int128` and a `uint128` index of an array, a constant one, a slice's,
+// a slice's `.ptr`'s, a `List`'s, a store's, an address's; then a range over an array and over a slice, `...` and `..`.
+mod:def457_wide_index;
+
+func:signed = int64(int64[4]:a, int128:k) never fails { pass a[k]; };
+func:unsigned = int64(int64[4]:a, uint128:k) never fails { pass a[k]; };
+func:constant = int64(int64[4]:a) never fails { pass a[1i128]; };
+func:slice = int64(int64[]:v, int128:k) never fails { pass v[k]; };
+func:header = int64(int64[]:v, int128:k) never fails { pass v.ptr[k]; };
+func:list = int64(List<int64>->:l, int128:k) never fails { pass (<-l)[k]; };
+func:store = NIL(int64[4]->:a, int128:k) never fails { (<-a)[k] = 1i64; pass NIL; };
+func:address = int64(int64[4]->:a, int128:k) never fails { pass (<-(@(<-a)[k])); };
+func:range_array = int64(int64[4]->:a, int128:k) never fails { int64[]:v = (<-a)[0i128...k]; pass v.len; };
+func:range_slice = int64(int64[]:s, uint128:k) never fails { int64[]:v = s[0u128..k]; pass v.len; };
+
+func:main = int32(cstring[]:_~argv) { pass 0i32; };
+func:failsafe = int32(Error:_~e) { exit 1i32; };
