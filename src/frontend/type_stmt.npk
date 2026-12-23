@@ -22,6 +22,7 @@ use "./diagnostics.npk".*;
 use "./type_codes.npk".*;
 use "./types.npk".*;
 use "./type_names.npk".*;
+use "./parse_type.npk".*;   // type_name_index: the struct a pattern names (DEF-554)
 use "./parse_stmt.npk".*;
 use "./parser.npk".*;   // QUAL_FIXED (D-165, D-211)
 use "./parse_expr.npk".*;
@@ -674,6 +675,7 @@ pub func:type_pick_rules = PickRules(ExprTyper->:e, ExprId:selid, int32:selt,
         if ((raw type_kind(e.types, selt)) == (raw TY_ENUM())) {
             drop check_enum_arms(e, selt, start, count);
         }
+        drop check_struct_arms(e, selt, start, count);   // a struct pattern names the selector's own struct (DEF-554)
     }
     drop check_value_patterns(e, selt, start, count);
     drop type_pick_bindings(e, selt, start, count);
@@ -1468,10 +1470,77 @@ func:check_enum_arms = NIL(ExprTyper->:e, int32:selt, int32:start, int32:count) 
     pass NIL;
 };
 
+// A STRUCT PATTERN NAMES THE SELECTOR'S OWN STRUCT AND FIELDS OF IT (DEF-554). Nothing read
+// the name: `(Q { a, b })` over a `P`, an enum's name or one nobody declares each compiled and
+// ran as `(P { a, b })` when the fields' names agreed, and stopped in the emitter as EMIT-002, a
+// compiler-defect report for a program's mistake, when they didn't. The name is a type's, so it
+// is looked up as one, in the pick's scope, and has to reach the selector's own declaration:
+// another module's struct of the same name is another struct. A generic struct is named without
+// its arguments, which the selector's type has. The refusal is an enum arm's RESOLVE-002, and a
+// bound name that is no field is the struct literal's TYPE-026. Over a selector that is no struct
+// there is nothing to take apart. An `Error` selector's arms are `check_error_arms`'s. A bare
+// generic `T`'s are not judged: its struct is the instance's, and the body is typed once.
+func:check_struct_arms = NIL(ExprTyper->:e, int32:selt, int32:start, int32:count) never fails {
+    int32:sk = raw type_kind(e.types, selt);
+    if ((sk == (raw TY_ERROR())) || (sk == (raw TY_PARAM()))) { pass NIL; }
+    if (raw type_is_invalid(e.types, selt)) { pass NIL; }
+    int32:sdi = raw type_decl(e.types, selt);
+    for (int32:i in 0i32...count) {
+        PatId:pid2 = raw arm_pattern(raw ast_stmt(e.ast, raw pick_arm_at(e.ast, start, i)));
+        if (raw pat_is_none(pid2)) { continue; }
+        PatNode:pn = raw ast_pat(e.ast, pid2);
+        if (pn.kind != PatKind.PatStructDestructure) { continue; }
+        int32:named = (raw type_name_index(raw ast_type(e.ast, raw pat_struct_type(pn)))) =>! int32;
+        string:msg = string_concat("this arm takes apart a `", raw intern_get(e.interns, named));
+        msg = string_concat(msg, "`, and the selector is a `");
+        msg = string_concat(msg, raw type_display(e.types, e.interns, selt));
+        if (sk != (raw TY_STRUCT())) {
+            msg = string_concat(msg, "`, which is no struct: `(*)` takes any value");
+            drop diaglist_push(e.diags, raw diag_error(raw RESOLVE_UNKNOWN(), move(msg), pn.span));
+            continue;
+        }
+        int32:own = raw decl_name(raw ast_decl(e.ast, DeclId{ index: sdi }));
+        int32:sym = raw scope_lookup(e.tab, e.scope, named);
+        bool:same = false;
+        if (sym != 0i32) {
+            Symbol:s = raw symtab_get(e.tab, sym);
+            same = (s.origin_kind == (raw SYM_DECL())) && (s.origin == sdi);
+        }
+        if (!same) {
+            if (named != own) {
+                msg = string_concat(msg, "`: a struct pattern names the selector's own struct -- `(");
+                msg = string_concat(msg, raw intern_get(e.interns, own));
+                msg = string_concat(msg, " { … })`");
+            } else {
+                if (sym == 0i32) {
+                    msg = string_concat(msg, "` of a module this one doesn't import the name from: a struct pattern names a type, so `use` it first");
+                } else {
+                    msg = string_concat(msg, "` of another module: here the name is this module's own, and a struct pattern names the selector's struct");
+                }
+            }
+            drop diaglist_push(e.diags, raw diag_error(raw RESOLVE_UNKNOWN(), move(msg), pn.span));
+            continue;
+        }
+        TypeResolver:r = raw etyper_resolver(e);
+        int32:bc = raw pat_bind_count(pn);
+        for (int32:j in 0i32...bc) {
+            int32:fname = raw ast_id_at(e.ast, raw pat_bind_start(pn), j);
+            FieldInfo:fi = raw struct_field(@r, selt, fname, e.scope);
+            if (fi.found) { continue; }
+            string:m1 = string_concat("`", raw intern_get(e.interns, own));
+            string:m2 = string_concat(m1, "` has no field `");
+            string:m3 = string_concat(m2, raw intern_get(e.interns, fname));
+            string:m4 = string_concat(m3, "`: a struct pattern binds the struct's fields by name");
+            drop diaglist_push(e.diags, raw diag_error(raw TYPE_NO_SUCH_FIELD(), move(m4), pn.span));
+        }
+    }
+    pass NIL;
+};
+
 // A STRUCT PATTERN'S BINDINGS ARE ITS FIELDS BY NAME (1.0.9c): `(Point{ x, y })`
 // binds `x` and `y` to the fields so named. The window holds each binding's
 // field type in binding order; a name that is no field is left `0` (unknown),
-// the struct-literal checker's own "no such field" is the diagnostic for it.
+// and `check_struct_arms` has reported it.
 func:type_struct_bindings = NIL(ExprTyper->:e, PatId:pid2, PatNode:pn,
                                 int32:selt) never fails {
     int32:bc = raw pat_bind_count(pn);

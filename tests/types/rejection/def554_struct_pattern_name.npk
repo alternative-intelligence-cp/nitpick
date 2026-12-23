@@ -1,0 +1,80 @@
+// expect-error: NITPICK-RESOLVE-002
+// expect-error-at: 59:51
+// expect-error: NITPICK-RESOLVE-002
+// expect-error-at: 60:56
+// expect-error: NITPICK-RESOLVE-002
+// expect-error-at: 61:53
+// expect-error: NITPICK-RESOLVE-002
+// expect-error-at: 62:56
+// expect-error: NITPICK-RESOLVE-002
+// expect-error-at: 64:61
+// expect-error: NITPICK-RESOLVE-002
+// expect-error-at: 65:53
+// expect-error: NITPICK-RESOLVE-002
+// expect-error-at: 66:65
+// expect-error: NITPICK-RESOLVE-002
+// expect-error-at: 67:60
+// expect-error: NITPICK-RESOLVE-002
+// expect-error-at: 69:66
+// expect-error: NITPICK-RESOLVE-002
+// expect-error-at: 70:70
+// expect-error: NITPICK-RESOLVE-002
+// expect-error-at: 72:57
+// expect-error: NITPICK-TYPE-026
+// expect-error-at: 73:54
+// expect-error: NITPICK-RESOLVE-002
+// expect-error-at: 75:58
+// expect-error: NITPICK-RESOLVE-002
+// expect-error-at: 76:58
+// expect-error: NITPICK-RESOLVE-002
+// expect-error-at: 77:55
+// DEF-554: A STRUCT PATTERN NAMES THE SELECTOR'S OWN STRUCT, AND FIELDS OF IT. Nothing read the name, so another
+// struct's, an enum's or one nobody declares compiled and ran as the selector's own where the fields' names agreed, and
+// stopped at EMIT-002, a compiler-defect report for a program's mistake, where they didn't.
+//
+// The sites, in order: another struct with the same fields, an undeclared name, an enum's name, and
+// another struct's with no field bound; the same mistake in a value `pick`, under a guard, consuming, and over a generic struct; another module's struct where the name is this
+// module's own, and where this module has none of that name; another struct whose field the selector lacks; a bound name that
+// is no field of the right struct; a struct pattern over an `int64`, a `bool` and an enum.
+// The forms that stand are tests/backend/programs/def554_struct_pattern_name_ok.npk.
+mod:def554_struct_pattern_name;
+
+mod:shapes = {
+    pub struct:S = { int64:x; int64:y; };
+    pub struct:Z = { int64:x; };
+    pub func:mks = S() never fails { pass S{ x: 1i64, y: 6i64 }; };
+    pub func:mkz = Z() never fails { pass Z{ x: 1i64 }; };
+};
+
+struct:P = { int64:a; int64:b; };
+struct:Q = { int64:a; int64:b; };
+struct:R = { int64:c; };
+struct:S = { int64:x; int64:y; };
+struct:O = { string:s; int64:a; };
+struct:N = { string:s; int64:a; };
+struct:G<T> = { T:v; int64:a; };
+struct:H<T> = { T:v; int64:a; };
+enum:E = { A; B; };
+
+func:other = int64(P:p) never fails { pick (p) { (Q { a, b }) { pass a; } } };
+func:undeclared = int64(P:p) never fails { pick (p) { (Nope { a }) { pass a; } } };
+func:an_enum = int64(P:p) never fails { pick (p) { (E { a }) { pass a; } } };
+func:no_binding = int64(P:p) never fails { pick (p) { (Q { }) { pass 1i64; } } };
+
+func:value = int64(P:p) never fails { int64:v = pick (p) { (Q { a }) { give a; } }; pass v; };
+func:guarded = int64(P:p) never fails { pick (p) { (Q { a }) where (a > 0i64) { pass a; }, (*) { pass 0i64; } } };
+func:consumed = int64(move O:o) never fails { pick (move(o)) { (N { s, a }) { pass a; } } };
+func:generic = int64(G<int64>:g) never fails { pick (g) { (H { v, a }) { pass a; } } };
+
+func:own_name = int64() never fails { pick (raw shapes.mks()) { (S { x, y }) { pass x; } } };
+func:not_imported = int64() never fails { pick (raw shapes.mkz()) { (Z { x }) { pass x; } } };
+
+func:other_field = int64(P:p) never fails { pick (p) { (R { c }) { pass 1i64; } } };
+func:no_field = int64(P:p) never fails { pick (p) { (P { a, z }) { pass a; } } };
+
+func:over_int = int64(int64:n) never fails { pick (n) { (P { a }) { pass 1i64; }, (*) { pass 0i64; } } };
+func:over_bool = int64(bool:t) never fails { pick (t) { (P { a }) { pass 1i64; }, (*) { pass 0i64; } } };
+func:over_enum = int64(E:e) never fails { pick (e) { (P { a }) { pass 1i64; }, (*) { pass 0i64; } } };
+
+func:main = int32(cstring[]:_~argv) { pass 0i32; };
+func:failsafe = int32(Error:_~e) { exit 1i32; };
