@@ -1,0 +1,11 @@
+// The LIBRARY half of `comptime_home_scope.npk` (DEF-996): a private `Rec` of 32 bytes, and what is computed from it at compile time. A fixture,
+// not a program (no `main`): the harness runs only the entry.
+mod:comptime_home_scope_lib;
+struct:Rec = { int64:a; int64:b; int64:c; int64:d; };
+pub comptime func:room = int64() never fails { pass #size_of<Rec>(); };
+pub comptime func:sz<T> = int64() never fails { pass #size_of<T>(); };
+pub fixed int64:ROOM = #size_of<Rec>();
+pub fixed int64:ROOM1 = #size_of<Rec>() + 1;
+pub func:room_now = int64() never fails { pass #size_of<Rec>(); };
+pub func:fill = NIL(wild uint8->:p) never fails { wild Rec->:q = p =>! wild Rec->; <-q = Rec{ a: 1i64, b: 2i64, c: 3i64, d: 4i64 }; pass NIL; };
+pub func:sum = int64(wild uint8->:p) never fails { wild Rec->:q = p =>! wild Rec->; Rec:r = <-q; pass r.a + r.b + r.c + r.d; };

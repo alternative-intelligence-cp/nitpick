@@ -1,0 +1,36 @@
+// expect-exit: 94
+// expect-obligation: failsafe-post discharged 11
+// expect-obligation: exhaustive checker 1
+// expect-obligation: bounds open 1
+//
+// A MODULE CONSTANT IS PROVED AT THE VALUE ITS OWN MODULE GIVES IT (DEF-996). `ROOM` is the size of the library's private `Rec`, 32, and this
+// file has a `Rec` of its own, 1 byte. The proof was told this file's 1, so `a[ROOM]` on eight elements had its bounds row discharged and the
+// verified build dropped the check, while the program holds 32 and read past the end. Now the row stays open, the check stays, and the index
+// traps: `OutOfBounds` (94), at -O0 and at -O2.
+mod:constant_home_scope;
+use "./lib/constant_home_scope_lib.npk".*;
+struct:Rec = { int8:q; };
+
+func:main = int32(cstring[]:_~argv) {
+    int64[8]:a = [1i64, 2i64, 3i64, 4i64, 5i64, 6i64, 7i64, 8i64];
+    int64:i = ROOM;
+    int64:x = a[i];
+    if (x > 3i64) { exit 1i32; }
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (IntOverflow)    { exit 93i32; },
+        (OutOfBounds)    { exit 94i32; },
+        (HeapBadRequest) { exit 91i32; },
+        (HeapOom)        { exit 92i32; },
+        (Unreachable)    { exit 95i32; },
+        (WildLeak)       { exit 96i32; },
+        (StackExhausted) { exit 97i32; },
+        (MachineFault)   { exit 98i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*)              { exit 99i32; }
+    }
+    exit 9i32;
+};

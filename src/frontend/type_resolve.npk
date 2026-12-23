@@ -2579,6 +2579,9 @@ func:fold_call = ConstVal(TypeResolver->:r, ExprNode:e, int32:scope, int32:fuel)
     if (sym.origin_kind != (raw SYM_DECL())) { pass (raw cv_none()); }
 
     DeclNode:fndecl = raw ast_decl(r.ast, DeclId{ index: sym.origin });
+    // THE FUNCTION IS EVALUATED IN ITS OWN MODULE (DEF-996): its parameters' types, its result's and its body's names resolve where it was
+    // written, not where it is called. `sym.scope` is the scope the caller named it in: a library's `#size_of<Rec>()` measured the caller's `Rec`.
+    int32:home = raw symtab_home_scope(r.tab, sym.origin, sym.scope);
     if (fndecl.kind != DeclKind.DeclFunctionDecl) { pass (raw cv_none()); }
     if (!(raw decl_has(fndecl, raw DECL_COMPTIME()))) { pass (raw cv_none()); }
 
@@ -2638,7 +2641,7 @@ func:fold_call = ConstVal(TypeResolver->:r, ExprNode:e, int32:scope, int32:fuel)
         ExprId:arg = ExprId{ index: raw ast_id_at(r.ast, (raw expr_list_start(e)) + gc, i) };
         DeclNode:pn = raw ast_decl(r.ast, raw fn_param(r.ast, fndecl, i));
         r.stamp_depth = r.stamp_depth + 1i32;
-        int32:pt = raw resolve_written(r, raw param_type(pn), sym.scope, own, 0i32, 0i32);
+        int32:pt = raw resolve_written(r, raw param_type(pn), home, own, 0i32, 0i32);
         r.stamp_depth = r.stamp_depth - 1i32;
         ConstVal:av = raw fold_into(r, arg, scope, fuel - 1i32, pt);
         if (!(raw cv_folded(av))) { pass (raw cv_none()); }
@@ -2690,8 +2693,8 @@ func:fold_call = ConstVal(TypeResolver->:r, ExprNode:e, int32:scope, int32:fuel)
     int32:saved_subject = r.fold_subject_ty;
     r.fold_subject_ty = 0i32;
     r.fold_want = 0i32;
-    r.fold_ret = raw resolve_type(r, raw fn_return(r.ast, fndecl), sym.scope);
-    FoldFlow:flow = raw fold_stmt(r, raw fn_body(r.ast, fndecl), sym.scope, fuel - 1i32);
+    r.fold_ret = raw resolve_type(r, raw fn_return(r.ast, fndecl), home);
+    FoldFlow:flow = raw fold_stmt(r, raw fn_body(r.ast, fndecl), home, fuel - 1i32);
     int32:fret = r.fold_ret;
     drop own_leave(r, fsaved);
     r.fold_want = saved_want;
@@ -3558,9 +3561,12 @@ func:fold_fixed = ConstVal(TypeResolver->:r, Symbol:sym, int32:fuel) never fails
     DeclNode:d = raw ast_decl(r.ast, DeclId{ index: sym.origin });
     // THE INITIALISER IS FOLDED IN THE SCOPE IT WAS WRITTEN IN, not the one the
     // reference stands in. A `const` in another module means what it meant there.
+    // That scope is the declaration's HOME (DEF-996): `sym.scope` is where an IMPORTED name was bound, the importer's, so a library's
+    // `pub fixed int64:ROOM = #size_of<Rec>();` measured the importer's own `Rec`.
+    int32:home = raw symtab_home_scope(r.tab, sym.origin, sym.scope);
     // The fuel is what stops `const A = B; const B = A;` — a cycle the resolver
     // already refuses (D-086), so this only has to terminate rather than diagnose.
-    ConstVal:gv = raw fold_init(r, raw global_init(d), sym.scope, fuel, 0i32);
+    ConstVal:gv = raw fold_init(r, raw global_init(d), home, fuel, 0i32);
     if (!(raw cv_folded(gv)) && !(r.fold_widthless)) { pass gv; }   // `~15` is no number until the declaration says a width (DEF-973)
     // A BINDING'S VALUE HAS THE BINDING'S TYPE (DEF-198, 1.6.1e). An unsuffixed
     // initialiser takes its width from the declaration, so read back through
@@ -3570,12 +3576,12 @@ func:fold_fixed = ConstVal(TypeResolver->:r, Symbol:sym, int32:fuel) never fails
     if ((gv.type_id != 0i32) && (gv.kind != (raw CV_STRING()))) { pass gv; }
     if (r.stamp_depth >= 8i32) { pass (raw cv_none()); }
     r.stamp_depth = r.stamp_depth + 1i32;
-    int32:dt = raw resolve_written(r, raw global_type(d), sym.scope, raw generic_scope_none(), 0i32, 0i32);   // DEF-847: none of the reader's windows
+    int32:dt = raw resolve_written(r, raw global_type(d), home, raw generic_scope_none(), 0i32, 0i32);   // DEF-847: none of the reader's windows
     r.stamp_depth = r.stamp_depth - 1i32;
     if ((gv.kind == (raw CV_STRING())) && ((raw type_kind(r.types, dt)) == (raw TY_CSTRING()))) { gv.type_id = dt; }   // D-049: a `fixed cstring`'s literal is one
     if (gv.type_id != 0i32) { pass gv; }
     if (!(raw cv_folded(gv)) || ((raw type_kind(r.types, dt)) == (raw TY_TERN()))) {
-        gv = raw fold_init(r, raw global_init(d), sym.scope, fuel, dt);
+        gv = raw fold_init(r, raw global_init(d), home, fuel, dt);
         r.fold_widthless = false;   // a name's value does not depend on who reads it: its reader has no width to add (`fold_placed`)
     }
     pass (raw fold_stamp(r, move(gv), dt));
