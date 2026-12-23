@@ -1,0 +1,88 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 49:167
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 50:172
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 51:212
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 52:157
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 53:179
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 55:168
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 56:191
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 57:184
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 58:232
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 59:169
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 61:205
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 62:186
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 63:199
+// expect-error: NITPICK-BORROW-013
+// expect-error-at: 64:191
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 66:185
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 67:208
+// DEF-969: what a value `pick` gives is a view to the end of the full expression, as a call's result is (DEF-410 (b)). A later sibling's write of what
+// it views is refused. Each of these was accepted, and the literal held a view of freed bytes. What stays legal runs in
+// tests/backend/programs/def969_pick_value_view_ok.npk.
+mod:def969_pick_value_view;
+error:E9;
+struct:V = { fixed uint8[]:v; int64:n; };
+struct:W = { V:a; int64:n; };
+struct:SS = { string[]:v; int64:n; };
+struct:HS = { string:s; int64:n; };
+struct:U = { string->:p; int64:n; };
+enum:EP = { A(string); B; };
+func:mk = string() never fails { pass string_concat("CCCCCCCCCCCCCCCCCCCC", "CCCCCCCCCCCCCCCCCCCC"); };
+func:wipe = int64(string->:p) never fails { <-p = string_concat("DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD", "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD"); pass 0i64; };
+func:wipe_e = int64(EP->:p) never fails { <-p = EP.B; pass 0i64; };
+func:eat = int64(move string:s) never fails { pass s.len; };
+// a struct literal's later field: a write through an address, a move, and a write inside its own `pick`
+func:l_wipe = int32(int64:c) never fails { string:s = raw mk(); V:q = V{ v: pick (c) { (0i64) { give string_bytes(s); }, (*) { give string_bytes(s); } }, n: raw wipe(@s) }; pass (q.v[0i64] => int32); };
+func:l_move = int32(int64:c) never fails { string:s = raw mk(); V:q = V{ v: pick (c) { (0i64) { give string_bytes(s); }, (*) { give string_bytes(s); } }, n: (raw eat(move(s))) }; pass (q.v[0i64] => int32); };
+func:l_late = int32(int64:c) never fails { string:s = raw mk(); V:q = V{ v: pick (c) { (0i64) { give string_bytes(s); }, (*) { give string_bytes(s); } }, n: pick (c) { (0i64) { give 0i64; }, (*) { give raw wipe(@s); } } }; pass (q.v[0i64] => int32); };
+func:l_pass = V(string->:s, int64:c) never fails { pass V{ v: pick (c) { (0i64) { give string_bytes(<-s); }, (*) { give string_bytes(<-s); } }, n: raw wipe(s) }; };
+func:l_generic<T: Copy> = int32(string->:s, int64:c, T:k) never fails { V:q = V{ v: pick (c) { (0i64) { give string_bytes(<-s); }, (*) { give string_bytes(<-s); } }, n: raw wipe(s) }; pass (q.v[0i64] => int32); };
+// one arm views it and another doesn't, an arm's own local carries it, and a `pick` in a `pick`
+func:a_one = int32(int64:c) never fails { string:s = raw mk(); V:q = V{ v: pick (c) { (0i64) { give string_bytes("A"); }, (*) { give string_bytes(s); } }, n: raw wipe(@s) }; pass (q.v[0i64] => int32); };
+func:a_local = int32(int64:c) never fails { string:s = raw mk(); V:q = V{ v: pick (c) { (0i64) { give string_bytes("A"); }, (*) { fixed uint8[]:t = string_bytes(s); give t; } }, n: raw wipe(@s) }; pass (q.v[0i64] => int32); };
+func:a_guard = int32(int64:c) never fails { string:s = raw mk(); V:q = V{ v: pick (c) { (*) where (c > 9i64) { give string_bytes(s); }, (*) { give string_bytes("A"); } }, n: raw wipe(@s) }; pass (q.v[0i64] => int32); };
+func:a_nested = int32(int64:c) never fails { string:s = raw mk(); V:q = V{ v: pick (c) { (0i64) { give string_bytes("A"); }, (*) { give pick (c) { (0i64) { give string_bytes(s); }, (*) { give string_bytes(s); } }; } }, n: raw wipe(@s) }; pass (q.v[0i64] => int32); };
+func:a_payload = int32() never fails { EP:e = EP.A(raw mk()); V:q = V{ v: pick (e) { (A(y)) { give string_bytes(y); }, (*) { give string_bytes("A"); } }, n: raw wipe_e(@e) }; pass (q.v[0i64] => int32); };
+// what is given: a struct holding the view, a view of an owner's field, a range of owners, and an address
+func:g_struct = int32(int64:c) never fails { string:s = raw mk(); W:q = W{ a: pick (c) { (0i64) { give V{ v: string_bytes("A"), n: 0i64 }; }, (*) { give V{ v: string_bytes(s), n: 1i64 }; } }, n: raw wipe(@s) }; pass (q.a.v[0i64] => int32); };
+func:g_field = int32(int64:c) never fails { HS:h = HS{ s: raw mk(), n: 0i64 }; V:q = V{ v: pick (c) { (0i64) { give string_bytes("A"); }, (*) { give string_bytes(h.s); } }, n: raw wipe(@h.s) }; pass (q.v[0i64] => int32); };
+func:g_range = int32(int64:c) never fails { string[2]:a = [raw mk(), raw mk()]; SS:q = SS{ v: pick (c) { (0i64) { give a[0i64...1i64]; }, (*) { string[]:t = a[0i64...2i64]; give t; } }, n: raw wipe(@a[0i64]) }; pass (string_bytes(q.v[0i64])[0i64] => int32); };
+func:g_addr = int32(int64:c) never fails { HS:h = HS{ s: raw mk(), n: 0i64 }; U:q = U{ p: pick (c) { (0i64) { string->:u = @h.s; give u; }, (*) { string->:t = @h.s; give t; } }, n: (raw eat(move(h.s))) }; pass ((<-(q.p)).len =>! int32); };
+// deeper in a literal, and an array's later element
+func:d_inner = int32(int64:c) never fails { string:s = raw mk(); W:q = W{ a: V{ v: pick (c) { (0i64) { give string_bytes(s); }, (*) { give string_bytes(s); } }, n: 0i64 }, n: raw wipe(@s) }; pass (q.a.v[0i64] => int32); };
+func:d_array = int32(int64:c) never fails { string:s = raw mk(); V[2]:q = [V{ v: pick (c) { (0i64) { give string_bytes(s); }, (*) { give string_bytes(s); } }, n: 0i64 }, V{ v: string_bytes("A"), n: raw wipe(@s) }]; pass (q[0i64].v[0i64] => int32); };
+func:main = int32(cstring[]:_~argv) { exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

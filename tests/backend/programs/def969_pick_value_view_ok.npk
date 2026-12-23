@@ -1,0 +1,61 @@
+// expect-exit: 67
+// DEF-969's legal side: a value `pick`'s view beside a write of something else, a later read, a write before the `pick` or after its statement, an owned
+// copy, and a view a call has read and dropped. The refused forms: tests/analysis/rejection/def969_pick_value_view.npk.
+mod:def969_pick_value_view_ok;
+error:E9;
+struct:V = { fixed uint8[]:v; int64:n; };
+struct:W = { V:a; int64:n; };
+struct:SS = { string[]:v; int64:n; };
+struct:HS = { string:s; int64:n; };
+struct:U = { string->:p; int64:n; };
+enum:EP = { A(string); B; };
+func:mk = string() never fails { pass string_concat("CCCCCCCCCCCCCCCCCCCC", "CCCCCCCCCCCCCCCCCCCC"); };
+func:wipe = int64(string->:p) never fails { <-p = string_concat("DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD", "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD"); pass 0i64; };
+struct:HT = { string:s; string:t; };
+func:len_of = int64(string->:p) never fails { pass (<-p).len; };
+func:count = int64(fixed uint8[]:v) never fails { pass v.len; };
+func:put = NIL(uint8[]:v) never fails { v[0i64] = 67u8; pass NIL; };
+func:put_at = NIL(int64->:p) never fails { <-p = 67i64; pass NIL; };
+func:other = bool(int64:c) never fails { string:s = raw mk(); string:r = raw mk(); V:q = V{ v: pick (c) { (0i64) { give string_bytes(s); }, (*) { give string_bytes(s); } }, n: raw wipe(@r) }; pass ((q.v[0i64] == 67u8) && (q.n == 0i64)); };
+func:other_field = bool(int64:c) never fails { HT:h = HT{ s: raw mk(), t: raw mk() }; V:q = V{ v: pick (c) { (0i64) { give string_bytes(h.s); }, (*) { give string_bytes(h.s); } }, n: raw wipe(@h.t) }; pass (q.v[0i64] == 67u8); };
+func:other_run = bool(int64:c) never fails { string[2]:a = [raw mk(), raw mk()]; SS:q = SS{ v: pick (c) { (0i64) { give a[0i64...1i64]; }, (*) { give a[0i64...1i64]; } }, n: raw wipe(@a[1i64]) }; pass (string_bytes(q.v[0i64])[0i64] == 67u8); };
+func:reads = bool(int64:c) never fails { string:s = raw mk(); V:q = V{ v: pick (c) { (0i64) { give string_bytes(s); }, (*) { give string_bytes(s); } }, n: raw len_of(@s) }; pass ((q.v[0i64] == 67u8) && (q.n == 40i64)); };
+func:first = bool(int64:c) never fails { string:s = raw mk(); int64:n = raw wipe(@s); V:q = V{ v: pick (c) { (0i64) { give string_bytes(s); }, (*) { give string_bytes(s); } }, n: n }; pass (q.v[0i64] == 68u8); };
+func:after = bool(int64:c) never fails { string:s = raw mk(); { fixed uint8[]:v = pick (c) { (0i64) { give string_bytes(s); }, (*) { give string_bytes(s); } }; if (v[0i64] != 67u8) { pass false; } } int64:n = raw wipe(@s); pass (string_bytes(s)[0i64] == 68u8); };
+func:owned = bool(int64:c) never fails { string:s = raw mk(); HS:q = HS{ s: pick (c) { (0i64) { give string_concat("", s); }, (*) { give string_concat("", s); } }, n: raw wipe(@s) }; pass (string_bytes(q.s)[0i64] == 67u8); };
+func:scalar = bool(int64:c) never fails { string:s = raw mk(); HS:q = HS{ s: raw mk(), n: (pick (c) { (0i64) { give s.len; }, (*) { give s.len; } }) + (raw wipe(@s)) }; pass (q.n == 40i64); };
+func:dropped = bool(int64:c) never fails { string:s = raw mk(); int64:n = (raw count(pick (c) { (0i64) { give string_bytes(s); }, (*) { give string_bytes(s); } })) + (raw wipe(@s)); pass (n == 40i64); };
+func:writes = bool(int64:c) never fails { uint8[4]:a = [1u8, 2u8, 3u8, 4u8]; int64:k = 1i64; drop put(pick (c) { (0i64) { give a[0i64...1i64]; }, (*) { give a[0i64...2i64]; } }); drop put_at(pick (c) { (0i64) { give @k; }, (*) { give @k; } }); pass ((a[0i64] == 67u8) && (k == 67i64)); };
+func:main = int32(cstring[]:_~argv) {
+    if (!(raw other(1i64))) { exit 1i32; }
+    if (!(raw other_field(1i64))) { exit 2i32; }
+    if (!(raw other_run(1i64))) { exit 3i32; }
+    if (!(raw reads(1i64))) { exit 4i32; }
+    if (!(raw first(1i64))) { exit 5i32; }
+    if (!(raw after(1i64))) { exit 6i32; }
+    if (!(raw owned(1i64))) { exit 7i32; }
+    if (!(raw scalar(1i64))) { exit 8i32; }
+    if (!(raw dropped(1i64))) { exit 9i32; }
+    if (!(raw writes(1i64))) { exit 10i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

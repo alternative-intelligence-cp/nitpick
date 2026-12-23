@@ -348,10 +348,11 @@ free(buffer);   // NITPICK-019 — use after move, and separately
   §26). **A view's root is frozen while the view is live** (D-325, 1.6.1 step 0): a
   view of a binding — a view-maker's result (`string_bytes`, `string_from_bytes`),
   a range view (`l[lo...hi]`), the result of a call whose own body views what
-  it was handed (`@d`, or a `string` passed by value), a view moved through a
-  call or pushed into a `List` — is a shared party on its root from the holder's
+  it was handed (`@d`, or a `string` passed by value), what a value `pick`'s arm
+  gives (DEF-969), a view moved through a call or pushed into a `List` — is a shared party on its root from the holder's
   declaration to the end of its block, or for its call when it is a call's
-  argument, and every write-capable access of what it views refuses
+  argument, or, with no holder yet, to the end of the full expression that formed
+  it, so a literal's later field can't write what an earlier one views, and every write-capable access of what it views refuses
   (`NITPICK-BORROW-015`): an assignment into it, `@root`/`$$m root` handed to a
   callee that writes through it, a pointer-receiver call, a `move` out of it,
   `list_push` on the viewed list. A pointer LOCAL's VALUE handed to a callee is the same access of what it points at as `@place` (DEF-275, landing 140): the callee's written paths are judged against the views rooted at the pointer's name, so `Holder->:b = @hd; … string_bytes(b.items[0i64]); … clobber(b)` refuses as `clobber(@hd)` does; a callee that writes another field, or reads, stands. Reads, `$$i`, a disjoint field, a disjoint
