@@ -361,6 +361,10 @@ free(buffer);   // NITPICK-019 — use after move, and separately
   overwrites refuses at the store (`NITPICK-BORROW-002`). End the view's block
   before writing its root, or make the view a copy (`.clone()`,
   `string_concat("", …)`).
+  Two pointers reached under one name are two pointers (DEF-968): with
+  `b.sp = @b.s`, `<-(bp.sp) = …` refuses under a view of `bp.s`, and a write
+  through `pp.b` refuses under a view through `pp.a` of what both may point at,
+  as it does through a copy of each.
   **A spawn lends its sanctioned crossing until the block's join** (DEF-148,
   1.6.1e step 1): `drop f(@s)` with `s` a `shared_arena<T>` or one of the four
   locks (D-180's five kinds) is a lent party on `s` from the spawn to the end of

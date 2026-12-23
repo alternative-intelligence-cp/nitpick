@@ -1899,7 +1899,7 @@ func:check_access_reported = bool(Alias->:x, ExprId:place, int32:extra, int32:ak
     // same-root rule (`mode != CHECK_CLAIMS`).
     if (((akind == (raw ACC_WRITE())) || (akind == (raw ACC_EXCLUSIVE()))) && (mode != (raw CHECK_CLAIMS()))) {
         if (raw check_pointer_targets_d(x, place, ap, akind, at, mode, raw path_d_levels_at(x, extra))) { pass true; }
-        if (raw check_pointer_view_parties(x, root, ap, akind, at, 0i32)) { pass true; }
+        if (raw check_pointer_view_parties(x, root, ap, akind, at, 0i32, ap, 0i64)) { pass true; }
     }
     pass false;
 };
@@ -2540,7 +2540,7 @@ func:cm_judge = bool(Alias->:x, int64:mi, List<Step>:ap, int32:akind, Span:at, i
             if (ce.ds && (g.vr.kind == (raw REF_ADDR())) && (g.vr.path == 0i32)) { drop deep_slot_push(x, b0, g.vr.place, ap.count - ce.pre, lv); }   // DEF-348's depth row: a HIT replays the push
         }   // else WHOLE (DEF-591)
         if (raw check_view_parties_at(x, g.vr, tp, 0i32, ce.own, raw expr_none(), akind, at, mode)) { pass true; }
-        if (raw check_pointer_view_parties(x, g.vr.root, tp, akind, at, ce.r)) { pass true; }
+        if (raw check_pointer_view_parties(x, g.vr.root, tp, akind, at, ce.r, ap, ce.pre)) { pass true; }
     }
     pass false;
 };
@@ -2596,7 +2596,7 @@ func:check_pointer_targets_lv = bool(Alias->:x, ExprId:place, List<Step>:ap, int
                     if (((ap.count > 0i64) || (lv > 0i32)) && (cvr.kind == (raw REF_ADDR())) && (cvr.path == 0i32) && ((raw type_kind(x.types, raw type_elem(x.types, raw type_unwrapped(x.types, plt)))) == (raw TY_POINTER()))) { drop deep_slot_push(x, b0, cvr.place, ap.count, lv); }   // DEF-348's depth row
                 }   // else WHOLE (DEF-591)
                 if (raw check_view_parties_at(x, cvr, ctp, 0i32, 0i32, raw expr_none(), akind, at, mode)) { pass true; }
-                if (raw check_pointer_view_parties(x, cvr.root, ctp, akind, at, 0i32)) { pass true; }
+                if (raw check_pointer_view_parties(x, cvr.root, ctp, akind, at, 0i32, ctp, 0i64)) { pass true; }
             }
         }
         pass false;
@@ -2631,7 +2631,7 @@ func:check_pointer_targets_lv = bool(Alias->:x, ExprId:place, List<Step>:ap, int
             if (dslot && (vr.kind == (raw REF_ADDR())) && (vr.path == 0i32)) { drop deep_slot_push(x, b0, vr.place, ap.count - pre.count, lv); }   // DEF-348's depth row
         }   // else WHOLE (DEF-591)
         if (raw check_view_parties_at(x, vr, tp, 0i32, own_r, raw expr_none(), akind, at, mode)) { pass true; }
-        if (raw check_pointer_view_parties(x, vr.root, tp, akind, at, r)) { pass true; }
+        if (raw check_pointer_view_parties(x, vr.root, tp, akind, at, r, ap, pre.count)) { pass true; }
     }
     pass false;
 };
@@ -2703,20 +2703,20 @@ func:check_pointer_targets_dw = bool(Alias->:x, ExprId:place, List<Step>:ap, int
     pass true;
 };
 
-// THE POINTER `check_pointer_view_parties` READS PARTY `p` THROUGH at a write of `root` (`akind`, `skip` as its own), the party's steps in `pp` and the
+// THE POINTER `check_pointer_view_parties` READS PARTY `p` THROUGH at a write of `root` (`akind`), the party's steps in `pp` and the
 // pointer's in `pre` (both emptied first); none where it reads nothing of `p`. ONE reader for it and `hop_pv_roots` (SP, DEF-716), which asks what it asks.
 // Its four cheap filters, asked first by it and by `check_pointer_view_parties` before that makes the lists (DEF-716: the sf shape's cost).
-func:pv_party_asked = bool(Alias->:x, Party:p, int32:akind, int32:skip) never fails {
+func:pv_party_asked = bool(Alias->:x, Party:p, int32:akind) never fails {
     if (!(raw party_in_scope(x, p))) { pass false; }
     if ((p.kind != (raw PARTY_VIEW())) && (p.kind != (raw PARTY_ELEM_ADDR())) && (p.kind != (raw PARTY_TARGET()))) { pass false; }
-    // A PARTY AT THE WRITE'S OWN ROOT TAKEN THROUGH A POINTER INTO THAT ROOT is re-rooted below like any other (DEF-665)
-    if ((skip != 0i32) && (p.root == skip)) { pass false; }
+    // A PARTY AT THE WRITE'S OWN ROOT TAKEN THROUGH A POINTER INTO THAT ROOT is re-rooted below like any other (DEF-665), and so is one at the root of
+    // the write's own pointer (DEF-968) but where it is taken through that very pointer (`pv_own_pointer`)
     pass (raw conflicts(p.kind, akind));
 };
-func:pv_party_ptr = ExprId(Alias->:x, Party:p, int32:root, int32:akind, int32:skip, List<Step>->:pp, List<Step>->:pre) never fails {
+func:pv_party_ptr = ExprId(Alias->:x, Party:p, int32:root, int32:akind, List<Step>->:pp, List<Step>->:pre) never fails {
     drop list_truncate(pp, 0i64);
     drop list_truncate(pre, 0i64);
-    if (!(raw pv_party_asked(x, p, akind, skip))) { pass (raw expr_none()); }
+    if (!(raw pv_party_asked(x, p, akind))) { pass (raw expr_none()); }
     if (!(raw party_steps(x, p, pp))) { drop list_truncate(pp, 0i64); }   // unreadable: the root WHOLE (DEF-343)
     ExprId:pe = raw ptr_write_base(x, p.place, pp.count);
     // A VIEW RETURNED THROUGH THE BARE POINTER ITSELF (DEF-355, landing 177a): `fixed uint8[]:vw = raw getv(p);` with `p = @s` raises a view party at `p`, its path empty, and
@@ -2732,24 +2732,37 @@ func:pv_party_ptr = ExprId(Alias->:x, Party:p, int32:root, int32:akind, int32:sk
     pass pe;
 };
 
+// IS A PARTY'S POINTER (its steps `pre`) THE WRITE'S OWN (`wst[0...wn]`), the two under one root (DEF-968)? Then the write's own place has met the party's
+// path step by step already. Another pointer in the same storage (`<-(bp.sp) = …` under a view of `bp.s`, `b.sp = @b.s`) has met only the paths' names,
+// which are disjoint where the storage is one: its targets are asked. A computed index is read as the same pointer: the paths below it are what
+// the direct reader compared, and it refuses such a pair of views where they meet.
+func:pv_own_pointer = bool(Alias->:x, List<Step>:pre, List<Step>:wst, int64:wn) never fails {
+    if (pre.count != wn) { pass false; }
+    List<Step>:o = raw list_init::<Step>(8i64);
+    for (int64:i in 0i64...wn) { drop list_push(@o, wst[i]); }
+    pass ((raw overlap_class(x, pre, o)) != (raw OV_DISJOINT()));
+};
+
 // REVERSE (DEF-302): a write to `root` at `ap` by the pointee's own name, against
 // each live VIEW party taken THROUGH a pointer whose storage includes `root`
 // (`vw = string_bytes(hp.o)`, write `h.o`; two-level `bp.p.o`). `skip` is the
-// write's own pointer root, when this is called from the forward reader.
+// root of the write's own pointer and `wst[0...wn]` that pointer's steps, when
+// this is called from the forward reader (0 and none otherwise).
 // AND AN ELEMENT ADDRESS TAKEN THROUGH A POINTER (`e = @(<-lp0)[0i64]`, rooted at
 // `lp0`) against a write of the `List` by its own name or through another
 // pointer (DEF-307, landing 165): re-rooted at the pointer's target like a view,
 // its `List` level carried across (`elem_party_level` at the party's own root,
 // the pointer's steps replaced by the target's), a write strictly below the
 // elements exempt (`write_into_elements`).
-func:check_pointer_view_parties = bool(Alias->:x, int32:root, List<Step>:ap, int32:akind, Span:at, int32:skip) never fails {
+func:check_pointer_view_parties = bool(Alias->:x, int32:root, List<Step>:ap, int32:akind, Span:at, int32:skip, List<Step>:wst, int64:wn) never fails {
     for (int64:i in 0i64...x.live.count) {
         Party:p = x.live[i];
-        if (!(raw pv_party_asked(x, p, akind, skip))) { continue; }   // the lists are made only for a party past the cheap filters, as before
+        if (!(raw pv_party_asked(x, p, akind))) { continue; }   // the lists are made only for a party past the cheap filters, as before
         List<Step>:pp = raw list_init::<Step>(8i64);   // the party's steps and its pointer's, filled by `pv_party_ptr`
         List<Step>:pre = raw list_init::<Step>(8i64);
-        ExprId:pe = raw pv_party_ptr(x, p, root, akind, skip, @pp, @pre);
+        ExprId:pe = raw pv_party_ptr(x, p, root, akind, @pp, @pre);
         if (raw expr_is_none(pe)) { continue; }
+        if ((skip != 0i32) && (p.root == skip) && (raw pv_own_pointer(x, pre, wst, wn))) { continue; }
         List<ViewRef>:tgts = raw list_init::<ViewRef>(4i64);
         drop pointer_targets_of(x, at, pe, 8i32, @tgts);
         for (int64:j in 0i64...tgts.count) {
@@ -4285,7 +4298,7 @@ func:check_hop_written_s = bool(Alias->:x, ExprId:place, int32:path, Span:at, in
         if (pointee) { drop decode_path(x, hs[1i64], @tp); }
         if (x.r3.g_on && x.r3.g2_rec) { drop g2_note(x, vr, tp, pte, hs[1i64], pointee); }   // V504d1 G2: the walk hands back its targets
         if (raw check_view_parties_at(x, vr, tp, 0i32, 0i32, raw expr_none(), raw ACC_WRITE(), at, mode)) { pass true; }
-        if (raw check_pointer_view_parties(x, vr.root, tp, raw ACC_WRITE(), at, 0i32)) { pass true; }
+        if (raw check_pointer_view_parties(x, vr.root, tp, raw ACC_WRITE(), at, 0i32, tp, 0i64)) { pass true; }
         // DEF-348 row b (its 14 hop spellings, l.20403): A TARGET REACHED THROUGH A POINTER (`b.r = @((<-ap).inner)`, rooted at `ap`) is judged at that pointer's own targets
         ExprId:tq = ExprId{ index: vr.place };
         ExprNode:tqn = raw ast_expr(x.ast, tq);
@@ -4337,7 +4350,7 @@ func:check_hop_rootless = bool(Alias->:x, ExprId:place, int32:path, Span:at, int
         rj = rj + 1i64;
         x.r3.gj_n = x.r3.gj_n + 1i64;
         if (raw check_view_parties_at(x, qv, qs, 0i32, 0i32, raw expr_none(), raw ACC_WRITE(), at, mode)) { pass true; }
-        if (raw check_pointer_view_parties(x, qv.root, qs, raw ACC_WRITE(), at, 0i32)) { pass true; }
+        if (raw check_pointer_view_parties(x, qv.root, qs, raw ACC_WRITE(), at, 0i32, qs, 0i64)) { pass true; }
     }
     if (rj == 0i64) { x.r3.gd_n = x.r3.gd_n + 1i64; }   // V504c2 G1b (b): rule A names no target
     pass false;
@@ -4529,10 +4542,10 @@ func:hop_pv_roots = bool(Alias->:x, Span:at, List<int32>->:out) never fails {
     List<Step>:pre = raw list_init::<Step>(8i64);
     for (int64:i in 0i64...x.live.count) {
         Party:p = x.live[i];
-        ExprId:pe = raw pv_party_ptr(x, p, x.pv_root, raw ACC_WRITE(), 0i32, @pp, @pre);
+        ExprId:pe = raw pv_party_ptr(x, p, x.pv_root, raw ACC_WRITE(), @pp, @pre);
         if (raw expr_is_none(pe)) {
             // unread at the run's root, as its holder, and read at any other: not asked in the run
-            if ((p.holder == x.pv_root) && (!(raw expr_is_none(raw pv_party_ptr(x, p, is (p.holder == 0i32) : 1i32 : 0i32, raw ACC_WRITE(), 0i32, @pp, @pre))))) { pass false; }
+            if ((p.holder == x.pv_root) && (!(raw expr_is_none(raw pv_party_ptr(x, p, is (p.holder == 0i32) : 1i32 : 0i32, raw ACC_WRITE(), @pp, @pre))))) { pass false; }
             continue;
         }
         List<ViewRef>:tg = raw list_init::<ViewRef>(4i64);
