@@ -1,0 +1,60 @@
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 29:44
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 30:45
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 31:55
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 32:53
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 34:44
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 35:45
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 36:49
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 37:57
+// expect-error: NITPICK-BORROW-002
+// expect-error-at: 39:47
+// DEF-966, D-004 rule 3: a store through a pointer frees the pointee's old body, so a view of that body can't be the value stored, or be
+// held in it. Through a member or an element of the pointee it was refused already (DEF-410); through the whole pointee, `<-p`, it was
+// accepted, and the caller read freed memory (98 on main for each). What stays legal runs in tests/backend/programs/def966_deref_store_ok.npk.
+mod:def966_deref_self_view;
+error:E9;
+struct:D = { string:text; int64:n; };
+struct:C = { string:text; string:cur; };
+trait:Trim = { func:trim = NIL(Self->:self) never fails; };
+func:mk = string() never fails { pass string_concat("CC", "DDD"); };
+func:sv = string(string->:q) never fails { pass string_from_bytes((<-q).ptr, (<-q).len); };
+func:whole = NIL(string->:p) never fails { <-p = string_from_bytes((<-p).ptr, (<-p).len); pass NIL; };
+func:callee = NIL(string->:p) never fails { <-p = raw sv(p); pass NIL; };
+func:one_side = NIL(string->:p, bool:c) never fails { <-p = (is (c) : string_from_bytes((<-p).ptr, (<-p).len) : string_concat("a", "b")); pass NIL; };
+func:given = NIL(string->:p, int64:k) never fails { <-p = pick (k) { (1i64) { give string_from_bytes((<-p).ptr, (<-p).len); }, (*) { give raw mk(); } }; pass NIL; };
+// held in the new struct or array, in the same field or in another
+func:same_field = NIL(D->:p) never fails { <-p = D{ text: string_from_bytes(p.text.ptr, p.text.len), n: 1i64 }; pass NIL; };
+func:other_field = NIL(C->:p) never fails { <-p = C{ text: raw mk(), cur: string_from_bytes((<-p).text.ptr, (<-p).text.len) }; pass NIL; };
+func:element = NIL(string[2]->:p) never fails { <-p = [string_from_bytes((<-p)[0i64].ptr, (<-p)[0i64].len), raw mk()]; pass NIL; };
+impl:D:Trim = { func:trim = NIL(D->:self) never fails { <-self = D{ text: string_from_bytes(self.text.ptr, self.text.len), n: 0i64 }; pass NIL; }; };
+// a pointer behind a pointer
+func:twice = NIL(string->->:pp) never fails { <-(<-pp) = string_from_bytes((<-(<-pp)).ptr, (<-(<-pp)).len); pass NIL; };
+func:main = int32(cstring[]:_~argv) { exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

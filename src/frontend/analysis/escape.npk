@@ -9463,7 +9463,11 @@ func:escape_assign = NIL(Escape->:x, StmtNode:s) never fails {
     // write to `d.text` frees -- measured reading the free poison on c970483,
     // through a pointer parameter and in one frame alike. A view of the
     // struct's own storage cannot be stored in it, whoever owns the struct.
-    if ((tn0.kind == ExprKind.ExprMemberAccessExpr) || (tn0.kind == ExprKind.ExprIndexExpr)) {
+    // THE WHOLE POINTEE (DEF-966): `<-p = string_from_bytes((<-p).ptr, (<-p).len)` frees what it views in the same way. Asked only
+    // where the pointee may drop: a slice re-pointed at a part of itself (`<-p = (<-p)[1...n]`) frees nothing.
+    bool:whole = (tn0.kind == ExprKind.ExprDerefExpr)
+              && (raw type_may_drop(x.tr, raw exprtypes_get(x.etypes, tgt), x.scope, 64i32));
+    if (whole || (tn0.kind == ExprKind.ExprMemberAccessExpr) || (tn0.kind == ExprKind.ExprIndexExpr)) {
         int32:tsym0 = raw root_symbol(x, tgt);
         if (tsym0 != 0i32) {
             int32:tpath = raw path_rel(x, tgt);
@@ -9481,13 +9485,13 @@ func:escape_assign = NIL(Escape->:x, StmtNode:s) never fails {
                 // and the later write to that part is the party's refusal.
                 if (raw paths_overlap(x, raw ref_full_path(x, wr), tpath)) {
                     drop escape_err(x, raw BORROW_STORED(),
-                        "a view of the storage this store overwrites cannot be stored in it (D-004 rule 3, D-325): the field's old body is freed by this very write, and the stored view would then read freed memory -- store a copy (`.clone()`, `string_concat(\"\", …)`)",
+                        "a view of the storage this store overwrites cannot be stored in it (D-004 rule 3, D-325): the place's old body is freed by this very write, and the stored view would then read freed memory -- store a copy (`.clone()`, `string_concat(\"\", …)`)",
                         s.span);
                     pass NIL;
                 }
                 drop list_push(@held, wr);
             }
-            if (held.count > 0i64) { drop record_view_refs_at_place(x, tgt, @held); }
+            if ((held.count > 0i64) && (!whole)) { drop record_view_refs_at_place(x, tgt, @held); }
         }
     }
 
