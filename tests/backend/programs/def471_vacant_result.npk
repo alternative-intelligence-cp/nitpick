@@ -1,0 +1,144 @@
+// expect-exit: 42
+// DEF-471: A VACATED `Result` HOLDS ITS VALUE'S OWN VACANT VALUE. A zeroed `Result<T>` reads as OK (`err` 0), so its drop
+// drops the value slot, and where T holds an `OwnedFd` that slot was descriptor 0: a `move` out of a field, or the first
+// store to one, closed stdin with no trap. D-225 asks of every kind that carries a drop that its vacant value drop to no
+// effect. This asks it with a descriptor at depth, by every road that writes a vacant value: a declaration with no
+// initialiser and the first store over it, a `move` out of a field, and a `move` out of an array's element.
+// Each case has its own exit: 11 to 19 names the case after which descriptor 0 was found closed.
+mod:def471_vacant_result;
+
+error:E1;
+
+struct:Sock = { OwnedFd:h; int32:n; };
+enum:Link = { Up(Result<Sock>); Down; };
+
+struct:A = { Result<OwnedFd>:r; int32:n; };
+struct:B = { Result<Sock>:r; int32:n; };
+struct:C = { Result<Sock>[2]:r; int32:n; };
+struct:D = { Result<OwnedFd?>:r; int32:n; };
+struct:F = { Result<Sock>?:r; int32:n; };
+struct:G = { Link:l; int32:n; };
+struct:H<T> = { Result<T>:r; int32:n; };
+struct:K = { Result<string>:r; int32:n; };
+
+// The vacant descriptor: its own drop closes nothing, so whatever closes 0 here is a vacated slot.
+func:none = OwnedFd() never fails { pass (own_fd((-1i32) =>! fd)); };
+func:mfd = OwnedFd(bool:ok) { if (!ok) { fail E1; } pass (raw none()); };
+func:msock = Sock(bool:ok) { if (!ok) { fail E1; } pass Sock{ h: raw none(), n: 7i32 }; };
+func:mopt = OwnedFd?(bool:ok) { if (!ok) { fail E1; } pass (raw none()); };
+func:mstr = string(bool:ok) { if (!ok) { fail E1; } pass (string_concat("ab", "c")); };
+
+// 1-4: a `move` out of a field, and the struct it leaves dropped
+func:field_fd = bool() never fails {
+    A:x = A{ r: mfd(true), n: 1i32 };
+    Result<OwnedFd>:t = move(x.r);
+    pass (t.is_error);
+};
+func:field_sock = bool() never fails {
+    B:x = B{ r: msock(true), n: 1i32 };
+    Result<Sock>:t = move(x.r);
+    pass (t.is_error);
+};
+func:field_opt = bool() never fails {
+    D:x = D{ r: mopt(true), n: 1i32 };
+    Result<OwnedFd?>:t = move(x.r);
+    pass (t.is_error);
+};
+func:field_generic<T> = bool(move Result<T>:v) never fails {
+    H<T>:x = H{ r: move(v), n: 1i32 };
+    Result<T>:t = move(x.r);
+    pass (t.is_error);
+};
+
+// 5: a `move` out of an array's element, 6: of a whole array of them
+func:element = bool() never fails {
+    Result<Sock>[2]:a = [msock(true), msock(false)];
+    Result<Sock>:t = move(a[0i64]);
+    pass (t.is_error);
+};
+func:array_field = bool() never fails {
+    C:x = C{ r: [msock(true), msock(true)], n: 1i32 };
+    Result<Sock>[2]:t = move(x.r);
+    pass (t[0i64].is_error);
+};
+
+// 7: under an `Optional`, whose zero is absent, 8: in the payload an enum's zero projects to
+func:in_optional = bool() never fails {
+    F:x = F{ r: msock(true), n: 1i32 };
+    Result<Sock>?:t = move(x.r);
+    pass (t == NIL);
+};
+func:in_payload = bool() never fails {
+    G:x = G{ l: Link.Up(msock(true)), n: 1i32 };
+    Link:t = move(x.l);
+    pick (t) {
+        (Link.Up(r)) { pass false; },
+        (Link.Down)  { pass true; }
+    }
+};
+
+// 9: a declaration with no initialiser, and the first store to its field, whose old value is dropped
+func:fill = NIL(B->:b) never fails { b.r = msock(true); b.n = 3i32; pass NIL; };
+func:first_store = bool() never fails {
+    B:x;
+    drop fill($$m x);
+    pass (x.r.is_error);
+};
+
+// 10: an owner of another kind is moved once and freed once
+func:other = int64() never fails {
+    K:x = K{ r: mstr(true), n: 1i32 };
+    Result<string>:t = move(x.r);
+    if (t.is_error) { pass 0i64; }
+    pass (t.value.len);
+};
+
+// `dup(0)` answers only while descriptor 0 is open.
+func:zero_open = bool() never fails {
+    Result<int64>:d = sys(32i64, 0i64);
+    if (d.is_error) { pass false; }
+    if (d.value < 0i64) { pass false; }
+    discard(sys(3i64, d.value) ?| 0i64);
+    pass true;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    if (!(raw zero_open())) { exit 9i32; }
+    if (raw field_fd()) { exit 1i32; }
+    if (!(raw zero_open())) { exit 11i32; }
+    if (raw field_sock()) { exit 1i32; }
+    if (!(raw zero_open())) { exit 12i32; }
+    if (raw field_opt()) { exit 1i32; }
+    if (!(raw zero_open())) { exit 13i32; }
+    if (raw field_generic::<Sock>(msock(true))) { exit 1i32; }
+    if (!(raw zero_open())) { exit 14i32; }
+    if (raw element()) { exit 1i32; }
+    if (!(raw zero_open())) { exit 15i32; }
+    if (raw array_field()) { exit 1i32; }
+    if (!(raw zero_open())) { exit 16i32; }
+    if (raw in_optional()) { exit 1i32; }
+    if (!(raw zero_open())) { exit 17i32; }
+    if (raw in_payload()) { exit 1i32; }
+    if (!(raw zero_open())) { exit 18i32; }
+    if (raw first_store()) { exit 1i32; }
+    if (!(raw zero_open())) { exit 19i32; }
+    if ((raw other()) != 3i64) { exit 20i32; }
+    exit 42i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E1)               { exit 91i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (HeapOom)          { exit 94i32; },
+        (IntOverflow)      { exit 96i32; },
+        (OutOfBounds)      { exit 95i32; },
+        (Unreachable)      { exit 97i32; },
+        (WildLeak)         { exit 98i32; },
+        (StackExhausted)   { exit 99i32; },
+        (MachineFault)     { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 99i32;
+};
