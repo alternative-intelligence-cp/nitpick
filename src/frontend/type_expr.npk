@@ -1304,13 +1304,7 @@ func:type_numeric_literal = int32(ExprTyper->:e, ExprNode:n, string:example) nev
             qv = raw tfp_q_of_int(n.payload, bits);
         }
         if (qv.len == 0i64) {
-            string:q1 = string_concat(
-                "the value of this literal does not fit `tfp",
-                int_to_string(bits => int64));
-            pass (raw te_error(e, raw TYPE_LIT_RANGE(),
-                string_concat(q1,
-                    "` (D-148/D-195): the balanced range excludes the sentinel's magnitude, and a literal must be the number written"),
-                n.span));
+            pass (raw te_error(e, raw TYPE_LIT_RANGE(), raw tfp_fit_refusal(bits), n.span));
         }
         pass (raw tt_tfp(e.types, bits));
     }
@@ -1431,81 +1425,11 @@ func:type_numeric_literal = int32(ExprTyper->:e, ExprNode:n, string:example) nev
         n.span));
 };
 
-// D-148: THE VALUE MUST FIT THE TYPE. Until 0.9.9 nothing checked this --
-// `int8:a = 300i8;` survived every stage and emitted `i8 300`, which llc
-// refuses as malformed IR when it is caught at all, and a wrapped constant
-// when it is not: the number in the program was not the number written, the
-// exact drift this language exists to make impossible.
-//
-// One helper for the suffixed and the contextual case alike (the slot the
-// literal lands in is the type it must fit, however it got one). The bounds:
-//
-//   intN signed    -(2^(N-1)) .. 2^(N-1)-1     N < 64; at 64 the lexer's
-//                                              envelope is already exact
-//   intN unsigned  0 .. 2^N-1                  and 0 .. envelope at 64+,
-//                                              which also refuses a balanced
-//                                              literal's negative value
-//   tbbN           symmetric, ERR excluded     |v| <= 2^(N-1)-1 (D-008 SS1)
-//   charN          0 .. 2^N-1; char32 is a Unicode scalar: <= U+10FFFF and
-//                  never a surrogate -- validity, not just width
-//   floats         text, not a payload -- D-143 owns their rules
-//
-// A SIGNED width's most negative value has no decimal spelling (its magnitude
-// is one past the positive bound, and `-` is an operator, not part of the
-// literal) -- it is spelled in a balanced base or constructed arithmetically,
-// the same rule the 64-bit envelope edge and the wide integers already live
-// under.
+// D-148: THE VALUE MUST FIT THE TYPE, the suffix's or the slot's. The bounds and the sentence are `literal_fit_refusal`'s
+// (`type_resolve.npk`), which the evaluator asks as well (DEF-761).
 func:lit_ranged = int32(ExprTyper->:e, ExprNode:n, int32:ty) never fails {
-    int64:v = n.payload;
-    int32:k = raw type_kind(e.types, ty);
-    int32:bits = raw type_int_bits(e.types, ty);
-    int64:lo = 0i64;
-    int64:hi = 0i64;
-    bool:check = false;
-
-    if (k == (raw TY_INT())) {
-        if (raw type_is_signed(e.types, ty)) {
-            if (bits < 64i32) {
-                hi = (1i64 << ((bits - 1i32) => int64)) - 1i64;
-                lo = (0i64 - hi) - 1i64;
-                check = true;
-            }
-        } else {
-            hi = 9223372036854775807i64;
-            if (bits < 64i32) { hi = (1i64 << (bits => int64)) - 1i64; }
-            check = true;
-        }
-    }
-    if (k == (raw TY_TBB())) {
-        hi = 9223372036854775807i64;
-        if (bits < 64i32) { hi = (1i64 << ((bits - 1i32) => int64)) - 1i64; }
-        lo = 0i64 - hi;
-        check = true;
-    }
-    if (k == (raw TY_CHAR())) {
-        if (bits == 32i32) {
-            if ((v >= 55296i64) && (v <= 57343i64)) {
-                pass (raw te_error(e, raw TYPE_LIT_RANGE(),
-                    "this `char32` literal is a surrogate code point (U+D800..U+DFFF), which is not a Unicode scalar value",
-                    n.span));
-            }
-            hi = 1114111i64;
-        } else {
-            hi = (1i64 << (bits => int64)) - 1i64;
-        }
-        check = true;
-    }
-
-    if (check) {
-        if ((v < lo) || (v > hi)) {
-            string:m1 = string_concat("the value of this literal does not fit `",
-                raw type_display(e.types, e.interns, ty));
-            pass (raw te_error(e, raw TYPE_LIT_RANGE(),
-                string_concat(m1,
-                    "` (D-148): the number in the program would not be the number written; a signed type's most negative value is spelled in a balanced base or constructed arithmetically"),
-                n.span));
-        }
-    }
+    string:why = raw literal_fit_refusal(e.types, e.interns, n.payload, ty);
+    if (why.len != 0i64) { pass (raw te_error(e, raw TYPE_LIT_RANGE(), move(why), n.span)); }
     pass ty;
 };
 

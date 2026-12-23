@@ -1,0 +1,58 @@
+// expect-exit: 57
+// DEF-761: THE LITERALS THAT FIT STILL FOLD, beside tests/types/rejection/def761_comptime_literal_range.npk: each type's
+// largest value, the lowest one as arithmetic makes it and in a balanced base, hex at an unsigned width, the 64-bit and
+// wide types, a `tbb`, a `char`, a fixed-point value, and an unsuffixed literal, which takes its width from the slot. The
+// last ones are literals the evaluator never reads: the right of a `||` that is decided already.
+mod:def761_comptime_literal_fits;
+
+comptime func:same = int32(int32:x) never fails { pass x; };
+fixed int8:TOP = comptime(127i8);
+struct:Held = { int32[comptime(127i8 - 125i8)]:a; };
+
+func:one = int32(bool:b) never fails { if (b) { pass 1i32; } pass 0i32; };
+
+func:main = int32(cstring[]:argv) {
+    int64:g = argv.len;                                                  // 1 at run time
+    int8:low = comptime(-127i8 - 1i8);
+    int8:low_b = comptime(0b4bni8);
+    uint8:u = comptime(255u8 - 250u8);                                   // 5
+    uint16:w = comptime(65535u16 - 65529u16);                            // 6
+    uint32:h = comptime(0FFFFFFFFhexu32);
+    int32:i = comptime(2147483647i32 - 2147483640i32);                   // 7
+    int64:q = comptime(9223372036854775807i64 - 9223372036854775799i64); // 8
+    int128:x = comptime(9i128);
+    tbb8:t = comptime(127tbb8);
+    char8:c = comptime(255char8);
+    char32:s = comptime(1114111char32);
+    tfp32:f = comptime(1.5tfp32);
+    int8:plain = comptime(100);
+    int32:n = 0i32;
+    n = n + (raw one(low == low_b)) + (raw one(low < -127i8));           //  2
+    n = n + (u => int32) + (w => int32) + i + (q =>! int32);             // 28
+    n = n + (raw one(h == 4294967295u32)) + (raw one(x == 9i128));       // 30
+    n = n + (raw one(t == 127tbb8)) + (raw one(c == 255char8));          // 32
+    n = n + (raw one(s == 1114111char32)) + (raw one(f == 1.5tfp32));    // 34
+    n = n + (raw one(plain == 100i8)) + (raw one(TOP == 127i8));         // 36
+    n = n + comptime(raw same(11i32));                                   // 47
+    Held:p = Held{ a: [4i32, 5i32] };
+    n = n + p.a[g];                                                      // 52
+    n = n + (raw one(comptime(true || (5i8 > 0i8)))) + 4i32;             // 57
+    exit n;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapOom)        { exit 91i32; },
+        (HeapBadRequest) { exit 92i32; },
+        (IntOverflow)    { exit 93i32; },
+        (OutOfBounds)    { exit 94i32; },
+        (Unreachable)    { exit 95i32; },
+        (WildLeak)       { exit 96i32; },
+        (StackExhausted) { exit 97i32; },
+        (MachineFault)   { exit 98i32; },
+        (CastRange)      { exit 90i32; },
+        (TbbErr)         { exit 89i32; },
+        (*)              { exit 88i32; }
+    }
+    exit 99i32;
+};

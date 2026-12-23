@@ -399,6 +399,8 @@ TypeSuffix     ::= "u8" | "u16" | "u32" | "u64" | "u128"
 > spelled**: `uint64` above 2⁶³−1 (`0u64 - 1u64` is the maximum), a signed
 > width's most negative value in decimal (spell it in a balanced base:
 > `0b4bni8` is −128), and the wide integers. One rule for every extreme.
+> A suffixed literal inside `comptime(…)`, or in an array size, is held to it too: the
+> checker never types that operand, so the compile-time evaluator asks (DEF-761).
 >
 > *[2026-09-19, D-311 and D-310.] `0u64 - 1u64` relied on D-037's wrap, which
 > D-210 replaced with a trap for plain integers. The constant folder kept the

@@ -1,0 +1,100 @@
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 68:56
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 69:54
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 70:57
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 71:57
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 72:56
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 73:59
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 74:51
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 75:54
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 76:58
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 77:55
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 78:56
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 79:61
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 80:61
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 81:60
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 83:60
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 84:56
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 85:64
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 86:63
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 88:67
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 89:58
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 91:29
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 92:32
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 93:26
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 94:56
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 95:65
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 96:49
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 97:61
+// DEF-761: INSIDE `comptime(…)` A LITERAL FITS ITS OWN TYPE, as it does everywhere else (D-148). The checker never types
+// a `comptime(…)` operand, so the evaluator asks the question, as it does of a float (D-346): `int8:r = comptime(200i8);`
+// stored -56, and `comptime(200i8 - 100i8)` was 100. The arms that fit are
+// tests/backend/programs/def761_comptime_literal_fits.npk.
+//
+// The sites, in order. The value alone and in a sum that fits, for `int8`; `int16`, `int32`, `uint8`, `uint16`; hex; a
+// decimal 128 under a minus, as in ordinary code; a negative balanced `uint8`; `tbb8`; a `char8` and a surrogate
+// `char32`; `tfp32`, whole and with a fraction (EMIT-002 before). Then where it stands: under a cast, in a comparison, as
+// a shift's amount, in a nested `comptime`, as an argument, in a `comptime func:`'s own `comptime(…)`. Then the sites
+// that take a constant: a module binding, a struct member's array size, a parameter's array size with no `comptime`, a
+// local's array size, a `pick` pattern, a `requires`, and a generic body made twice (one report).
+mod:def761_comptime_literal_range;
+
+func:i8_alone = int8() never fails { int8:r = comptime(200i8); pass r; };
+func:i8_sum = int8() never fails { int8:r = comptime(200i8 - 100i8); pass r; };
+func:i16_sum = int16() never fails { int16:r = comptime(40000i16 - 10000i16); pass r; };
+func:i32_sum = int32() never fails { int32:r = comptime(3000000000i32 - 2999999990i32); pass r; };
+func:u8_sum = uint8() never fails { uint8:r = comptime(300u8 - 100u8); pass r; };
+func:u16_sum = uint16() never fails { uint16:r = comptime(70000u16 - 69000u16); pass r; };
+func:hex = int8() never fails { int8:r = comptime(0FFhexi8); pass r; };
+func:minus = int8() never fails { int8:r = comptime(-128i8); pass r; };
+func:balanced = uint8() never fails { uint8:r = comptime(0b4bnu8); pass r; };
+func:twisted = tbb8() never fails { tbb8:r = comptime(128tbb8); pass r; };
+func:letter = char8() never fails { char8:r = comptime(300char8); pass r; };
+func:surrogate = char32() never fails { char32:r = comptime(55296char32); pass r; };
+func:fixed_point = tfp32() never fails { tfp32:r = comptime(100000tfp32); pass r; };
+func:fixed_frac = tfp32() never fails { tfp32:r = comptime(100000.5tfp32); pass r; };
+
+func:under_cast = int32() never fails { int32:r = comptime(200i8 => int32); pass r; };
+func:compared = bool() never fails { bool:r = comptime(200i8 > 0i8); pass r; };
+func:amount = int32() never fails { int32:r = comptime(1i32 << 300i8); pass r; };
+func:nested = int8() never fails { int8:r = comptime(comptime(200i8) - 100i8); pass r; };
+comptime func:same = int32(int32:x) never fails { pass x; };
+func:argument = int32() never fails { int32:r = comptime(raw same(3000000000i32)); pass r; };
+comptime func:inner = int8() never fails { pass comptime(200i8 - 100i8); };
+
+fixed int8:BOUND = comptime(200i8 - 100i8);
+struct:Held = { int32[comptime(200i8 - 199i8)]:a; };
+func:sized = int32(int32[300u8]->:_~p) never fails { pass 1i32; };
+func:local_size = int32() never fails { int32[comptime(200i8 - 199i8)]:a = [7i32]; pass a[0i64]; };
+func:pattern = int32(int8:v) never fails { pick (v) { (comptime(200i8 - 195i8)) { pass 1i32; }, (*) { pass 2i32; } } };
+func:clause = int32(int32:x) requires (comptime(200i8 - 100i8) > 0i8) never fails { pass x; };
+func:generic<T> = int32(T:_~x) never fails { pass (comptime(200i8 - 100i8) => int32); };
+
+func:main = int32(cstring[]:_~argv) { exit (raw generic::<int32>(1i32)) + (raw generic::<int64>(1i64)); };
+func:failsafe = int32(Error:_~e) { exit 1i32; };
