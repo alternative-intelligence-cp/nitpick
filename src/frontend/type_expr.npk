@@ -1774,7 +1774,7 @@ pub func:type_dim_arith = int32(ExprTyper->:e, Span:at, TokenKind:op,
         if (!lok) { dt = rt; ot = lt; }
         string:x1 = string_concat("`", raw type_display(e.types, e.interns, dt));
         string:x2 = string_concat(x1, "` computes with another `dim256` or with `tfp256` (D-196) — the unit algebra runs at one width and `");
-        string:x3 = string_concat(x2, raw type_display(e.types, e.interns, ot));
+        string:x3 = string_concat(x2, raw type_display_full(e.ast, e.types, e.interns, ot, 64i32));
         string:x4 = string_concat(x3, "` is outside it; cast through `tfp256` first");
         pass (raw te_error(e, raw TYPE_DIM_MISMATCH(), move(x4), at));
     }
@@ -1902,7 +1902,7 @@ func:te_tbb_mixed = int32(ExprTyper->:e, Span:at, int32:tbb, int32:other) never 
     string:m2 = string_concat(m1, "` computes only with another `");
     string:m3 = string_concat(m2, raw type_display(e.types, e.interns, tbb));
     string:m4 = string_concat(m3, "`: a twisted type's arithmetic carries ERR, stickiness and saturation (D-008/D-195), so it does not mix with `");
-    string:m5 = string_concat(m4, raw type_display(e.types, e.interns, other));
+    string:m5 = string_concat(m4, raw type_display_full(e.ast, e.types, e.interns, other, 64i32));
     string:m6 = string_concat(m5, "`; cast the other operand to the same width first");
     pass (raw te_error(e, raw TYPE_NOT_NUMERIC(), move(m6), at));
 };
@@ -1919,7 +1919,7 @@ func:te_simd_op = int32(ExprTyper->:e, Span:at, int32:sv, int32:other) never fai
     }
     if (sv != other) {
         string:m3 = string_concat(m2, "; this mixes it with `");
-        string:m4 = string_concat(m3, raw type_display(e.types, e.interns, other));
+        string:m4 = string_concat(m3, raw type_display_full(e.ast, e.types, e.interns, other, 64i32));
         m2 = string_concat(m4,
             "` — a scalar reaches every lane through the one-argument splat constructor, never through an operator");
     }
@@ -1973,9 +1973,10 @@ pub func:fixed_view_into_plain = bool(ExprTyper->:e, int32:want, int32:got) neve
 };
 
 pub func:te_mismatch = int32(ExprTyper->:e, Span:at, int32:lt, int32:rt) never fails {
-    string:m1 = string_concat("`", raw type_display(e.types, e.interns, lt));
+    TypePairNames:pair = raw type_display_pair(e.ast, e.types, e.interns, lt, rt);
+    string:m1 = string_concat("`", pair.a);
     string:m2 = string_concat(m1, "` and `");
-    string:m3 = string_concat(m2, raw type_display(e.types, e.interns, rt));
+    string:m3 = string_concat(m2, pair.b);
     string:m4 = string_concat(m3, "` are different types; write the cast you mean");
     // A `fixed` VIEW WHERE A PLAIN ONE IS WANTED (D-348 (ii), D-350): the one
     // pair whose cast does not exist either way, and the reason is the rule.
@@ -2288,7 +2289,7 @@ pub func:type_flags_op = int32(ExprTyper->:e, Span:at, TokenKind:op,
     string:y2 = string_concat(y1, "` combines only with `");
     string:y3 = string_concat(y2, fname);
     string:y4 = string_concat(y3, "` (D-044), and this operand is `");
-    string:y5 = string_concat(y4, raw type_display(e.types, e.interns, ot));
+    string:y5 = string_concat(y4, raw type_display_full(e.ast, e.types, e.interns, ot, 64i32));
     pass (raw te_error(e, raw TYPE_FLAGS_RULES(),
         string_concat(y5, "`: an integer is not a member of a family — `int32 =>! ` asserts one in, where the word came from the kernel"),
         at));
@@ -2485,8 +2486,9 @@ func:type_cast_expr = int32(ExprTyper->:e, ExprNode:n, bool:unchecked) never fai
         bool:plain = ((raw null_ctx_of_quals(raw expr_cast_quals(n))) == 0i32)
             && !(raw expr_wild_provenance(e.ast, e.tab, e.interns, e.expr_types, e.types, raw expr_operand(n), 16i32));
         if (plain && (fe != te) && ((raw type_kind(e.types, fe)) != (raw TY_ANY())) && ((raw type_kind(e.types, te)) != (raw TY_ANY()))) {
-            string:pc = string_concat(string_concat("there is no conversion from `", raw type_display(e.types, e.interns, from)), "` to `");
-            pass (raw te_error(e, raw TYPE_NO_CAST(), string_concat(string_concat(pc, raw type_display(e.types, e.interns, to)), "` in safe code (DEF-332): a plain pointer is not retyped to an unrelated pointee -- the bytes would be read under another type's names, and no analysis sees through that; the pointee's own type, `any->`, or the `wild` regime's crossings (`=>! wild T->`, a wild operand) are the casts there are. `=>!` does not help -- it opts out of a check, not of a meaning"), n.span));
+            TypePairNames:pair = raw type_display_pair(e.ast, e.types, e.interns, from, to);
+            string:pc = string_concat(string_concat("there is no conversion from `", pair.a), "` to `");
+            pass (raw te_error(e, raw TYPE_NO_CAST(), string_concat(string_concat(pc, pair.b), "` in safe code (DEF-332): a plain pointer is not retyped to an unrelated pointee -- the bytes would be read under another type's names, and no analysis sees through that; the pointee's own type, `any->`, or the `wild` regime's crossings (`=>! wild T->`, a wild operand) are the casts there are. `=>!` does not help -- it opts out of a check, not of a meaning"), n.span));
         }
     }
     // D-380'S CONSTANT ARM (DEF-855; the author's ruling, rulings l.46964 item 1; placed here by l.52101 item 2). A checked
@@ -2519,7 +2521,7 @@ func:type_cast_expr = int32(ExprTyper->:e, ExprNode:n, bool:unchecked) never fai
             }
         }
     }
-    pass (raw check_cast(e.types, e.interns, e.diags, from, to, unchecked, n.span));
+    pass (raw check_cast(e.ast, e.types, e.interns, e.diags, from, to, unchecked, n.span));
 };
 
 // --- unwrapping a `Result` -----------------------------------------------------------------
@@ -4431,22 +4433,21 @@ pub func:te_assign_mismatch = NIL(ExprTyper->:e, int32:want, int32:got, Span:at)
             }
         }
     }
-    string:wd = raw type_display(e.types, e.interns, want);
-    string:gd = raw type_display(e.types, e.interns, got);
+    TypePairNames:pair = raw type_display_pair(e.ast, e.types, e.interns, want, got);
     // TWO TYPES WITH ONE NAME ARE NAMED BY THEIR MODULES (DEF-126, 1.6.1d
     // step 4; the library listener's O-N29): an importer's own `struct:Row`
     // beside an imported `rows.Row` read "expected `Row`, found `Row`" -- the
     // refusal right, the sentence useless. Only when the two plain texts are
     // EQUAL and the ids differ; every other message keeps its text.
-    if (raw string_eq(wd, gd)) {
+    if (raw string_eq(pair.a, pair.b)) {
         if (want != got) {
-            wd = raw type_display_qualified(e, want);
-            gd = raw type_display_qualified(e, got);
+            pair.a = raw type_display_qualified(e, want);
+            pair.b = raw type_display_qualified(e, got);
         }
     }
-    string:m1 = string_concat("expected `", wd);
+    string:m1 = string_concat("expected `", pair.a);
     string:m2 = string_concat(m1, "`, found `");
-    string:m3 = string_concat(m2, gd);
+    string:m3 = string_concat(m2, pair.b);
     string:m4 = string_concat(m3, "`");
     // A `fixed` VIEW INTO A PLAIN SLOT (D-348 (ii), D-350): the rule, not the shapes.
     if (raw fixed_view_into_plain(e, want, got)) {
@@ -4471,8 +4472,8 @@ pub func:te_assign_mismatch = NIL(ExprTyper->:e, int32:want, int32:got, Span:at)
 // -- gives `<module>.<Name>`; every other kind, and a declaration no module
 // node holds (a synthesized one), is its plain display. On the diagnostic
 // path only: one scan of the declarations per name.
-func:type_display_qualified = string(ExprTyper->:e, int32:t) never fails {
-    string:plain = raw type_display(e.types, e.interns, t);
+pub func:type_display_qualified = string(ExprTyper->:e, int32:t) never fails {
+    string:plain = raw type_display_full(e.ast, e.types, e.interns, t, 64i32);
     int32:k = raw type_kind(e.types, t);
     if ((k != (raw TY_STRUCT())) && (k != (raw TY_ENUM()))) { pass plain; }
     int32:di = raw type_decl(e.types, t);
@@ -4549,11 +4550,10 @@ func:type_complex_ctor = int32(ExprTyper->:e, ExprNode:n) never fails {
         if (at2 != 0i32) {
             if (!(raw type_is_invalid(e.types, at2))) {
                 if (at2 != celem) {
-                    string:c1 = string_concat("this component is `",
-                                    raw type_display(e.types, e.interns, at2));
+                    TypePairNames:pair = raw type_display_pair(e.ast, e.types, e.interns, at2, celem);
+                    string:c1 = string_concat("this component is `", pair.a);
                     string:c2 = string_concat(c1, "` and the element is `");
-                    string:c3 = string_concat(c2,
-                                    raw type_display(e.types, e.interns, celem));
+                    string:c3 = string_concat(c2, pair.b);
                     discard(raw te_error(e, raw TYPE_MISMATCH(),
                                   string_concat(c3, "`"), n.span));
                 }

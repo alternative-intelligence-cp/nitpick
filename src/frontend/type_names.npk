@@ -317,3 +317,123 @@ pub func:type_display = string(TypeTable->:tyt, InternTable->:interns, int32:t) 
     }
     pass "<type>";
 };
+
+// TWO-TYPE COMPARISON RENDERING (DEF-876): `type_display` elides a function
+// type's parameters (`func Ret(…)` / `func Ret(…, ..*T[])`) and is load-bearing
+// for D-156 / D-108 mangled names and single-type diagnostics, so it stays as
+// it is. A message that compares two types prints each function type's
+// parameters in full instead, through every wrapper and generic argument window,
+// so two distinct function types never read "expected X, found X".
+pub struct:TypePairNames = { string:a; string:b; };
+
+pub func:type_display_full = string(Ast->:ast, TypeTable->:tyt, InternTable->:interns,
+                                    int32:t, int32:fuel) decreases fuel never fails {
+    if (fuel <= 0i32) { pass (raw type_display(tyt, interns, t)); }
+    int32:next = fuel - 1i32;
+    int32:k = raw type_kind(tyt, t);
+
+    bool:wrap = false;
+    string:pre = "";
+    string:suf = "";
+    if (k == (raw TY_POINTER()))      { wrap = true; suf = "->"; }
+    if (k == (raw TY_SLICE())) {
+        wrap = true;
+        if (raw type_slice_fixed(tyt, t)) { pre = "fixed "; }
+        suf = "[]";
+    }
+    if (k == (raw TY_OPTIONAL()))     { wrap = true; suf = "?"; }
+    if (k == (raw TY_RESULT()))       { wrap = true; pre = "Result<"; suf = ">"; }
+    if (k == (raw TY_ARRAY())) {
+        wrap = true;
+        suf = string_concat(string_concat("[", int_to_string((raw type_array_count(tyt, t)) => int64)), "]");
+    }
+    if (k == (raw TY_CHANNEL()))      { wrap = true; pre = "Channel<"; suf = ", …>"; }
+    if (k == (raw TY_MUTEX()))        { wrap = true; pre = "Mutex<"; suf = ", …>"; }
+    if (k == (raw TY_GUARD()))        { wrap = true; pre = "Guard<"; suf = ">"; }
+    if (k == (raw TY_RWLOCK()))       { wrap = true; pre = "RwLock<"; suf = ", …>"; }
+    if (k == (raw TY_RGUARD()))       { wrap = true; pre = "RGuard<"; suf = ">"; }
+    if (k == (raw TY_ATOMIC()))       { wrap = true; pre = "atomic<"; suf = ">"; }
+    if (k == (raw TY_SIMD())) {
+        wrap = true;
+        pre = "simd<";
+        suf = string_concat(string_concat(", ", int_to_string((raw type_simd_lanes(tyt, t)) => int64)), ">");
+    }
+    if (k == (raw TY_COMPLEX()))      { wrap = true; pre = "complex<"; suf = ">"; }
+    if (k == (raw TY_HANDLE()))       { wrap = true; pre = "Handle<"; suf = ">"; }
+    if (k == (raw TY_ARENA()))        { wrap = true; pre = "arena<"; suf = ">"; }
+    if (k == (raw TY_SHARED_ARENA())) { wrap = true; pre = "shared_arena<"; suf = ">"; }
+    if (wrap) {
+        string:el = raw type_display_full(ast, tyt, interns, raw type_elem(tyt, t), next);
+        pass (string_concat(string_concat(pre, el), suf));
+    }
+    if (k == (raw TY_RANGE())) {
+        string:rg = raw type_display_full(ast, tyt, interns, raw type_elem(tyt, t), next);
+        pass (string_concat(string_concat(rg, ".."), rg));
+    }
+    if (k == (raw TY_ASSOC())) {
+        string:bs = raw type_display_full(ast, tyt, interns, raw type_assoc_base(tyt, t), next);
+        pass (string_concat(string_concat(bs, "."), raw intern_get(interns, raw type_assoc_name(tyt, t))));
+    }
+    if ((k == (raw TY_FUNC())) || (k == (raw TY_FUNC_VARIADIC()))) {
+        string:ret = raw type_display_full(ast, tyt, interns, raw type_elem(tyt, t), next);
+        string:fn = string_concat(string_concat("func ", ret), "(");
+        int32:n = raw type_param_count_of(tyt, t);
+        int32:start = raw type_param_start_of(tyt, t);
+        if (n > 0i32) {
+            for (int32:i in 0i32...n) {
+                if (i > 0i32) { fn = string_concat(fn, ", "); }
+                if ((k == (raw TY_FUNC_VARIADIC())) && ((i + 1i32) == n)) {
+                    fn = string_concat(fn, "..*");
+                }
+                string:pt = raw type_display_full(ast, tyt, interns, raw ast_id_at(ast, start, i), next);
+                fn = string_concat(fn, pt);
+            }
+        }
+        fn = string_concat(fn, ")");
+        if (raw func_never_fails(tyt, t)) { pass (string_concat(fn, " never fails")); }
+        pass fn;
+    }
+    if (k == (raw TY_DYN())) {
+        int32:dc = raw type_dyn_count(tyt, t);
+        if (dc > 0i32) {
+            int32:ds = raw type_dyn_start(tyt, t);
+            string:dy = "dyn ";
+            for (int32:di in 0i32...dc) {
+                if (di > 0i32) { dy = string_concat(dy, " & "); }
+                int32:bi = raw ast_id_at(ast, ds, di);
+                if (raw intern_is_none(raw type_name(tyt, bi))) {
+                    dy = string_concat(dy, "<trait>");
+                } else {
+                    string:bt = raw type_display_full(ast, tyt, interns, bi, next);
+                    dy = string_concat(dy, bt);
+                }
+            }
+            pass dy;
+        }
+    }
+    if ((k == (raw TY_STRUCT())) || (k == (raw TY_ENUM())) || (k == (raw TY_TRAIT()))) {
+        int32:ac = raw type_args_count_of(tyt, t);
+        int32:decl = raw type_decl_of(tyt, t);
+        if ((ac > 0i32) && (decl > 0i32) && (decl < (raw ast_decl_count(ast)))) {
+            int32:as0 = raw type_args_start_of(tyt, t);
+            DeclNode:dn = raw ast_decl(ast, DeclId{ index: decl });
+            string:inst = string_concat(raw intern_get(interns, raw decl_name(dn)), "<");
+            for (int32:ai in 0i32...ac) {
+                if (ai > 0i32) { inst = string_concat(inst, ", "); }
+                string:at = raw type_display_full(ast, tyt, interns, raw ast_id_at(ast, as0, ai), next);
+                inst = string_concat(inst, at);
+            }
+            pass (string_concat(inst, ">"));
+        }
+    }
+    pass (raw type_display(tyt, interns, t));
+};
+
+pub func:type_display_pair = TypePairNames(Ast->:ast, TypeTable->:tyt, InternTable->:interns,
+                                           int32:a, int32:b) never fails {
+    TypePairNames:p = TypePairNames{
+        a: raw type_display_full(ast, tyt, interns, a, 64i32),
+        b: raw type_display_full(ast, tyt, interns, b, 64i32)
+    };
+    pass p;
+};

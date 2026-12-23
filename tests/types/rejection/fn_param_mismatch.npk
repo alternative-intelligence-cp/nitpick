@@ -1,0 +1,38 @@
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 25:27
+//
+// DEF-876 (#163): a type-mismatch message that compares
+// two types spells a function type's parameters in full rather than eliding
+// them as `(…)`. Passing a `func int32(int64) never fails->` to a parameter of
+// type `func int32(int32) never fails->` is refused as NITPICK-TYPE-007; before
+// DEF-876 the message read
+//   expected `func int32(…) never fails->`, found `func int32(…) never fails->`
+// and now names `int32(int32)` and `int32(int64)`. Rejection suites hold the
+// code and span; `tests/frontend/def876_fn_mismatch_msg.npk` holds the message
+// text.
+mod:fn_param_mismatch;
+
+func:fn_i64 = int32(int64:x) never fails {
+    pass (x =>! int32);
+};
+
+func:take_fp = int32(func int32(int32) never fails->:p) never fails {
+    pass (raw (<-p)(7i32));
+};
+
+func:main = int32(cstring[]:_~argv) {
+    func int32(int64) never fails:fp = fn_i64;
+    int32:r = raw take_fp(@fp);
+    if (r == 7i32) { exit 0i32; }
+    exit 1i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

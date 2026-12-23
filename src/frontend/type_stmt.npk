@@ -1370,9 +1370,10 @@ func:fold_pattern_constant = ConstVal(ExprTyper->:e, int32:selt, ExprId:v) never
     if (pt == 0i32) { pass (raw cv_none()); }            // refused, and said (D-240)
     if (raw type_is_invalid(e.types, pt)) { pass (raw cv_none()); }
     if (pt != selt) {
-        string:m1 = string_concat("this arm's value is a `", raw type_display(e.types, e.interns, pt));
+        TypePairNames:pair = raw type_display_pair(e.ast, e.types, e.interns, pt, selt);
+        string:m1 = string_concat("this arm's value is a `", pair.a);
         string:m2 = string_concat(m1, "` and the selector a `");
-        string:m3 = string_concat(m2, raw type_display(e.types, e.interns, selt));
+        string:m3 = string_concat(m2, pair.b);
         discard(raw te_error(e, raw TYPE_MISMATCH(),
             string_concat(m3, "`: a value pattern has the selector's type, and no conversion enters a case -- write the value at that type"),
             vn.span));
@@ -1656,10 +1657,11 @@ func:check_for = NIL(ExprTyper->:e, StmtNode:s) never fails {
     // EQUAL, NOT `fits`: a typed binding is the element, with no wrap and no
     // widening — the same rule every other typed binding has (D-092).
     if (bt != elem) {
+        TypePairNames:pair = raw type_display_pair(e.ast, e.types, e.interns, elem, bt);
         string:b1 = string_concat("a `for` binding's type is the element type: this iterable yields `",
-                        raw type_display(e.types, e.interns, elem));
+                        pair.a);
         string:b2 = string_concat(b1, "` and the binding declares `");
-        string:b3 = string_concat(b2, raw type_display(e.types, e.interns, bt));
+        string:b3 = string_concat(b2, pair.b);
         discard(raw te_error(e, raw TYPE_MISMATCH(), string_concat(b3, "`"), bd.span));
     }
     // AN ELEMENT ENTERS THE BINDING AS A STORE'S VALUE DOES (D-361): `for (int64->:p in wa)` over a `wild` array held a `wild` value with no cast on the page, where `wa[0i64]` is TYPE-097.
@@ -1925,11 +1927,12 @@ pub func:check_limit_subject = NIL(ExprTyper->:e, VerifyId:lim, int32:declared, 
     if (subject == 0i32) { pass NIL; }
     if (raw type_is_invalid(e.types, subject)) { pass NIL; }
     if (subject == declared) { pass NIL; }
+    TypePairNames:pair = raw type_display_pair(e.ast, e.types, e.interns, subject, declared);
     string:m1 = string_concat("`limit<", raw intern_get(e.interns, raw limit_rule(lv)));
     string:m2 = string_concat(m1, ">` constrains a `");
-    string:m3 = string_concat(m2, raw type_display(e.types, e.interns, subject));
+    string:m3 = string_concat(m2, pair.a);
     string:m4 = string_concat(m3, "`, and this binding is a `");
-    string:m5 = string_concat(m4, raw type_display(e.types, e.interns, declared));
+    string:m5 = string_concat(m4, pair.b);
     string:m6 = string_concat(m5,
         "` (D-220): a rule checks the binding's own value at every write, so the two are one type — write the concrete type the rule names");
     discard(raw te_error(e, raw TYPE_RULES_SUBJECT(), move(m6), at));
@@ -2034,11 +2037,12 @@ func:check_refine_subject = NIL(ExprTyper->:e, VerifyId:ref, int32:subject) neve
     if (theirs == 0i32) { pass NIL; }
     if (raw type_is_invalid(e.types, theirs)) { pass NIL; }
     if (theirs == subject) { pass NIL; }
+    TypePairNames:pair = raw type_display_pair(e.ast, e.types, e.interns, theirs, subject);
     string:m1 = string_concat("`limit<", raw intern_get(e.interns, raw limit_rule(rv)));
     string:m2 = string_concat(m1, ">` refines a rule over `");
-    string:m3 = string_concat(m2, raw type_display(e.types, e.interns, theirs));
+    string:m3 = string_concat(m2, pair.a);
     string:m4 = string_concat(m3, "` from a rule over `");
-    string:m5 = string_concat(m4, raw type_display(e.types, e.interns, subject));
+    string:m5 = string_concat(m4, pair.b);
     string:m6 = string_concat(m5,
         "` (D-220): a refinement is a conjunction over ONE subject, so the two rules constrain one type");
     discard(raw te_error(e, raw TYPE_RULES_SUBJECT(), move(m6), rv.span));

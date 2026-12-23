@@ -3925,10 +3925,16 @@ pub func:te_mismatch_at = NIL(ExprTyper->:e, int32:want, int32:got, Span:at) nev
             }
         }
     }
-    string:m1 = string_concat("expected `",
-                                    raw type_display(e.types, e.interns, want));
+    TypePairNames:pair = raw type_display_pair(e.ast, e.types, e.interns, want, got);
+    if (raw string_eq(pair.a, pair.b)) {
+        if (want != got) {
+            pair.a = raw type_display_qualified(e, want);
+            pair.b = raw type_display_qualified(e, got);
+        }
+    }
+    string:m1 = string_concat("expected `", pair.a);
     string:m2 = string_concat(m1, "`, found `");
-    string:m3 = string_concat(m2, raw type_display(e.types, e.interns, got));
+    string:m3 = string_concat(m2, pair.b);
     // A `fixed` VIEW INTO A PLAIN SLOT (D-348 (ii), D-350): the rule, not the shapes.
     if (raw fixed_view_into_plain(e, want, got)) {
         discard(raw te_error(e, raw TYPE_MISMATCH(),

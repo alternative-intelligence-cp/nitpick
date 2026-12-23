@@ -1,0 +1,265 @@
+// A message that sets two types against each other prints a function type's parameters (DEF-876). It used to elide them, so a
+// `func int32(int64)` where a `func int32(int32)` belongs read "expected `func int32(…)`, found `func int32(…)`". No `expect-`
+// directive compares a message's text, so this test reads it, and asks only for the types the program wrote. The last block holds
+// the other side: `type_display` still elides them, because its text is a symbol's too. The checker's walk is
+// tests/frontend/type_stmt.npk's.
+mod:def876_fn_type_message;
+use "../../src/frontend/source_location.npk".*;
+use "../../src/frontend/token_kind.npk".*;
+use "../../src/frontend/token.npk".*;
+use "../../src/frontend/num_width.npk".*;
+use "../../src/frontend/intern.npk".*;
+use "../../src/frontend/ast_kind.npk".*;
+use "../../src/frontend/ast.npk".*;
+use "../../src/frontend/diag_codes.npk".*;
+use "../../src/frontend/diagnostics.npk".*;
+use "../../src/frontend/parse_codes.npk".*;
+use "../../src/frontend/resolve_codes.npk".*;
+use "../../src/frontend/type_codes.npk".*;
+use "../../src/frontend/lexer.npk".*;
+use "../../src/frontend/parser.npk".*;
+use "../../src/frontend/parse_type.npk".*;
+use "../../src/frontend/parse_expr.npk".*;
+use "../../src/frontend/parse_decorate.npk".*;
+use "../../src/frontend/parse_stmt.npk".*;
+use "../../src/frontend/parse_pick.npk".*;
+use "../../src/frontend/parse_decl.npk".*;
+use "../../src/frontend/symbols.npk".*;
+use "../../src/frontend/resolve.npk".*;
+use "../../src/frontend/types.npk".*;
+use "../../src/frontend/builtin_types.npk".*;
+use "../../src/frontend/type_resolve.npk".*;
+use "../../src/frontend/type_names.npk".*;
+use "../../src/frontend/type_cast.npk".*;
+use "../../src/frontend/type_decls.npk".*;
+use "../../src/frontend/type_trait.npk".*;
+use "../../src/frontend/type_generic.npk".*;
+use "../../src/frontend/expr_types.npk".*;
+use "../../src/frontend/type_expr.npk".*;
+use "../../src/frontend/type_stmt.npk".*;
+
+
+struct:Fx = { TypeTable:types; DiagList:diags; int64:parse_errs; };
+
+// Check a whole module: collect declarations, resolve names, then walk each
+// function's body with its own signature in hand.
+func:fx = Fx(string:src, InternTable->:it) never fails {
+    DiagList:ld = raw diaglist_init();
+    Ast:ast = raw ast_init();
+    DiagList:pd = raw diaglist_init();
+    TokenList:tk = raw lex_all(0i32, src, it, @ld);
+    DeclId:mod_id = DeclId{ index: 0i32 };
+    {   // the parser holds `ast` by address, so its block ends before `ast` is moved out (DEF-413, landing 176)
+        Parser:p = raw parser_init(@tk, @ast, @pd, it);
+        mod_id = raw p_parse_module(@p);
+    }
+
+    SymbolTable:tab = raw symtab_init();
+    DiagList:diags = raw diaglist_init();
+    int32:scope = raw collect_module(@tab, @ast, @diags, mod_id, 0i32);
+    {   // the resolver holds `ast` and `tab` by address (DEF-413): its block ends before they are moved out
+        Resolver:rs = raw resolver_init(@ast, @tab, it, @diags);
+        drop resolve_module(@rs, mod_id, scope);
+    }
+
+    TypeTable:types = raw typetable_init();
+    // AN EXPRESSION-TYPE TABLE, sized from the AST (0.5.0). The checker records
+    // each expression's type as it computes it, so a later analysis reads what
+    // the checker decided rather than deciding again.
+    ExprTypes:ets = raw exprtypes_for(@ast);
+    InstanceTable:inst = raw insttable_init();
+    {   // the type resolver and the typer hold `types` (and `ast`, `tab`, `ets`, `inst`) by address (DEF-413): their block ends before the move-out
+        TypeResolver:tr = raw tyres_init(@ast, @types, @tab, it, @diags, @inst);
+        // A WHOLE MODULE, so its `impl` blocks are collected for real -- a method
+        // call resolves through this table, not through the scope (D-102).
+        ImplTable:im = raw impltable_init();
+        drop collect_impls(@im, @tr, mod_id, scope);
+        // ITS GENERIC BOUNDS COME NEXT, BEFORE ANY CHECK READS THEM. A body's every
+        // use of a parameter is checked against them -- an unbuilt table does not
+        // weaken the check, it duck-types -- and since 0.4.7 a blanket impl's
+        // applicability is a question about bounds too, so the impl checks need it.
+        BoundTable:bd = raw boundtable_init();
+        drop collect_bounds(@bd, @tr, mod_id, scope);
+        drop check_coherence(@im, @tr);
+        drop check_impls_complete(@im, @bd, @tr);   // the bound table too (1.6.1c, D-327: check_copy_impl reads it)
+        drop check_supertraits(@im, @bd, @tr);
+        drop check_duplicate_methods(@im, @tr);
+        FnInstTable:fninsts = raw fninst_init();
+        ExprTyper:e = raw etyper_init(@ast, @types, @tab, it, @diags, scope, @im, @bd, @inst, @fninsts, @ets);
+
+        DeclNode:mn = raw ast_decl(@ast, mod_id);
+        int32:i = 0i32;
+        // `item_member`, NOT the raw window — a declaration's window begins with a
+        // FOUR-SLOT HEADER of counts, so walking it directly reads those counts as
+        // node indices. It visited the function twice and every diagnostic appeared
+        // twice with it.
+        int32:nmembers = raw item_member_count(@ast, mn);
+        while (i < nmembers) decreases nmembers - i {
+            DeclId:item = raw item_member(@ast, mn, i);
+            DeclNode:d = raw ast_decl(@ast, item);
+            if (d.kind == DeclKind.DeclFunctionDecl) {
+                int32:name = d.payload =>! int32;
+                FnSig:sg = raw fn_signature(@tr, item, name, scope);
+                e.fn_success = sg.success;
+                e.fn_terminal = sg.terminal;
+                // A `comptime func:` BODY IS ONE (D-357, landing 122): the checker's own walk sets
+                // `fn_comptime` in `check_function`, and this walk stands in for it, so a call
+                // of a `comptime func:` inside another's body is admitted here as it is there.
+                e.fn_comptime = raw decl_has(d, raw DECL_COMPTIME());
+                e.fn_decl = item.index;   // as `check_function` sets it (type_stmt.npk): the `for`-binding test asks the function's parameters
+                // ITS GENERIC PARAMETERS TRAVEL WITH IT (0.4.7). `T` inside
+                // `func:f<T> = NIL(T:x)` is reachable from the declaration and from
+                // nowhere else here -- the walk holds the MODULE scope, not the
+                // function scope the resolver opened.
+                IdSpan:gw = raw decl_generic_window(@ast, d);
+                GenericScope:gs = GenericScope{ params_start: gw.start,
+                                                params_count: gw.count,
+                                                args_start: 0i32, args_count: 0i32 };
+                e.generics = gs;
+                drop check_body(@e, raw fn_body(@ast, d));
+            }
+            i = i + 1i32;
+        }
+        // THE INSTANTIATIONS ARE JUDGED LAST, once every one of them has been
+        // recorded. The resolver records as it builds; deciding at the annotation
+        // would ask the impl table a question while it was still being filled, and
+        // deciding before the bodies are walked would miss every `Container<int32>:c;`
+        // written inside one.
+        drop check_instantiations(@inst, @im, @bd, @tr);
+    }
+    Fx:out = Fx{ types: move(types), diags: diags,
+                 parse_errs: raw diaglist_count(@pd) };
+    pass out;
+};
+
+func:check_body = NIL(ExprTyper->:e, StmtId:body) never fails {
+    drop check_stmt(e, body);
+    pass NIL;
+};
+
+func:errs = int64(Fx->:x) never fails {
+    if (x.parse_errs != 0i64) { pass 0i64 - x.parse_errs; }
+    int64:n = 0i64;
+    for (int64:i in 0i64...(raw diaglist_count(@x.diags))) {
+        Diagnostic:d = raw diaglist_at(@x.diags, i);
+        if (d.severity == 2i32) { n = n + 1i64; }
+    }
+    pass n;
+};
+func:code0 = string(Fx->:x) never fails {
+    Diagnostic:d = raw diaglist_at(@x.diags, 0i64);
+    pass (string_concat(d.code, ""));
+};
+
+func:msg0_names = int64(Fx->:x, string:needle) never fails {
+    Diagnostic:d = raw diaglist_at(@x.diags, 0i64);
+    if (needle.len > d.message.len) { pass 0i64 - 1i64; }
+    int64:last = d.message.len - needle.len;
+    int64:i = 0i64;
+    while (i <= last) decreases (last - i) + 1i64 {
+        if (raw string_eq(raw slice_proven(d.message, i, i + needle.len), needle)) { pass i; }
+        i = i + 1i64;
+    }
+    pass 0i64 - 1i64;
+};
+
+func:has = bool(Fx->:x, string:needle) never fails { pass ((raw msg0_names(x, needle)) >= 0i64); };
+
+// 0 when `src` is refused once, with `code`, by a message that names `a` and `b` whole; else which of those failed.
+func:says = int32(string:src, string:code, string:a, string:b, InternTable->:it) never fails {
+    Fx:v = raw fx(src, it);
+    if ((raw errs(@v)) != 1i64) { pass 1i32; }
+    if (!(raw string_eq(raw code0(@v), code))) { pass 2i32; }
+    if (!(raw has(@v, string_concat("`", string_concat(a, "`"))))) { pass 3i32; }
+    if (!(raw has(@v, string_concat("`", string_concat(b, "`"))))) { pass 4i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    InternTable:it = raw intern_init();
+    // an argument
+    if ((raw says("func:g = int32(int64:a) never fails { pass 1i32; }; func:take = int32(func int32(int32) never fails->:p) never fails { pass 2i32; }; func:f = NIL() never fails { func int32(int64) never fails:v = g; int32:r = raw take(@v); pass NIL; };", "NITPICK-TYPE-007", "func int32(int32) never fails->", "func int32(int64) never fails->", @it)) != 0i32) { exit 10i32; }
+    // an initialiser
+    if ((raw says("func:g = int32(int64:a) never fails { pass 1i32; }; func:f = NIL() never fails { func int32(int64) never fails:v = g; func int32(int32) never fails->:q = @v; pass NIL; };", "NITPICK-TYPE-007", "func int32(int32) never fails->", "func int32(int64) never fails->", @it)) != 0i32) { exit 11i32; }
+    // two operands
+    if ((raw says("func:f = NIL(func int32(int64) never fails->:p, func int32(int32) never fails->:q) never fails { bool:b = p == q; pass NIL; };", "NITPICK-TYPE-007", "func int32(int64) never fails->", "func int32(int32) never fails->", @it)) != 0i32) { exit 12i32; }
+    // a pointer cast
+    if ((raw says("func:f = NIL(func int32(int64) never fails->:p) never fails { func int32(int32) never fails->:q = p =>! func int32(int32) never fails->; pass NIL; };", "NITPICK-TYPE-032", "func int32(int64) never fails->", "func int32(int32) never fails->", @it)) != 0i32) { exit 13i32; }
+    // a value cast
+    if ((raw says("func:f = NIL(func int32(int64) never fails:v) never fails { func int32(int32) never fails:q = v =>! func int32(int32) never fails; pass NIL; };", "NITPICK-TYPE-032", "func int32(int64) never fails", "func int32(int32) never fails", @it)) != 0i32) { exit 14i32; }
+    // a `for` binding
+    if ((raw says("func:f = NIL(func int32(int64) never fails[]:fs) never fails { for (func int32(int32) never fails:x in fs) { } pass NIL; };", "NITPICK-TYPE-007", "func int32(int64) never fails", "func int32(int32) never fails", @it)) != 0i32) { exit 15i32; }
+    // a `complex` part
+    if ((raw says("func:f = NIL(func int32(int64) never fails:v, tfp32:t) never fails { complex<tfp32>:c = complex(t, v); pass NIL; };", "NITPICK-TYPE-007", "func int32(int64) never fails", "tfp32", @it)) != 0i32) { exit 16i32; }
+    // a `tbb` operand
+    if ((raw says("func:f = NIL(func int32(int64) never fails:v, tbb8:t) never fails { tbb8:c = t + v; pass NIL; };", "NITPICK-TYPE-008", "tbb8", "func int32(int64) never fails", @it)) != 0i32) { exit 17i32; }
+    // a `simd` operand
+    if ((raw says("func:f = NIL(func int32(int64) never fails:v, simd<int32, 4>:t) never fails { simd<int32, 4>:c = t + v; pass NIL; };", "NITPICK-TYPE-008", "simd<int32, 4>", "func int32(int64) never fails", @it)) != 0i32) { exit 18i32; }
+    // a flag operand
+    if ((raw says("func:f = NIL(func int32(int64) never fails:v, oflags:t) never fails { oflags:c = t | v; pass NIL; };", "NITPICK-TYPE-058", "oflags", "func int32(int64) never fails", @it)) != 0i32) { exit 19i32; }
+    // a `dim256` operand
+    if ((raw says("func:f = NIL(func int32(int64) never fails:v, dim256<Meters>:t) never fails { dim256<Meters>:c = t + v; pass NIL; };", "NITPICK-TYPE-049", "dim256<Meters>", "func int32(int64) never fails", @it)) != 0i32) { exit 20i32; }
+    // a `limit` binding
+    if ((raw says("Rules<int32>:r_i = { $ >= 0i32 }; func:f = NIL(func int32(int64) never fails:v) never fails { limit<r_i> func int32(int64) never fails:q = v; pass NIL; };", "NITPICK-TYPE-059", "int32", "func int32(int64) never fails", @it)) != 0i32) { exit 21i32; }
+    // a `limit` subject
+    if ((raw says("Rules<func int32(int64) never fails>:r_f = { $ == $ }; func:f = NIL(int32:v) never fails { limit<r_f> int32:q = v; pass NIL; };", "NITPICK-TYPE-059", "func int32(int64) never fails", "int32", @it)) != 0i32) { exit 22i32; }
+    // inside a slice and a pointer
+    if ((raw says("func:f = NIL(func int32(int64) never fails->[]:s) never fails { func int32(int32) never fails->[]:t = s; pass NIL; };", "NITPICK-TYPE-007", "func int32(int32) never fails->[]", "func int32(int64) never fails->[]", @it)) != 0i32) { exit 23i32; }
+    // inside a channel
+    if ((raw says("func:f = NIL(Channel<func int32(int64) never fails, 1i32, 4i64>->:p) never fails { Channel<func int32(int32) never fails, 1i32, 4i64>->:q = p; pass NIL; };", "NITPICK-TYPE-007", "Channel<func int32(int32) never fails, …>->", "Channel<func int32(int64) never fails, …>->", @it)) != 0i32) { exit 24i32; }
+    // a parameter that is a function
+    if ((raw says("func:f = NIL(func NIL(func int32(int64) never fails) never fails->:p) never fails { func NIL(func int32(int32) never fails) never fails->:q = p; pass NIL; };", "NITPICK-TYPE-007", "func NIL(func int32(int32) never fails) never fails->", "func NIL(func int32(int64) never fails) never fails->", @it)) != 0i32) { exit 25i32; }
+    // a variadic
+    if ((raw says("func:w = int32(int64:a, ..*int32[]:r) never fails { pass 1i32; }; func:f = NIL() never fails { func int32(int32) never fails:q = w; pass NIL; };", "NITPICK-TYPE-007", "func int32(int32) never fails", "func int32(int64, ..*int32[]) never fails", @it)) != 0i32) { exit 26i32; }
+    // two parameters, and none
+    if ((raw says("func:f = NIL(func string()->:p) never fails { func int32(int32, string)->:q = p; pass NIL; };", "NITPICK-TYPE-007", "func int32(int32, string)->", "func string()->", @it)) != 0i32) { exit 27i32; }
+    {   // a symbol's text stays as it is
+        Fx:v = raw fx("func:f = NIL(func int32(int64) never fails:p) never fails { func int32(int64) never fails:q = p; pass NIL; };", @it);
+        if ((raw errs(@v)) != 0i64) { exit 28i32; }
+        int64:seen = 0i64;
+        for (int32:i in 0i32...(raw tt_count(@v.types))) {
+            if (raw type_is_func(@v.types, i)) {
+                if (raw string_eq(raw type_display(@v.types, @it, i), "func int32(…) never fails")) { seen = seen + 1i64; }
+            }
+        }
+        if (seen == 0i64) { exit 29i32; }
+    }
+    wild_release_all();   // the frontend's tables live in `wild` storage (tests/frontend/type_stmt.npk's end)
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (token.BoundsId) { exit 1i32; },
+        (intern.BoundsId) { exit 1i32; },
+        (intern.ProvenSlice) { exit 1i32; },
+        (ast.BoundsId) { exit 1i32; },
+        (ast.BoundsScratch) { exit 1i32; },
+        (ast.BoundsWindow) { exit 1i32; },
+        (diagnostics.BoundsId) { exit 1i32; },
+        (symbols.BoundsId) { exit 1i32; },
+        (types.BoundsId) { exit 1i32; },
+        (types.BoundsIndex) { exit 1i32; },
+        (type_trait.BoundsImpl) { exit 1i32; },
+        (type_trait.BoundsBound) { exit 1i32; },
+        (expr_types.BoundsId) { exit 1i32; },
+        (source.FileUnknown) { exit 1i32; },
+        (source.BoundsIndex) { exit 1i32; },
+        (source.BoundsOffset) { exit 1i32; },
+        (OutOfBounds) { exit 1i32; },
+        (ShiftRange)  { exit 1i32; },
+        (IntOverflow) { exit 1i32; },
+        (DivOverflow) { exit 1i32; },
+        (DivByZero) { exit 1i32; },
+        (WildLeak) { exit 1i32; },
+        (HeapOom) { exit 1i32; },
+        (Unreachable) { exit 1i32; },
+        (HeapBadRequest) { exit 1i32; },
+        (StackExhausted) { exit 1i32; },
+        (MachineFault) { exit 1i32; },
+        (LimitViolated) { exit 1i32; },
+        (DecreasesViolated) { exit 1i32; },
+        (*) { exit 1i32; }
+    }
+    exit 1i32;
+};
