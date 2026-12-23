@@ -1,0 +1,86 @@
+// expect-error: NITPICK-TYPE-120
+// expect-error-at: 35:45
+// expect-error: NITPICK-TYPE-120
+// expect-error-at: 39:45
+// expect-error: NITPICK-TYPE-120
+// expect-error-at: 42:44
+// expect-error: NITPICK-TYPE-120
+// expect-error-at: 45:43
+// expect-error: NITPICK-TYPE-120
+// expect-error-at: 48:43
+// expect-error: NITPICK-TYPE-120
+// expect-error-at: 52:45
+// expect-error: NITPICK-TYPE-120
+// expect-error-at: 55:45
+// expect-error: NITPICK-TYPE-120
+// expect-error-at: 58:70
+// expect-error: NITPICK-TYPE-120
+// expect-error-at: 61:51
+// expect-error: NITPICK-TYPE-120
+// expect-error-at: 64:45
+// expect-error: NITPICK-TYPE-120
+// expect-error-at: 64:61
+// DEF-888, D-381: in a consuming `pick`, a `where` guard doesn't write its own arm's binding through its `.ptr` either: a failing
+// guard's write reached the next arm, which read the written byte. The builtins
+// that write through a pointer are `memset`, `read`, and `mcpy` and `mmov` at their destination. What a guard may still do runs in
+// tests/backend/programs/def888_guard_ptr_read_ok.npk.
+mod:def888_guard_ptr_write;
+error:E9;
+struct:W = { buffer:b; int64:n; };
+enum:EB = { A(buffer); B; };
+enum:EW = { A(W); B; };
+func:mkb = buffer() never fails { buffer:b = buffer_new(4i64); b[0i64] = 42u8; b[1i64] = 43u8; pass b; };
+func:pk = int64(buffer->:p) never fails { pass 1i64; };
+func:c_memset = int64() never fails { EB:e = EB.A(raw mkb());
+    pick (move(e)) { (EB.A(b)) where (memset(b.ptr, 9i64, b.len) == NULL) { pass 1i64; }, (EB.A(c)) { pass (c[0i64] => int64); }, (EB.B) { } }
+    pass 2i64; };
+// refused too when the guard succeeds: the check doesn't read which way it goes (D-381's price)
+func:c_true = int64() never fails { EB:e = EB.A(raw mkb());
+    pick (move(e)) { (EB.A(b)) where (memset(b.ptr, 9i64, b.len) != NULL) { pass (b[0i64] => int64); }, (EB.A(_)) { pass 1i64; }, (EB.B) { } }
+    pass 2i64; };
+func:c_read = int64() never fails { EB:e = EB.A(raw mkb());
+    pick (move(e)) { (EB.A(b)) where ((read(0i32 =>! fd, b.ptr, b.len) ?| 0i64) > 100i64) { pass 1i64; }, (EB.A(c)) { pass (c[0i64] => int64); }, (EB.B) { } }
+    pass 2i64; };
+func:c_mcpy = int64(uint8[]:s) never fails { EB:e = EB.A(raw mkb());
+    pick (move(e)) { (EB.A(b)) where (mcpy(b.ptr, (s.ptr =>! wild any->), b.len) == NULL) { pass 1i64; }, (EB.A(c)) { pass (c[0i64] => int64); }, (EB.B) { } }
+    pass 2i64; };
+func:c_mmov = int64(uint8[]:s) never fails { EB:e = EB.A(raw mkb());
+    pick (move(e)) { (EB.A(b)) where (mmov(b.ptr, (s.ptr =>! wild any->), b.len) == NULL) { pass 1i64; }, (EB.A(c)) { pass (c[0i64] => int64); }, (EB.B) { } }
+    pass 2i64; };
+// under a member, behind a cast, in a nested block, and in a value `pick`
+func:c_member = int64() never fails { EW:e = EW.A(W{ b: raw mkb(), n: 0i64 });
+    pick (move(e)) { (EW.A(w)) where (memset(w.b.ptr, 9i64, w.b.len) == NULL) { pass 1i64; }, (EW.A(c)) { pass (c.b[0i64] => int64); }, (EW.B) { } }
+    pass 2i64; };
+func:c_cast = int64() never fails { EB:e = EB.A(raw mkb());
+    pick (move(e)) { (EB.A(b)) where (memset((b.ptr =>! wild any->), 9i64, 1i64) == NULL) { pass 1i64; }, (EB.A(c)) { pass (c[0i64] => int64); }, (EB.B) { } }
+    pass 2i64; };
+func:c_block = int64(int64:n) never fails { EB:e = EB.A(raw mkb());
+    pick (move(e)) { (EB.A(b)) where (pick (n) { (*) { discard(memset(b.ptr, 9i64, b.len)); give false; } }) { pass 1i64; }, (EB.A(c)) { pass (c[0i64] => int64); }, (EB.B) { } }
+    pass 2i64; };
+func:c_value = int64() never fails { EB:e = EB.A(raw mkb());
+    pass (pick (move(e)) { (EB.A(b)) where (memset(b.ptr, 9i64, b.len) == NULL) { give 1i64; }, (EB.A(c)) { give (c[0i64] => int64); }, (EB.B) { give 2i64; } }); };
+// a write in one of the call's arguments is a site of its own
+func:c_arg = int64() never fails { EB:e = EB.A(raw mkb());
+    pick (move(e)) { (EB.A(b)) where (memset(b.ptr, (raw pk(@b)), 1i64) == NULL) { pass 1i64; }, (EB.A(c)) { pass (c[0i64] => int64); }, (EB.B) { } }
+    pass 2i64; };
+func:main = int32(cstring[]:_~argv) { exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -874,7 +874,8 @@ func:guard_call_writes_recv = bool(ExprTyper->:e, ExprId:call, ExprId:recv) neve
     pass true;
 };
 
-// The writes mode's question at one expression: `@b`, `$$m b`, a `Self->` call on `b`. One report per write (D-240).
+// The writes mode's question at one expression: `@b`, `$$m b`, a `Self->` call on `b`, and a builtin that writes through
+// `b.ptr` (DEF-888: it frees nothing, and the next arm reads its bytes). One report per write (D-240).
 func:guard_write_at = bool(ExprTyper->:e, ExprId:id, ExprNode:n, ExprId:selid) never fails {
     if (n.kind == ExprKind.ExprAddressOfExpr) {
         if (!(raw guard_owns_root(e, raw expr_operand(n), selid))) { pass false; }
@@ -892,6 +893,17 @@ func:guard_write_at = bool(ExprTyper->:e, ExprId:id, ExprNode:n, ExprId:selid) n
         if (!(raw guard_call_writes_recv(e, id, raw expr_operand(n)))) { pass false; }
         drop guard_write_said(e, raw expr_operand(n), "a `Self->` call on", n.span);
         pass true;
+    }
+    if (n.kind == ExprKind.ExprCallExpr) {
+        ExprId:w = raw call_write_arg(e, n);
+        if (raw expr_is_none(w)) { pass false; }
+        if (!(raw guard_owns_root(e, w, selid))) { pass false; }
+        Symbol:rs = raw symtab_get(e.tab, raw root_sym_through_views(e, w, 64i32));
+        string:m1 = string_concat("a call that writes the bytes of `", raw intern_get(e.interns, rs.name));
+        drop diaglist_push(e.diags, raw diag_error(raw TYPE_GUARD_WRITES_BINDING(),
+            string_concat(m1, "` through its `.ptr` inside its own arm's `where` guard changes a payload the selector still holds: when the guard fails, the next arm binds it from the selector and reads what was written (D-381, DEF-888) -- decide in the guard, write in the body"),
+            n.span));
+        // The walk goes on into the arguments: a write in one of them is a site of its own.
     }
     pass false;
 };
