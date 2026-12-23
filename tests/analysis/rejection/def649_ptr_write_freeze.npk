@@ -1,0 +1,126 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 74:169
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 75:163
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 76:182
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 77:167
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 78:176
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 79:199
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 80:179
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 81:113
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 82:130
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 84:136
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 85:140
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 86:138
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 87:151
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 88:111
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 89:182
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 90:174
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 92:175
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 93:175
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 94:168
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 95:168
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 97:149
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 98:192
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 99:135
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 100:142
+// expect-error: NITPICK-BORROW-013
+// expect-error-at: 102:101
+// expect-error: NITPICK-BORROW-013
+// expect-error-at: 103:100
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 105:161
+// DEF-649: a builtin's write through a header's `.ptr` is a write of its elements, as `v[0i64] = 66u8` is, so a view of those bytes refuses
+// it. Each of these was accepted, and the view read the written byte (36 on main for each `memset`). What stays legal runs in
+// tests/backend/programs/def649_ptr_write_ok.npk.
+mod:def649_ptr_write_freeze;
+error:E9;
+struct:HA = { uint8[8]:a; int64:n; };
+struct:HS = { uint8[]:v; int64:n; };
+struct:HB = { buffer:b; int64:n; };
+enum:EB = { A(buffer); B; };
+trait:Fill = { func:fill = NIL(Self->:self) never fails; };
+impl:HS:Fill = { func:fill = NIL(HS->:self) never fails { discard(memset(self.v.ptr, 66i64, self.v.len)); pass NIL; }; };
+func:idv = uint8[](uint8[]:v) never fails { pass v; };
+func:wr = NIL(uint8[]:v) never fails { discard(memset(v.ptr, 66i64, v.len)); pass NIL; };
+func:wr_part = NIL(uint8[]:v) never fails { drop wr(v[0i64...4i64]); pass NIL; };
+func:wr_ret = NIL(uint8[]:v) never fails { uint8[]:u = raw idv(v); discard(memset(u.ptr, 66i64, u.len)); pass NIL; };
+func:wr_ptr = NIL(HA->:p) never fails { uint8[]:v = p.a[0i64...8i64]; discard(memset(v.ptr, 66i64, v.len)); pass NIL; };
+func:wr_buf = NIL(buffer->:p) never fails { discard(memset(p.ptr, 66i64, p.len)); pass NIL; };
+func:wr_held = NIL(HS:h) never fails { discard(memset(h.v.ptr, 66i64, h.v.len)); pass NIL; };
+// in one frame: under a `fixed` view and a plain one, through a field, through a view of the slice itself, in a loop and in a `defer`
+func:f_fixed = int32() never fails { uint8[8]:a = [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8]; fixed uint8[]:w = a[0i64...4i64]; uint8[]:v = a[0i64...8i64]; discard(memset(v.ptr, 66i64, v.len)); pass (w[0i64] => int32); };
+func:f_plain = int32() never fails { uint8[8]:a = [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8]; uint8[]:w = a[0i64...4i64]; uint8[]:v = a[0i64...8i64]; discard(memset(v.ptr, 66i64, v.len)); pass (w[0i64] => int32); };
+func:f_field = int32() never fails { uint8[8]:a = [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8]; HS:h = HS{ v: a[0i64...8i64], n: 0i64 }; fixed uint8[]:w = a[0i64...4i64]; discard(memset(h.v.ptr, 66i64, h.v.len)); pass (w[0i64] => int32); };
+func:f_own = int32() never fails { uint8[8]:a = [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8]; uint8[]:v = a[0i64...8i64]; fixed uint8[]:w = v[0i64...4i64]; discard(memset(v.ptr, 66i64, v.len)); pass (w[0i64] => int32); };
+func:f_got = int32() never fails { uint8[8]:a = [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8]; fixed uint8[]:w = a[0i64...4i64]; uint8[]:v = raw idv(a[0i64...8i64]); discard(memset(v.ptr, 66i64, v.len)); pass (w[0i64] => int32); };
+func:f_loop = int32() never fails { uint8[8]:a = [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8]; fixed uint8[]:w = a[0i64...4i64]; for (int64:i in 0i64...2i64) { uint8[]:v = a[0i64...8i64]; discard(memset(v.ptr, 66i64, v.len)); } pass (w[0i64] => int32); };
+func:f_defer = int32() never fails { uint8[8]:a = [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8]; fixed uint8[]:w = a[0i64...4i64]; { uint8[]:v = a[0i64...8i64]; defer { discard(memset(v.ptr, 66i64, v.len)); } } pass (w[0i64] => int32); };
+func:f_buf = int32() never fails { buffer:b = buffer_new(8i64); fixed uint8[]:w = b[0i64...4i64]; discard(memset(b.ptr, 66i64, b.len)); pass (w[0i64] => int32); };
+func:f_held = int32() never fails { HB:h = HB{ b: buffer_new(8i64), n: 0i64 }; fixed uint8[]:w = h.b[0i64...4i64]; discard(memset(h.b.ptr, 66i64, h.b.len)); pass (w[0i64] => int32); };
+// in a callee: its write summary carries it, through another callee, a returned slice, a pointer, a struct and a method
+func:c_slice = int32() never fails { uint8[8]:a = [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8]; fixed uint8[]:w = a[0i64...4i64]; drop wr(a[0i64...8i64]); pass (w[0i64] => int32); };
+func:c_part = int32() never fails { uint8[8]:a = [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8]; fixed uint8[]:w = a[0i64...4i64]; drop wr_part(a[0i64...8i64]); pass (w[0i64] => int32); };
+func:c_ret = int32() never fails { uint8[8]:a = [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8]; fixed uint8[]:w = a[0i64...4i64]; drop wr_ret(a[0i64...8i64]); pass (w[0i64] => int32); };
+func:c_ptr = int32() never fails { HA:h = HA{ a: [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8], n: 0i64 }; fixed uint8[]:w = h.a[0i64...4i64]; drop wr_ptr(@h); pass (w[0i64] => int32); };
+func:c_buf = int32() never fails { buffer:b = buffer_new(8i64); fixed uint8[]:w = b[0i64...4i64]; drop wr_buf(@b); pass (w[0i64] => int32); };
+func:c_struct = int32() never fails { uint8[8]:a = [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8]; HS:h = HS{ v: a[0i64...8i64], n: 0i64 }; fixed uint8[]:w = a[0i64...4i64]; drop wr_held(h); pass (w[0i64] => int32); };
+func:c_method = int32() never fails { uint8[8]:a = [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8]; HS:h = HS{ v: a[0i64...8i64], n: 0i64 }; fixed uint8[]:w = a[0i64...4i64]; drop h.fill(); pass (w[0i64] => int32); };
+// the other builtins that write through a pointer, and a cast around it
+func:o_mcpy = int32(uint8[]:s) never fails { uint8[8]:a = [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8]; fixed uint8[]:w = a[0i64...4i64]; uint8[]:v = a[0i64...8i64]; discard(mcpy(v.ptr, (s.ptr =>! wild any->), v.len)); pass (w[0i64] => int32); };
+func:o_mmov = int32(uint8[]:s) never fails { uint8[8]:a = [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8]; fixed uint8[]:w = a[0i64...4i64]; uint8[]:v = a[0i64...8i64]; discard(mmov(v.ptr, (s.ptr =>! wild any->), v.len)); pass (w[0i64] => int32); };
+func:o_read = int32() never fails { uint8[8]:a = [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8]; fixed uint8[]:w = a[0i64...4i64]; uint8[]:v = a[0i64...8i64]; int64:n = read(0i32 =>! fd, v.ptr, v.len) ?| 0i64; pass (w[0i64] => int32); };
+func:o_cast = int32() never fails { uint8[8]:a = [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8]; fixed uint8[]:w = a[0i64...4i64]; uint8[]:v = a[0i64...8i64]; discard(memset((v.ptr =>! wild any->), 66i64, 1i64)); pass (w[0i64] => int32); };
+// other holders of the same bytes, as at the store: a copy of the slice, a `List`, a lending arm's part, and a `for` over what is written
+func:h_copy = int32() never fails { uint8[8]:a = [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8]; uint8[]:v = a[0i64...8i64]; uint8[]:u = v; discard(memset(v.ptr, 66i64, v.len)); pass (u[0i64] => int32); };
+func:h_list = int32() never fails { uint8[8]:a = [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8]; List<uint8[]>:l = raw list_init::<uint8[]>(2i64); drop list_push(@l, a[0i64...8i64]); discard(memset(l[0i64].ptr, 66i64, l[0i64].len)); pass (a[0i64] => int32); };
+func:h_arm = int32() never fails { EB:e = EB.A(buffer_new(8i64)); pick (e) { (A(x)) { fixed uint8[]:w = x[0i64...4i64]; discard(memset(x.ptr, 66i64, x.len)); pass (w[0i64] => int32); }, (*) { } } pass 0i32; };
+func:h_for = int32() never fails { buffer[2]:bs = [buffer_new(8i64), buffer_new(8i64)]; int32:n = 0i32; for (buffer:x in bs) { discard(memset((bs[0i64].ptr =>! wild any->), 66i64, 8i64)); n = n + (x[0i64] => int32); } pass n; };
+// a shared claim refuses it as it refuses the store
+func:s_claim = int32() never fails { buffer:b = buffer_new(8i64); buffer->:q = $$i b; discard(memset(b.ptr, 66i64, b.len)); pass ((<-q)[0i64] => int32); };
+func:s_callee = int32() never fails { buffer:b = buffer_new(8i64); buffer->:q = $$i b; drop wr_buf(q); pass ((<-q)[0i64] => int32); };
+// the price: the count isn't read, so a copy down from a named part of the same storage is refused, as the store is; give the destination its range
+func:p_shift = int32() never fails { uint8[8]:a = [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8]; uint8[]:v = a[0i64...8i64]; uint8[]:s = v[3i64...8i64]; discard(mmov((v.ptr =>! wild any->), s.ptr, s.len)); pass (v[0i64] => int32); };
+func:main = int32(cstring[]:_~argv) { exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

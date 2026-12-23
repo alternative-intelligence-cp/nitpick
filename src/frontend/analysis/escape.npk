@@ -4291,7 +4291,7 @@ func:escape_type_may_hold_run = bool(Escape->:x, int32:t, int32:pte, int32:fuel,
 // A SLICE ARGUMENT NO PLACE NAMES (DEF-301, landing 159): a non-`fixed` slice
 // value that is no place chain -- a call's result, a ternary, a `pick`, a
 // `move` -- whose storage only its refs can say.
-func:escape_is_unnamed_slice = bool(Escape->:x, ExprId:a) never fails {
+pub func:escape_is_unnamed_slice = bool(Escape->:x, ExprId:a) never fails {
     if (raw expr_is_none(a)) { pass false; }
     int32:at = raw exprtypes_get(x.etypes, a);
     if (at == 0i32) { pass false; }
@@ -6852,6 +6852,14 @@ func:record_mut_of_call = NIL(Escape->:x, ExprId:call, ExprId:recv, bool:auto_re
     if (raw call_is_builtin_method(x, call)) { pass NIL; }
     if (raw call_is_enum_ctor(x, call)) { pass NIL; }   // a constructor stores its arguments and writes through none (DEF-160)
     if (x.cur_fn < 0i32) { pass NIL; }
+    ExprId:wh = raw builtin_write_header(x, raw ast_expr(x.ast, call));
+    if (!(raw expr_is_none(wh))) {   // DEF-649
+        if (raw escape_is_unnamed_slice(x, wh)) { drop record_mut_of_slice_targets(x, wh); }
+        else {
+            drop record_mut_through_indirection(x, wh, true);
+            drop record_mut_of_place(x, wh, raw escape_elem_path(x));
+        }
+    }
     int32:callee = raw call_callee_fn(x, call);
     int32:base = 0i32;
     if (!(raw expr_is_none(recv))) { base = 1i32; }
@@ -8986,6 +8994,27 @@ func:builtin_dest_arg = ExprId(Escape->:x, ExprNode:n) never fails {
     if ((raw expr_list_count(n)) <= gc) { pass (raw expr_none()); }
     pass ExprId{ index: raw ast_id_at(x.ast, (raw expr_list_start(n)) + gc, 0i32) };
 };
+
+// A BUILTIN'S WRITE THROUGH A HEADER'S `.ptr` IS A WRITE OF THE HEADER'S ELEMENTS (DEF-649): `memset(v.ptr, 66i64, v.len)` changes the bytes
+// `v[0i64] = 66u8` does, so the freeze and the summaries read it as that store, at the path `escape_elem_path` spells. The writing slots are the
+// door's (W3, DEF-423): the destination of `memset`, `mcpy` and `mmov`, and `read`'s buffer. The header `n` writes through, its casts peeled, or none.
+pub func:builtin_write_header = ExprId(Escape->:x, ExprNode:n) never fails {
+    ExprId:a = raw builtin_dest_arg(x, n);
+    if (raw string_eq(raw bare_builtin_name(x, n), "read")) {
+        int32:gc = raw expr_generic_count(n);
+        if ((raw expr_list_count(n)) > (gc + 1i32)) { a = ExprId{ index: raw ast_id_at(x.ast, (raw expr_list_start(n)) + gc, 1i32) }; }
+    }
+    if (raw expr_is_none(a)) { pass a; }
+    if (!(raw arg_is_header_ptr(x, a, false))) { pass (raw expr_none()); }
+    ExprNode:an = raw ast_expr(x.ast, a);
+    for (int32:hop in 0i32...(raw BORROW_FUEL())) {
+        if ((an.kind != ExprKind.ExprCastExpr) && (an.kind != ExprKind.ExprUncheckedCastExpr)) { break; }
+        an = raw ast_expr(x.ast, raw expr_operand(an));
+    }
+    pass (raw expr_operand(an));   // `arg_is_header_ptr` saw a member read under the casts
+};
+// An element of the header, no position known: the step a computed index takes.
+pub func:escape_elem_path = int32(Escape->:x) never fails { pass (raw path_intern(x, string_concat("x", ""))); };
 
 // The place a view-maker views, or none: the `Views` argument of a bare
 // builtin call, or the array under a range index.

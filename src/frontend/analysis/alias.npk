@@ -1655,6 +1655,7 @@ pub func:CHECK_ALL = int32() never fails    { pass 0i32; };
 pub func:CHECK_CLAIMS = int32() never fails { pass 1i32; };   // the claims and plain addresses, never a view party
 pub func:CHECK_VIEWS = int32() never fails  { pass 2i32; };   // the view AND lent parties: those a callee's summary judges (D-325, DEF-148)
 pub func:CHECK_LENT = int32() never fails   { pass 3i32; };   // the lent parties alone (a spawn's own arguments, DEF-148)
+pub func:CHECK_HEADER = int32() never fails { pass 4i32; };   // every party, as CHECK_ALL: a builtin's write through a header's `.ptr` (DEF-649)
 
 func:check_access = NIL(Alias->:x, ExprId:place, int32:akind, ExprId:self_site, Span:at) never fails {
     drop check_access_ex(x, place, 0i32, akind, self_site, at, raw CHECK_ALL());
@@ -1786,6 +1787,9 @@ func:check_access_reported = bool(Alias->:x, ExprId:place, int32:extra, int32:ak
         // still being walked (`acc_indices`), so the chain's own access -- `l[0i64...2i64][0i64] = 5i64`, a write through
         // the view -- meets it; what passes through the view is the view's own, as its creation is.
         if ((p.kind == (raw PARTY_VIEW())) && (p.holder < 0i32) && (extra == 0i32) && (raw chain_passes_through(x, place, p.place))) { continue; }
+        // ...AND THROUGH A LENDING ARM'S OWN BINDING (DEF-649): `pick (e) { (A(x)) { discard(memset(x.ptr, 9i64, x.len)); }, … }` writes through the view
+        // the arm made. A write that reaches the payload past the binding still meets the arm's party, and a view of the binding (`x[0i64...4i64]`) this write.
+        if ((mode == (raw CHECK_HEADER())) && (p.kind == (raw PARTY_VIEW())) && (p.holder < 0i32) && (raw through_arm_binding(x, place, p.place))) { continue; }
         // AN ELEMENT-ADDRESS PARTY NEVER CONFLICTS WITH THE ADDRESS-TAKING THAT MADE
         // IT (DEF-307, landing 165): a party raised off a holder's recorded refs
         // (`prescan_view_parties`) is sited at its place, not at the `@`, so the
@@ -5225,6 +5229,21 @@ func:chain_passes_through = bool(Alias->:x, ExprId:place, ExprId:node) never fai
     pass false;
 };
 
+// Is this place rooted at a lending arm's binding of the selector `sel`, or at one bound in an arm over it? (`place_root_symbol`'s walk)
+func:through_arm_binding = bool(Alias->:x, ExprId:place, ExprId:sel) never fails {
+    ExprId:cur = place;
+    for (int32:hop in 0i32...(raw BORROW_FUEL())) {
+        PlaceRoot:r = raw place_root(x.ast, cur, raw BORROW_FUEL());
+        if (r.exhausted || (raw expr_is_none(r.id))) { pass false; }
+        ExprNode:rn = raw ast_expr(x.ast, r.id);
+        if ((rn.kind == ExprKind.ExprDerefExpr) || (rn.kind == ExprKind.ExprCastExpr) || (rn.kind == ExprKind.ExprUncheckedCastExpr)) { cur = raw expr_operand(rn); continue; }
+        if ((rn.kind != ExprKind.ExprIdentifierExpr) || (rn.a == 0i32) || (!(raw sym_is_view(x.tab, x.ast, rn.a)))) { pass false; }
+        cur = ExprId{ index: (raw symtab_get(x.tab, rn.a)).link };
+        if (cur.index == sel.index) { pass true; }
+    }
+    pass false;
+};
+
 // Is this expression a place chain -- a name, or `.`/`[]` steps down to one?
 func:is_place_chain = bool(Alias->:x, ExprId:id) never fails {
     ExprId:cur = id;
@@ -5594,9 +5613,22 @@ func:lv_judge = NIL(Alias->:x, ExprId:a, int32:callee, int32:pos, Span:at) never
     x.r3.lvd = sd;
     pass NIL;
 };
+// `memset(v.ptr, …)` WRITES `v`'s ELEMENTS (DEF-649), judged as `v[i] = …` is: the header with a computed element step, against every party.
+// Asked before the arguments are walked, so that a source which is a part of the same storage (`mmov(v.ptr, v[3i64...8i64].ptr, …)`) is not a
+// party against its own move; a view held by a name is one, as it is to the store.
+func:acc_builtin_write = NIL(Alias->:x, ExprNode:n) never fails {
+    ExprId:h = raw builtin_write_header(x.esc, n);
+    if (raw expr_is_none(h)) { pass NIL; }
+    if (raw g2_judge(x, h, raw ACC_WRITE(), n.span)) { pass NIL; }
+    if (raw escape_is_unnamed_slice(x.esc, h)) { discard(raw check_slice_targets(x, h, raw expr_none(), raw ACC_WRITE(), n.span, raw CHECK_HEADER())); pass NIL; }
+    drop check_access_ex(x, h, raw escape_elem_path(x.esc), raw ACC_WRITE(), raw expr_none(), n.span, raw CHECK_HEADER());
+    pass NIL;
+};
+
 func:acc_call = NIL(Alias->:x, ExprId:id, ExprNode:n, ExprId:recv, int32:start, int32:count,
                     ExprId:callee, int32:depth) never fails {
     drop acc_expr(x, callee, raw ACC_READ(), depth);
+    drop acc_builtin_write(x, n);
     int32:g_prev = x.r3.g_cur;   // V504c5 (v)
     x.r3.g_cur = id.index;
     drop g_args_note(x, id, n, recv, start, count);
