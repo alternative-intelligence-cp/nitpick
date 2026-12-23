@@ -1,0 +1,53 @@
+// expect-exit: 28
+//
+// A `pick` STANDING AS A METHOD CALL'S RECEIVER FILLS NO SLOT (DEF-370). Its arms were typed against what the CALL's
+// result fills, so `int64:n = raw (pick (c) { … }).take();` refused each `give` of a `PS` with NITPICK-TYPE-007 where the
+// same call under `discard(…)` built.
+mod:def370_pick_receiver;
+
+struct:PS = { int64:k; };
+impl:PS = {
+    func:take = int64(PS:self) never fails { pass self.k; };
+    func:plus = int64(PS:self, int64:j) never fails { pass self.k + j; };
+    func:twice = PS(PS:self) never fails { pass PS{ k: self.k * 2i64 }; };
+};
+
+trait:Up = { func:up = Self(Self:self) never fails; };
+impl:int8:Up = { func:up = int8(int8:self) never fails { pass 9i8; }; };
+
+func:cases = int64(int64:c) never fails {
+    // The issue's form.
+    int64:n = raw (pick (c) { (1i64) { give PS{ k: 1i64 }; }, (*) { give PS{ k: 100i64 }; } }).take();
+    // The call's own argument is still typed by its parameter.
+    n = n + (raw (pick (c) { (1i64) { give PS{ k: 2i64 }; }, (*) { give PS{ k: 100i64 }; } }).plus(3));
+    // A receiver of the result's own type, and a call on that call.
+    PS:t = raw (pick (c) { (1i64) { give PS{ k: 2i64 }; }, (*) { give PS{ k: 100i64 }; } }).twice();
+    n = n + t.k;
+    n = n + (raw (raw (pick (c) { (1i64) { give PS{ k: 3i64 }; }, (*) { give PS{ k: 100i64 }; } }).twice()).take());
+    // Out of a `pass`, and a `pick` in the receiver's own arm.
+    pass n + (raw (pick (c) {
+        (1i64) { give pick (c) { (1i64) { give PS{ k: 3i64 }; }, (*) { give PS{ k: 100i64 }; } }; },
+        (*)    { give PS{ k: 100i64 }; }
+    }).take());
+};
+
+func:main = int32(cstring[]:argv) {
+    // Any other receiver still reads its width from the slot: `5` here is an `int8`.
+    int8:w = raw (5).up();
+    exit (((raw cases(argv.len)) + (w => int64)) =>! int32);          // 1 + 5 + 4 + 6 + 3 + 9
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 1i32; },
+        (HeapOom) { exit 1i32; },
+        (Unreachable) { exit 1i32; },
+        (WildLeak) { exit 1i32; },
+        (StackExhausted) { exit 1i32; },
+        (MachineFault) { exit 1i32; },
+        (DecreasesViolated) { exit 1i32; },
+        (IntOverflow) { exit 1i32; },
+        (*) { exit 1i32; }
+    }
+    exit 1i32;
+};
