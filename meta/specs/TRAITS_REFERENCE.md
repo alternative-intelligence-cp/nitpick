@@ -220,9 +220,11 @@ member mentions, and the CHECKER judges every impl of `Copy`, derived or
 hand-written, the same way — `NITPICK-TYPE-087` where a copy would be a second
 owner: the target drops (a `string`, a `List`, a `dyn`, an owning struct or
 enum), a named member does not implement `Copy` (`Point` chose not to be), or a
-bare `T` member has no `: Copy` bound; a pointer, a `simd`, an array, a slice,
-an `Optional`, a function value, a `cstring` or `any` member passes by kind,
-since none owns. The derive refuses at the declaration what no copy can be
+bare `T` member has no `: Copy` bound; a pointer, a `simd`, a slice, a function
+value, a `cstring` or `any` member passes by kind, since none owns. An array or an
+`Optional` holds its element by value, so where a parameter is in it the element
+answers, at any depth: `T[2]` and `T?` need `T: Copy` as a bare `T` does
+(DEF-447). The derive refuses at the declaration what no copy can be
 written for — a `string`, an owning or erased spelling — naming the member
 (`DERIVE-006`). The prelude implements `Copy` for every scalar in its generated
 region and, by hand, for `Ordering`, `Duration`, `Whence`, `Fcmd`, `Advice`,
