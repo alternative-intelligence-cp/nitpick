@@ -1,0 +1,112 @@
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 70:85
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 71:94
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 72:84
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 73:97
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 74:84
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 75:99
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 77:89
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 78:86
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 79:85
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 80:93
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 81:86
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 82:99
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 83:101
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 84:125
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 85:101
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 86:94
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 88:94
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 90:81
+// expect-error: NITPICK-BORROW-015
+// expect-error-at: 91:86
+// DEF-967: a lending `pick`'s selector with no named root (`<-(raw get_b(hp))`) held nothing, so an arm could free the payload its binding views. What
+// the selector's pointer points at is held for the arm, as a named selector's place is, and a value selector holds the views it carries. Each of these
+// was accepted. What stays legal runs in tests/backend/programs/def967_rootless_pick_ok.npk.
+mod:def967_rootless_pick;
+error:E9;
+enum:EB = { A(string); B; };
+struct:HP = { EB:b; EB:c; int64:n; };
+struct:HS = { string:s; int64:n; };
+struct:HQ = { HS:a; HS:b; int64:n; };
+struct:LP = { List<EB>:l; int64:n; };
+struct:PF = { HS->:p; int64:k; };
+func:mk = string() never fails { pass string_concat("CCCCCCCCCCCCCCCCCCCC", "CCCCCCCCCCCCCCCCCCCC"); };
+func:first = int32(string:v) never fails { pass (string_bytes(v)[0i64] => int32); };
+func:get_b = EB->(HP->:hp) never fails { pass @hp.b; };
+func:same = HP->(HP->:hp) never fails { pass hp; };
+func:same_p = PF->(PF->:q) never fails { pass q; };
+func:same_q = HQ->(HQ->:q) never fails { pass q; };
+func:set_b = NIL(HP->:hp) never fails { hp.b = EB.B; pass NIL; };
+impl:HP = { func:at = EB->(HP->:self) never fails { pass @self.b; }; };
+func:opt_b = EB->?(HP->:hp) never fails { pass @hp.b; };
+func:may_b = EB->(HP->:hp) { pass @hp.b; };
+func:gen_b<T: Copy> = EB->(HP->:hp, T:k) never fails { pass @hp.b; };
+func:either = EB->(HP->:a, HP->:b) never fails { if (a.n == 7i64) { pass @b.b; } pass @a.b; };
+func:item = EB->(LP->:p, int64:i) never fails { pass @p.l[i]; };
+enum:ES = { V(fixed uint8[]); N; };
+func:view = ES(string->:p) never fails { pass ES.V(string_bytes(<-p)); };
+enum:EN = { A(ND->, string); B; };
+struct:ND = { EN:e; int64:n; };
+func:same_n = ND->(ND->:q) never fails { pass q; };
+func:clear = bool(HP->:hp) never fails { hp.b = EB.B; pass true; };
+// the write: by name, in a callee, through the getter again, through a copied pointer, of the whole struct, and in a guard
+func:w_name = int32(HP->:hp) never fails { pick (<-(raw get_b(hp))) { (EB.A(v)) { hp.b = EB.B; pass raw first(v); }, (*) { } } pass 0i32; };
+func:w_call = int32(HP->:hp) never fails { pick (<-(raw get_b(hp))) { (EB.A(v)) { drop set_b(hp); pass raw first(v); }, (*) { } } pass 0i32; };
+func:w_again = int32(HP->:hp) never fails { pick (<-(raw get_b(hp))) { (EB.A(v)) { <-(raw get_b(hp)) = EB.B; pass raw first(v); }, (*) { } } pass 0i32; };
+func:w_copy = int32(HP->:hp) never fails { HP->:q = hp; pick (<-(raw get_b(hp))) { (EB.A(v)) { q.b = EB.B; pass raw first(v); }, (*) { } } pass 0i32; };
+func:w_whole = int32(HP->:hp) never fails { pick (<-(raw get_b(hp))) { (EB.A(v)) { <-hp = HP{ b: EB.B, c: EB.B, n: 0i64 }; pass raw first(v); }, (*) { } } pass 0i32; };
+func:w_guard = int32(HP->:hp) never fails { pick (<-(raw get_b(hp))) { (EB.A(v)) where (raw clear(hp)) { pass raw first(v); }, (*) { } } pass 0i32; };
+// the selector: a member below the getter's result, with and without `<-`, a method, an Optional, a `Result`, a generic, one of two, a `List`'s element
+func:s_below = int32(HP->:hp) never fails { pick ((<-(raw same(hp))).b) { (EB.A(v)) { hp.b = EB.B; pass raw first(v); }, (*) { } } pass 0i32; };
+func:s_member = int32(HP->:hp) never fails { pick ((raw same(hp)).b) { (EB.A(v)) { hp.b = EB.B; pass raw first(v); }, (*) { } } pass 0i32; };
+func:s_method = int32(HP->:hp) never fails { pick (<-(raw hp.at())) { (EB.A(v)) { hp.b = EB.B; pass raw first(v); }, (*) { } } pass 0i32; };
+func:s_opt = int32(HP->:hp) never fails { pick (<-((raw opt_b(hp)) ??! E9)) { (EB.A(v)) { hp.b = EB.B; pass raw first(v); }, (*) { } } pass 0i32; };
+func:s_may = int32(HP->:hp) never fails { pick (<-(may_b(hp) ?! E9)) { (EB.A(v)) { hp.b = EB.B; pass raw first(v); }, (*) { } } pass 0i32; };
+func:s_gen = int32(HP->:hp) never fails { pick (<-(raw gen_b::<int64>(hp, 1i64))) { (EB.A(v)) { hp.b = EB.B; pass raw first(v); }, (*) { } } pass 0i32; };
+func:s_either = int32(HP->:hp, HP->:gp) never fails { pick (<-(raw either(gp, hp))) { (EB.A(v)) { hp.b = EB.B; pass raw first(v); }, (*) { } } pass 0i32; };
+func:s_tern = int32(HP->:hp) never fails { pick (<-(is (hp.n == 0i64) : (raw get_b(hp)) : (raw get_b(hp)))) { (EB.A(v)) { hp.b = EB.B; pass raw first(v); }, (*) { } } pass 0i32; };
+func:s_item = int32(LP->:p) never fails { pick (<-(raw item(p, 0i64))) { (EB.A(v)) { drop list_push(@p.l, EB.B); pass raw first(v); }, (*) { } } pass 0i32; };
+func:s_struct = int32(HQ->:q) never fails { pick ((<-(raw same_q(q))).a) { (HS{ s, n }) { q.a.s = string_concat("D", "D"); pass raw first(s); } } pass 0i32; };
+// through a pointer the arm binds, which may lead back to the selector
+func:b_self = int32(ND->:q) never fails { pick ((<-(raw same_n(q))).e) { (EN.A(m, s)) { (<-m).e = EN.B; pass raw first(s); }, (*) { } } pass 0i32; };
+// a value that carries a view, and the price: a getter's pointer may be to any part, so a write of another part is refused, as through a named pointer
+func:v_value = int32(string->:p) never fails { pick (raw view(p)) { (ES.V(v)) { <-p = string_concat("D", "D"); pass (v[0i64] => int32); }, (*) { } } pass 0i32; };
+func:p_other = int32(HP->:hp) never fails { pick (<-(raw get_b(hp))) { (EB.A(v)) { hp.n = 4i64; pass raw first(v); }, (*) { } } pass 0i32; };
+func:main = int32(cstring[]:_~argv) { exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
