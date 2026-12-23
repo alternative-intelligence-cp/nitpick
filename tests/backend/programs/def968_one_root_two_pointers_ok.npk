@@ -1,0 +1,55 @@
+// expect-exit: 67
+// DEF-968's legal side: under a view taken through one pointer, a write through another pointer in the same storage that reaches something else, a write
+// after the view ends, and reads through both. The refused forms: tests/analysis/rejection/def968_one_root_two_pointers.npk.
+mod:def968_one_root_two_pointers_ok;
+error:E9;
+struct:B = { string:s; string:t; string->:sp; int64:n; };
+struct:P2 = { B->:a; B->:b; int64:n; };
+struct:L = { List<string>:l; List<string>->:lp; };
+func:mk = string() never fails { pass string_concat("CCCCCCCCCCCCCCCCCCCC", "CCCCCCCCCCCCCCCCCCCC"); };
+func:first = int32(fixed uint8[]:v) never fails { pass (v[0i64] => int32); };
+func:set = NIL(string->:p) never fails { <-p = string_concat("DDDDDDDDDDDDDDDDDDDD", "DDDDDDDDDDDDDDD"); pass NIL; };
+func:grow = NIL(List<string>->:q) never fails { for (int64:i in 0i64...40i64) { drop list_push(q, raw mk()); } pass NIL; };
+func:grown = string(List<string>->:q) never fails { drop grow(q); pass raw mk(); };
+func:params_in = bool(P2->:pp) never fails { fixed uint8[]:v = string_bytes(pp.a.s); pp.b.s = string_concat("DDDDDDDDDDDDDDDDDDDD", "DDDDDDDDDDDDDDD"); pass (raw first(v)) == 67i32; };
+func:elsewhere = bool() never fails { string:z = raw mk(); B:b = B{ s: raw mk(), t: raw mk(), sp: @z, n: 0i64 }; B->:bp = @b; fixed uint8[]:v = string_bytes(bp.s); <-(bp.sp) = string_concat("DDDDDDDDDDDDDDDDDDDD", "DDDDDDDDDDDDDDD"); pass (raw first(v)) == 67i32; };
+func:other_member = bool() never fails { string:z = raw mk(); B:b = B{ s: raw mk(), t: raw mk(), sp: @z, n: 0i64 }; B->:bp = @b; b.sp = @b.t; fixed uint8[]:v = string_bytes(bp.s); <-(bp.sp) = string_concat("DDDDDDDDDDDDDDDDDDDD", "DDDDDDDDDDDDDDD"); drop set(bp.sp); bp.n = 4i64; pass (raw first(v)) == 67i32; };
+func:other_view = bool() never fails { string:z = raw mk(); B:b = B{ s: raw mk(), t: raw mk(), sp: @z, n: 0i64 }; B->:bp = @b; b.sp = @b.s; fixed uint8[]:v = string_bytes(bp.t); <-(bp.sp) = string_concat("DDDDDDDDDDDDDDDDDDDD", "DDDDDDDDDDDDDDD"); pass (raw first(v)) == 67i32; };
+func:after = bool() never fails { string:z = raw mk(); B:b = B{ s: raw mk(), t: raw mk(), sp: @z, n: 0i64 }; B->:bp = @b; b.sp = @b.s; int32:r = 0i32; { fixed uint8[]:v = string_bytes(bp.s); r = raw first(v); } <-(bp.sp) = string_concat("DDDDDDDDDDDDDDDDDDDD", "DDDDDDDDDDDDDDD"); pass (r == 67i32) && (string_bytes(bp.s)[0i64] == 68u8); };
+func:two_members = bool() never fails { string:z = raw mk(); B:b = B{ s: raw mk(), t: raw mk(), sp: @z, n: 0i64 }; B->:bp = @b; P2:p = P2{ a: @b, b: @b, n: 0i64 }; P2->:pp = @p; fixed uint8[]:v = string_bytes(pp.a.s); pp.b.t = string_concat("DDDDDDDDDDDDDDDDDDDD", "DDDDDDDDDDDDDDD"); pp.b.n = 4i64; pass ((raw first(v)) == 67i32) && (b.n == 4i64); };
+func:through_same = bool() never fails { string:z = raw mk(); B:b = B{ s: raw mk(), t: raw mk(), sp: @z, n: 0i64 }; B->:bp = @b; P2:p = P2{ a: @b, b: @b, n: 0i64 }; P2->:pp = @p; fixed uint8[]:v = string_bytes(pp.a.s); pp.a.t = string_concat("DDDDDDDDDDDDDDDDDDDD", "DDDDDDDDDDDDDDD"); pass (raw first(v)) == 67i32; };
+func:params = bool() never fails { string:z = raw mk(); B:b = B{ s: raw mk(), t: raw mk(), sp: @z, n: 0i64 }; B->:bp = @b; string:y = raw mk(); B:d = B{ s: raw mk(), t: raw mk(), sp: @y, n: 0i64 }; P2:p = P2{ a: @b, b: @d, n: 0i64 }; pass raw params_in(@p); };
+func:reads = bool() never fails { string:z = raw mk(); B:b = B{ s: raw mk(), t: raw mk(), sp: @z, n: 0i64 }; B->:bp = @b; b.sp = @b.s; fixed uint8[]:v = string_bytes(bp.s); fixed uint8[]:w = string_bytes(<-(bp.sp)); pass (raw first(v)) == (raw first(w)); };
+func:list_other = bool() never fails { List<string>:l0 = raw list_init::<string>(1i64); L:l = L{ l: raw list_init::<string>(1i64), lp: @l0 }; l.lp = @l.l; drop list_push(@l.l, raw mk()); L->:p = @l; fixed string->:e = @p.l[0i64]; l.lp = @l0; drop grow(@l0); pass (raw first(string_bytes(<-e))) == 67i32; };
+func:main = int32(cstring[]:_~argv) {
+    if (!(raw elsewhere())) { exit 1i32; }
+    if (!(raw other_member())) { exit 2i32; }
+    if (!(raw other_view())) { exit 3i32; }
+    if (!(raw after())) { exit 4i32; }
+    if (!(raw two_members())) { exit 5i32; }
+    if (!(raw through_same())) { exit 6i32; }
+    if (!(raw params())) { exit 7i32; }
+    if (!(raw reads())) { exit 8i32; }
+    if (!(raw list_other())) { exit 9i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
