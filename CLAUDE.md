@@ -29,6 +29,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **npkg:** `quickemit.py --keep npkg/main.npk`, then `.internal/quickemit/p_main_npk build | test [--only S] | verify [--record]`.
 - **The manifest:** ANY `src/` change can move `nitpick.obligations` (row texts name interned ids); run `npkg verify --record` in the
   commit that changes it and read the gate's two zeros (verdicts moved among shared rows; discharged counts fallen).
+- **A fix needs a test:** every fault fix lands with a regression test that fails before the fix and passes after it, placed in the
+  suite of the stage that judges it — see "Where tests go" in `meta/BUILDING_AND_TESTING.md` for the full placement list.
 - **A landing, in order:** chain → record → rekey and mechanism read → texts → the F-notice to the library seat BEFORE the harness →
   post/apply → squash → in-process checks (foreground) → harness → `land.sh` on green → the notice verbatim with closing lines → STATE.
 - **Never:** two harnesses on one machine; a record beside a harness's verify/parity; a chain beside a harness after its first hour;

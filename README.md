@@ -65,6 +65,10 @@ What it is designed to give:
 The language is deliberately demanding. It is not optimised for familiarity or
 for brevity.
 
+## How it's built
+
+Nitpick is built mostly by AI agents working under its author's direction. Claude models write most of the code and run the tests and landings; models from other families, Gemini and GPT among them, review the work and take on smaller jobs. Every change is tested before it lands, and known faults are published as [public issues](https://github.com/alternative-intelligence-cp/nitpick/issues?q=is%3Aopen+label%3Afault), memory-safety faults included.
+
 ## Layout
 
 See [`meta/LAYOUT.md`](meta/LAYOUT.md) for the tree and the reasoning behind it.

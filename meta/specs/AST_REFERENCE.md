@@ -285,8 +285,10 @@ PickPattern = Value(Expr)                    // (200)
 - **There is no `MacroPattern`.** Removed by D-057 rather than respelled: macros
   expand to a fixed point before semantic analysis, so no macro invocation
   survives to be matched.
-- `pick` must be exhaustive. A `pick` whose arms `give` is an **expression**
-  (D-059, D-060) and must additionally agree on one type across all arms.
+- `pick` must be exhaustive. A `pick` used as a value is an **expression**
+  (D-059, D-060): each of its arms ends in `give` or never completes (`pass`,
+  `fail`, `exit` and the rest of D-323's list), and the arms that `give` must
+  agree on one type.
 
 ## 2.2 Statement-level control transfers
 

@@ -109,10 +109,49 @@ each step's time). Everything here was run, in this order, on a fresh clone.
 
   or spell the versioned names yourself (they give byte-identical output).
   Check with `llc --version`: it must report an LLVM 20.1 release.
+- **z3 4.16.0** on `PATH`, needed by every full run and by the verify stage;
+  not needed to build or use the compiler. `nitpick.toml`'s `[verify]` table
+  pins the exact build: tag `z3-4.16.0` (commit
+  `ddb49568d3520e99799e364fb22f35fc67d887b1`) and the sha256 of the `z3` binary
+  (`9a1657b3169fc8e60f1447ab11c0f26c3bae915b020485f19c8e4138c069bc3c`). Build it
+  with Clang (as `nitpick.toml` records the project's own build did; from z3's
+  README at that tag, "Building Z3 using make and GCC/Clang") and install it
+  under `~/.local` (the pin's own path is `~/.local/bin/z3`, beside the LLVM
+  symlinks above):
+
+  ```sh
+  git clone https://github.com/Z3Prover/z3.git
+  cd z3
+  git checkout z3-4.16.0
+  CXX=clang++ CC=clang python3 scripts/mk_make.py --prefix="$HOME/.local"
+  cd build
+  make
+  make install
+  ```
+
+  Check with `z3 --version`; it must report 4.16.0.
+
+  *Walked:* 2026-12-18, by these steps (`mk_make.py` with Clang and `--prefix=`
+  pointing at a scratch install directory) on a machine with no system C
+  toolchain, using the project's LLVM 20.1.8 prefix Clang with an extracted
+  Debian 12 sysroot and `libc++` rather than `libstdc++` (Debian 12's
+  `libstdc++-12` lacks the C++20 `<format>` header that z3 4.16.0 includes in
+  `src/ast/bv_decl_plugin.cpp`). That build gave sha256
+  `a62fe35175d95238e4baad7321d929316bf03129c7efadcb24bf39b16743f3e7`, not the
+  pin's `9a1657b3169fc8e60f1447ab11c0f26c3bae915b020485f19c8e4138c069bc3c`. A
+  full run fails on that difference: `check_verify_pin` in
+  `bootstrap/harness/harness.py` reports
+  `z3's sha256 is … but nitpick.toml pins …` and the run counts it as a failure
+  before any suite runs. `nitpick.toml`'s `[verify]` comment states the rule
+  for a different build of the same tag: "A different build of the same tag is
+  a different pin: update the sha AND re-record nitpick.obligations
+  (`npkg verify --record`) in the same change, never a quiet bump."
 - `git`.
-- Nothing else. Python is used only by the compiler's own development test
-  harness, not to build or use the compiler. There is no C compiler in the
-  build: the runtime is hand-written LLVM IR.
+- Nothing else is needed to build or use the compiler. Python is used only by
+  the compiler's own development test harness (and by z3's `mk_make.py` above),
+  not to build or use the compiler. There is no C or C++ compiler in the
+  compiler build: the runtime is hand-written LLVM IR (building z3 above needs
+  a C++ toolchain with C++20 `<format>`).
 
 > The compiler's own build and test driver (`npkg`, §6) holds the toolchain to
 > the exact release recorded in `nitpick.toml` — `20.1.8`, the LLVM 20.1 release

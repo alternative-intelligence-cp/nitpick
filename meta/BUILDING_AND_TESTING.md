@@ -21,6 +21,26 @@ BUILDER, has the builder compile `src/npkc.npk` into the compiler under test
 exit code. It also feeds every source through the **real** parser
 (`tools/parse_check.npk`) and re-checks that every AST node kind is reachable.
 
+The full run (the same `python3 bootstrap/harness/harness.py` command) also
+checks the self-host fixpoint: the compiler compiles itself, that build
+compiles it again, and the two emissions must be byte-identical; there is no
+separate switch. Pass line:
+
+```
+  selfhost    stage 1 rebuilt itself byte-identically
+```
+
+Failure line (in the run's failure list):
+
+```
+  - THE FIXPOINT DRIFTED: stage 1's emission of the compiler differs from the seed-built compiler's -- nondeterminism or a semantic divergence (D-078)
+```
+
+Other failures during self-hosting (such as `npkc` failing to compile itself,
+`llc` or `ld.lld` rejecting stage 1, or stage 1 failing to compile the
+compiler) also stop it from being confirmed, and then the pass line is simply
+absent: a missing pass line means the fixpoint wasn't confirmed.
+
 **`npkg` (1.4.8, D-206) is the permanent runner, and it runs beside the
 harness until `meta/SWITCH.md`.** Build it with the compiler under test and
 run it from the tree root — it finds `nitpick.toml` by walking up, builds
@@ -87,10 +107,8 @@ and the elided build removes a discharged write point's check for one
 the callee's `.body` past its checked entry. A limited binding has no address
 (TYPE-063) — pass it by value — and a `limit` refuses where no write point
 exists (TYPE-064). Two ways to read a row by hand: `.internal/quickemit/npkc
-FILE --obligations D` (an absolute `D` is written without a trailing `/`:
-with one the run fails today, DEF-726) then z3 on `D/NNNN.smt2`, and a
-hand-written manifest in `nitpick.obligations`'s shape fed to `--elide`
-(outside every gate, P-27).
+FILE --obligations D` then z3 on `D/NNNN.smt2`, and a hand-written manifest in
+`nitpick.obligations`'s shape fed to `--elide` (outside every gate, P-27).
 
 **The cost leg (1.5.1b step 0).** `tests/cost/*.toml` are units judged by the
 allocator's numbers under `NPK_HEAP_STATS` (BUILD_REFERENCE §7.1's `cost`
@@ -108,6 +126,33 @@ Neither is a substitute for the harness; both skip every whole-suite check.
 stale binary answering an old question is the failure mode to expect;
 `quickemit` rebuilds itself when anything under `src/`, `lib/` or `bootstrap/`
 is newer than its cached `npkc`.
+
+**Where tests go.** Every fault fix lands with a regression test that fails
+before the fix and passes after it, placed in the suite that fits (the
+`[[test]]` table in `nitpick.toml`). The five frontend/loader rejection suites
+are one suite per stage that refuses: `tests/modules/rejection/` for the loader
+(`resolve`), and `tests/types/rejection/`, `tests/analysis/rejection/`,
+`tests/expansion/rejection/` or `tests/derive/rejection/` for the checker's
+stages (`check`). A refusal's file goes in the suite of the stage that refuses
+it, as measured, never by its code's family: check with that stage's own tool
+(`quickcheck.py` for the checker). A refusal that only `npkc` gives, such as an
+instance only a generic body forms, refused at instantiation, goes under
+`tests/backend/rejection/` whatever its code.
+
+- **Parser refusals and message text:** a parser refusal is a unit case under
+  `tests/frontend/` (`parse_*.npk`), never a rejection file; a case that holds
+  a message's text lives there too.
+- **False refusals:** `tests/accept/` (where a fix for a false refusal goes —
+  whole programs the frontend must accept in silence).
+- **Emitter, programs, verify, cost and runtime:** the emitter's unit tests
+  under `tests/backend/`; whole programs compiled, linked and run under
+  `tests/backend/programs/`; verify-stage cases under `tests/verify/`;
+  allocator-bound `.toml` units under `tests/cost/`; hand-written `.ll`
+  runtime-floor tests under `runtime/tests/`.
+- **Other suites:** `tests/conformance/` (subset 1 programs run under both
+  `conformance` and `programs`), `tests/backend/objects/` (non-root modules
+  compiled alone to objects), and `tests/backend/fixtures/` (helper binaries
+  spawned by program tests via `// argv:`).
 
 Three things to know before you use it:
 
