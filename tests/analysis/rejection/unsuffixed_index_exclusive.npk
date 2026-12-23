@@ -1,0 +1,54 @@
+// expect-error: NITPICK-BORROW-013
+// expect-error-at: 22:38
+//
+// TWO EXCLUSIVE CLAIMS ON ONE ELEMENT ARE REFUSED WHATEVER NAMES THE INDEX
+// (DEF-973): `A` and `B` are both 240, and the evaluator read `A` as -16, so the
+// two places looked apart and both claims were given, in every build.
+mod:unsuffixed_index_exclusive;
+
+fixed uint8:A = ~15;
+fixed uint8:B = 240;
+fixed uint8:C = ~16;
+
+struct:Cell = { string:n; };
+
+func:both = NIL(Cell->:a, Cell->:b) never fails {
+    a.n = string_concat("x", "");
+    b.n = string_concat("y", "");
+    pass NIL;
+};
+
+func:one_element = NIL(Cell[256]->:p) never fails {
+    drop both($$m (<-p)[A => int64], $$m (<-p)[B => int64]);
+    pass NIL;
+};
+
+func:two_elements = NIL(Cell[256]->:p) never fails {
+    drop both($$m (<-p)[A => int64], $$m (<-p)[C => int64]);
+    pass NIL;
+};
+
+func:main = int32(cstring[]:argv) {
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (TbbErr)         { exit 77i32; },
+        (DivOverflow) { exit 68i32; },
+        (DivByZero) { exit 70i32; },
+        (DecreasesViolated) { exit 71i32; },
+        (ShiftRange) { exit 69i32; },
+        (LimitViolated)  { exit 88i32; },
+        (Unreachable)    { exit 60i32; },
+        (HeapOom)        { exit 61i32; },
+        (HeapBadRequest) { exit 62i32; },
+        (WildLeak)       { exit 63i32; },
+        (StackExhausted) { exit 64i32; },
+        (MachineFault)   { exit 65i32; },
+        (IntOverflow)    { exit 66i32; },
+        (OutOfBounds)    { exit 67i32; },
+        (*)              { exit 79i32; }
+    }
+    exit 79i32;
+};

@@ -1,0 +1,125 @@
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 67:29
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 68:28
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 71:23
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 72:24
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 73:24
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 77:24
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 78:25
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 79:25
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 83:24
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 84:24
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 88:23
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 92:24
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 93:25
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 94:25
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 95:25
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 100:19
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 102:60
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 103:52
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 104:57
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 105:61
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 107:38
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 110:29
+//
+// A SUFFIXED LITERAL FITS ITS TYPE INSIDE `comptime(...)` TOO (DEF-761; D-148).
+// The checker never types a `comptime(...)` operand: the compile-time evaluator
+// alone reads it, and it asked a float's fit (D-346) and no other's. So
+// `comptime(300u8)` was accepted, and was two numbers: 44 in the program (the
+// byte that holds it), and 300 to every comparison folded beside it and to the
+// proof of a verified build. `K` in `through_a_proof` was the worst of it: 200
+// is inside `0..399`, so the bounds check was proved and left out, and the
+// program's index was -56.
+//
+// ONE SENTENCE FOR BOTH READERS (`int_fit_refusal`): a literal both read is one
+// report, and each line below is exactly one.
+//
+// A SIGNED TYPE'S MOST NEGATIVE VALUE HAS NO DECIMAL SPELLING (D-148): the
+// minus is an operator, so `-128i8` is refused at its `128i8`, in here as
+// outside. `the_edges_fit` holds the spellings that are right, and the last
+// value on the good side of each bound.
+
+mod:comptime_literal_fit;
+
+comptime func:id8 = uint8(uint8:x) never fails { pass x; };
+
+fixed uint8:M_U8 = comptime(300u8);
+fixed int8:M_I8 = comptime(200i8);
+
+func:signed_widths = NIL() never fails {
+    int8:a = comptime(128i8);
+    int16:b = comptime(32768i16);
+    int32:c = comptime(2147483648i32);
+    pass NIL;
+};
+func:unsigned_widths = NIL() never fails {
+    uint8:a = comptime(256u8);
+    uint16:b = comptime(65536u16);
+    uint32:c = comptime(4294967296u32);
+    pass NIL;
+};
+func:other_bases = NIL() never fails {
+    uint8:a = comptime(100hexu8);
+    uint8:b = comptime(0anu8);
+    pass NIL;
+};
+func:tbb_err_slot = NIL() never fails {
+    tbb8:t = comptime(128tbb8);
+    pass NIL;
+};
+func:chars = NIL() never fails {
+    char8:a = comptime(256char8);
+    char16:b = comptime(65536char16);
+    char32:c = comptime(1114112char32);
+    char32:d = comptime(55296char32);
+    pass NIL;
+};
+func:exact_in_the_end = int8() never fails {
+    // 100 fits an `int8`, and the 200 it was written with does not.
+    pass comptime(200i8 - 100i8);
+};
+func:negated_minimum = int8() never fails { pass comptime(-128i8); };
+func:compared = bool() never fails { pass comptime(300u8 > 200u8); };
+func:char_compared = bool() never fails { pass comptime(300char8 > 'z'); };
+func:argument = uint8() never fails { pass comptime(raw id8(300u8)); };
+
+Rules<uint8>:r_past = { $ < comptime(300u8) };
+
+func:through_a_proof = int32(int32[400]->:p) never fails {
+    fixed int8:K = comptime(200i8);
+    pass (<-p)[K => int64];
+};
+
+func:the_edges_fit = NIL() never fails {
+    int8:a = comptime(127i8);
+    int8:b = comptime(0b4bni8);
+    int8:c = comptime(-127i8 - 1i8);
+    uint8:d = comptime(255u8);
+    tbb8:e = comptime(127tbb8);
+    char8:f = comptime(255char8);
+    char32:g = comptime(55295char32);
+    char32:h = comptime(57344char32);
+    char32:i = comptime(1114111char32);
+    pass NIL;
+};

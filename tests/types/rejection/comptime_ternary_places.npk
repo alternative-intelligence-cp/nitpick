@@ -1,0 +1,47 @@
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 30:14
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 31:15
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 32:15
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 33:14
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 34:14
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 35:34
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 36:35
+//
+// NOTHING IS COMPUTED FOR A TERNARY OR A `tbb` PLACE AT COMPILE TIME (DEF-973):
+// their operators are not the integers'. `(-1) & 1` in a `trit` is the minimum,
+// -1, and was folded as the integer 1; `(29524 + 5) - 10` in a `tryte` is ERR,
+// and was 29519. A literal and a negated literal land, and must fit.
+mod:comptime_ternary_places;
+
+comptime func:least = trit() never fails { trit:y = (-1) & 1; pass y; };
+comptime func:widened = int64() never fails { trit:y = (-1) | 1; pass y => int64; };
+comptime func:back = tryte() never fails { pass (29524 + 5) - 10; };
+comptime func:same_t = trit(trit:x) never fails { pass x; };
+comptime func:same_b = tbb8(tbb8:x) never fails { pass x; };
+comptime func:same_y = tryte(tryte:x) never fails { pass x; };
+
+func:main = int32(cstring[]:_~argv) {
+    trit:a = comptime(raw least());
+    int64:b = comptime(raw widened());
+    tryte:c = comptime(raw back());
+    trit:d = comptime(raw same_t((-1) & 1));
+    tbb8:e = comptime(raw same_b(100 + 100));
+    tbb8:f = comptime(raw same_b(128));
+    tryte:g = comptime(raw same_y(29525));
+    trit:right = comptime(raw same_t(-1));
+    tbb8:edge = comptime(raw same_b(-127));
+    tryte:top = comptime(raw same_y(29524));
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (*) { exit 70i32; }
+    }
+};

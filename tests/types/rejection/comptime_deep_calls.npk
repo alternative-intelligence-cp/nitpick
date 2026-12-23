@@ -1,0 +1,29 @@
+// expect-error: NITPICK-TYPE-069
+// expect-error-at: 19:5
+// expect-error: NITPICK-TYPE-069
+// expect-error-at: 20:5
+//
+// WHAT A COMPILE-TIME CALL GIVES DOES NOT DEPEND ON HOW DEEP IT STANDS, AND A
+// FALSE CLAIM IS NEVER ACCEPTED IN SILENCE (DEF-973): `exact` is 100 at every
+// depth, and the evaluator, where it gives up with nothing said yet, says so.
+mod:comptime_deep_calls;
+
+comptime func:exact = int8() pure never fails { pass comptime(200 - 100); };
+comptime func:g = int8(int8:x) pure never fails { int8:y = x; pass y; };
+
+fixed int8:DEEP = comptime(raw g(raw g(raw g(raw g(raw g(raw g(raw g(raw g(raw exact())))))))));
+
+func:main = int32(cstring[]:_~argv) {
+    assert_static(DEEP == 100i8);
+    assert_static(raw g(raw g(raw g(raw g(raw g(raw g(raw exact())))))) == 100i8);
+    assert_static(raw g(raw g(raw g(raw g(raw g(raw exact()))))) == 7i8);
+    assert_static(DEEP == 7i8);
+    int32[comptime(raw g(raw g(raw g(raw g(raw exact()))))) => int64]:a;
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (*) { exit 70i32; }
+    }
+};

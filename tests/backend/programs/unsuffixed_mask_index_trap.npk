@@ -1,0 +1,32 @@
+// expect-exit: 67
+//
+// THE INDEX IS 256 AND THE ARRAY HAS 16 (DEF-973): `MASK` is 240, and the
+// evaluator read it as -16, so the index was the constant 0 in every build and
+// the verified build dropped its check. It must trap.
+
+mod:unsuffixed_mask_index_trap;
+
+fixed uint8:MASK = ~15;
+
+func:at = int32(int32[16]->:p) never fails { pass (<-p)[(MASK => int64) + 16i64]; };
+
+func:main = int32(cstring[]:_~argv) {
+    int32[16]:a = [];
+    int32:v = raw at(@a);
+    exit v;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (LimitViolated)  { exit 88i32; },
+        (Unreachable)    { exit 60i32; },
+        (HeapOom)        { exit 61i32; },
+        (HeapBadRequest) { exit 62i32; },
+        (WildLeak)       { exit 63i32; },
+        (StackExhausted) { exit 64i32; },
+        (MachineFault)   { exit 65i32; },
+        (IntOverflow)    { exit 66i32; },
+        (OutOfBounds)    { exit 67i32; },
+        (*)              { exit 79i32; }
+    }
+    exit 79i32;
+};

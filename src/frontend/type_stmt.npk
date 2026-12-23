@@ -383,9 +383,10 @@ func:check_assert_static = NIL(ExprTyper->:e, StmtNode:s) never fails {
     if ((raw type_of_expr(e, ax)) != e.types.t_bool) { pass NIL; }
     if (e.fn_comptime) { pass NIL; }
     TypeResolver:r = raw etyper_resolver(e);
-    ConstVal:cv = raw fold_const(@r, ax, e.scope);
+    // A literal with no width in a proposition is the checker's report (TYPE-001): with an error already in the list nothing more is said of it (D-240).
+    ConstVal:cv = raw fold_const_open(@r, ax, e.scope, 0i32);
     if (!(raw cv_folded(cv)) || (cv.kind != (raw CV_BOOL()))) {
-        if (!(raw fold_gave_up(@r))) {
+        if (!(raw fold_gave_up(@r)) && !(r.fold_widthless && (raw diaglist_has_errors(e.diags)))) {
             discard(raw te_error(e, raw TYPE_ASSERT_STATIC(),
                 "an `assert_static` proposition must fold to a constant at compile time, and this one reads a value the evaluator cannot see -- `prove` is the claim about a run-time value, decided by the solver in the verified build",
                 s.span));
@@ -1380,7 +1381,7 @@ func:fold_pattern_constant = ConstVal(ExprTyper->:e, int32:selt, ExprId:v) never
         pass (raw cv_none());
     }
     TypeResolver:fr = raw etyper_resolver(e);
-    ConstVal:cv = raw fold_const(@fr, v, e.scope);
+    ConstVal:cv = raw fold_const_at(@fr, v, e.scope, selt);
     if (raw fold_gave_up(@fr)) { pass (raw cv_none()); } // the folder said what went wrong, once
     if (cv.kind != (raw CV_NONE())) {
         // A COPY THAT OWNS ITS TEXT: the folder's value may view its resolver's tables (D-326), and the resolver is
@@ -4046,11 +4047,12 @@ func:const_init_verdict = int32(ExprTyper->:e, ExprId:eid) never fails {
     }
     if (n.kind == ExprKind.ExprSentinelLiteral) { pass 0i32; }
     TypeResolver:cr = raw etyper_resolver(e);
-    ConstVal:cv = raw fold_const(@cr, eid, e.scope);
+    ConstVal:cv = raw fold_const_open(@cr, eid, e.scope, raw exprtypes_get(e.expr_types, eid));
     // A FOLD THAT ALREADY SAID WHAT WENT WRONG -- a constant overflow (D-310),
     // a division by zero -- is not also "not a constant" (D-240: one mistake,
     // one report; the specific sentence is the useful one).
-    if (raw fold_gave_up(@cr)) { pass 0i32; }
+    // A number with no width is said already when an error is in the list: see `check_assert_static`.
+    if ((raw fold_gave_up(@cr)) || (cr.fold_widthless && (raw diaglist_has_errors(e.diags)))) { pass 0i32; }
     int32:t = raw exprtypes_get(e.expr_types, eid);
     // A MEMBER WHOSE TYPE WAS REFUSED HAS HAD ITS SENTENCE (D-240): `comptime(…)`
     // over something that does not fold is NITPICK-TYPE-004 at the `comptime`,

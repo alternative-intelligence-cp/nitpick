@@ -1,0 +1,128 @@
+// expect-exit: 0
+//
+// A NUMBER WITH NO SUFFIX HAS THE WIDTH OF ITS PLACE AT COMPILE TIME TOO
+// (DEF-973; D-092). The evaluator computed `~15` with no width, so a `uint8`
+// binding held 240 and folded as -16, and `((~0) >> 28) + 20` in a `uint32` was
+// the constant 19. Each constant here is compared, at run time, with the same
+// value built from variables, and each arm that fails exits with its own code.
+// The refused side is `tests/types/rejection/comptime_operand_types.npk`.
+
+mod:unsuffixed_constant_widths;
+use std.sys.*;
+
+fixed uint8:MASK = ~15;
+fixed uint32:PAGE = ~4095;
+fixed uint8:SUM = 200 +% 100;
+fixed uint32:HASH = 2166136261 *% 16777619;
+fixed int8:TOP = 1 << 7;
+fixed uint32:SHIFTED = (~0) >> 28;
+fixed uint64:THIRD = (~0) / 3;
+fixed int64:WIDE = MASK => int64;
+fixed bool:SAME = MASK == 240;
+fixed uint8:MIXED = 7u8 | (~15);
+fixed oflags:ALL = (-1i32) =>! oflags;
+struct:Sized = { int8[MASK]:d; };
+
+comptime func:inverse = uint8(uint8:x) never fails { pass ~x; };
+comptime func:twice = int8() never fails { int8:x = 100; pass x << 1; };
+comptime func:chosen = uint8(int8:k) never fails {
+    uint8:r = pick (k) { (1) { give 1; }, (2) { give ~5; }, (*) { give 0; } };
+    pass r;
+};
+comptime func:small = bool(uint8:x) never fails { pass ~x < 10; };
+
+// An exact number stays one when a `comptime func:` reads the binding, or opens its own `comptime(...)`: nobody typed what is inside.
+comptime func:id8 = int8(int8:x) never fails { pass x; };
+fixed int8:LEAST = comptime(raw id8(-128));
+fixed int8:DIFF = comptime(raw id8(100 - 200));
+comptime func:not_least = int8(int8:x) never fails { if (x == LEAST) { pass 0; } pass x +% DIFF; };
+// A literal in a ternary or a `tbb` place is of that type, and lands.
+comptime func:low = tryte(tryte:x) never fails { tryte:y = 29524; y = -29524; if (raw id8(1) == 1i8) { pass y; } pass x; };
+fixed tbb8:EDGE = comptime(raw ident(-127));
+comptime func:ident = tbb8(tbb8:x) never fails { pass x; };
+comptime func:opened = uint16() never fails { uint16:x = comptime((300 - 100) => uint8) => uint16; pass x; };
+
+func:held = int64(uint8:m) never fails {
+    pick (m) { (~15) { pass 1i64; }, (*) { pass 0i64; } }
+};
+
+func:main = int32(cstring[]:argv) {
+    uint8:n = 0u8;
+    if (argv.len > 99i64) { n = 1u8; }
+    uint32:w = n => uint32;
+    uint64:q = n => uint64;
+
+    // A module binding, read by its name and folded into what reads it.
+    uint8:mask = ~(15u8 + n);
+    if (MASK != mask) { exit 1i32; }
+    if ((MASK => int64) + 0i64 != (mask => int64)) { exit 2i32; }
+    if (WIDE != 240i64) { exit 3i32; }
+    if (!SAME) { exit 4i32; }
+    if (PAGE != ~(4095u32 + w)) { exit 5i32; }
+    if ((PAGE => int64) + 0i64 != 4294963200i64) { exit 6i32; }
+    if ((SUM => int64) + 0i64 != 44i64) { exit 7i32; }
+    if (HASH != (2166136261u32 + w) *% 16777619u32) { exit 8i32; }
+    if ((TOP => int64) + 0i64 != -128i64) { exit 9i32; }
+    if ((SHIFTED => int64) + 0i64 != 15i64) { exit 10i32; }
+    if (THIRD != (~q) / 3u64) { exit 11i32; }
+    if ((MIXED => int64) + 0i64 != 247i64) { exit 12i32; }
+    if (#size_of<Sized>() != 240i64) { exit 13i32; }
+    if (ALL != (((n => int32) - 1i32) =>! oflags)) { exit 14i32; }
+
+    // An ordinary body: the emitter folds every `+ - *` node at its own type.
+    uint32:a = ((~0) >> 28) + 20;
+    if (a != ((~w) >> 28u32) + 20u32) { exit 20i32; }
+    uint32:b = ((~0) / 3) + 1;
+    if (b != ((~w) / 3u32) + 1u32) { exit 21i32; }
+    uint8:c = (~7) - 100;
+    if (c != (~(7u8 + n)) - 100u8) { exit 22i32; }
+    if ((mask => int64) + (held(mask) ?! TbbErr) != 241i64) { exit 23i32; }
+
+    // Inside `comptime(...)`: an exact number first, and the place's width where an
+    // operator needs one.
+    uint8:d = comptime(~15);
+    if (d != mask) { exit 30i32; }
+    int8:e = comptime(200 - 100);
+    if (e != 100i8) { exit 31i32; }
+    uint8:f = comptime(200 +% 100);
+    if (f != (200u8 + n) +% 100u8) { exit 32i32; }
+    int32:g = comptime(1 << 4);
+    if (g != 16i32) { exit 33i32; }
+    if (comptime((~15) => uint8) != mask) { exit 34i32; }
+
+    // A `comptime func:`'s argument, local, result, `give` and comparison.
+    uint8:h = comptime(raw inverse(5));
+    if (h != ~(5u8 + n)) { exit 40i32; }
+    int8:i = comptime(raw twice());
+    if (i != -56i8) { exit 41i32; }
+    uint8:j = comptime(raw chosen(2));
+    if (j != h) { exit 42i32; }
+    if (comptime(raw small(5))) { exit 43i32; }
+    int8:l = comptime(raw not_least(5));
+    if (l != -95i8) { exit 44i32; }
+    if (comptime(raw not_least(-128)) != 0i8) { exit 45i32; }
+    if (comptime(raw opened()) != 200u16) { exit 46i32; }
+    tryte:t = comptime(raw low(5));
+    if ((t => int64) != -29524i64) { exit 47i32; }
+    if (EDGE != -127tbb8) { exit 48i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (LimitViolated)  { exit 88i32; },
+        (Unreachable)    { exit 60i32; },
+        (HeapOom)        { exit 61i32; },
+        (HeapBadRequest) { exit 62i32; },
+        (WildLeak)       { exit 63i32; },
+        (StackExhausted) { exit 64i32; },
+        (MachineFault)   { exit 65i32; },
+        (IntOverflow)    { exit 66i32; },
+        (OutOfBounds)    { exit 67i32; },
+        (TbbErr)          { exit 72i32; },
+        (DivByZero)       { exit 70i32; },
+        (DivOverflow)     { exit 68i32; },
+        (ShiftRange)      { exit 69i32; },
+        (*)              { exit 79i32; }
+    }
+    exit 79i32;
+};

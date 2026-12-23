@@ -1,0 +1,55 @@
+// expect-exit: 0
+//
+// THE LAST VALUE THAT FITS, INSIDE `comptime(...)`, IS THE NUMBER WRITTEN
+// (DEF-761's accepted side; D-148): each is compared, at run time, with the
+// same value built by arithmetic, and each arm that fails exits with its own
+// code. The refused side is `tests/types/rejection/comptime_literal_fit.npk`.
+
+mod:comptime_literal_edges;
+
+fixed int8:LOW = comptime(0b4bni8);
+fixed uint8:TOP = comptime(0FFhexu8);
+
+func:main = int32(cstring[]:argv) {
+    int8:one = 1i8;
+    uint8:uone = 1u8;
+    if (argv.len > 99i64) { one = 2i8; uone = 2u8; }
+    int8:hi = 126i8 + one;
+    int8:lo = (0i8 - hi) - one;
+    if (comptime(127i8) != hi) { exit 1i32; }
+    if (comptime(-127i8) != (0i8 - hi)) { exit 2i32; }
+    if (comptime(0b4bni8) != lo) { exit 3i32; }
+    if (comptime(-127i8 - 1i8) != lo) { exit 4i32; }
+    if (LOW != lo) { exit 5i32; }
+    uint8:uhi = 254u8 + uone;
+    if (comptime(255u8) != uhi) { exit 6i32; }
+    if (comptime(11111111binu8) != uhi) { exit 7i32; }
+    if (comptime(377octu8) != uhi) { exit 8i32; }
+    if (TOP != uhi) { exit 9i32; }
+    if (((LOW => int64) + 128i64) != 0i64) { exit 10i32; }
+    if ((TOP => int64) != 255i64) { exit 11i32; }
+    if (!comptime(255u8 > 254u8)) { exit 12i32; }
+    if (comptime(0b4bni8 > 0i8)) { exit 13i32; }
+    char32:c = comptime(57344char32);
+    if (c != '\u{E000}') { exit 14i32; }
+    char32:d = comptime(55295char32);
+    if (d != '\u{D7FF}') { exit 15i32; }
+    char8:e = comptime(255char8);
+    if (e != '\xFF') { exit 16i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (LimitViolated)  { exit 88i32; },
+        (Unreachable)    { exit 60i32; },
+        (HeapOom)        { exit 61i32; },
+        (HeapBadRequest) { exit 62i32; },
+        (WildLeak)       { exit 63i32; },
+        (StackExhausted) { exit 64i32; },
+        (MachineFault)   { exit 65i32; },
+        (IntOverflow)    { exit 66i32; },
+        (OutOfBounds)    { exit 67i32; },
+        (*)              { exit 79i32; }
+    }
+    exit 79i32;
+};

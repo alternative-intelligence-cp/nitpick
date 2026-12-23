@@ -2207,14 +2207,14 @@ func:pk_named = string(int32:seq, string:stem) never fails {
 // A RANGE PATTERN'S BOUND AS A NUMBER (DEF-132): an integer or a char
 // literal by its payload (the shapes the chain read before), a negated
 // literal or a `fixed` constant through the folder; false when nothing folds.
-func:pat_bound_value = bool(ExprEmitter->:x, ExprId:b, int64->:out) never fails {
+func:pat_bound_value = bool(ExprEmitter->:x, ExprId:b, int32:sel_tid, int64->:out) never fails {
     if (raw expr_is_none(b)) { pass false; }
     ExprNode:bn = raw ast_expr(x.ast, b);
     if ((bn.kind == ExprKind.ExprIntLiteral) || (bn.kind == ExprKind.ExprCharLiteral)) {
         (<-out) = bn.payload;
         pass true;
     }
-    ConstVal:cv = raw fold_const(x.tr, b, x.scope);
+    ConstVal:cv = raw fold_const_at(x.tr, b, x.scope, sel_tid);
     if (cv.kind == (raw CV_INT()))  { (<-out) = cv.num; pass true; }
     if (cv.kind == (raw CV_CHAR())) { (<-out) = cv.num; pass true; }
     pass false;
@@ -2241,7 +2241,7 @@ func:pat_q_text = string(ExprEmitter->:x, ExprId:v, int32:bits) never fails {
 // "" when nothing folds -- the frontend's broken promise, never a number.
 func:pat_folded_case = string(ExprEmitter->:x, ExprId:v, int32:sel_tid) never fails {
     if (raw expr_is_none(v)) { pass ""; }
-    ConstVal:cv = raw fold_const(x.tr, v, x.scope);
+    ConstVal:cv = raw fold_const_at(x.tr, v, x.scope, sel_tid);
     if ((cv.kind == (raw CV_INT())) || (cv.kind == (raw CV_CHAR())) || (cv.kind == (raw CV_BOOL()))) {
         pass (int_to_string(cv.num));
     }
@@ -3208,8 +3208,8 @@ pub func:emit_pick_chain = IrVal(ExprEmitter->:x, IrVal:sel, int32:sel_tid,
                     hi_t = raw pat_q_text(x, raw pat_range_hi(pn), rqb);
                     if ((lo_t.len == 0i64) || (hi_t.len == 0i64)) { pass (raw iv_broken(arm.span)); }
                 } else {
-                    if (!(raw pat_bound_value(x, raw pat_range_lo(pn), @lo_v))) { pass (raw iv_broken(arm.span)); }
-                    if (!(raw pat_bound_value(x, raw pat_range_hi(pn), @hi_v))) { pass (raw iv_broken(arm.span)); }
+                    if (!(raw pat_bound_value(x, raw pat_range_lo(pn), sel_tid, @lo_v))) { pass (raw iv_broken(arm.span)); }
+                    if (!(raw pat_bound_value(x, raw pat_range_hi(pn), sel_tid, @hi_v))) { pass (raw iv_broken(arm.span)); }
                     lo_t = int_to_string(lo_v);
                     hi_t = int_to_string(hi_v);
                 }

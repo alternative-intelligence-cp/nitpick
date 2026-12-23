@@ -1156,7 +1156,7 @@ func:emit_k_comptime_expr = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never 
     if (ct.state != (raw LL_OK())) {
         pass (raw iv_from_ll_at(x, ct, ctid, n.span));
     }
-    ConstVal:cv = raw fold_const(x.tr, ExprId{ index: n.a }, x.scope);
+    ConstVal:cv = raw fold_const_at(x.tr, ExprId{ index: n.a }, x.scope, ctid);
     if (!(raw cv_folded(cv))) { pass (raw iv_broken(n.span)); }
     if (cv.kind == (raw CV_STRING())) {
         string:sg = raw strtab_add(x.strs, string_concat(cv.text, ""));
@@ -12137,7 +12137,7 @@ pub func:emit_global_const_into = bool(ExprEmitter->:x, ExprId:eid,
         pass (raw emit_global_array_into(x, eid, n, gcid, out));
     }
 
-    ConstVal:cv = raw fold_const(x.tr, eid, x.scope);
+    ConstVal:cv = raw fold_const_at(x.tr, eid, x.scope, gcid);
     if (!(raw cv_folded(cv))) {
         // A REFERENCE THE FOLDER DOES NOT HOLD IS FOLLOWED TO ITS BINDING'S
         // INITIALISER (DEF-202, 1.6.1e): a struct's, an array's, an Optional's

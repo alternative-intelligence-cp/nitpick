@@ -1456,56 +1456,8 @@ func:type_numeric_literal = int32(ExprTyper->:e, ExprNode:n, string:example) nev
 // the same rule the 64-bit envelope edge and the wide integers already live
 // under.
 func:lit_ranged = int32(ExprTyper->:e, ExprNode:n, int32:ty) never fails {
-    int64:v = n.payload;
-    int32:k = raw type_kind(e.types, ty);
-    int32:bits = raw type_int_bits(e.types, ty);
-    int64:lo = 0i64;
-    int64:hi = 0i64;
-    bool:check = false;
-
-    if (k == (raw TY_INT())) {
-        if (raw type_is_signed(e.types, ty)) {
-            if (bits < 64i32) {
-                hi = (1i64 << ((bits - 1i32) => int64)) - 1i64;
-                lo = (0i64 - hi) - 1i64;
-                check = true;
-            }
-        } else {
-            hi = 9223372036854775807i64;
-            if (bits < 64i32) { hi = (1i64 << (bits => int64)) - 1i64; }
-            check = true;
-        }
-    }
-    if (k == (raw TY_TBB())) {
-        hi = 9223372036854775807i64;
-        if (bits < 64i32) { hi = (1i64 << ((bits - 1i32) => int64)) - 1i64; }
-        lo = 0i64 - hi;
-        check = true;
-    }
-    if (k == (raw TY_CHAR())) {
-        if (bits == 32i32) {
-            if ((v >= 55296i64) && (v <= 57343i64)) {
-                pass (raw te_error(e, raw TYPE_LIT_RANGE(),
-                    "this `char32` literal is a surrogate code point (U+D800..U+DFFF), which is not a Unicode scalar value",
-                    n.span));
-            }
-            hi = 1114111i64;
-        } else {
-            hi = (1i64 << (bits => int64)) - 1i64;
-        }
-        check = true;
-    }
-
-    if (check) {
-        if ((v < lo) || (v > hi)) {
-            string:m1 = string_concat("the value of this literal does not fit `",
-                raw type_display(e.types, e.interns, ty));
-            pass (raw te_error(e, raw TYPE_LIT_RANGE(),
-                string_concat(m1,
-                    "` (D-148): the number in the program would not be the number written; a signed type's most negative value is spelled in a balanced base or constructed arithmetically"),
-                n.span));
-        }
-    }
+    string:why = raw int_fit_refusal(e.types, e.interns, ty, n.payload);
+    if (why.len != 0i64) { pass (raw te_error(e, raw TYPE_LIT_RANGE(), move(why), n.span)); }
     pass ty;
 };
 
@@ -1987,13 +1939,7 @@ pub func:te_mismatch = int32(ExprTyper->:e, Span:at, int32:lt, int32:rt) never f
     // to work, so it gets the reason rather than just the refusal.
     if (raw type_is_integer(e.types, lt)) {
         if (raw type_is_integer(e.types, rt)) {
-            if ((raw type_is_signed(e.types, lt)) == (raw type_is_signed(e.types, rt))) {
-                m4 = string_concat(m4,
-                    "; a widening would decide which width this operation happens in, and that decision must be visible in the source rather than following from the operands");
-            } else {
-                m4 = string_concat(m4,
-                    "; signed and unsigned are not two sizes of one thing, and converting between them maps every negative value onto a large positive one");
-            }
+            m4 = raw int_pair_refusal(e.types, e.interns, lt, rt);
         }
     }
     pass (raw te_error(e, raw TYPE_MISMATCH(), move(m4), at));
@@ -2233,7 +2179,7 @@ pub func:check_shift_amount = NIL(ExprTyper->:e, ExprId:amount, int32:st, Span:a
     if (st == 0i32) { pass NIL; }
     if ((raw type_kind(e.types, st)) != (raw TY_INT())) { pass NIL; }
     TypeResolver:r = raw etyper_resolver(e);
-    ConstVal:cv = raw fold_const(@r, amount, e.scope);
+    ConstVal:cv = raw fold_const_at(@r, amount, e.scope, st);
     if (cv.kind != (raw CV_INT())) { pass NIL; }
     int32:w = raw type_int_bits(e.types, st);
     if ((cv.num >= 0i64) && (cv.num < (w => int64))) { pass NIL; }
@@ -4322,8 +4268,11 @@ func:type_builtin = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fails {
 // `int64:n = 4` would.
 func:type_comptime = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fails {
     TypeResolver:r = raw etyper_resolver(e);
-    ConstVal:cv = raw fold_const(@r, ExprId{ index: n.a }, e.scope);
-    if (!(raw cv_folded(cv))) {
+    int32:want = raw expected_value(e);
+    int32:place = 0i32;
+    if (raw type_is_integer(e.types, want)) { place = want; }
+    ConstVal:cv = raw fold_const_open(@r, ExprId{ index: n.a }, e.scope, place);
+    if (!(raw cv_folded(cv)) && !(r.fold_widthless && (place == 0i32))) {
         if (raw fold_gave_up(@r)) { pass 0i32; }
         pass (raw te_error(e, raw TYPE_NOT_CONSTANT(),
             "`comptime` requires an expression that folds at compile time, and this one does not",
@@ -4337,7 +4286,6 @@ func:type_comptime = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fails {
     // was refused here by name, TYPE-004 with its own sentence (S-127).
     if (cv.type_id != 0i32) { pass cv.type_id; }
 
-    int32:want = raw expected_value(e);
     // AN UNSUFFIXED FRACTION TAKES A FLOAT SLOT'S WIDTH, as the literal itself
     // does (DEF-179): `flt64:x = comptime(2.5);`.
     if (raw cv_is_real(cv)) {
@@ -6010,12 +5958,12 @@ pub func:check_const_overflow = NIL(ExprTyper->:e, ExprNode:n, TokenKind:op, int
     int64:a = 0i64;
     bool:unary = raw expr_is_none(lhs);
     if (!unary) {
-        ConstVal:av = raw fold_const(@r, lhs, e.scope);
+        ConstVal:av = raw fold_const_at(@r, lhs, e.scope, t);
         if (raw fold_gave_up(@r)) { pass NIL; }
         if (av.kind != (raw CV_INT())) { pass NIL; }
         a = av.num;
     }
-    ConstVal:bv = raw fold_const(@r, rhs, e.scope);
+    ConstVal:bv = raw fold_const_at(@r, rhs, e.scope, t);
     if (raw fold_gave_up(@r)) { pass NIL; }
     if (bv.kind != (raw CV_INT())) { pass NIL; }
     Exact64:x = raw fold_exact(@r, op, a, bv.num, t);
@@ -6041,13 +5989,13 @@ func:check_const_division = NIL(ExprTyper->:e, ExprId:id, int32:t, ExprId:lhs, E
     if (raw type_is_invalid(e.types, t)) { pass NIL; }
     if (!(raw type_is_integer(e.types, t))) { pass NIL; }
     TypeResolver:r = raw etyper_resolver(e);
-    ConstVal:av = raw fold_const(@r, lhs, e.scope);
+    ConstVal:av = raw fold_const_at(@r, lhs, e.scope, t);
     if (raw fold_gave_up(@r)) { pass NIL; }
     if (av.kind != (raw CV_INT())) { pass NIL; }
-    ConstVal:bv = raw fold_const(@r, rhs, e.scope);
+    ConstVal:bv = raw fold_const_at(@r, rhs, e.scope, t);
     if (raw fold_gave_up(@r)) { pass NIL; }
     if (bv.kind != (raw CV_INT())) { pass NIL; }
-    discard(raw fold_const(@r, id, e.scope));
+    discard(raw fold_const_at(@r, id, e.scope, t));
     pass NIL;
 };
 

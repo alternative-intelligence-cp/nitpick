@@ -1,0 +1,114 @@
+// expect-error: NITPICK-TYPE-035
+// expect-error-at: 53:1
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 56:27
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 57:28
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 58:30
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 59:29
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 60:30
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 64:29
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 65:23
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 66:23
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 67:23
+// expect-error: NITPICK-TYPE-031
+// expect-error-at: 71:31
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 72:31
+// expect-error: NITPICK-TYPE-077
+// expect-error-at: 77:20
+// expect-error: NITPICK-TYPE-077
+// expect-error-at: 77:44
+// expect-error: NITPICK-TYPE-070
+// expect-error-at: 80:17
+// expect-error: NITPICK-TYPE-070
+// expect-error-at: 81:12
+// expect-error: NITPICK-TYPE-069
+// expect-error-at: 84:5
+// expect-error: NITPICK-TYPE-076
+// expect-error-at: 88:27
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 92:40
+//
+// WHAT A CONSTANT HOLDS IS WHAT ITS TYPE HOLDS (DEF-761, DEF-973). Inside
+// `comptime(...)` nobody but the evaluator reads the operands: two integer types
+// met there kept the left one's name with the other's value, and a number with no
+// suffix was never asked its place's width. Outside it, a rule, a shift, a
+// proposition and a pattern were judged on the evaluator's number, which was not
+// the program's. The accepted side runs in
+// `tests/backend/programs/unsuffixed_constant_widths.npk`.
+mod:comptime_operand_types;
+
+comptime func:id8 = int8(int8:x) never fails { pass x; };
+
+fixed uint8:MASK = ~15;
+fixed uint8:TENTH = (~0) / 10;
+fixed uint128:PAST = ~5;
+
+func:two_types = NIL() never fails {
+    int8:a = comptime(0i8 | 200i32);
+    uint8:b = comptime(0u8 ^ 300u32);
+    uint32:c = comptime(0u32 | (0i64 - 1i64));
+    bool:d = comptime(~0u64 > 1i64);
+    int32:e = comptime(~0u64 <=> 1i64);
+    pass NIL;
+};
+func:takes_the_other_type = NIL() never fails {
+    int8:a = comptime(0i8 | 200);
+    int8:b = comptime(200 / 1i8);
+    int8:c = comptime(200 >> 0i8);
+    bool:d = comptime(300 > 200u8);
+    pass NIL;
+};
+func:arguments = NIL() never fails {
+    int8:a = comptime(raw id8(200));
+    int8:b = comptime(raw id8(5i32));
+    pass NIL;
+};
+Rules<uint8>:r_tilde = { $ >= ~5 };
+Rules<int8>:r_shl = { $ <= (1 << 7) };
+struct:Limited = { limit<r_tilde> uint8:a; limit<r_shl> int8:b; };
+
+func:shift_amounts = uint8(uint8:x) never fails {
+    uint8:a = x << ((~0) / 10);
+    pass a << TENTH;
+};
+func:propositions = NIL() never fails {
+    assert_static(MASK < 5u8);
+    pass NIL;
+};
+func:constant_over = NIL() never fails {
+    int8:a = (100 +% 100) - 100;
+    pass NIL;
+};
+func:one_value_twice = int32(uint8:x) never fails {
+    pick (x) { (MASK) { pass 1i32; }, (240u8) { pass 2i32; }, (*) { pass 3i32; } }
+};
+
+func:these_are_right = NIL() never fails {
+    int8:a = comptime(1i8 + 2);
+    int32:b = comptime(200 | 0i32);
+    int8:c = comptime(raw id8(200 - 100));
+    int8:d = comptime(-128);
+    uint8:e = comptime(300 / 3);
+    int64:f = comptime((~15) => uint8) => int64;
+    assert_static(MASK == 240u8);
+    pass NIL;
+};
+
+func:main = int32(cstring[]:argv) {
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (*) { exit 70i32; }
+    }
+};

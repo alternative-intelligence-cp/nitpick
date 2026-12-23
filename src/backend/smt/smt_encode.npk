@@ -1719,7 +1719,7 @@ func:record_shift = NIL(Encoder->:e, int32:lt, Term:b, ExprId:amount, int32:site
     if (an.kind == ExprKind.ExprIntLiteral) { pass NIL; }
     Term:tb = raw term_copy(b);
     if (!(tb.ok && (raw term_is_numeral(tb)))) {
-        ConstVal:cv = raw fold_const(e.tr, amount, e.scope);
+        ConstVal:cv = raw fold_const_at(e.tr, amount, e.scope, raw ty_of(e, amount));
         if (cv.kind == (raw CV_INT())) { tb = raw term_lit(raw fold_numeral(e, cv.num, raw ty_of(e, amount)), false); }
     }
     if (!tb.ok) { tb = raw term_opaque(e, lt); }
@@ -2885,7 +2885,7 @@ func:numeral_of = NumVal(Encoder->:e, Term:t, ExprId:x) never fails {
         pass NumVal{ ok: true, v: v };
     }
     if (!(raw expr_is_none(x))) {
-        ConstVal:cv = raw fold_const(e.tr, x, e.scope);
+        ConstVal:cv = raw fold_const_at(e.tr, x, e.scope, raw ty_of(e, x));
         if (cv.kind == (raw CV_INT())) { pass NumVal{ ok: true, v: cv.num }; }
     }
     pass NumVal{ ok: false, v: 0i64 };
@@ -5160,7 +5160,7 @@ func:enc_k_identifier_expr = Term(Encoder->:e, ExprId:id, ExprNode:n, int32:ty) 
     // takes the Int forms of D-279. A local the folder cannot fold (every
     // local) answers nothing here, and the read stays opaque.
     if ((raw is_word(e, ty)) && (bi < 0i64)) {
-        ConstVal:gcv = raw fold_const(e.tr, id, e.scope);
+        ConstVal:gcv = raw fold_const_at(e.tr, id, e.scope, ty);
         if (gcv.kind == (raw CV_INT())) { pass (raw term_lit(raw fold_numeral(e, gcv.num, ty), false)); }
     }
     pass (raw term_opaque(e, ty));
