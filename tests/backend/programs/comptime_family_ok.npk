@@ -1,0 +1,107 @@
+// expect-exit: 0
+//
+// EVERY FAMILY STILL LANDS IN ITS OWN PLACE INSIDE A `comptime func:` (DEF-982):
+// the right twins of tests/types/rejection/comptime_other_family.npk. A string
+// literal written in a `cstring` place is a `cstring` there (D-049, D-328), the
+// empty one too, and stays one when it is returned, named, assigned or passed
+// on; an `atomic` takes its element (D-182). A literal given by the chosen arm
+// of a `pick` expression lands as one too, through a nested `pick` and a
+// `fall`; and a `dyn` local takes a value of another type that implements it.
+// A constant whose initialiser hands a value to a `dyn` parameter reads the
+// same from an array size and from `comptime(...)` as from an ordinary body.
+mod:comptime_family_ok;
+
+enum:Side = { Left; Right; };
+trait:Tag = { func:tag = int64(Self:self) never fails; };
+impl:int64:Tag = { func:tag = int64(int64:self) never fails { pass self; }; };
+impl:bool:Tag = { func:tag = int64(bool:self) never fails { pass 1; }; };
+
+comptime func:before = bool(char8:a, char8:b) never fails { pass a < b; };
+comptime func:wide = bool(char16:a) never fails { char16:c = 98char16; pass a < c; };
+comptime func:both = bool(bool:a, bool:b) never fails { bool:c = a; c = c && b; pass c; };
+comptime func:text = int32(string:a) never fails { if (string_is_empty(a)) { pass 1i32; } pass 2i32; };
+comptime func:side = int32(Side:s) never fails { pick (s) { (Side.Left) { pass 1i32; }, (*) { pass 2i32; } } };
+comptime func:real = flt64(flt64:a) never fails { flt64:b = a; pass b; };
+comptime func:minus = flt64() never fails { pass -2.5; };
+comptime func:some = int32(int32?:a) never fails { pass a ?? 7i32; };
+comptime func:width = int64(cstring:label, int64:w) never fails { if (w > 8i64) { pass 8i64; } pass w; };
+comptime func:label = cstring() never fails { pass "abc"; };
+comptime func:again = int64() never fails { cstring:s = "abc"; s = "de"; pass raw width(s, 2i64); };
+comptime func:maybe = int64(cstring?:s) never fails { pass 3i64; };
+comptime func:count = int64(atomic<int32>:a) never fails { pass 4i64; };
+comptime func:name_of = cstring(Side:s) never fails { pass pick (s) { (Side.Left) { give "left"; }, (*) { give "right"; } }; };
+comptime func:nested = int64(int64:n) never fails {
+    cstring:x = pick (n) { (1) { give pick (n) { (1) { give "abc"; }, (*) { give "de"; } }; }, (*) { give "f"; } };
+    pass raw width(x, 3i64);
+};
+comptime func:fell = int64(int64:n) never fails {
+    cstring:x = pick (n) { (1) { fall two; }, two:(2) { give "two"; }, (*) { give "de"; } };
+    pass raw width(x, 6i64);
+};
+comptime func:swap = int64() never fails { dyn Tag:x = 5i64; x = true; pass 9i64; };
+comptime func:tagged = int64(dyn Tag:s, int64:n) never fails { pass n; };
+comptime func:retag = int64(move dyn Tag:x) never fails { x = true; pass 11i64; };
+comptime func:take2<T> = int64(move T:a, move T:b) never fails { a = move(b); pass 12i64; };
+comptime func:retags = int64() never fails { pass raw retag(5i64) + raw take2::<dyn Tag>(5i64, true); };
+
+fixed flt64:HALF = comptime(raw real(0.5));
+fixed flt64:TYPED = comptime(raw real(1.25f64));
+fixed flt64:NEG = comptime(raw minus());
+fixed cstring:NAME = "name";
+fixed int64:COL1 = raw width("name", 12i64);
+fixed int64:COL2 = raw width(NAME, 5i64);
+fixed int64:EMPTY = comptime(raw width("", 6i64));
+fixed int64:LINE = comptime(raw width("a\nb", 7i64));
+fixed int64:BACK = comptime(raw width(raw label(), 4i64));
+fixed int64:SET = comptime(raw again());
+fixed int64:WRAP = comptime(raw maybe(NAME));
+fixed int64:CELL = comptime(raw count(0i32));
+fixed int64:NAMED = raw width(raw name_of(Side.Right), 2i64);
+fixed int64:NEST = comptime(raw nested(1i64));
+fixed int64:FELL = raw fell(1i64);
+fixed int64:SWAP = raw swap();
+fixed int64:TAGGED = raw tagged(5i64, 4i64);
+fixed int64:TAGSIZE = #size_of<int8[TAGGED]>();
+fixed int64:RETAGS = raw retags();
+
+func:main = int32(cstring[]:_~argv) {
+    if (!comptime(raw before('a', 'b'))) { exit 1i32; }
+    if (!comptime(raw wide(97char16))) { exit 2i32; }
+    if (comptime(raw both(true, false))) { exit 3i32; }
+    if (comptime(raw text("ab")) != 2i32) { exit 4i32; }
+    if (comptime(raw side(Side.Right)) != 2i32) { exit 5i32; }
+    if (HALF != 0.5f64) { exit 6i32; }
+    if (TYPED != 1.25f64) { exit 7i32; }
+    if (NEG != -2.5f64) { exit 8i32; }
+    if (COL1 != 8i64) { exit 9i32; }
+    if (COL2 != 5i64) { exit 10i32; }
+    if (EMPTY != 6i64) { exit 11i32; }
+    if (LINE != 7i64) { exit 12i32; }
+    if (BACK != 4i64) { exit 13i32; }
+    if (SET != 2i64) { exit 14i32; }
+    if (WRAP != 3i64) { exit 15i32; }
+    if (CELL != 4i64) { exit 16i32; }
+    if (NAMED != 2i64) { exit 17i32; }
+    if (NEST != 3i64) { exit 18i32; }
+    if (FELL != 6i64) { exit 19i32; }
+    if (SWAP != 9i64) { exit 20i32; }
+    if (comptime(TAGGED + 1i64) != 5i64) { exit 21i32; }
+    if (TAGSIZE != 4i64) { exit 22i32; }
+    if (RETAGS != 23i64) { exit 23i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (LimitViolated)  { exit 88i32; },
+        (Unreachable)    { exit 60i32; },
+        (HeapOom)        { exit 61i32; },
+        (HeapBadRequest) { exit 62i32; },
+        (WildLeak)       { exit 63i32; },
+        (StackExhausted) { exit 64i32; },
+        (MachineFault)   { exit 65i32; },
+        (IntOverflow)    { exit 66i32; },
+        (OutOfBounds)    { exit 67i32; },
+        (*)              { exit 79i32; }
+    }
+    exit 79i32;
+};

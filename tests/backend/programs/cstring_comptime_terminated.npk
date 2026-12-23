@@ -1,0 +1,38 @@
+// expect-exit: 0
+mod:cstring_comptime_terminated;
+// DEF-995 THROUGH `comptime(...)`: a `cstring` a `comptime(...)` computes in a function carries the terminator byte past its length, as a literal
+// does, so the kernel reads exactly its text. Each is handed to the kernel (`read_file`) beside its literal twin, and its length read too.
+comptime func:devnull = cstring() never fails { pass "/dev/null"; };
+comptime func:pick_path = cstring(int64:n) never fails { pass pick (n) { (1) { give "/dev/null"; }, (*) { give "/no/such/file"; } }; };
+fixed string:AFTER = "/no/such/file";
+func:main = int32(cstring[]:_~argv) {
+    Result<string>:lit = read_file("/dev/null");
+    if (lit.is_error) { exit 1i32; }
+    cstring:c = comptime(raw devnull());
+    Result<string>:a = read_file(c);
+    if (a.is_error) { exit 2i32; }
+    Result<string>:b = read_file(comptime(raw devnull()));
+    if (b.is_error) { exit 3i32; }
+    cstring:d = comptime(raw pick_path(1));
+    Result<string>:e = read_file(d);
+    if (e.is_error) { exit 4i32; }
+    if (c.len != 9i64) { exit 5i32; }
+    if (d.len != 9i64) { exit 6i32; }
+    if (AFTER.len != 13i64) { exit 7i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (LimitViolated)  { exit 88i32; },
+        (Unreachable)    { exit 60i32; },
+        (HeapOom)        { exit 61i32; },
+        (HeapBadRequest) { exit 62i32; },
+        (WildLeak)       { exit 63i32; },
+        (StackExhausted) { exit 64i32; },
+        (MachineFault)   { exit 65i32; },
+        (IntOverflow)    { exit 66i32; },
+        (OutOfBounds)    { exit 67i32; },
+        (*)              { exit 79i32; }
+    }
+    exit 79i32;
+};

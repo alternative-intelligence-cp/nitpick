@@ -198,6 +198,9 @@ pub struct:TypeResolver = {
     // HOW MANY `fold_placed` ARE OPEN THAT MAY TRY TWICE, one inside another, and how many of them are in their second try now, one inside another.
     int32:fold_nest;
     int32:fold_twice;
+    // THE `give` THAT ENDED THE LAST CHOSEN ARM GAVE A STRING LITERAL: a `pick` expression's value is then a literal where it lands, as the checker
+    // types each arm's literal under the `pick`'s own place (D-049). A `give` of a nested `pick` leaves it as that one set it; any other clears it.
+    bool:fold_gave_lit;
 
     // HOW MANY `comptime func:` BODIES ARE BEING EVALUATED RIGHT NOW (D-338,
     // 1.6.1e step 3b). Not `fold_depth`: that one is the chain's index and the
@@ -233,7 +236,7 @@ pub func:tyres_init = TypeResolver(Ast->:ast, TypeTable->:types,
                                    fold_chain: [],
                                    fold_counter: 0i64, fold_counting: false,
                                    fold_subject_ty: 0i32, fold_frames: 0i32,
-                                   fold_want: 0i32, fold_widthless: false, fold_ret: 0i32, fold_loose: 0i32, fold_nest: 0i32, fold_twice: 0i32,
+                                   fold_want: 0i32, fold_widthless: false, fold_ret: 0i32, fold_loose: 0i32, fold_nest: 0i32, fold_twice: 0i32, fold_gave_lit: false,
                                    lay_hook: tyres_lay_none };
     pass r;
 };
@@ -1103,6 +1106,18 @@ func:foldenv_copy = ConstVal(FoldEnv->:e, int64:i) never fails {
 };
 
 // THE BINDING AN IDENTIFIER'S SYMBOL NAMES, or nothing.
+// THE PLACE A `dyn` BINDING WAS DECLARED WITH (a `dyn`, or an `Optional` of one), kept in its frame beside its value under a kind of its own, so an
+// assignment lands in it without resolving the type again: a `dyn` type is resolved anew each time it is asked for, and that is not cheap. A binding
+// of any other type keeps none, and its place is the type of the value it holds (`fold_land`).
+func:SYM_DYN_PLACE = int32(int32:kind) never fails { pass kind + 16i32; };
+func:fold_dyn_place = ConstVal(TypeResolver->:r, int32:place) never fails {
+    ConstVal:m = raw cv_none();
+    int32:p = place;
+    if ((raw type_kind(r.types, p)) == (raw TY_OPTIONAL())) { p = raw type_elem(r.types, p); }
+    if ((raw type_kind(r.types, p)) == (raw TY_DYN())) { m.type_id = place; }
+    pass m;
+};
+
 func:foldenv_get = ConstVal(FoldEnv->:e, int32:kind, int32:origin) never fails {
     int32:i = 0i32;
     while ((i => int64) < e.kinds.count) decreases e.kinds.count - (i => int64) {
@@ -1683,19 +1698,50 @@ func:fold_operand_fits = bool(TypeResolver->:r, ConstVal:v, int32:ty) never fail
 
 // A VALUE LANDS IN A PLACE (DEF-761, DEF-973): a parameter, a local, a result, a binding, the node the emitter writes. An untyped integer takes the
 // place's type and must fit it, unless the place is a `tbb` or a ternary, where nobody knows any more how it was computed (`fold_placed`); an integer of
-// another type, or one its own type does not hold, is no constant there. Every other family is left as it is.
+// another type, or one its own type does not hold, is no constant there. A string in a `cstring` place is a `cstring` from here on, as the checker
+// types it there (D-049), so read again it lands as one; in an `Optional`'s place, as its element. Every other family is left as it is.
 func:fold_land = ConstVal(TypeResolver->:r, move ConstVal:v, int32:place) never fails {
     int32:want = raw fold_slot(r, place);
+    int32:pe = place;
+    if ((raw type_kind(r.types, pe)) == (raw TY_OPTIONAL())) { pe = raw type_elem(r.types, pe); }
+    if ((v.kind == (raw CV_STRING())) && ((raw type_kind(r.types, pe)) == (raw TY_CSTRING()))) { v.type_id = pe; }
     if (want == 0i32) { pass v; }
     if (v.kind != (raw CV_INT())) { pass (raw cv_none()); }
     if (((v.type_id == 0i32) && !(raw type_is_integer(r.types, want))) || !(raw fold_operand_fits(r, v, want))) { pass (raw cv_none()); }
     pass (raw cv_int(want, v.num));
 };
 
+// MAY v STAND IN A PLACE THAT IS NO INTEGER'S (DEF-982)? As the checker's `fits` and its literals answer: v is of the place's own type, or of an
+// `Optional`'s or an `atomic`'s element (D-099, D-182); a fraction with no suffix in a float place; a string literal written in a `cstring` place, with
+// no NUL inside it (D-049, D-328), or given by the chosen arm of a `pick` expression (`fold_gave_lit`) in a `cstring` place or an `Optional`'s, as
+// the checker types an arm's literal there. A bare `'b'` has its own type, `char8`, wherever it stands. A type parameter nobody bound asks nothing. A `dyn` place
+// takes what the checker let stand there (`typed`): which types implement its traits is not known here. Without this `comptime(raw q(5, 3))` ran a body
+// over `flt64` on integers: 5 / 3 was 1 in it, and 5.0 / 3.0 is not.
+func:fold_family_fits = bool(TypeResolver->:r, ConstVal:v, ExprId:id, int32:place, bool:typed) never fails {
+    int32:p = place;
+    if ((raw type_kind(r.types, p)) == (raw TY_OPTIONAL())) { p = raw type_elem(r.types, p); }
+    int32:k = raw type_kind(r.types, p);
+    if ((v.type_id == p) || (k == (raw TY_INVALID())) || (k == (raw TY_PARAM()))) { pass true; }
+    if (k == (raw TY_ATOMIC())) { pass (v.type_id == (raw type_elem(r.types, p))); }
+    if (k == (raw TY_DYN())) { pass typed; }
+    ExprKind:ek = (raw ast_expr(r.ast, id)).kind;
+    bool:lit = ((p == place) && (ek == ExprKind.ExprStringLiteral)) || ((ek == ExprKind.ExprPickExpr) && r.fold_gave_lit);
+    if ((k == (raw TY_CSTRING())) && lit) {
+        int64:i = 0i64;
+        while (i < v.text.len) decreases v.text.len - i {
+            if (v.text.ptr[i] == 0u8) { pass false; }
+            i = i + 1i64;
+        }
+        pass true;
+    }
+    pass ((v.kind == (raw CV_REAL())) && (v.type_id == 0i32) && (k == (raw TY_FLOAT())));
+};
+
 // THE SAME, LANDED, and a number that does not land is refused in the checker's words.
 func:fold_into = ConstVal(TypeResolver->:r, ExprId:id, int32:scope, int32:fuel, int32:place) never fails {
     int32:want = raw fold_slot(r, place);
-    ConstVal:v = raw fold_placed(r, id, scope, fuel, want, r.fold_frames > r.fold_loose);
+    bool:typed = r.fold_frames > r.fold_loose;
+    ConstVal:v = raw fold_placed(r, id, scope, fuel, want, typed);
     // AN EXACT NUMBER THAT DOES NOT FIT is folded again under the place's type, where the checker's own refusal of it is made, at the literal or operator.
     if ((v.kind == (raw CV_INT())) && (v.type_id == 0i32) && !(raw fold_operand_fits(r, v, want))) { v = raw fold_under(r, id, scope, fuel, want); }
     if ((raw type_is_integer(r.types, v.type_id)) && (raw type_is_integer(r.types, want)) && (v.type_id != want)) {
@@ -1703,7 +1749,8 @@ func:fold_into = ConstVal(TypeResolver->:r, ExprId:id, int32:scope, int32:fuel, 
         drop fold_refused(r, raw TYPE_MISMATCH(), string_concat(string_concat(m1, raw type_display(r.types, r.interns, v.type_id)), "`"), (raw ast_expr(r.ast, id)).span);
         pass (raw cv_none());
     }
-    pass (raw fold_land(r, move(v), want));
+    if ((want == 0i32) && (raw cv_folded(v)) && !(raw fold_family_fits(r, v, id, place, typed))) { pass (raw cv_none()); }
+    pass (raw fold_land(r, move(v), place));
 };
 
 // A REFUSAL THE CHECKER MAKES TOO, IN ITS WORDS: said outside a frame, where the expression may be a `comptime` operand nobody typed (a copy of the
@@ -2238,6 +2285,7 @@ func:fold_binary_values = ConstVal(TypeResolver->:r, ExprNode:e, int32:scope, in
         }
         pass (raw cv_none());
     }
+    if ((l.kind == (raw CV_CHAR())) && (l.type_id != rr.type_id)) { pass (raw cv_none()); }   // two widths are two types (TYPE-007)
     if (l.kind == (raw CV_CHAR())) {
         if (rr.kind != (raw CV_CHAR())) { pass (raw cv_none()); }
         if (op == TokenKind.OpEqEq)  { pass (raw cv_bool(r.types.t_bool, l.num == rr.num)); }
@@ -2590,6 +2638,8 @@ func:fold_call = ConstVal(TypeResolver->:r, ExprNode:e, int32:scope, int32:fuel)
         ConstVal:av = raw fold_into(r, arg, scope, fuel - 1i32, pt);
         if (!(raw cv_folded(av))) { pass (raw cv_none()); }
         drop foldenv_set(@frame, raw SYM_DECL(), (raw fn_param(r.ast, fndecl, i)).index, move(av));
+        ConstVal:pm = raw fold_dyn_place(r, pt);
+        if (pm.type_id != 0i32) { drop foldenv_set(@frame, raw SYM_DYN_PLACE(raw SYM_DECL()), (raw fn_param(r.ast, fndecl, i)).index, move(pm)); }
     }
 
     if (r.fold_depth >= (raw FOLD_DEPTH())) {
@@ -2617,6 +2667,8 @@ func:fold_call = ConstVal(TypeResolver->:r, ExprNode:e, int32:scope, int32:fuel)
         r.fold_chain[saved_depth => int64] = raw decl_name(fndecl);
     }
     r.fold_depth = saved_depth + 1i32;
+    // WHETHER THE CHECKER TYPED THIS CALL WHERE IT STANDS, read before its frame opens (`fold_into`'s `typed`).
+    bool:site_typed = r.fold_frames > r.fold_loose;
     // A FRAME IS OPEN (`fold_frames`): the one place it is raised and lowered.
     r.fold_frames = r.fold_frames + 1i32;
     // THE BODY'S TYPES RESOLVE UNDER THE CALL'S TYPE ARGUMENTS (DEF-270): the
@@ -2635,6 +2687,7 @@ func:fold_call = ConstVal(TypeResolver->:r, ExprNode:e, int32:scope, int32:fuel)
     r.fold_want = 0i32;
     r.fold_ret = raw resolve_type(r, raw fn_return(r.ast, fndecl), sym.scope);
     FoldFlow:flow = raw fold_stmt(r, raw fn_body(r.ast, fndecl), sym.scope, fuel - 1i32);
+    int32:fret = r.fold_ret;
     drop own_leave(r, fsaved);
     r.fold_want = saved_want;
     r.fold_ret = saved_ret;
@@ -2647,6 +2700,13 @@ func:fold_call = ConstVal(TypeResolver->:r, ExprNode:e, int32:scope, int32:fuel)
     // `pick` of this body: it did not return, so there is no value.
     if (flow.failed) { pass (raw cv_none()); }
     if (!(flow.returned)) { pass (raw cv_none()); }
+    // A STRING GIVEN BACK THROUGH A TYPE PARAMETER NOBODY BOUND, WHERE NOTHING TYPED THE CALL, IS NO `cstring` (H93's finding 7): which type the
+    // checker would have inferred for it is not known here (DEF-991), so it comes back a `string`, as main had every compile-time string.
+    int32:fr = fret;
+    if ((raw type_kind(r.types, fr)) == (raw TY_OPTIONAL())) { fr = raw type_elem(r.types, fr); }
+    if (!site_typed && ((raw type_kind(r.types, fr)) == (raw TY_PARAM())) && (flow.value.kind == (raw CV_STRING()))) {
+        flow.value.type_id = r.types.t_string;
+    }
     pass (flow.value);
 };
 
@@ -2679,9 +2739,12 @@ func:fold_stmt = FoldFlow(TypeResolver->:r, StmtId:id, int32:scope, int32:fuel) 
     }
 
     if (st.kind == StmtKind.StmtVarDeclStmt) {
-        ConstVal:v = raw fold_into(r, raw stmt_decl_init(r.ast, st), scope, f, raw resolve_type(r, raw stmt_decl_type(st), scope));
+        int32:dt = raw resolve_type(r, raw stmt_decl_type(st), scope);
+        ConstVal:v = raw fold_into(r, raw stmt_decl_init(r.ast, st), scope, f, dt);
         if (!(raw cv_folded(v))) { pass (raw flow_fail()); }
         drop foldenv_set(@r.env, raw SYM_STMT(), id.index, move(v));
+        ConstVal:dm = raw fold_dyn_place(r, dt);
+        if (dm.type_id != 0i32) { drop foldenv_set(@r.env, raw SYM_DYN_PLACE(raw SYM_STMT()), id.index, move(dm)); }
         pass (raw flow_none());
     }
 
@@ -2696,7 +2759,12 @@ func:fold_stmt = FoldFlow(TypeResolver->:r, StmtId:id, int32:scope, int32:fuel) 
         if (target.a == 0i32) { pass (raw flow_fail()); }
         Symbol:tsym = raw symtab_get(r.tab, target.a);
         ConstVal:held = raw foldenv_get(@r.env, tsym.origin_kind, tsym.origin);   // a held value has its local's declared type (`fold_land`)
-        ConstVal:v = raw fold_into(r, raw stmt_assigned(st), scope, f, held.type_id);
+        // EXCEPT A `dyn` LOCAL'S OR PARAMETER'S: it holds a value of a type that implements it, and another such type may be assigned, so the place
+        // is the type it was declared with, kept where the binding was made (`fold_dyn_place`).
+        int32:aplace = held.type_id;
+        ConstVal:dplace = raw foldenv_get(@r.env, raw SYM_DYN_PLACE(tsym.origin_kind), tsym.origin);
+        if (dplace.type_id != 0i32) { aplace = dplace.type_id; }
+        ConstVal:v = raw fold_into(r, raw stmt_assigned(st), scope, f, aplace);
         if (!(raw cv_folded(v))) { pass (raw flow_fail()); }
         // `x op= v` IS `x = x op v` (DEF-976), as the checker reads it (`check_assign`). The operator was not read here, so `a += 4` stored 4.
         TokenKind:aop = raw stmt_op(st);
@@ -2774,6 +2842,8 @@ func:fold_stmt = FoldFlow(TypeResolver->:r, StmtId:id, int32:scope, int32:fuel) 
     if (st.kind == StmtKind.StmtGiveStmt) {
         ConstVal:gv = raw fold_expr(r, raw stmt_operand(st), scope, f);
         if (!(raw cv_folded(gv))) { pass (raw flow_fail()); }
+        ExprKind:gk = (raw ast_expr(r.ast, raw stmt_operand(st))).kind;
+        if (gk != ExprKind.ExprPickExpr) { r.fold_gave_lit = (gk == ExprKind.ExprStringLiteral); }
         pass (raw flow_give(move(gv)));
     }
     // `fall label;` -- the labelled arm's body, entered by `fold_pick`.
@@ -3463,6 +3533,17 @@ func:fold_ident = ConstVal(TypeResolver->:r, ExprNode:e, int32:scope, int32:fuel
     pass gv;
 };
 
+// A MODULE BINDING'S INITIALISER, FOLDED AS THE CHECKER TYPED IT WHERE IT WAS WRITTEN, whoever reads the name: a value it hands a `dyn` parameter
+// lands as it did at the declaration, and an array size, `#size_of` or `comptime(...)` reads the same value an ordinary body does. A `comptime(...)`
+// inside it is untyped as ever (`fold_placed`).
+func:fold_init = ConstVal(TypeResolver->:r, ExprId:id, int32:scope, int32:fuel, int32:place) never fails {
+    int32:loose = r.fold_loose;
+    r.fold_loose = r.fold_frames - 1i32;
+    ConstVal:v = raw fold_under(r, id, scope, fuel, place);
+    r.fold_loose = loose;
+    pass v;
+};
+
 // THE VALUE OF THE MODULE `fixed` BINDING `sym`, from its initialiser and its declared type.
 func:fold_fixed = ConstVal(TypeResolver->:r, Symbol:sym, int32:fuel) never fails {
     DeclNode:d = raw ast_decl(r.ast, DeclId{ index: sym.origin });
@@ -3470,20 +3551,22 @@ func:fold_fixed = ConstVal(TypeResolver->:r, Symbol:sym, int32:fuel) never fails
     // reference stands in. A `const` in another module means what it meant there.
     // The fuel is what stops `const A = B; const B = A;` — a cycle the resolver
     // already refuses (D-086), so this only has to terminate rather than diagnose.
-    ConstVal:gv = raw fold_under(r, raw global_init(d), sym.scope, fuel, 0i32);
+    ConstVal:gv = raw fold_init(r, raw global_init(d), sym.scope, fuel, 0i32);
     if (!(raw cv_folded(gv)) && !(r.fold_widthless)) { pass gv; }   // `~15` is no number until the declaration says a width (DEF-973)
     // A BINDING'S VALUE HAS THE BINDING'S TYPE (DEF-198, 1.6.1e). An unsuffixed
     // initialiser takes its width from the declaration, so read back through
     // the name it is that type -- it left here untyped, "no width was written",
     // and `fixed int64:BIG = 5000000000;` read as `comptime(BIG)` took whatever
     // width the SLOT had: an `int32` slot stored `i32 5000000000`.
-    if (gv.type_id != 0i32) { pass gv; }
+    if ((gv.type_id != 0i32) && (gv.kind != (raw CV_STRING()))) { pass gv; }
     if (r.stamp_depth >= 8i32) { pass (raw cv_none()); }
     r.stamp_depth = r.stamp_depth + 1i32;
     int32:dt = raw resolve_written(r, raw global_type(d), sym.scope, raw generic_scope_none(), 0i32, 0i32);   // DEF-847: none of the reader's windows
     r.stamp_depth = r.stamp_depth - 1i32;
+    if ((gv.kind == (raw CV_STRING())) && ((raw type_kind(r.types, dt)) == (raw TY_CSTRING()))) { gv.type_id = dt; }   // D-049: a `fixed cstring`'s literal is one
+    if (gv.type_id != 0i32) { pass gv; }
     if (!(raw cv_folded(gv)) || ((raw type_kind(r.types, dt)) == (raw TY_TERN()))) {
-        gv = raw fold_under(r, raw global_init(d), sym.scope, fuel, dt);
+        gv = raw fold_init(r, raw global_init(d), sym.scope, fuel, dt);
         r.fold_widthless = false;   // a name's value does not depend on who reads it: its reader has no width to add (`fold_placed`)
     }
     pass (raw fold_stamp(r, move(gv), dt));

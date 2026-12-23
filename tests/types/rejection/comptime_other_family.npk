@@ -1,0 +1,80 @@
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 58:14
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 59:14
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 60:14
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 61:14
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 62:14
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 63:15
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 64:14
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 65:14
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 66:14
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 67:14
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 68:15
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 69:15
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 70:15
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 71:15
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 72:15
+//
+// A VALUE LANDS ONLY IN A PLACE OF ITS OWN FAMILY INSIDE `comptime(...)`
+// (DEF-982), which the checker does not type: `5 / 3` over two `flt64`
+// parameters was the integer 1, so `thirds(5, 3)` was true, and no message
+// said so. Two `char` widths are two types there too. What ordinary code
+// refuses is refused here too: a string with a NUL inside it, or a string
+// that is not a literal, in a `cstring` place; a literal in a `cstring?`
+// place; a fraction in a `tfp` place; a `cstring` in a `string` place. The
+// right twins are in
+// tests/backend/programs/comptime_family_ok.npk.
+mod:comptime_other_family;
+
+comptime func:thirds = bool(flt64:a, flt64:b) never fails { pass (a / b) == (b / b); };
+comptime func:less = bool(char8:a, char8:b) never fails { pass a < b; };
+comptime func:flag = bool(bool:a) never fails { pass a; };
+comptime func:back = flt64(flt64:a) never fails { pass a; };
+comptime func:some = bool(flt64?:a) never fails { pass a == NIL; };
+comptime func:none = bool(int32->:_~p) never fails { pass true; };
+comptime func:tag = int64(cstring:s) never fails { pass 1i64; };
+comptime func:maybe = int64(cstring?:s) never fails { pass 1i64; };
+comptime func:text = int64(string:s) never fails { pass 1i64; };
+comptime func:fixq = int64(tfp64:q) never fails { pass 1i64; };
+
+fixed string:WORD = "abc";
+fixed cstring:CWORD = "abc";
+
+func:main = int32(cstring[]:_~argv) {
+    bool:a = comptime(raw thirds(5, 3));
+    bool:b = comptime(raw thirds(5i32, 3i32));
+    bool:c = comptime(raw less(300, 1));
+    bool:d = comptime(raw less(353char16, 'b'));
+    bool:e = comptime(raw flag(5));
+    int32:f = comptime(raw back(7i32));
+    bool:g = comptime(raw thirds('a', 'b'));
+    bool:h = comptime('a' < 300char16);
+    bool:i = comptime(raw some(5i32));
+    bool:j = comptime(raw none(0i64));
+    int64:k = comptime(raw tag("a\0b"));
+    int64:l = comptime(raw tag(WORD));
+    int64:m = comptime(raw maybe("abc"));
+    int64:n = comptime(raw text(CWORD));
+    int64:o = comptime(raw fixq(1.5));
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (*) { exit 70i32; }
+    }
+};
