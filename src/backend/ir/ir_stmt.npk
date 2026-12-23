@@ -3073,6 +3073,25 @@ func:alt_hit = IrVal(ExprEmitter->:x, PatNode:apn, int32:sel_tid, string:disc,
     pass (raw iv("i1", move(cc), 0i32));
 };
 
+// IS THIS WILDCARD AHEAD OF ITS PICK'S `ERR:` ARM (DEF-812)? Over a twisted
+// selector `(*)` may not absorb ERR (D-008 section 5.1), and only a GUARDED
+// `(*)` can stand before the `ERR:` arm: the exhaustiveness analysis refuses
+// every arm after an unguarded one (PICK-004) and demands the `ERR:` arm. The
+// chain tests arms in source order, so such a wildcard has to let the sentinel
+// by. After the `ERR:` arm nothing is asked: ERR never gets that far.
+func:wild_before_err = bool(ExprEmitter->:x, int32:sel_tid, int32:start, int32:count,
+                            int32:i) never fails {
+    int32:k = raw type_kind(x.fe.ctx.types, sel_tid);
+    bool:twisted = ((k == (raw TY_TBB())) || (k == (raw TY_TFP()))
+                    || (k == (raw TY_DIM())) || (k == (raw TY_TERN())));
+    if (!twisted) { pass false; }
+    for (int32:j in i...count) {
+        StmtNode:arm = raw ast_stmt(x.ast, raw pick_arm_at(x.ast, start, j));
+        if ((raw ast_pat(x.ast, raw arm_pattern(arm))).kind == PatKind.PatErrPattern) { pass true; }
+    }
+    pass false;
+};
+
 // THE CHAIN (0.9.7): arm-by-arm tests in source order, for the patterns a
 // switch cannot host — string equality, ranges, guards — and for every
 // EXPRESSION pick, whose arms `give` into the slot. Bindings happen before the
@@ -3139,6 +3158,17 @@ pub func:emit_pick_chain = IrVal(ExprEmitter->:x, IrVal:sel, int32:sel_tid,
         string:hit = "";
         if (pn.kind == PatKind.PatWildcard) {
             hit = "true";
+            // ERR GOES PAST A GUARDED `(*)` TO ITS `ERR:` ARM (DEF-812), and the
+            // guard is not run for it: until this fix a guard that held took the
+            // sentinel, so an unknown value chose the branch.
+            if (raw wild_before_err(x, sel_tid, start, count, i)) {
+                string:emn = raw tbb_min_decimal(raw type_int_bits(x.fe.ctx.types, sel_tid));
+                if (emn.len == 0i64) { pass (raw iv_broken(arm.span)); }
+                string:enc = raw irw_temp(x.fe.w);
+                drop irw_line(x.fe.w, raw cat5(enc, " = icmp ne ", disc_ll, " ",
+                                  raw cat3(disc, ", ", emn)));
+                hit = move(enc);
+            }
         }
         // A VALUE LIST (D-363, landing 151): the arm matches when any alternative
         // does -- each alternative's own test (`alt_hit`), or-ed in list order.
