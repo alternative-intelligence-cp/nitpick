@@ -2941,8 +2941,12 @@ pub func:arith_name = string(TokenKind:op, bool:signed) never fails {
 // the compare node, elided through the matrices' guard. Nothing for a plain
 // kind; false when the width has no sentinel (the emitter's broken promise).
 // Factored out of the compare arm at 1.6.1d step 4 so `<=>` guards once.
-func:emit_twisted_cmp_guard = bool(ExprEmitter->:x, int32:lt, IrVal:lhs, IrVal:rhs,
-                                   int32:site, Span:at) never fails {
+// A TWISTED RANGE'S TWO ENDS ARE SUCH A PAIR WHERE THE RANGE DECIDES SOMETHING
+// (DEF-808), at a `for`'s head and at a range view, the site the range's own
+// expression; never where the range is built, since a range is a value and
+// carries ERR as any other does.
+pub func:emit_twisted_cmp_guard = bool(ExprEmitter->:x, int32:lt, IrVal:lhs, IrVal:rhs,
+                                       int32:site, Span:at) never fails {
     bool:twcmp = ((raw type_kind(x.fe.ctx.types, lt)) == (raw TY_TBB()));
     if ((raw type_kind(x.fe.ctx.types, lt)) == (raw TY_TFP())) { twcmp = true; }
     if ((raw type_kind(x.fe.ctx.types, lt)) == (raw TY_DIM())) { twcmp = true; }
@@ -11992,6 +11996,9 @@ func:emit_range_slice = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n,
     if (!(raw iv_is_ok(lo))) { pass lo; }
     IrVal:hi = raw emit_expr(x, raw expr_rhs(ix));
     if (!(raw iv_is_ok(hi))) { pass hi; }
+
+    // A twisted end holding ERR is `TbbErr`, asked before the fit, which read its carrier and said `OutOfBounds` (DEF-808).
+    if (!(raw emit_twisted_cmp_guard(x, lo.type_id, lo, hi, (raw expr_rhs(n)).index, n.span))) { pass (raw iv_broken(n.span)); }
 
     // THE VIEW MUST FIT (0.9.2, D-070): `lo <= hi` and `hi <= len`, both
     // unsigned, or the trap — before this guard a range past the end

@@ -1,0 +1,33 @@
+// expect-exit: 110
+//
+// DEF-808: A RANGE VALUE CARRIES ERR, AND THE `for` THAT WALKS IT TRAPS `TbbErr`
+// (CONTROL_REFERENCE §2.3, D-008 §5). Building `r` and copying it decide nothing, so
+// neither traps; the loop's head does. The first range's ends are valid (two trips).
+mod:def808_for_err_value;
+error:E9;
+func:mk = trit(int32:n) never fails { trit:a = n => trit; pass a; };
+func:main = int32(cstring[]:_~argv) {
+    trit:zero = raw mk(0i32);
+    trit:one = raw mk(1i32);
+    trit:err = ERR;
+    int64:c = 0i64;
+    range<trit>:g = zero..one;
+    for (trit:i in g) { c = c + 1i64; }
+    if (c != 2i64) { exit 20i32; }
+    range<trit>:r = zero..err;
+    range<trit>:q = r;
+    c = 21i64;
+    for (trit:i in q) { exit 21i32; }
+    exit 30i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 91i32; }, (HeapOom) { exit 92i32; }, (IntOverflow) { exit 93i32; },
+        (OutOfBounds) { exit 94i32; }, (Unreachable) { exit 95i32; }, (WildLeak) { exit 96i32; },
+        (StackExhausted) { exit 106i32; }, (MachineFault) { exit 107i32; },
+        (LimitViolated) { exit 108i32; }, (DecreasesViolated) { exit 109i32; }, (TbbErr) { exit 110i32; },
+        (E9) { exit 111i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

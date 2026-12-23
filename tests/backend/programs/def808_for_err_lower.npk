@@ -1,0 +1,29 @@
+// expect-exit: 110
+//
+// DEF-808: A RANGE `for`'S LOWER END HOLDING ERR TRAPS `TbbErr` (CONTROL_REFERENCE
+// §2.3, D-008 §5). It ran from the carrier's minimum in silence, 32,770 trips here,
+// the first with `i` holding ERR. The first loop's ends are valid (two trips).
+mod:def808_for_err_lower;
+error:E9;
+func:mk = tryte(int32:n) never fails { tryte:a = n => tryte; pass a; };
+func:main = int32(cstring[]:_~argv) {
+    tryte:zero = raw mk(0i32);
+    tryte:one = raw mk(1i32);
+    tryte:err = ERR;
+    int64:c = 0i64;
+    for (tryte:i in zero..one) { c = c + 1i64; }
+    if (c != 2i64) { exit 20i32; }
+    for (tryte:i in err..one) { if (is_err(i)) { exit 21i32; } c = c + 1i64; }
+    exit 30i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 91i32; }, (HeapOom) { exit 92i32; }, (IntOverflow) { exit 93i32; },
+        (OutOfBounds) { exit 94i32; }, (Unreachable) { exit 95i32; }, (WildLeak) { exit 96i32; },
+        (StackExhausted) { exit 106i32; }, (MachineFault) { exit 107i32; },
+        (LimitViolated) { exit 108i32; }, (DecreasesViolated) { exit 109i32; }, (TbbErr) { exit 110i32; },
+        (E9) { exit 111i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

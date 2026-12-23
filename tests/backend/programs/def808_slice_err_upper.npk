@@ -1,0 +1,34 @@
+// expect-exit: 110
+//
+// DEF-808 (b): A RANGE VIEW'S UPPER END HOLDING ERR TRAPS `TbbErr`, over a `List` here
+// (TYPE_REFERENCE §9.2.1). It trapped `OutOfBounds`, the fit's own error, on the
+// carrier's value. The first view's ends are valid (two elements).
+mod:def808_slice_err_upper;
+error:E9;
+func:mk = tryte(int32:n) never fails { tryte:a = n => tryte; pass a; };
+func:main = int32(cstring[]:_~argv) {
+    tryte:zero = raw mk(0i32);
+    tryte:one = raw mk(1i32);
+    tryte:err = ERR;
+    int64:c = 0i64;
+    List<int32>:l = raw list_init::<int32>(4i64);
+    drop list_push(@l, 10i32);
+    drop list_push(@l, 11i32);
+    drop list_push(@l, 12i32);
+    int32[]:v = l[zero..one];
+    c = v.len;
+    if (c != 2i64) { exit 20i32; }
+    int32[]:w = l[zero...err];
+    exit 30i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 91i32; }, (HeapOom) { exit 92i32; }, (IntOverflow) { exit 93i32; },
+        (OutOfBounds) { exit 94i32; }, (Unreachable) { exit 95i32; }, (WildLeak) { exit 96i32; },
+        (StackExhausted) { exit 106i32; }, (MachineFault) { exit 107i32; },
+        (LimitViolated) { exit 108i32; }, (DecreasesViolated) { exit 109i32; }, (TbbErr) { exit 110i32; },
+        (E9) { exit 111i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

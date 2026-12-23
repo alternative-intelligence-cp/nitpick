@@ -1616,6 +1616,17 @@ func:emit_for = IrVal(ExprEmitter->:x, StmtNode:s, StmtId:sid) never fails {
     pass r;
 };
 
+// A RANGE `for` OVER A TWISTED KIND ASKS BOTH ENDS FOR ERR BEFORE ITS FIRST STEP (DEF-808; CONTROL_REFERENCE §2.3), as a
+// counted loop asks its bounds (`loop_i64`, DEF-135). Until this an ERR lower end ran from the carrier's minimum, the first
+// trip's binding holding ERR, and an ERR upper end ran no trip, both in silence. ONE guard and one `err-exit` row for the
+// pair, at the iterable, as a range view's `bounds` row is: a row at each end's own expression would share its key with the
+// row that end has already when it is a checked crossing (`(n => tryte)..hi`).
+func:for_range_ends_ok = bool(ExprEmitter->:x, int32:et, string:ll, string:lo, string:hi,
+                              int32:site, Span:at) never fails {
+    pass (raw emit_twisted_cmp_guard(x, et, raw iv(string_concat(ll, ""), string_concat(lo, ""), et),
+                                     raw iv(string_concat(ll, ""), string_concat(hi, ""), et), site, at));
+};
+
 func:emit_for_arms = IrVal(ExprEmitter->:x, StmtNode:s, StmtId:sid) never fails {
     VerifyId:finv = raw stmt_for_invariant(x.ast, s);   // checked at each head (1.5.3)
     ExprId:iter = raw stmt_for_iter(x.ast, s);
@@ -1648,6 +1659,7 @@ func:emit_for_arms = IrVal(ExprEmitter->:x, StmtNode:s, StmtId:sid) never fails 
         string:hi0 = raw irw_temp(x.fe.w);
         drop irw_line(x.fe.w, raw cat5(hi0, " = extractvalue ", rv.ll, " ",
                           string_concat(rv.ref, ", 1")));
+        if (!(raw for_range_ends_ok(x, btid, bll.text, lo, hi0, iter.index, s.span))) { pass (raw iv_broken(s.span)); }
         string:incw = raw irw_temp(x.fe.w);
         drop irw_line(x.fe.w, raw cat5(incw, " = extractvalue ", rv.ll, " ",
                           string_concat(rv.ref, ", 2")));

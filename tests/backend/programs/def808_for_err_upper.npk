@@ -1,0 +1,30 @@
+// expect-exit: 110
+//
+// DEF-808: A RANGE `for`'S UPPER END HOLDING ERR TRAPS `TbbErr` (CONTROL_REFERENCE
+// §2.3, D-008 §5), in the exclusive spelling here. It ran no trip in silence. The
+// first loop's ends are valid (two trips).
+mod:def808_for_err_upper;
+error:E9;
+func:mk = nyte(int32:n) never fails { nyte:a = n => nyte; pass a; };
+func:main = int32(cstring[]:_~argv) {
+    nyte:zero = raw mk(0i32);
+    nyte:one = raw mk(1i32);
+    nyte:err = ERR;
+    int64:c = 0i64;
+    nyte:two = raw mk(2i32);
+    for (nyte:i in zero...two) { c = c + 1i64; }
+    if (c != 2i64) { exit 20i32; }
+    for (nyte:i in zero...err) { exit 21i32; }
+    exit 30i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 91i32; }, (HeapOom) { exit 92i32; }, (IntOverflow) { exit 93i32; },
+        (OutOfBounds) { exit 94i32; }, (Unreachable) { exit 95i32; }, (WildLeak) { exit 96i32; },
+        (StackExhausted) { exit 106i32; }, (MachineFault) { exit 107i32; },
+        (LimitViolated) { exit 108i32; }, (DecreasesViolated) { exit 109i32; }, (TbbErr) { exit 110i32; },
+        (E9) { exit 111i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};
