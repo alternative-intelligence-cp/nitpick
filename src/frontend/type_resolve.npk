@@ -182,7 +182,7 @@ pub struct:TypeResolver = {
     // `$` AS A RULE'S SUBJECT (D-308 SS5, 1.5.8b step 6): when nonzero, `$`
     // folds to `fold_counter` AT THIS TYPE -- the subject's, so a width's
     // arithmetic is the subject's and not int64's -- rather than as a loop's
-    // int64 counter. Set and restored by `fold_rule_clause_at` alone.
+    // int64 counter. Set and restored by `fold_rule_clause_at`, and by `fold_call` to 0.
     int32:fold_subject_ty;
 
     // THE PLAIN INTEGER TYPE THE PLACE BEING FOLDED GIVES AN UNSUFFIXED LITERAL (DEF-973), 0 where it gives none: the checker's `expected`,
@@ -2625,12 +2625,17 @@ func:fold_call = ConstVal(TypeResolver->:r, ExprNode:e, int32:scope, int32:fuel)
     OwnWindows:fsaved = raw own_enter(r, own, 0i32, 0i32);
     int32:saved_want = r.fold_want;
     int32:saved_ret = r.fold_ret;
+    // AND ITS `$` IS ITS OWN LOOP'S `int64` COUNTER, NOT THE SUBJECT OF A RULE THAT CALLS IT (DEF-979): under a rule on a `uint8`, `~$` in the callee was
+    // 255 and not -1, so the rule was judged on another number than the binding holds.
+    int32:saved_subject = r.fold_subject_ty;
+    r.fold_subject_ty = 0i32;
     r.fold_want = 0i32;
     r.fold_ret = raw resolve_type(r, raw fn_return(r.ast, fndecl), sym.scope);
     FoldFlow:flow = raw fold_stmt(r, raw fn_body(r.ast, fndecl), sym.scope, fuel - 1i32);
     drop own_leave(r, fsaved);
     r.fold_want = saved_want;
     r.fold_ret = saved_ret;
+    r.fold_subject_ty = saved_subject;
     r.fold_frames = r.fold_frames - 1i32;
     r.env = move(saved);
     r.fold_depth = saved_depth;

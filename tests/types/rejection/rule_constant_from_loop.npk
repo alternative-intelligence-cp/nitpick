@@ -1,0 +1,44 @@
+// expect-error: NITPICK-TYPE-077
+// expect-error-at: 33:5
+// expect-error: NITPICK-TYPE-077
+// expect-error-at: 34:5
+// expect-error: NITPICK-TYPE-077
+// expect-error-at: 35:5
+//
+// A FIELD'S RULE IS JUDGED ON THE NUMBER ITS CONSTANT HOLDS (DEF-979): `LEAST`
+// is 3, counted by a loop in a `comptime func:`. Under a rule on a `uint8` the
+// loop's `$` was read as a `uint8` too, `LEAST` came out as 0, and the vacant
+// value 0 was accepted; a verified build then dropped the checks that trusted
+// the rule. The right twins are in tests/backend/programs/rule_calls_counted_loop.npk.
+mod:rule_constant_from_loop;
+
+comptime func:below = int64() never fails {
+    int64:n = 0i64;
+    till (3i64, 1i64) { if ((~$) < 0i64) { n = n + 1i64; } }
+    pass n;
+};
+comptime func:above = int64() never fails {
+    int64:n = 0i64;
+    loop (0i64, 200i64, 100i64) { if (($ +% 100i64) > 150i64) { n = n + 1i64; } }
+    pass n;
+};
+fixed int64:LEAST = comptime(raw below());
+fixed int64:ONE = comptime(raw above());
+
+Rules<uint8>:r_least = { ($ => int64) >= LEAST };
+Rules<int8>:r_one = { ($ => int64) >= ONE };
+Rules<uint8>:r_direct = { ($ => int64) >= comptime(raw below()) };
+
+struct:Vacant = {
+    limit<r_least> uint8:a;
+    limit<r_one> int8:b;
+    limit<r_direct> uint8:c;
+};
+
+func:main = int32(cstring[]:_~argv) { exit 0i32; };
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (*) { exit 70i32; }
+    }
+};
