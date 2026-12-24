@@ -1,0 +1,94 @@
+// expect-exit: 67
+//
+// DEF-439 (#37): `ToString.to_string` is `never fails`. WHAT A `to_string` THAT HANDLES ITS OWN FAILURE RENDERS, on every
+// road a template takes to it: a type's own impl, a family's, a derived one, and as a part of a larger template in a
+// `never fails` function. And what the word newly licenses: `raw v.to_string()` through a bound and through a `dyn`,
+// TYPE-042 until now, since the trait's method could fail. The impls refused:
+// tests/types/rejection/def439_to_string_may_fail.npk.
+mod:def439_to_string_never_fails_ok;
+error:E1;
+
+struct:T1 = { int64:k; };
+struct:T2 = { int64:k; };
+struct:Bx<T> = { T:v; };
+#[derive(ToString)]
+struct:Dv = { int32:a; T1:t; };
+#[derive(ToString)]
+struct:Dg<T> = { T:v; string:s; };
+#[derive(ToString)]
+enum:Hue = { Red; Blue; };
+#[derive(ToString, Debug)]
+struct:Two = { int32:a; };                             // `debug` may still fail, and its derived body stands beside
+
+func:find = string(int64:k) { if (k == 0i64) { fail E1; } pass `n&{ k }`; };
+
+impl:T1:ToString = {                                   // a default for what fails
+    func:to_string = string(T1:self) never fails { pass (find(self.k) ?| "none"); };
+};
+impl:T2:ToString = {                                   // the failure read, and said
+    func:to_string = string(T2:self) never fails {
+        Result<string>:r = find(self.k);
+        if (r.is_error) { pass "failed"; }
+        pass `&{ self.k }`;
+    };
+};
+impl:<T: ToString>:Bx<T>:ToString = {
+    func:to_string = string(Bx<T>:self) never fails { pass `<&{ self.v }>`; };
+};
+
+func:shown = string(Bx<T1>:b, T2:u) never fails { pass `[&{ b }|&{ u }]`; };
+func:by_bound<T: ToString> = string(T:v) never fails { pass (raw v.to_string()); };
+func:by_dyn = string(dyn ToString:d) never fails { pass (raw d.to_string()); };
+func:same = bool(string:a, string:b) never fails { pass (raw a.eq(b)); };
+
+func:round = int32() never fails {
+    Bx<T1>:b0 = Bx{ v: T1{ k: 0i64 } };
+    Bx<T1>:b7 = Bx{ v: T1{ k: 7i64 } };
+    T2:u0 = T2{ k: 0i64 };
+    T2:u7 = T2{ k: 7i64 };
+    if (!(raw same(raw shown(b0, u7), "[<none>|7]"))) { pass 1i32; }
+    if (!(raw same(raw shown(b7, u0), "[<n7>|failed]"))) { pass 2i32; }
+    Dv:d = Dv{ a: 3i32, t: T1{ k: 0i64 } };
+    string:ds = `&{ d }`;
+    if (!(raw same(ds, "Dv { a: 3, t: none }"))) { pass 3i32; }
+    if (!(raw same(raw d.to_string(), ds))) { pass 7i32; }
+    Dg<T1>:g = Dg{ v: T1{ k: 5i64 }, s: "x" };
+    if (!(raw same(raw by_bound::<Dg<T1>>(move(g)), "Dg<T> { v: n5, s: x }"))) { pass 8i32; }
+    if (!(raw same(raw by_bound::<Hue>(Hue.Blue), "Blue"))) { pass 9i32; }
+    Two:w = Two{ a: 1i32 };
+    string:wd = w.debug() ?| "";
+    if (!(raw same(wd, `&{ w }`))) { pass 10i32; }
+    if (!(raw same(raw by_bound::<T1>(T1{ k: 9i64 }), "n9"))) { pass 4i32; }
+    if (!(raw same(raw by_bound::<int32>(42i32), "42"))) { pass 5i32; }
+    if (!(raw same(raw by_dyn(u0), "failed"))) { pass 6i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:argv) {
+    for (int32:i in 0i32...3i32) {
+        int32:r = raw round();
+        if (r != 0i32) { exit r; }
+    }
+    exit 67i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 91i32; },
+        (HeapOom) { exit 92i32; },
+        (IntOverflow) { exit 93i32; },
+        (OutOfBounds) { exit 94i32; },
+        (Unreachable) { exit 95i32; },
+        (WildLeak) { exit 96i32; },
+        (DivByZero) { exit 97i32; },
+        (DivOverflow) { exit 98i32; },
+        (StackExhausted) { exit 106i32; },
+        (MachineFault) { exit 107i32; },
+        (DecreasesViolated) { exit 109i32; },
+        (TbbErr) { exit 110i32; },
+        (ShiftRange) { exit 111i32; },
+        (E1) { exit 90i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

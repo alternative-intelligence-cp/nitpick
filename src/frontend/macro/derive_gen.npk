@@ -972,7 +972,11 @@ func:gen_to_string_struct = NIL(Ast->:ast, InternTable->:interns, DeclNode:d,
     string:mn = "to_string";
     if (dbg) { tr = "Debug"; mn = "debug"; }
     drop dv_put(out, raw dvc5(head, tn, ":", tr, " = { pub func:"));
-    drop dv_put(out, raw dvc5(mn, " = string(", tn, ":self) {\n", ""));
+    // `ToString`'s `to_string` is `never fails` (DEF-439) and `Debug`'s `debug`
+    // is not: a derived impl carries what its trait declares.
+    string:nf = " never fails";
+    if (dbg) { nf = ""; }
+    drop dv_put(out, raw dvc5(mn, " = string(", tn, ":self)", string_concat(nf, " {\n")));
 
     string:body = raw dvc3("pass `", tn, " { ");
     int32:n = raw item_member_count(ast, d);
@@ -1066,7 +1070,9 @@ func:gen_to_string_enum = NIL(Ast->:ast, InternTable->:interns, DeclNode:d,
     // THE ARMS ARE COMMA-SEPARATED. Written from memory the first time and neither
     // was right, which is what the generated source being real source catches: it
     // failed to parse, loudly, instead of building a tree nobody could have read.
-    drop dv_put(out, raw dvc5(mn, " = string(", tn, ":self) {\npick (self) {\n", ""));
+    string:nf = " never fails";   // `ToString`'s word, as the struct's half carries it (DEF-439)
+    if (dbg) { nf = ""; }
+    drop dv_put(out, raw dvc5(mn, " = string(", tn, ":self)", string_concat(nf, " {\npick (self) {\n")));
     int32:n = raw item_member_count(ast, d);
     for (int32:i in 0i32...n) {
         DeclNode:m = raw ast_decl(ast, raw item_member(ast, d, i));
