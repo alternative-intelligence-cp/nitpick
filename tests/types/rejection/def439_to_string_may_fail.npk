@@ -1,0 +1,81 @@
+// expect-error: NITPICK-TYPE-041
+// expect-error-at: 32:5
+// expect-error: NITPICK-TYPE-041
+// expect-error-at: 35:5
+// expect-error: NITPICK-TYPE-041
+// expect-error-at: 38:5
+// expect-error: NITPICK-TYPE-041
+// expect-error-at: 41:5
+// expect-error: NITPICK-TYPE-041
+// expect-error-at: 45:26
+// expect-error: NITPICK-TYPE-037
+// expect-error-at: 49:19
+// expect-error: NITPICK-TYPE-037
+// expect-error-at: 50:26
+mod:def439_to_string_may_fail;
+
+// DEF-439 (#37): A `&{ }` TEMPLATE CALLS `to_string` WITH NO CALL WRITTEN, so a failure there had nobody to handle it:
+// the emitter took the zero string and the program went on, and a `never fails` function whose template could fail was
+// accepted. `ToString.to_string` is `never fails` now, so every impl is held to the word (TYPE-041), whatever road the
+// impl came by. Main accepted every TYPE-041 site here. The impls that keep the word, and what they render:
+// tests/backend/programs/def439_to_string_never_fails_ok.npk; the words of both refusals:
+// tests/frontend/def439_never_fails_msg.npk.
+error:E1;
+struct:T1 = { int64:k; };
+struct:T2 = { int64:k; };
+struct:T3 = { int64:k; };
+struct:Bx<T> = { T:v; };
+enum:Hue = { Red; Blue; };
+func:find = int64(int64:k) { if (k == 0i64) { fail E1; } pass k; };
+
+impl:T1:ToString = {                                                  // 1. a body that fails
+    func:to_string = string(T1:self) { if (self.k == 0i64) { fail E1; } pass "t"; };
+};
+impl:T2:ToString = {                                                  // 2. a body that cannot, the word missing
+    func:to_string = string(T2:self) { pass "t"; };
+};
+impl:<T: ToString>:Bx<T>:ToString = {                                 // 3. a family impl that relays
+    func:to_string = string(Bx<T>:self) { int64:n = relay find(0i64); pass "b"; };
+};
+impl:Hue:ToString = {                                                 // 4. an enum, a literal `Result`
+    func:to_string = string(Hue:self) { return Result{ err: E1 }; };
+};
+mod:inner = {
+    pub struct:In = { int32:k; };
+    impl:In:ToString = { func:to_string = string(In:self) { pass "in"; }; };   // 5. an inline module's
+};
+impl:T3:ToString = {                                                  // 6. the word written, the body still failing
+    func:to_string = string(T3:self) never fails {
+        int64:n = relay find(self.k);
+        if (n == 1i64) { fail E1; }
+        pass "t";
+    };
+};
+
+// 7. the implicit callers: none is a site, the failure they lost being refused where it is written
+func:show = string(T1:t) never fails { pass `<&{ t }>`; };
+
+func:main = int32(cstring[]:argv) {
+    T1:t = T1{ k: 0i64 };
+    string:s = raw show(t);
+    if (s.len == 2i64) { exit 67i32; }
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 91i32; },
+        (HeapOom) { exit 92i32; },
+        (IntOverflow) { exit 93i32; },
+        (OutOfBounds) { exit 94i32; },
+        (Unreachable) { exit 95i32; },
+        (WildLeak) { exit 96i32; },
+        (DivByZero) { exit 97i32; },
+        (DivOverflow) { exit 98i32; },
+        (StackExhausted) { exit 106i32; },
+        (MachineFault) { exit 107i32; },
+        (DecreasesViolated) { exit 109i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

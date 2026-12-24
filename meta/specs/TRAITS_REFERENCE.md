@@ -60,7 +60,12 @@ contract** (D-163, checked since 1.1.0): an impl may not drop a trait method's
 trait relies on the trait's promise. The reverse is fine — an impl may be
 `never fails` where its trait is not, and the guarantee is then visible on the
 concrete receiver only. `#[derive]`-generated impls carry whatever the trait
-declares. **And including each parameter's OWNERSHIP** (DEF-116, 1.6.1 step 0c):
+declares. **`ToString.to_string` is `never fails`** (DEF-439), so every impl
+of it is: a `&{ }` template calls it with no call written (D-168), and a failure
+there would have nobody to handle it. A rendering that can fail handles that in
+its own body and renders something (`pass (find(self.k) ?| "none");`); a program
+that must act on the failure calls a fallible function of its own by name.
+**And including each parameter's OWNERSHIP** (DEF-116, 1.6.1 step 0c):
 an impl's parameter is `move` exactly where the trait's is, in both directions
 (`NITPICK-TYPE-014`, naming the parameter and the direction), because `move
 T:p` is a consuming parameter (D-183) and the caller spends its argument where

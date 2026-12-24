@@ -1971,6 +1971,8 @@ func:template_empty = string(ExprEmitter->:x) never fails {
 // concrete type, call the impl's method by value, and hand back the `string` the
 // Result carries. A per-type impl (the prelude scalars) is matched by target;
 // the checker admitted the interpolation, so one exists.
+// NO ERROR WORD IS READ, because there is none to read: `ToString.to_string` is
+// `never fails` and TYPE-041 holds every impl to it (DEF-439).
 func:emit_tostring = IrVal(ExprEmitter->:x, ExprId:item, int32:itype) never fails {
     Span:at = (raw ast_expr(x.ast, item)).span;
     int32:ts_sym = raw scope_lookup(x.tab, x.scope,
