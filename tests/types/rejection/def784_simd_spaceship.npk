@@ -1,0 +1,30 @@
+// DEF-784: `<=>` on two vectors is refused by the checker, whatever the lanes. Numeric lanes passed it and stopped the emitter with NITPICK-EMIT-002, which
+// blames the compiler. A vector has no single order: `<` answers lane by lane.
+mod:def784_simd_spaceship;
+func:signed = int32(simd<int32, 4>:a, simd<int32, 4>:b) never fails {
+    // expect-error: NITPICK-TYPE-008
+    pass a <=> b;
+};
+func:unsigned = int32(simd<uint8, 4>:a, simd<uint8, 4>:b) never fails {
+    // expect-error: NITPICK-TYPE-008
+    pass a <=> b;
+};
+func:float = int32(simd<flt64, 4>:a, simd<flt64, 4>:b) never fails {
+    // expect-error: NITPICK-TYPE-008
+    pass a <=> b;
+};
+func:truth = int32(simd<bool, 4>:a, simd<bool, 4>:b) never fails {
+    // expect-error: NITPICK-TYPE-008
+    pass a <=> b;
+};
+func:in_a_condition = bool(simd<int32, 4>:a, simd<int32, 4>:b) never fails {
+    // expect-error: NITPICK-TYPE-008
+    pass (a <=> b) == 0i32;
+};
+// Two vector types that differ keep their own report.
+func:unlike = int32(simd<int32, 4>:a, simd<uint8, 4>:b) never fails {
+    // expect-error: NITPICK-TYPE-008
+    pass a <=> b;
+};
+// The lane-wise questions stay.
+func:lanes = bool(simd<int32, 4>:a, simd<int32, 4>:b) never fails { pass (a < b).any() || (a == b).all(); };

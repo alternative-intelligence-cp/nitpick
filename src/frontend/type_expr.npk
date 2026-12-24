@@ -6134,6 +6134,15 @@ func:type_binary = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fails {
                     n.span));
                 pass (raw tt_int(e.types, 32i32, true));
             }
+            // A `simd` HAS NO SINGLE ORDER (DEF-784): `<` is lane by lane, so its numeric lanes passed `type_comparison` and stopped the emitter as its own
+            // defect. `bool` lanes and two vector types that differ were refused there.
+            if ((lk == (raw TY_SIMD())) && (lt == rt) && (raw type_is_ordered(e.types, raw type_elem(e.types, lt)))) {
+                string:vm = string_concat("`", raw type_display(e.types, e.interns, lt));
+                discard(raw te_error(e, raw TYPE_NOT_NUMERIC(),
+                    string_concat(vm, "` has no single order for `<=>` to answer: `<`, `==` and `>` compare it lane by lane, and `.all()`/`.any()` collapse the lanes to one `bool`"),
+                    n.span));
+                pass (raw tt_int(e.types, 32i32, true));
+            }
             if (lk == (raw TY_FRAC())) {
                 discard(raw te_error(e, raw TYPE_SPACESHIP_ORDER(),
                     "`<=>` is defined on an integer, a `char`, a kernel identifier and the twisted kinds (D-330); a frac orders through its exact core -- compare it with `<`, `==` and `>`",
