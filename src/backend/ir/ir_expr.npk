@@ -2474,6 +2474,17 @@ func:emit_mem_count_guard = NIL(ExprEmitter->:x, string:stem, bool:overlap,
     pass NIL;
 };
 
+// AN ARENA'S CAPACITY AS `i64` (DEF-1009): an integer or a `char` narrower than `i64` is widened by its own sign, so a `uint8` 200 asks for 200 slots and not
+// for -56, which the runtime refuses. A twisted one keeps its `sext`: ERR is its type's least value, a negative capacity, refused.
+func:arena_cap_i64 = string(ExprEmitter->:x, IrVal:cap) never fails {
+    if (raw string_eq(cap.ll, "i64")) { pass (string_concat(cap.ref, "")); }
+    int32:k = raw type_kind(x.fe.ctx.types, cap.type_id);
+    if ((k == (raw TY_INT())) || (k == (raw TY_CHAR()))) { pass (raw widen_len_i64(x, cap.ref, cap.ll, cap.type_id)); }
+    string:w = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(w, " = sext ", cap.ll, " ", string_concat(cap.ref, " to i64")));
+    pass w;
+};
+
 // A length narrower than `i64`, widened BY ITS SIGN before the compare and the
 // header alike: a signed count sign-extends (so a negative `int32` count is a
 // negative length, refused), an unsigned one zero-extends. `#wild_slice`'s
@@ -9034,13 +9045,7 @@ func:call_builtin = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n,
         IrVal:smcap = raw emit_expr(x, ExprId{ index: raw ast_id_at(x.ast,
                                           start, 0i32) });
         if (!(raw iv_is_ok(smcap))) { pass smcap; }
-        string:smcr = string_concat(smcap.ref, "");
-        if (!(raw string_eq(smcap.ll, "i64"))) {
-            string:smw = raw irw_temp(x.fe.w);
-            drop irw_line(x.fe.w, raw cat5(smw, " = sext ", smcap.ll, " ",
-                              string_concat(smcap.ref, " to i64")));
-            smcr = move(smw);
-        }
+        string:smcr = raw arena_cap_i64(x, smcap);
         string:smr = raw irw_temp(x.fe.w);
         drop irw_line(x.fe.w, raw cat5(smr,
             " = call ptr @npk_sarena_make(i64 ", smst,
@@ -9061,13 +9066,7 @@ func:call_builtin = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n,
         IrVal:amcap = raw emit_expr(x, ExprId{ index: raw ast_id_at(x.ast,
                                           start, 0i32) });
         if (!(raw iv_is_ok(amcap))) { pass amcap; }
-        string:amcr = string_concat(amcap.ref, "");
-        if (!(raw string_eq(amcap.ll, "i64"))) {
-            string:amw = raw irw_temp(x.fe.w);
-            drop irw_line(x.fe.w, raw cat5(amw, " = sext ", amcap.ll, " ",
-                              string_concat(amcap.ref, " to i64")));
-            amcr = move(amw);
-        }
+        string:amcr = raw arena_cap_i64(x, amcap);
         string:amr = raw irw_temp(x.fe.w);
         drop irw_line(x.fe.w, raw cat5(amr,
             " = call { ptr, ptr, i64, i64, i64 } @npk_arena_make(i64 ", amst,
