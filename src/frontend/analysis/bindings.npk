@@ -70,6 +70,7 @@ use "../parse_pick.npk".*;
 use "./exhaust.npk".*;
 use "../parse_pick.npk".*;
 use "../parse_decl.npk".*;
+use "../parse_decorate.npk".*;   // contract_kind, contract_cond (DEF-556)
 use "../types.npk".*;
 use "../expr_types.npk".*;
 use "../type_resolve.npk".*;   // `fold_const` — one evaluator, one idea of constant
@@ -239,6 +240,7 @@ pub struct:Assign = {
     List<int32>:tgt_slots;     // the names the open targets have read, each once, while `tgt_on`: `assign_assign`
     int64:tgt_watch;           // `tgt_slots` below this: targets whose value is running, whose names stand still
     bool:tgt_on;
+    bool:clause;               // a clause the function runs at its entry is being walked (DEF-556)
     bool:cut;                  // a walk met the depth bound since `road_out` last cleared it (ASSIGN-003 at the jump)
 };
 
@@ -286,7 +288,7 @@ pub func:assign_init = Assign(Ast->:ast, SymbolTable->:tab,
                        lp_bgen: a5 =>! wild int64->, lp_cgen: a6 =>! wild int64->, lp_floor: 0i64, road_gen: 0i64,
                        give_gen: 0i64, fall_gen: 0i64, pick_dh: 0i64, dstack: raw list_init::<int32>(8i64),
                        tgt_slots: raw list_init::<int32>(8i64), tgt_watch: 0i64, tgt_on: false,
-                       cut: false };
+                       clause: false, cut: false };
     pass x;
 };
 
@@ -620,7 +622,8 @@ func:assign_decl = NIL(Assign->:x, DeclId:id, int32:scope) never fails {
             pi = pi + 1i32;
         }
         StmtId:body = raw fn_body(x.ast, d);
-        if (raw stmt_is_none(body)) { pass NIL; }
+        // A TRAIT'S BODILESS METHOD STILL HAS ITS CLAUSES: every impl runs them at its own entry (DEF-556).
+        if ((raw stmt_is_none(body)) && (!(raw fn_has_entry_clause(x, d)))) { pass NIL; }
 
         // A FRESH STATE PER FUNCTION. The slot space is STATEMENTS THEN
         // DECLARATIONS: a local's slot is its `VarDeclStmt` index, a
@@ -659,6 +662,8 @@ func:assign_decl = NIL(Assign->:x, DeclId:id, int32:scope) never fails {
             drop state_mark(st, ps);
             ps = ps + 1i32;
         }
+        drop assign_entry_clauses(x, st, id, d);
+        if (raw stmt_is_none(body)) { pass NIL; }
         // THE ADDRESS-TAKEN SET IS COLLECTED FIRST (DEF-402, landing 175): the whole body is walked
         // once SILENTLY (`quiet`: nothing reported) on one shared state, recording every binding
         // whose address is taken, so the set is independent of statement order; then the real walk
@@ -759,6 +764,56 @@ func:assign_decl = NIL(Assign->:x, DeclId:id, int32:scope) never fails {
     }
 
     pass NIL;
+};
+
+// --- the clauses a function runs at its entry (DEF-556) -------------------------
+//
+// A `requires` AND A RECURSIVE FUNCTION'S OWN `decreases` RUN BEFORE THE BODY'S FIRST STATEMENT, over the
+// parameters as they arrived (`<sym>.req`, `<sym>.measure`), so they are walked there: on the state the
+// body starts from, before anything in the body is. Until DEF-556 this walk began at the body, and a clause
+// read what the body may not: `requires r.value > 0` compiled over a `Result` parameter nobody had tested,
+// and read an error's zero. An `ensures` runs on another road and is DEF-551's, with a loop's clauses.
+//
+// THE STATE IS THE BODY'S OWN and not a copy, so whatever a clause did to a parameter, the body would see.
+func:is_entry_clause = bool(VerifyNode:v) never fails {
+    if (v.kind != VerifyKind.VerifyContractNode) { pass false; }
+    int32:k = raw contract_kind(v);
+    pass ((k == (raw CONTRACT_REQUIRES())) || (k == (raw CONTRACT_DECREASES())));
+};
+
+func:fn_has_entry_clause = bool(Assign->:x, DeclNode:d) never fails {
+    int32:n = raw fn_contract_count(x.ast, d);
+    for (int32:i in 0i32...n) {
+        if (raw is_entry_clause(raw ast_verify(x.ast, raw fn_contract(x.ast, d, i)))) { pass true; }
+    }
+    pass false;
+};
+
+func:assign_entry_clauses = NIL(Assign->:x, AssignState:st, DeclId:id, DeclNode:d) never fails {
+    if (!(raw fn_has_entry_clause(x, d))) { pass NIL; }
+    drop fn_arrays_begin(x, raw symtab_fn_slots(x.tab, id.index));
+    x.clause = true;
+    int32:n = raw fn_contract_count(x.ast, d);
+    for (int32:i in 0i32...n) {
+        VerifyNode:v = raw ast_verify(x.ast, raw fn_contract(x.ast, d, i));
+        if (raw is_entry_clause(v)) { drop assign_expr(x, st, raw contract_cond(v), raw ASSIGN_DEPTH()); }
+    }
+    x.clause = false;
+    pass NIL;
+};
+
+// A `Result`'s `value` OR `err` READ IN A CLAUSE is unlicensed whatever its base is: no statement comes
+// before the clause, and no operator refines what it stands beside, `&&` included. The other messages'
+// remedies are a statement or an unwrap, which a clause may not hold (D-221), so this one names what may.
+func:clause_read_refuses = bool(Assign->:x, string:what, string:road, Span:at) never fails {
+    if (!x.clause) { pass false; }
+    string:msg = string_concat("this clause reads a `Result`'s `", what);
+    msg = string_concat(msg, "`, and nothing can have tested the `Result`: the clause runs at the function's entry, and a test beside the read (`!r.is_error && ...`) licenses nothing, as in a body (DEF-556, D-007). A clause holds no statement and no unwrap (D-221), so call a `pure` `never fails` function that takes the `Result`, tests `is_error` and reads `");
+    msg = string_concat(msg, what);
+    msg = string_concat(msg, "` where it is ");
+    msg = string_concat(msg, road);
+    drop assign_err(x, raw TAINT_UNCHECKED_VALUE(), move(msg), at);
+    pass true;
 };
 
 // --- a bare `#unreachable();` -------------------------------------------------
@@ -2504,6 +2559,7 @@ func:check_value_read = NIL(Assign->:x, AssignState:st, ExprNode:n) never fails 
         through = true;
     }
     if ((raw type_kind(x.types, ty)) != (raw TY_RESULT())) { pass NIL; }
+    if (raw clause_read_refuses(x, "value", "false", n.span)) { pass NIL; }
 
     // ONLY A BARE LOCAL IS TRACKABLE, so only a bare local's check counts
     // (0.9.8, F-4). Before this, a field-rooted read collapsed to its root —
@@ -2582,6 +2638,7 @@ func:check_err_read = NIL(Assign->:x, AssignState:st, ExprNode:n) never fails {
         through = true;
     }
     if ((raw type_kind(x.types, ty)) != (raw TY_RESULT())) { pass NIL; }
+    if (raw clause_read_refuses(x, "err", "true", n.span)) { pass NIL; }
 
     // ONLY A BARE LOCAL IS TRACKABLE (0.9.8, F-4), as for `.value`: a field- or
     // parameter-rooted `Result` the taint discipline cannot witness, so its `.err`

@@ -1,0 +1,112 @@
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 53:51
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 54:60
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 55:49
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 56:63
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 57:79
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 58:52
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 59:69
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 60:57
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 61:55
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 62:61
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 66:59
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 74:67
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 80:65
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 81:69
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 85:58
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 86:73
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 89:52
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 91:69
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 92:65
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 93:78
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 94:82
+mod:def556_entry_clause_reads;
+error:E9;
+// A `requires` AND A RECURSIVE FUNCTION'S OWN `decreases` ARE WALKED AT THE FUNCTION'S ENTRY (DEF-556, HIGH by kind). They run
+// before the body's first statement, over parameters nobody has tested, so a `Result` parameter's `value` or `err` read in one
+// is `NITPICK-TAINT-001`, as it is in the body. Until this fix the walk began at the body and every function here compiled:
+// `requires r.value > 0` read an error's zero, and its reverse let the error in.
+// THE PRICE, ACCEPTED: the `price_` functions are right at run time. An `is_error` test beside a read licenses nothing in a body
+// either, and here no statement can come first. The remedy is a `pure` function that tests and reads
+// (`tests/backend/programs/def556_entry_clause_ok.npk`).
+func:pos = bool(int32:x) pure never fails { pass (x > 0i32); };
+func:req_value = int32(Result<int32>:r) requires r.value > 0i32 { pass 1i32; };
+func:req_value_reversed = int32(Result<int32>:r) requires r.value <= 0i32 { pass 1i32; };
+func:req_err = int32(Result<int32>:r) requires r.err == E9 { pass 1i32; };
+func:req_argument = int32(Result<int32>:r) requires (raw pos(r.value)) { pass 1i32; };
+func:req_second = int32(Result<int32>:r, int32:k) requires k > 0i32 requires r.value > k { pass 1i32; };
+func:req_owner = int32(Result<string>:r) requires r.value.len > 0i64 { pass 1i32; };
+func:req_generic<T> = int32(Result<T>:r, Result<int32>:q) requires q.value > 0i32 { pass 1i32; };
+async func:req_async = int32(Result<int32>:r) requires r.value > 0i32 { pass 1i32; };
+func:req_pointer = int32(Result<int32>->:p) requires p.value > 0i32 { pass 1i32; };
+func:dec_value = int32(Result<int32>:r, int32:n) decreases r.value never fails {
+    if (n <= 0i32) { pass 1i32; }
+    pass (raw dec_value(r, n - 1i32));
+};
+func:dec_even = bool(Result<int32>:r, int32:n) decreases r.value never fails {
+    if (n <= 0i32) { pass true; }
+    pass (raw dec_odd(r, n - 1i32));
+};
+func:dec_odd = bool(Result<int32>:r, int32:n) decreases n never fails {
+    if (n <= 0i32) { pass false; }
+    pass (raw dec_even(r, n - 1i32));
+};
+async func:dec_async = int32(Result<int32>:r, int32:n) decreases r.value {
+    if (n <= 0i32) { pass 1i32; }
+    int32:q = await dec_async(r, n - 1i32) ?! E9;
+    pass q;
+};
+trait:Ask = {
+    func:bodiless = int32(Self:self, Result<int32>:r) requires r.value > 0i32;
+    func:with_default = int32(Self:self, Result<int32>:r) requires r.value > 0i32 { pass 2i32; };
+};
+struct:Box = { int32:k; Result<int32>:held; };
+impl:Box = {
+    func:own_field = int32(Box->:self) requires self.held.value > 0i32 { pass self.k; };
+    func:method_argument = int32(Box->:self, Result<int32>:r) requires r.value > self.k { pass self.k; };
+};
+mod:inner = {
+    func:nested = int32(Result<int32>:r) requires r.value > 0i32 { pass 1i32; };
+};
+func:price_and = int32(Result<int32>:r) requires (!r.is_error) && (r.value > 0i32) { pass 1i32; };
+func:price_or = int32(Result<int32>:r) requires r.is_error || (r.value > 0i32) { pass 1i32; };
+func:price_is = int32(Result<int32>:r) requires (is (r.is_error) : false : (r.value > 0i32)) { pass 1i32; };
+func:price_clause_before = int32(Result<int32>:r) requires !r.is_error requires r.value > 0i32 { pass 1i32; };
+func:main = int32(cstring[]:_~argv) { exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (RequiresViolated)  { exit 32i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (DeadlineExceeded)  { exit 90i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

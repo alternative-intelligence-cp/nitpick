@@ -362,6 +362,17 @@ When you compile with the `--verify-contracts` flag, the compiler translates the
 > uninterpreted function per KNOWN symbol, which is sound only of a body
 > that is a function of its arguments. `is_err(x)` is a predicate and passes.
 >
+> *[2026-12-24, DEF-556:]* **A `requires` and a recursive function's own
+> `decreases` are walked where they run, at the entry**, by the analysis that
+> walks the body, so they read a parameter under the body's rules. A `Result`
+> parameter's `value` or `err` in one is `NITPICK-TAINT-001`: no statement comes
+> before a clause, and a test beside the read (`!r.is_error && r.value > 0`)
+> licenses nothing there, as it licenses nothing in a body. `r.is_error` alone
+> is read freely. To ask about the value, call a `pure` `never fails` function
+> that takes the `Result`, tests it and reads it. A trait method's clause is
+> walked at its declaration, body or none. (An `ensures` and a loop's clauses
+> are DEF-551's.)
+>
 > **Purity is declared** (D-242): `pure` is a marker clause in the contract
 > window, orthogonal to `never fails` (a pure function may `fail`; a
 > contract's helper writes both words), checked in the body
