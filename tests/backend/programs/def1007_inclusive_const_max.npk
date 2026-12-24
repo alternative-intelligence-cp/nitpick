@@ -1,0 +1,32 @@
+// expect-exit: 90
+// DEF-1007: an inclusive slice whose constant end is the largest `int64` stopped the compiler with exit 3 and no message: it added 1 to the end while it
+// compared the slice's place with others. It compiles now and traps `OutOfBounds` when it runs, as the exclusive form does.
+mod:def1007_inclusive_const_max;
+error:E9;
+func:main = int32(cstring[]:_~argv) {
+    int64[4]:a = [1i64, 2i64, 3i64, 4i64];
+    int64[]:v = a[0i64..9223372036854775807i64];
+    if (v.len > 0i64) { exit 1i32; }
+    exit 2i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (TbbErr)            { exit 110i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

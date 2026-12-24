@@ -1,0 +1,38 @@
+// expect-exit: 90
+// DEF-1007 through a named constant, a `List`, and a store into the view: each asks about the slice's place on its own road.
+mod:def1007_inclusive_const_max_store;
+error:E9;
+fixed int64:LAST = 9223372036854775807i64;
+func:unreached = int64(List<int64>->:l) never fails {
+    (<-l)[1i64..9223372036854775807i64][0i64] = 5i64;
+    int64[]:u = (<-l)[0u64..9223372036854775807u64];
+    pass u.len;
+};
+func:main = int32(cstring[]:argv) {
+    List<int64>:l = raw list_init::<int64>(4i64);
+    drop list_push(@l, 5i64);
+    if (argv.len > 5i64) { if ((raw unreached(@l)) > 0i64) { exit 2i32; } }
+    l[0i64..LAST][0i64] = 6i64;
+    exit 1i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (TbbErr)            { exit 110i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

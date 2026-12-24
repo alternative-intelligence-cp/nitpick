@@ -1,0 +1,21 @@
+// DEF-1007: an inclusive slice to the largest `int64` still overlaps the elements it reaches. The compiler stopped with exit 3 at each of these.
+mod:def1007_inclusive_const_overlap;
+func:put = NIL(int64->:x, int64[]:y) never fails { (<-x) = y[0i64]; pass NIL; };
+func:by_literal = NIL() never fails {
+    int64[4]:a = [1i64, 2i64, 3i64, 4i64];
+    // expect-error: NITPICK-BORROW-013
+    drop put($$m a[2i64], a[1i64..9223372036854775807i64]);
+    pass NIL;
+};
+func:nested = NIL() never fails {
+    int64[4]:a = [1i64, 2i64, 3i64, 4i64];
+    // expect-error: NITPICK-BORROW-013
+    drop put($$m a[2i64], a[1i64..3i64][0i64..9223372036854775807i64]);
+    pass NIL;
+};
+// The element below the slice is still free to claim.
+func:apart = NIL() never fails {
+    int64[4]:a = [1i64, 2i64, 3i64, 4i64];
+    drop put($$m a[0i64], a[1i64..9223372036854775807i64]);
+    pass NIL;
+};
