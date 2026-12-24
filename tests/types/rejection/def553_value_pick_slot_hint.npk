@@ -1,0 +1,52 @@
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 23:40
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 24:30
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 25:15
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 26:11
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 27:37
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 28:33
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 30:74
+mod:def553_value_pick_slot_hint;
+
+// DEF-553 (#179): INSIDE A VALUE `pick`, ONLY A `give` READS WHAT THE SLOT EXPECTS. The rest of it is typed as the statement
+// form's is, against nothing, so a literal with no width in a guard, in the selector or in an arm's statement is TYPE-001
+// there too. It took the outer slot's width until this row, by the same accident that refused a right program
+// (tests/backend/programs/def553_value_pick_inner_pick_ok.npk), and the same text in a statement `pick` was refused: each
+// site here has that twin after it.
+func:sites = int64(int64:n) never fails {
+    int64:v = pick (n) { (1i64) where (1) { give 10i64; }, (*) { give 20i64; } };           // a guard
+    pick (n) { (1i64) where (1) { v = 10i64; }, (*) { v = 20i64; } }
+    v = pick (1) { (1i64) { give 10i64; }, (*) { give 20i64; } };                           // the selector
+    pick (1) { (1i64) { v = 10i64; }, (*) { v = 20i64; } }
+    v = pick (n) { (1i64) { discard(5); give 10i64; }, (*) { give 20i64; } };               // a statement in an arm
+    pick (n) { (1i64) { discard(5); v = 10i64; }, (*) { v = 20i64; } }
+    // and the `pick` in a guard is held to itself: its `give`s agree with each other
+    v = pick (n) { (1i64) where (pick (n) { (1i64) { give true; }, (*) { give 0i64; } }) { give 10i64; }, (*) { give 20i64; } };
+    pass v;
+};
+
+func:main = int32(cstring[]:_~argv) { exit 0i32; };
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 91i32; },
+        (HeapOom) { exit 92i32; },
+        (IntOverflow) { exit 93i32; },
+        (OutOfBounds) { exit 94i32; },
+        (Unreachable) { exit 95i32; },
+        (WildLeak) { exit 96i32; },
+        (DivByZero) { exit 97i32; },
+        (DivOverflow) { exit 98i32; },
+        (StackExhausted) { exit 106i32; },
+        (MachineFault) { exit 107i32; },
+        (DecreasesViolated) { exit 109i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

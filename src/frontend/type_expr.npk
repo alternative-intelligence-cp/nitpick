@@ -4592,6 +4592,21 @@ func:type_pick_expr = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fails {
 };
 
 func:type_pick_expr_arms = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fails {
+    // WHAT THE SLOT EXPECTS IS FOR THE ARMS' `give`S, AND FOR THEM ALONE (DEF-553, #179). They read it from this pick's own
+    // frame (`givex_cur`, below), never from `e.expected`; left standing there, it reached every other expression in the
+    // pick -- the selector, an arm's guard, a condition in an arm's body -- and a value `pick` written in one of those took
+    // the slot's type for its own: a `bool` it gives was TYPE-007 against the slot's `int64`. They are typed as the
+    // statement form's are, against nothing.
+    int32:want = raw expected_value(e);
+    int32:slot_want = e.expected;
+    e.expected = 0i32;
+    int32:pt = raw type_pick_expr_body(e, id, n, want);
+    e.expected = slot_want;
+    pass pt;
+};
+
+// THE PICK ITSELF, FROM ITS SELECTOR TO ITS LAST ARM: `want` is the slot's expectation, and `e.expected` is 0.
+func:type_pick_expr_body = int32(ExprTyper->:e, ExprId:id, ExprNode:n, int32:want) never fails {
     int32:pselt = raw type_of_expr(e, raw pickx_selector(n));
     int32:start = raw pickx_arm_start(n);
     int32:cnt = raw pickx_arm_count(n);
@@ -4604,7 +4619,6 @@ func:type_pick_expr_arms = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fai
     PickRules:pr = raw type_pick_rules(e, raw pickx_selector(n), pselt, start, cnt, n.span);
     if (!pr.ok) { pass 0i32; }
 
-    int32:want = raw expected_value(e);
     // THE PICK'S RUNNING TYPE IS A FRAME ON THE TYPER (DEF-278, DEF-283; landing 152):
     // the slot's expectation to start, then the first `give`'s type, kept by the
     // statement walk's `give` arm (`type_give_operand`) as it meets each give in
