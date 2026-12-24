@@ -448,7 +448,7 @@ value is ERR, so the taint cannot cross silently. See D-008.
 
 | Operator | Name | Description | Example |
 |---|---|---|---|
-| `is` | Ternary Conditional | Ternary branching. `is (cond) : then : else` — the parentheses are required (`NITPICK-PARSE-001` without them) | `is (x > 0) : 1 : -1` |
+| `is` | Ternary Conditional | Ternary branching. `is (cond) : then : else` — the parentheses are required (`NITPICK-PARSE-001` without them). The condition is a `bool` typed on its own, never against the slot the `is` fills (DEF-531) | `is (x > 0) : 1 : -1` |
 | `..` | Inclusive Range | Inclusive range `[a, b]`. Used in `for` and `pick`. | `0..10` |
 | `...` | Exclusive Range | Exclusive range `[a, b)`. Used in `for` and `pick`. | `0...10` |
 | `\|>` | Pipe Forward — **struck (D-362)** | Refused by name (`NITPICK-PARSE-014`): a pipe was a second spelling of a call. Until landing 133 this row read it as the first argument's insertion and TYPE_REFERENCE as `f(v)`; the compiler did neither everywhere (S-139). | write `func(val)` |

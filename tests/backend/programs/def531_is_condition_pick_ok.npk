@@ -1,0 +1,81 @@
+// expect-exit: 67
+//
+// DEF-531 (#159): THE CONDITION OF AN `is` FILLS NO SLOT. A value `pick` in it was typed against the slot the whole `is`
+// fills, so `give true` was TYPE-007, "expected `int64`, found `bool`", where the same condition bound to a `bool` first
+// compiled. Every slot an `is` can fill (a declaration, an assignment, an argument, a field, a `pass`, an element, another
+// `is`'s arm and its condition), and each beside its twin through a `bool` local: the two agree, and the condition runs once.
+// The conditions still refused: tests/types/rejection/def531_is_condition.npk.
+mod:def531_is_condition_pick_ok;
+
+struct:P = { int64:a; string:t; };
+
+func:id64 = int64(int64:v) never fails { pass v; };
+func:by_pass = int8(int64:n) never fails {
+    pass (is (pick (n) { (1i64) { give true; }, (*) { give false; } }) : 4i8 : 5i8);
+};
+func:gen<T> = T(bool:c, move T:a, move T:b) never fails {
+    pass (is (pick (c) { (true) { give false; }, (*) { give true; } }) : move(a) : move(b));
+};
+
+func:run = int32(int64:n, int64:want) never fails {
+    // the issue's own shape: an effect in the arm, and an operator over the pick
+    int64:x = 0i64;
+    int64:y = is ((pick (n) { (*) { x = x + 7i64; give true; } }) && true) : 1i64 : 2i64;
+    if ((y != 1i64) || (x != 7i64)) { pass 1i32; }
+
+    bool:c = pick (n) { (1i64) { give true; }, (*) { give false; } };
+    int64:twin = is (c) : 10i64 : 20i64;
+    if (twin != want) { pass 2i32; }
+    int64:d = is (pick (n) { (1i64) { give true; }, (*) { give false; } }) : 10i64 : 20i64;
+    if (d != twin) { pass 3i32; }
+    d = is (!(pick (n) { (1i64) { give true; }, (*) { give false; } })) : 20i64 : 10i64;
+    if (d != twin) { pass 4i32; }
+    if ((raw id64(is (pick (n) { (1i64) { give true; }, (*) { give false; } }) : 10i64 : 20i64)) != twin) { pass 5i32; }
+    int64[2]:arr = [is (pick (n) { (1i64) { give true; }, (*) { give false; } }) : 10i64 : 20i64, 3i64];
+    if (arr[0] != twin) { pass 6i32; }
+    // an owning slot, a field's
+    P:p = P{ a: is (pick (n) { (1i64) { give true; }, (*) { give false; } }) : 10i64 : 20i64,
+             t: is (pick (n) { (1i64) { give true; }, (*) { give false; } }) : `n&{ n }` : `m&{ n }` };
+    if (p.a != twin) { pass 7i32; }
+    string:tw = is (c) : `n&{ n }` : `m&{ n }`;
+    if (!(raw p.t.eq(tw))) { pass 8i32; }
+    // an `is` in an arm, and an `is` in the condition itself
+    int64:q = is (n == 9i64) : 0i64 : (is (pick (n) { (1i64) { give true; }, (*) { give false; } }) : 10i64 : 20i64);
+    if (q != twin) { pass 9i32; }
+    q = is (is (pick (n) { (1i64) { give true; }, (*) { give false; } }) : true : false) : 10i64 : 20i64;
+    if (q != twin) { pass 10i32; }
+    // the arms still read the slot: a literal with no width, and an `Optional`
+    int8:l = is (pick (n) { (1i64) { give true; }, (*) { give false; } }) : 1 : 2;
+    if ((l == 1i8) != c) { pass 11i32; }
+    int32?:o = is (pick (n) { (1i64) { give true; }, (*) { give false; } }) : NIL : NIL;
+    if (o != NIL) { pass 12i32; }
+    if (((raw by_pass(n)) == 4i8) != c) { pass 13i32; }
+    if ((raw gen::<int64>(c, 20i64, 10i64)) != twin) { pass 14i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:argv) {
+    int32:r = raw run(1i64, 10i64);
+    if (r != 0i32) { exit r; }
+    r = raw run(2i64, 20i64);
+    if (r != 0i32) { exit r + 20i32; }
+    exit 67i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 91i32; },
+        (HeapOom) { exit 92i32; },
+        (IntOverflow) { exit 93i32; },
+        (OutOfBounds) { exit 94i32; },
+        (Unreachable) { exit 95i32; },
+        (WildLeak) { exit 96i32; },
+        (DivByZero) { exit 97i32; },
+        (DivOverflow) { exit 98i32; },
+        (StackExhausted) { exit 106i32; },
+        (MachineFault) { exit 107i32; },
+        (DecreasesViolated) { exit 109i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

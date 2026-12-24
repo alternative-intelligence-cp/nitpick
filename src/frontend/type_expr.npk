@@ -2329,10 +2329,14 @@ func:type_range_expr = int32(ExprTyper->:e, ExprNode:n) never fails {
 // and the two arms must have a common type — a conditional that produced one type
 // or another depending on which way it went would have no type at all.
 func:type_ternary = int32(ExprTyper->:e, ExprNode:n) never fails {
+    // WHAT THE SLOT EXPECTS IS FOR THE ARMS (DEF-531, #159). The condition fills no slot, so it is typed against nothing, as
+    // an `if`'s is: under the slot's type a value `pick` in it took that for its own, and `give true` was TYPE-007.
+    int32:saved = e.expected;
+    e.expected = 0i32;
     int32:c = raw type_of_expr(e, raw expr_lhs(n));
+    e.expected = saved;
     drop require_bool(e, c, n.span);
 
-    int32:saved = e.expected;
     int32:a = raw type_of_expr(e, raw expr_rhs(n));
     if (a != 0i32) { e.expected = a; }
     int32:b = raw type_of_expr(e, raw expr_third(n));

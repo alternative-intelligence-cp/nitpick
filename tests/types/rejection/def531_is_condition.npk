@@ -1,0 +1,44 @@
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 18:15
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 19:15
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 20:59
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 21:19
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 22:14
+mod:def531_is_condition;
+
+// DEF-531 (#159): THE CONDITION OF AN `is` IS A `bool` WHATEVER THE `is` FILLS. Typing it against nothing (it was typed
+// against the slot) admits a value `pick` that gives a `bool` there, and nothing else: a condition of the slot's own type is
+// refused as before, and a `pick`'s arms still agree with each other. What is accepted:
+// tests/backend/programs/def531_is_condition_pick_ok.npk.
+func:sites = NIL(int64:n) never fails {
+    int64:a = is (n) : 1i64 : 2i64;                                                               // no truthiness
+    int64:b = is (pick (n) { (1i64) { give 1i64; }, (*) { give 0i64; } }) : 1i64 : 2i64;          // the slot's type, no `bool`
+    int64:c = is (pick (n) { (1i64) { give true; }, (*) { give 0i64; } }) : 1i64 : 2i64;          // the arms disagree
+    int64:d = is (1) : 1i64 : 2i64;                                                               // a literal took the slot's width here
+    bool:e = is (n) : true : false;
+    pass NIL;
+};
+
+func:main = int32(cstring[]:_~argv) { exit 0i32; };
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 91i32; },
+        (HeapOom) { exit 92i32; },
+        (IntOverflow) { exit 93i32; },
+        (OutOfBounds) { exit 94i32; },
+        (Unreachable) { exit 95i32; },
+        (WildLeak) { exit 96i32; },
+        (DivByZero) { exit 97i32; },
+        (DivOverflow) { exit 98i32; },
+        (StackExhausted) { exit 106i32; },
+        (MachineFault) { exit 107i32; },
+        (DecreasesViolated) { exit 109i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};
