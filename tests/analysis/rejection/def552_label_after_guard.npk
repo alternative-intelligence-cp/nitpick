@@ -1,0 +1,257 @@
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 57:25
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 67:27
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 77:24
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 87:28
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 97:25
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 111:11
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 118:25
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 128:27
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 138:25
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 150:25
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 159:25
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 171:28
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 181:25
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 191:25
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 201:25
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 211:25
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 221:27
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 233:28
+mod:def552_label_after_guard;
+error:E9;
+func:good = int64() { pass 7i64; };
+func:bad = int64() { fail E9; };
+func:word = string() { pass string_concat("ab", "cde"); };
+func:noword = string() { fail E9; };
+func:same<T: Copy> = T(T:x) { pass x; };
+func:refuse<T: Copy> = T(T:x) { fail E9; };
+// A `pick` ARM'S LABEL SAYS WHAT `r` WAS WHEN THE SELECTOR WAS READ (DEF-552, HIGH by kind). In `pick (r.is_error)` the
+// selector is read once, at the top, and a `where` guard runs after it. So once an earlier arm's guard has run for a
+// value and failed, a later arm of the same value says nothing about the `r` that stands now, and its read is
+// `NITPICK-TAINT-001`: the guard may have assigned `r`. Until this fix each function up to the three `price_` ones compiled, and
+// read an error's zero as a value, or a success's zero as an error.
+// THE PRICE, ACCEPTED: the `price_` functions are right at run time, because their guards write nothing, and the analysis
+// doesn't ask. The remedy is the same for all: test again in the arm (`tests/backend/programs/def552_label_after_guard_ok.npk`).
+func:value_after_a_guard_that_writes = int64() never fails {
+    Result<int64>:r = good();
+    int64:k = 1i64;
+    pick (r.is_error) {
+        (false) where (pick (k) { (1i64) { r = bad(); give false; }, (*) { give false; } }) { pass 5i64; },
+        (false) { pass r.value; },
+        (true) { pass 3i64; }
+    }
+    pass 2i64;
+};
+func:err_after_a_guard_that_writes = int64() never fails {
+    Result<int64>:r = bad();
+    int64:k = 1i64;
+    pick (r.is_error) {
+        (true) where (pick (k) { (1i64) { r = good(); give false; }, (*) { give false; } }) { pass 5i64; },
+        (true) { discard(r.err); pass 6i64; },
+        (false) { pass 3i64; }
+    }
+    pass 2i64;
+};
+func:negated_selector = int64() never fails {
+    Result<int64>:r = good();
+    int64:k = 1i64;
+    pick (!r.is_error) {
+        (true) where (pick (k) { (1i64) { r = bad(); give false; }, (*) { give false; } }) { pass 5i64; },
+        (true) { pass r.value; },
+        (false) { pass 3i64; }
+    }
+    pass 2i64;
+};
+func:negated_selector_err = int64() never fails {
+    Result<int64>:r = bad();
+    int64:k = 1i64;
+    pick (!r.is_error) {
+        (false) where (pick (k) { (1i64) { r = good(); give false; }, (*) { give false; } }) { pass 5i64; },
+        (false) { discard(r.err); pass 6i64; },
+        (true) { pass 3i64; }
+    }
+    pass 2i64;
+};
+func:value_pick = int64() never fails {
+    Result<int64>:r = good();
+    int64:k = 1i64;
+    bool:v = pick (r.is_error) {
+        (false) where (pick (k) { (1i64) { r = bad(); give false; }, (*) { give false; } }) { give false; },
+        (false) { give r.value == 7i64; },
+        (true) { give false; }
+    };
+    if (v) { pass 7i64; }
+    pass 2i64;
+};
+func:read_after_the_pick = int64() never fails {
+    Result<int64>:r = good();
+    int64:k = 1i64;
+    pick (r.is_error) {
+        (false) where (pick (k) { (1i64) { r = bad(); give false; }, (*) { give false; } }) { pass 5i64; },
+        (false) { },
+        (true) { pass 3i64; }
+    }
+    pass r.value;
+};
+func:guarded_wildcard = int64() never fails {
+    Result<int64>:r = good();
+    int64:k = 1i64;
+    pick (r.is_error) {
+        (*) where (pick (k) { (1i64) { r = bad(); give false; }, (*) { give false; } }) { pass 5i64; },
+        (false) { pass r.value; },
+        (true) { pass 3i64; }
+    }
+    pass 2i64;
+};
+func:guarded_wildcard_err = int64() never fails {
+    Result<int64>:r = bad();
+    int64:k = 1i64;
+    pick (r.is_error) {
+        (*) where (pick (k) { (1i64) { r = good(); give false; }, (*) { give false; } }) { pass 5i64; },
+        (true) { discard(r.err); pass 6i64; },
+        (false) { pass 3i64; }
+    }
+    pass 2i64;
+};
+func:guarded_value_list = int64() never fails {
+    Result<int64>:r = good();
+    int64:k = 1i64;
+    pick (r.is_error) {
+        (true, false) where (pick (k) { (1i64) { r = bad(); give false; }, (*) { give false; } }) { pass 5i64; },
+        (false) { pass r.value; },
+        (true) { pass 3i64; }
+    }
+    pass 2i64;
+};
+func:two_arms_back = int64() never fails {
+    Result<int64>:r = good();
+    int64:k = 1i64;
+    pick (r.is_error) {
+        (false) where (pick (k) { (1i64) { r = bad(); give false; }, (*) { give false; } }) { pass 5i64; },
+        (true) { pass 3i64; },
+        (false) where (k == 9i64) { pass 4i64; },
+        (false) { pass r.value; }
+    }
+    pass 2i64;
+};
+func:owner_value = int64() never fails {
+    Result<string>:r = word();
+    int64:k = 1i64;
+    pick (r.is_error) {
+        (false) where (pick (k) { (1i64) { r = noword(); give false; }, (*) { give false; } }) { pass 5i64; },
+        (false) { pass r.value.len; },
+        (true) { pass 3i64; }
+    }
+    pass 2i64;
+};
+func:in_a_loop = int64() never fails {
+    int64:t = 0i64;
+    for (int64:i in 0i64...2i64) {
+        Result<int64>:r = good();
+        int64:k = i;
+        pick (r.is_error) {
+            (false) where (pick (k) { (1i64) { r = bad(); give false; }, (*) { give false; } }) { t = 5i64; },
+            (false) { t = r.value; },
+            (true) { t = 3i64; }
+        }
+    }
+    pass t;
+};
+func:a_parameter = int64(Result<int64>:r) never fails {
+    int64:k = 1i64;
+    pick (r.is_error) {
+        (false) where (pick (k) { (1i64) { r = bad(); give false; }, (*) { give false; } }) { pass 5i64; },
+        (false) { pass r.value; },
+        (true) { pass 3i64; }
+    }
+    pass 2i64;
+};
+func:in_a_generic<T: Copy> = T(T:d) never fails {
+    Result<T>:r = same(d);
+    int64:k = 1i64;
+    pick (r.is_error) {
+        (false) where (pick (k) { (1i64) { r = refuse(d); give false; }, (*) { give false; } }) { pass d; },
+        (false) { pass r.value; },
+        (true) { pass d; }
+    }
+    pass d;
+};
+async func:in_an_async_body = int64() {
+    Result<int64>:r = good();
+    int64:k = 1i64;
+    pick (r.is_error) {
+        (false) where (pick (k) { (1i64) { r = bad(); give false; }, (*) { give false; } }) { pass 5i64; },
+        (false) { pass r.value; },
+        (true) { pass 3i64; }
+    }
+    pass 2i64;
+};
+func:price_a_guard_that_writes_nothing = int64() never fails {
+    Result<int64>:r = good();
+    int64:k = 1i64;
+    pick (r.is_error) {
+        (false) where (k == 9i64) { pass 5i64; },
+        (false) { pass r.value; },
+        (true) { pass 3i64; }
+    }
+    pass 2i64;
+};
+func:price_err = int64() never fails {
+    Result<int64>:r = bad();
+    int64:k = 1i64;
+    pick (r.is_error) {
+        (true) where (k == 9i64) { pass 5i64; },
+        (true) { discard(r.err); pass 6i64; },
+        (false) { pass 3i64; }
+    }
+    pass 2i64;
+};
+func:price_in_a_defer = int64() never fails {
+    int64:t = 2i64;
+    int64:k = 1i64;
+    defer {
+        Result<int64>:r = good();
+        pick (r.is_error) {
+            (false) where (k == 9i64) { t = 5i64; },
+            (false) { t = r.value; },
+            (true) { t = 3i64; }
+        }
+    }
+    pass t;
+};
+func:main = int32(cstring[]:_~argv) { exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E9)               { exit 75i32; },
+        (DeadlineExceeded) { exit 76i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

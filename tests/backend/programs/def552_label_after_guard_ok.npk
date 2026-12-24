@@ -1,0 +1,148 @@
+// expect-exit: 0
+// WHAT STANDS BESIDE DEF-552'S RULE: a `pick` arm on `r.is_error` still takes its label where no earlier guard ran for its
+// value, and an arm that lost it tests again. The refusals are `tests/analysis/rejection/def552_label_after_guard.npk`'s.
+mod:def552_label_after_guard_ok;
+error:E9;
+func:good = int64() { pass 7i64; };
+func:bad = int64() { fail E9; };
+func:same<T: Copy> = T(T:x) { pass x; };
+
+// The two labels with no guard, in both spellings of the test.
+func:plain = int64(bool:c) never fails {
+    Result<int64>:r = is (c) : good() : bad();
+    pick (r.is_error) { (false) { pass r.value; }, (true) { discard(r.err); pass 8i64; } }
+};
+func:negated = int64(bool:c) never fails {
+    Result<int64>:r = is (c) : good() : bad();
+    pick (!r.is_error) { (true) { pass r.value; }, (false) { discard(r.err); pass 8i64; } }
+};
+// A guard on the OTHER value never runs on this arm's road, whatever it writes.
+func:guard_on_true = int64(bool:c) never fails {
+    Result<int64>:r = is (c) : good() : bad();
+    int64:k = 1i64;
+    pick (r.is_error) {
+        (true) where (pick (k) { (1i64) { r = good(); give false; }, (*) { give false; } }) { pass 5i64; },
+        (false) { pass r.value; },
+        (true) { pass 8i64; }
+    }
+};
+func:guard_on_false = int64(bool:c) never fails {
+    Result<int64>:r = is (c) : good() : bad();
+    int64:k = 1i64;
+    pick (r.is_error) {
+        (false) where (pick (k) { (1i64) { r = bad(); give false; }, (*) { give false; } }) { pass 5i64; },
+        (true) { discard(r.err); pass 8i64; },
+        (false) { pass 7i64; }
+    }
+};
+// A guard on a LATER arm comes too late to matter.
+func:guard_after = int64(bool:c) never fails {
+    Result<int64>:r = is (c) : good() : bad();
+    int64:k = 1i64;
+    pick (r.is_error) {
+        (false) { pass r.value; },
+        (true) where (k == 1i64) { pass 8i64; },
+        (*) { pass 5i64; }
+    }
+};
+// THE REMEDY: test again in the arm. The guard here does rewrite `r`, and the arm sees the error that stands now.
+func:tested_again = int64(bool:rewrite) never fails {
+    Result<int64>:r = good();
+    pick (r.is_error) {
+        (false) where (pick (rewrite) { (true) { r = bad(); give false; }, (*) { give false; } }) { pass 5i64; },
+        (false) { if (r.is_error) { discard(r.err); pass 8i64; } pass r.value; },
+        (true) { pass 3i64; }
+    }
+};
+// A `Result` tested BEFORE the `pick` stays tested while no guard writes it.
+func:tested_before = int64() never fails {
+    Result<int64>:r = good();
+    if (r.is_error) { pass 1i64; }
+    int64:k = 1i64;
+    pick (r.is_error) {
+        (false) where (k == 9i64) { pass 5i64; },
+        (false) { pass r.value; },
+        (true) { pass 3i64; }
+    }
+};
+// The label carried out of a total `pick`, with a guard on the arm that leaves.
+func:read_after = int64(bool:c) never fails {
+    Result<int64>:r = is (c) : good() : bad();
+    int64:k = 1i64;
+    pick (r.is_error) {
+        (true) where (k == 9i64) { pass 5i64; },
+        (true) { pass 8i64; },
+        (false) { }
+    }
+    pass r.value;
+};
+func:value_pick = int64(bool:c) never fails {
+    Result<int64>:r = is (c) : good() : bad();
+    int64:k = 1i64;
+    int64:v = pick (r.is_error) {
+        (true) where (k == 9i64) { give 5i64; },
+        (false) { give r.value; },
+        (true) { give 8i64; }
+    };
+    pass v;
+};
+func:generic<T: Copy> = T(T:d, T:e) never fails {
+    Result<T>:r = same(d);
+    int64:k = 1i64;
+    pick (r.is_error) {
+        (true) where (k == 9i64) { pass e; },
+        (false) { pass r.value; },
+        (true) { pass e; }
+    }
+};
+// The guards of ANOTHER `pick`, inner or earlier, say nothing about this one's labels.
+func:inner_pick = int64(bool:c) never fails {
+    Result<int64>:r = is (c) : good() : bad();
+    int64:k = 1i64;
+    pick (k) { (1i64) where (k == 9i64) { pass 5i64; }, (*) { } }
+    pick (r.is_error) {
+        (true) { pick (k) { (1i64) where (k == 9i64) { pass 5i64; }, (*) { pass 8i64; } } },
+        (false) { pass r.value; }
+    }
+};
+func:main = int32(cstring[]:_~argv) {
+    if ((raw plain(true)) != 7i64) { exit 1i32; }
+    if ((raw plain(false)) != 8i64) { exit 2i32; }
+    if ((raw negated(true)) != 7i64) { exit 3i32; }
+    if ((raw negated(false)) != 8i64) { exit 4i32; }
+    if ((raw guard_on_true(true)) != 7i64) { exit 5i32; }
+    if ((raw guard_on_true(false)) != 8i64) { exit 6i32; }
+    if ((raw guard_on_false(true)) != 7i64) { exit 7i32; }
+    if ((raw guard_on_false(false)) != 8i64) { exit 8i32; }
+    if ((raw guard_after(true)) != 7i64) { exit 9i32; }
+    if ((raw guard_after(false)) != 8i64) { exit 10i32; }
+    if ((raw tested_again(false)) != 7i64) { exit 11i32; }
+    if ((raw tested_again(true)) != 8i64) { exit 12i32; }
+    if ((raw tested_before()) != 7i64) { exit 13i32; }
+    if ((raw read_after(true)) != 7i64) { exit 14i32; }
+    if ((raw read_after(false)) != 8i64) { exit 15i32; }
+    if ((raw value_pick(true)) != 7i64) { exit 16i32; }
+    if ((raw value_pick(false)) != 8i64) { exit 17i32; }
+    if ((raw generic(7i64, 5i64)) != 7i64) { exit 18i32; }
+    if ((raw inner_pick(true)) != 7i64) { exit 19i32; }
+    if ((raw inner_pick(false)) != 8i64) { exit 20i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E9)               { exit 75i32; },
+        (DeadlineExceeded) { exit 76i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};
