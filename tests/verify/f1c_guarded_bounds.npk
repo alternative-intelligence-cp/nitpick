@@ -1,0 +1,27 @@
+// expect-exit: 98
+// expect-obligation: requires open 1
+// expect-obligation: requires discharged 1
+// expect-obligation: exhaustive checker 2
+// expect-obligation: failsafe-post discharged 14
+// expect-obligation: bounds open 1
+//
+// A GUARDED ARM'S PATTERN IS NO FACT FOR A LATER WILDCARD (DEF-1001). `(2i64) where (g)` is passed over when
+// `g` is false, so the `(*)` arm runs for n = 2 and reads `r.a[2]`, one past the array's end. Its bounds row is open and the verified build
+// keeps the check: 98 (OutOfBounds) at -O0 and -O2, as the plain build. Before the fix the `(*)` arm assumed n != 2, the row was discharged,
+// and the verified build read `r.s` instead (77).
+mod:f1c_guarded_bounds;
+struct:Rec = { int64[2]:a; int64:s; };
+func:c = int64(int64:n, bool:g) never fails requires n >= 0i64 && n < 3i64 {
+    Rec:r = Rec{ a: [5i64, 5i64], s: 77i64 };
+    pick (n) { (2i64) where (g) { pass 1i64; }, (*) { pass r.a[n]; } }
+    pass 9i64;
+};
+func:main = int32(cstring[]:_~argv) { exit ((raw c(2i64, false)) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (DivByZero) { exit 90i32; }, (DivOverflow) { exit 89i32; }, (RequiresViolated) { exit 73i32; }, (TbbErr) { exit 110i32; }, (Unreachable) { exit 95i32; }, (HeapOom) { exit 92i32; }, (HeapBadRequest) { exit 91i32; },
+        (WildLeak) { exit 96i32; }, (StackExhausted) { exit 106i32; }, (MachineFault) { exit 107i32; }, (OutOfBounds) { exit 98i32; }, (IntOverflow) { exit 97i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

@@ -1,0 +1,27 @@
+// expect-exit: 98
+// expect-obligation: requires open 1
+// expect-obligation: requires discharged 1
+// expect-obligation: exhaustive checker 2
+// expect-obligation: failsafe-post discharged 14
+// expect-obligation: bounds open 1
+// expect-obligation: bounds discharged 1
+//
+// THE GUARDED PATTERN REPEATED UNGUARDED BEFORE THE WILDCARD (DEF-1001's twin): `(2i64) where (g)`, `(2i64)`, `(*)`.
+// The unguarded `(2i64)` is taken for n = 2 once the guarded arm is passed over, so the `(*)` arm may still assume n != 2 and its bounds row
+// stays discharged. The unguarded arm reads `r.a[2]` itself, and that row is open: 98 at -O0 and -O2 on both builds.
+mod:f1h_rule_repeat_unguarded;
+struct:Rec = { int64[2]:a; int64:s; };
+func:c = int64(int64:n, bool:g) never fails requires n >= 0i64 && n < 3i64 {
+    Rec:r = Rec{ a: [5i64, 5i64], s: 77i64 };
+    pick (n) { (2i64) where (g) { pass 1i64; }, (2i64) { pass r.a[n]; }, (*) { pass r.a[n]; } }
+    pass 9i64;
+};
+func:main = int32(cstring[]:_~argv) { exit ((raw c(2i64, false)) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (DivByZero) { exit 90i32; }, (DivOverflow) { exit 89i32; }, (RequiresViolated) { exit 73i32; }, (TbbErr) { exit 110i32; }, (Unreachable) { exit 95i32; }, (HeapOom) { exit 92i32; }, (HeapBadRequest) { exit 91i32; },
+        (WildLeak) { exit 96i32; }, (StackExhausted) { exit 106i32; }, (MachineFault) { exit 107i32; }, (OutOfBounds) { exit 98i32; }, (IntOverflow) { exit 97i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

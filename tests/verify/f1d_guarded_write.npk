@@ -1,0 +1,26 @@
+// expect-exit: 98
+// expect-obligation: requires open 1
+// expect-obligation: requires discharged 1
+// expect-obligation: exhaustive checker 2
+// expect-obligation: failsafe-post discharged 14
+// expect-obligation: bounds open 1
+//
+// A GUARDED ARM'S PATTERN IS NO FACT FOR A LATER WILDCARD (DEF-1001), for a WRITE: as f1c_guarded_bounds, but
+// the `(*)` arm stores `r.a[n] = 99` for n = 2. The bounds row is open and the verified build keeps the check: 98 at -O0 and -O2. Before the
+// fix the row was discharged and the verified build wrote past the array into `r.s` (99).
+mod:f1d_guarded_write;
+struct:Rec = { int64[2]:a; int64:s; };
+func:c = int64(int64:n, bool:g) never fails requires n >= 0i64 && n < 3i64 {
+    Rec:r = Rec{ a: [5i64, 5i64], s: 77i64 };
+    pick (n) { (2i64) where (g) { pass 1i64; }, (*) { r.a[n] = 99i64; pass r.s; } }
+    pass 9i64;
+};
+func:main = int32(cstring[]:_~argv) { exit ((raw c(2i64, false)) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (DivByZero) { exit 90i32; }, (DivOverflow) { exit 89i32; }, (RequiresViolated) { exit 73i32; }, (TbbErr) { exit 110i32; }, (Unreachable) { exit 95i32; }, (HeapOom) { exit 92i32; }, (HeapBadRequest) { exit 91i32; },
+        (WildLeak) { exit 96i32; }, (StackExhausted) { exit 106i32; }, (MachineFault) { exit 107i32; }, (OutOfBounds) { exit 98i32; }, (IntOverflow) { exit 97i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

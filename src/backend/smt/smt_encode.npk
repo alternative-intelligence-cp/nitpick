@@ -6393,11 +6393,22 @@ func:walk_pick_arms = Term(Encoder->:e, int32:start, int32:count, Term:sel, int3
     // constant the selector is compared with on every path), one per arm.
     List<Term>:conds = raw list_init::<Term>((count => int64) + 1i64);
     bool:all_ok = true;
+    // WHAT A LATER WILDCARD MAY ASSUME (DEF-1001): that no earlier UNGUARDED
+    // arm's pattern matched, and nothing more. A guarded arm is passed over
+    // when its guard fails, so its pattern tells a later `(*)` nothing -- the
+    // rule the "not every earlier arm" loop below keeps by `!any_guard`. The
+    // unguarded arms' conditions are their own list, with their own flag.
+    List<Term>:unguarded = raw list_init::<Term>((count => int64) + 1i64);
+    bool:unguarded_ok = true;
     for (int32:a1 in 0i32...count) {
         StmtNode:arm1 = raw ast_stmt(e.ast, raw pick_arm_at(e.ast, start, a1));
         Term:ci = raw term_none();
-        if (sel_ok) { ci = raw pattern_cond(e, raw ast_pat(e.ast, raw arm_pattern(arm1)), sel, sel_ty, conds, all_ok); }
+        if (sel_ok) { ci = raw pattern_cond(e, raw ast_pat(e.ast, raw arm_pattern(arm1)), sel, sel_ty, unguarded, unguarded_ok); }
         if (!ci.ok) { all_ok = false; }
+        if (raw expr_is_none(raw arm_guard(arm1))) {
+            if (!ci.ok) { unguarded_ok = false; }
+            drop list_push(@unguarded, raw term_copy(ci));
+        }
         drop list_push(@conds, move(ci));
     }
     List<int32>:snap = raw snapshot(e);

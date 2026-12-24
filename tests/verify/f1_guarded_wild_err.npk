@@ -1,0 +1,23 @@
+// expect-error: NITPICK-VERIFY-001
+// expect-obligation: exhaustive checker 2
+// expect-obligation: failsafe-post discharged 11
+// expect-obligation: err-exit discharged 1
+// expect-obligation: prove open 1
+//
+// A GUARDED WILDCARD, THEN `ERR:`, THEN A WILDCARD (DEF-1001): the last arm may assume only that `v` is not the
+// sentinel. Before the fix its hypothesis was `(not (or true (= v ERR)))`, which is false, so even `prove(is_err(v))`, false for v = 5,
+// counted as proven. Now the prove is open and the verified build refuses with NITPICK-VERIFY-001. The unit ends at the refusal.
+mod:f1_guarded_wild_err;
+func:c = int64(tbb8:v, bool:b, int64:n) never fails {
+    pick (v) { (*) where (b) { pass 1i64; }, ERR: { pass 6i64; }, (*) { bool:q = (v == 3tbb8); prove(is_err(v)); pass 2i64; } }
+    pass 9i64;
+};
+func:main = int32(cstring[]:_~argv) { exit ((raw c(5tbb8, false, 3i64)) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (TbbErr) { exit 110i32; }, (Unreachable) { exit 95i32; }, (HeapOom) { exit 92i32; }, (HeapBadRequest) { exit 91i32; },
+        (WildLeak) { exit 96i32; }, (StackExhausted) { exit 106i32; }, (MachineFault) { exit 107i32; }, (OutOfBounds) { exit 98i32; }, (IntOverflow) { exit 97i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

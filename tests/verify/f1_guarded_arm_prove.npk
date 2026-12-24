@@ -1,0 +1,23 @@
+// expect-error: NITPICK-VERIFY-001
+// expect-obligation: exhaustive checker 2
+// expect-obligation: failsafe-post discharged 11
+// expect-obligation: prove open 1
+//
+// A GUARDED ARM'S PATTERN IS NO FACT FOR A LATER WILDCARD (DEF-1001), for a `prove`: after `(0i64) where (g)` and
+// `(5i64)`, the `(*)` arm may assume only n != 5, and n = 0 reaches it when `g` is false. `prove(n != 0i64)` is open, so the verified build
+// refuses with NITPICK-VERIFY-001 at the statement. Before the fix the prove counted as proven and the verified build carried a false claim.
+// The unit ends at the refusal.
+mod:f1_guarded_arm_prove;
+func:c = int64(int64:n, bool:g) never fails {
+    pick (n) { (0i64) where (g) { pass 1i64; }, (5i64) { pass 2i64; }, (*) { prove(n != 0i64); pass 3i64; } }
+    pass 9i64;
+};
+func:main = int32(cstring[]:_~argv) { exit ((raw c(0i64, false)) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (TbbErr) { exit 110i32; }, (Unreachable) { exit 95i32; }, (HeapOom) { exit 92i32; }, (HeapBadRequest) { exit 91i32; },
+        (WildLeak) { exit 96i32; }, (StackExhausted) { exit 106i32; }, (MachineFault) { exit 107i32; }, (OutOfBounds) { exit 98i32; }, (IntOverflow) { exit 97i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

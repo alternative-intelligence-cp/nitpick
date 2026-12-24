@@ -1,0 +1,23 @@
+// expect-exit: 90
+// expect-obligation: exhaustive checker 2
+// expect-obligation: failsafe-post discharged 13
+// expect-obligation: div-zero open 1
+// expect-obligation: div-min discharged 1
+//
+// A GUARDED ARM'S PATTERN IS NO FACT FOR A LATER WILDCARD (DEF-1001), for a divisor: `(0i64) where (g)` with `g`
+// false lets n = 0 reach the `(*)` arm, which divides by n. Its div-zero row is open and the verified build keeps the check: 90 (DivByZero)
+// at -O0 and -O2, as the plain build. Before the fix the row was discharged and the verified build divided by zero (107).
+mod:f1_guarded_arm_division;
+func:c = int64(int64:n, bool:g) never fails {
+    pick (n) { (0i64) where (g) { pass 1i64; }, (*) { pass (10i64 / n); } }
+    pass 9i64;
+};
+func:main = int32(cstring[]:_~argv) { exit ((raw c(0i64, false)) =>! int32); };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (DivByZero) { exit 90i32; }, (DivOverflow) { exit 89i32; }, (TbbErr) { exit 110i32; }, (Unreachable) { exit 95i32; }, (HeapOom) { exit 92i32; }, (HeapBadRequest) { exit 91i32; },
+        (WildLeak) { exit 96i32; }, (StackExhausted) { exit 106i32; }, (MachineFault) { exit 107i32; }, (OutOfBounds) { exit 98i32; }, (IntOverflow) { exit 97i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};
