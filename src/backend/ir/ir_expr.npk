@@ -12029,17 +12029,23 @@ func:emit_range_slice = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n,
     // same rule range VALUES get (D-145) — until 0.9.6 both spellings were
     // silently treated as exclusive, so `arr[0..2]` viewed two elements while
     // the language said three.
+    // AN UNSIGNED INCLUSIVE END IS TESTED BEFORE THE STEP (DEF-1004): at `~0u64` the `+ 1` wraps to 0, which passed both compares as an empty view, so the
+    // second one asks `hi < len` of the end as written. A signed end keeps `hi + 1 <= len`: `a[0..n - 1]` at `n == 0` is the empty view, not a trap.
+    string:fit = string_concat(" = icmp ule i64 ", "");
+    string:lim = string_concat(hi64, "");
     if (ix.payload == 1i64) {
         string:hb = raw irw_temp(x.fe.w);
         drop irw_line(x.fe.w, raw cat3(hb, " = add i64 ",
                           string_concat(hi64, ", 1")));
         hi64 = move(hb);
+        if (raw type_is_signed(x.fe.ctx.types, hi.type_id)) { lim = string_concat(hi64, ""); }
+        else { fit = string_concat(" = icmp ult i64 ", ""); }
     }
     string:c1 = raw irw_temp(x.fe.w);
     drop irw_line(x.fe.w, raw cat5(c1, " = icmp ule i64 ", lo64, ", ",
                       string_concat(hi64, "")));
     string:c2 = raw irw_temp(x.fe.w);
-    drop irw_line(x.fe.w, raw cat5(c2, " = icmp ule i64 ", hi64, ", ",
+    drop irw_line(x.fe.w, raw cat5(c2, fit, lim, ", ",
                       string_concat(src_len, "")));
     string:both = raw irw_temp(x.fe.w);
     drop irw_line(x.fe.w, raw cat5(both, " = and i1 ", c1, ", ", c2));

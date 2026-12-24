@@ -1,0 +1,56 @@
+// expect-exit: 67
+// DEF-1004's other side: the inclusive slices that fit, with ends of both signs. A signed end one before the start is still the empty view, so
+// `a[0i64..n - 1i64]` holds at `n == 0`. It passes before the fix too.
+mod:def1004_inclusive_ends_ok;
+error:E9;
+func:last_u = int64(int64[]:s, uint64:hi) never fails { int64[]:v = s[0u64..hi]; pass v.len; };
+func:last_i = int64(int64[]:s, int64:hi) never fails { int64[]:v = s[0i64..hi]; pass v.len; };
+func:from_u = int64(int64[]:s, uint64:lo, uint64:hi) never fails { int64[]:v = s[lo..hi]; pass v.len; };
+func:bytes = int64(uint64:hi) never fails {
+    buffer:b = buffer_new(8i64);
+    uint8[]:v = b[0u64..hi];
+    pass v.len;
+};
+func:in_list = int64(uint32:hi) never fails {
+    List<int64>:l = raw list_init::<int64>(4i64);
+    for (int64:i in 0i64...4i64) { drop list_push(@l, i); }
+    int64[]:v = l[1u32..hi];
+    pass v.len * 10i64 + v[0i64];
+};
+func:main = int32(cstring[]:_~argv) {
+    int64[4]:a = [1i64, 2i64, 3i64, 4i64];
+    int64[]:s = a[0i64..3i64];
+    if (s.len != 4i64) { exit 1i32; }
+    if ((raw last_u(s, 3u64)) != 4i64) { exit 2i32; }
+    if ((raw last_u(s, 0u64)) != 1i64) { exit 4i32; }
+    if ((raw last_i(s, 3i64)) != 4i64) { exit 5i32; }
+    if ((raw last_i(s, -1i64)) != 0i64) { exit 6i32; }
+    if ((raw from_u(s, 3u64, 3u64)) != 1i64) { exit 7i32; }
+    if ((raw from_u(s, 3u64, 2u64)) != 0i64) { exit 10i32; }
+    if ((raw bytes(7u64)) != 8i64) { exit 11i32; }
+    if ((raw in_list(3u32)) != 31i64) { exit 12i32; }
+    int8:e = -1i8;
+    if (a[0i8..e].len != 0i64) { exit 13i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (TbbErr)            { exit 110i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
