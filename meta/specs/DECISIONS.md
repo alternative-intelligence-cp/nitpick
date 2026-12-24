@@ -19185,7 +19185,7 @@ proof of the call, and the elision column says what the build did with it.
 > through a `dyn` (against the trait method's clauses) — and `limit-subsume`
 > at an `await`, `held`; `req_dyn.npk`, `req_async.npk`, `limit_async.npk`.
 
-> *[⟦FILL: DATE⟧, 1.6.1e, landing F563 — a dated note on D-268: a `requires` row through a `dyn`.]* Since
+> *[2026-12-23, 1.6.1e, landing F563 — a dated note on D-268: a `requires` row through a `dyn`.]* Since
 > DEF-563's landing, a `requires` row through a `dyn` is unencoded, because a `dyn` receiver names no
 > impl; it stays held.
 
