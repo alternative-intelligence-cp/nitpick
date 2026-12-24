@@ -1500,7 +1500,9 @@ identical.
 > allocations: `npkc` refuses the argument (`unknown argument`).
 
 **Indexing a pointer** (`p[i]`) is the i-th `T` in memory from `p`: pointer
-arithmetic, unchecked, since a thin pointer carries no bound. **So it belongs to
+arithmetic, unchecked, since a thin pointer carries no bound. An index narrower
+than 64 bits is widened by its own sign, so a `uint8` 200 is 200 elements on
+(DEF-457). **So it belongs to
 `wild` (D-038, D-355; 1.6.1e landing 177c, DEF-425):** a plain
 pointer's `p[k]` and `@p[k]` are refused unless `k` is the constant 0
 (`NITPICK-TYPE-106`), and a pointer of `wild` provenance keeps them. Indexing agrees now: a plain pointer's `p[k]` past 0 is TYPE-106. A plain pointer left null by an unwritten `$$m` claim still reads with no bound (DEF-470, 177d). **It is refused
