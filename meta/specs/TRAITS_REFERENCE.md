@@ -311,7 +311,7 @@ emitter, so an impl on a tier scalar could exist and never be called.
 | `PartialOrd` | `func:partial_cmp = Ordering?(Self:self, Self:other);` |
 | `Clone` | `func:clone = Self(Self:self);` |
 | `Hash` | `func:hash = uint64(Self:self);` |
-| `ToString` | `func:to_string = string(Self:self);` |
+| `ToString` | `func:to_string = string(Self:self) never fails;` |
 | `Debug` | `func:debug = string(Self:self);` |
 
 `Ordering` is a prelude enum — `Less`, `Equal`, `Greater`. An ordering is **not an
