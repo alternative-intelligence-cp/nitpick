@@ -1,0 +1,403 @@
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 119:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 127:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 134:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 141:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 149:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 157:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 165:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 172:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 181:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 189:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 197:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 205:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 213:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 221:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 231:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 239:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 248:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 257:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 265:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 273:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 281:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 289:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 297:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 306:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 314:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 323:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 330:79
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 337:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 346:81
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 346:103
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 353:60
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 353:82
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 360:91
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 360:146
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 368:73
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 368:129
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 377:13
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 386:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 393:35
+// expect-error: NITPICK-LOCK-001
+// expect-error-at: 401:35
+//
+// A LOCK IS HELD AS LONG AS WHAT HOLDS ITS GUARD (D-056; DEF-476). Every function here takes level 2, keeps the guard by something
+// other than `Guard<T>:g = relay await m.acquire(d);`, and then waits for level 1 while it is held. All of them compiled until
+// DEF-476, because the held level was raised at a declaration alone, and only where its initialiser was the bare acquisition.
+// Two tasks written this way, one in each order, block each other until a deadline ends one. What stays accepted is
+// `tests/backend/programs/def476_hold_by_storage_ok.npk`.
+mod:def476_hold_by_storage;
+error:E9;
+
+struct:H = { Guard<int32>?:g; int32:n; };
+struct:P = { Guard<int32>:g; };
+struct:N = { P:p; int32:n; };
+enum:Opt = { Some(Guard<int32>); Nope; };
+struct:Ls = { int32:v; };
+struct:Lh = { Ls?:l; };
+func:l2 = Ls() acquires 2i32 { pass Ls{ v: 1i32 }; };
+func:wrap = P(move Guard<int32>:g) never fails { pass P{ g: move(g) }; };
+func:put = NIL(H->:h, move Guard<int32>:g) never fails { h.g = move(g); pass NIL; };
+func:idp<T> = T(move T:v) never fails { pass move(v); };
+func:takeg = Guard<int32>?(move H:h) never fails { pass move(h.g); };
+func:stores = int32(move Guard<int32>:g) never fails { H:h = H{ g: NIL, n: 0i32 }; h.g = move(g); pass h.n; };
+async func:mk = P(Mutex<int32, 2i32>->:m) { pass P{ g: relay await m.acquire(raw duration_ms(200i64)) }; };
+async func:mkg = Guard<int32>(Mutex<int32, 2i32>->:m) { pass (relay await m.acquire(raw duration_ms(200i64))); };
+async func:mko = Opt(Mutex<int32, 2i32>->:m) { Guard<int32>:g = relay await m.acquire(raw duration_ms(200i64)); pass Opt.Some(move(g)); };
+async func:lo = int32(Mutex<int32, 1i32>->:m) { Guard<int32>:g = relay await m.acquire(raw duration_ms(200i64)); pass g.value; };
+async func:hi2 = int32(Mutex<int32, 2i32>->:m) { Guard<int32>:g = relay await m.acquire(raw duration_ms(200i64)); pass g.value; };
+async func:fill = NIL(H->:h, Mutex<int32, 2i32>->:m) { Guard<int32>:g = relay await m.acquire(raw duration_ms(200i64)); h.g = move(g); pass NIL; };
+async func:fill2 = NIL(H->:h, Mutex<int32, 2i32>->:m) { relay await fill(h, m); pass NIL; };
+async func:spw = NIL(Mutex<int32, 1i32>->:m) { Guard<int32>:g = await m.acquire(raw duration_ms(200i64)) ?! E9; pass NIL; };
+impl:H = { async func:take = NIL(Self->:self, Mutex<int32, 2i32>->:m) { Guard<int32>:g = relay await m.acquire(raw duration_ms(200i64)); self.g = move(g); pass NIL; }; };
+trait:Tk = { async func:tk = NIL(Self->:self, Mutex<int32, 2i32>->:m) acquires <= 2i32; };
+impl:H:Tk = { async func:tk = NIL(Self->:self, Mutex<int32, 2i32>->:m) { Guard<int32>:g = relay await m.acquire(raw duration_ms(200i64)); self.g = move(g); pass NIL; }; };
+
+// an assignment
+async func:assign = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    Guard<int32>?:g = NIL;
+    g = relay await b.acquire(d);
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+// a struct literal, a nested one and an array
+async func:literal = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    P:p = P{ g: relay await b.acquire(d) };
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:nested = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    N:p = N{ p: P{ g: relay await b.acquire(d) }, n: 1i32 };
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:in_array = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    Guard<int32>[1]:l = [relay await b.acquire(d)];
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+// what a helper hands back, in a literal and by assignment
+async func:helper_literal = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    N:p = N{ p: relay await mk(b), n: 1i32 };
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:helper_assign = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    Guard<int32>?:g = NIL;
+    g = relay await mkg(b);
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+// handed to a call that hands it back, a generic one too
+async func:wrapped = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    P:p = raw wrap(relay await b.acquire(d));
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:generic = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    Guard<int32>:g = raw idp::<Guard<int32>>(relay await b.acquire(d));
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+// THE HOLDER IS DECLARED FURTHER OUT than the block that took the lock: a field, an enum, an element, a guard moved over
+async func:inner_field = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    H:h = H{ g: NIL, n: 0i32 };
+    { Guard<int32>:i = relay await b.acquire(d); h.g = move(i); }
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:inner_enum = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    Opt:o = Opt.Nope;
+    { Guard<int32>:i = relay await b.acquire(d); o = Opt.Some(move(i)); }
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:inner_elem = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    Guard<int32>?[2]:g = [NIL, NIL];
+    { Guard<int32>:q = relay await b.acquire(d); g[1] = move(q); }
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:inner_move = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    Guard<int32>?:g = NIL;
+    { Guard<int32>:i = relay await b.acquire(d); g = move(i); }
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:inner_assign = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    Guard<int32>?:g = NIL;
+    { g = relay await b.acquire(d); }
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:branch = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    Guard<int32>?:g = NIL;
+    if (d.ns > 0i64) { g = relay await b.acquire(d); }
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+// out of another holder, by a call and by a consuming `pick`
+async func:taken_out = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    H:h = H{ g: NIL, n: 0i32 };
+    Guard<int32>?:o = NIL;
+    { H:i = H{ g: NIL, n: 0i32 }; Guard<int32>:q = relay await b.acquire(d); i.g = move(q); o = raw takeg(move(i)); }
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:consumed = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    Guard<int32>?:o = NIL;
+    { Opt:v = relay await mko(b); pick (move(v)) { (Opt.Some(g)) { o = move(g); }, (Opt.Nope) { } } }
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+// in a `defer`, which runs before the outer block goes on
+async func:in_defer = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    Guard<int32>?:g = NIL;
+    { Guard<int32>:q = relay await b.acquire(d); defer { g = move(q); } }
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+// THROUGH A POINTER: a callee that is handed the guard, one that takes it, one a call deeper, a method, a bounded trait method, a list
+async func:callee_puts = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    H:h = H{ g: NIL, n: 0i32 };
+    { Guard<int32>:i = relay await b.acquire(d); drop put(@h, move(i)); }
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:callee_takes = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    H:h = H{ g: NIL, n: 0i32 };
+    relay await fill(@h, b);
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:callee_deeper = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    H:h = H{ g: NIL, n: 0i32 };
+    relay await fill2(@h, b);
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:method = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    H:h = H{ g: NIL, n: 0i32 };
+    relay await h.take(b);
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:trait_method = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    H:h = H{ g: NIL, n: 0i32 };
+    relay await h.tk(b);
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:list = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    List<P>:l = raw list_init::<P>(2i64);
+    { Guard<int32>:i = relay await b.acquire(d); drop list_push(@l, P{ g: move(i) }); }
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+// and through a pointer of this function's own, one that was given another target too
+async func:pointer_local = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    H:h = H{ g: NIL, n: 0i32 };
+    { H->:p = @h; Guard<int32>:i = relay await b.acquire(d); p.g = move(i); }
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:deref = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    H:h = H{ g: NIL, n: 0i32 };
+    { H->:p = @h; Guard<int32>:q = relay await b.acquire(d); (<-p).g = move(q); }
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:retargeted = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    H:h = H{ g: NIL, n: 0i32 };
+    H:k = H{ g: NIL, n: 0i32 };
+    { H:i = H{ g: NIL, n: 0i32 }; H->:p = @i; p = @h; Guard<int32>:q = relay await b.acquire(d); p.g = move(q); }
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+// a value held while a `pick` runs, and one a `pick` gives
+async func:arm = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    pick (relay await mko(b)) { (Opt.Some(_)) { Guard<int32>:z = relay await a.acquire(d); }, (Opt.Nope) { } }
+    pass 0i32;
+};
+
+async func:given = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    Guard<int32>:g = pick (d.ns) { (0i64) { give relay await b.acquire(d); }, (*) { give relay await b.acquire(d); } };
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+// A LOOP'S SECOND TRIP: each is refused twice over, by the lower lock and by taking its own again
+async func:second_trip = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    Guard<int32>?:g = NIL;
+    int32:i = 0i32;
+    while (i < 1i32) decreases 1i32 - i { i = i + 1i32; int32:q = relay await lo(a); g = relay await b.acquire(d); }
+    pass 0i32;
+};
+
+async func:second_for = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    Guard<int32>?:g = NIL;
+    for (int32:i in 0i32...2i32) { int32:q = relay await lo(a); g = relay await b.acquire(d); }
+    pass 0i32;
+};
+
+async func:second_nested = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    Guard<int32>?:g = NIL;
+    for (int32:i in 0i32...2i32) { for (int32:j in 0i32...1i32) { int32:q = relay await lo(a); } for (int32:k in 0i32...1i32) { g = relay await b.acquire(d); } }
+    pass 0i32;
+};
+
+async func:when_then = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    Guard<int32>?:g = NIL;
+    int32:i = 0i32;
+    when (i < 1i32) decreases 1i32 - i { i = i + 1i32; g = relay await b.acquire(d); } then {     Guard<int32>:z = relay await a.acquire(d); } end { }
+    pass 0i32;
+};
+
+// a spawned task joined while the holder still holds
+async func:joined = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    Guard<int32>?:g = NIL;
+    { g = relay await b.acquire(d); }
+    drop spw(a);
+    pass 0i32;
+};
+
+// A LEASE, by `acquires N`: assigned, in a literal, moved over
+async func:lease_assign = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    Ls?:o = NIL;
+    { o = relay l2(); }
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:lease_literal = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    Lh:o = Lh{ l: relay l2() };
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:lease_move = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    Ls?:o = NIL;
+    { Ls:i = relay l2(); o = move(i); }
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
