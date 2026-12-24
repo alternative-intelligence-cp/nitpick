@@ -6292,7 +6292,12 @@ func:emit_thread_spawn = IrVal(ExprEmitter->:x, ExprId:cid, ExprNode:n,
             string:jx = raw irw_temp(x.fe.w);
             drop irw_line(x.fe.w, raw cat5(jx, " = extractvalue ", jd.ll, " ",
                               string_concat(jd.ref, ", 0")));
-            jns = move(jx);
+            // CAPPED AT 2^62 - 1 ns, ABOUT 146 YEARS (DEF-443, ruled 2026-12-24): the scope's exit and the runtime's stop of the other threads each add the
+            // clock to it unchecked, and a longer span wrapped to a deadline already past. The cap covers both, and the runtime stays as it is.
+            drop llctx_note_decl(x.fe.ctx, "declare i64 @llvm.smin.i64(i64, i64)");
+            string:jc = raw irw_temp(x.fe.w);
+            drop irw_line(x.fe.w, raw cat3(jc, " = call i64 @llvm.smin.i64(i64 ", string_concat(jx, ", i64 4611686018427387903)")));
+            jns = move(jc);
         }
         ji = ji + 1i32;
     }
@@ -7027,6 +7032,15 @@ func:emit_condvar_method = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n,
     pass so;
 };
 
+// A BUILT-IN WAIT'S DEADLINE (D-176; DEF-443, ruled 2026-12-24): now plus the span, HELD at the largest `int64` where the sum passes it, so the wait lasts as
+// long as the span says. The plain `add` wrapped to a time long gone, and the longest wait a `Duration` can say answered `DeadlineExceeded` at once.
+func:wait_deadline = string(ExprEmitter->:x, string:now, string:span) never fails {
+    drop llctx_note_decl(x.fe.ctx, "declare i64 @llvm.sadd.sat.i64(i64, i64)");
+    string:d = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(d, " = call i64 @llvm.sadd.sat.i64(i64 ", now, ", i64 ", string_concat(span, ")")));
+    pass d;
+};
+
 // `await cv.timedwait(g, within)` (D-056, 1.1.11b) — a TWO-PHASE wait over
 // the frame: phase 0 atomically releases the guard's mutex, links this frame
 // on the condvar and parks; phase 1 — woken by a signal, a broadcast or the
@@ -7099,8 +7113,7 @@ func:emit_condvar_wait = IrVal(ExprEmitter->:x, ExprId:id, ExprId:cid,
                       string_concat(dv.ref, ", 0")));
     string:t0 = raw irw_temp(x.fe.w);
     drop irw_line(x.fe.w, raw cat3(t0, " = call i64 @npk_mono_now()", ""));
-    string:dabs0 = raw irw_temp(x.fe.w);
-    drop irw_line(x.fe.w, raw cat5(dabs0, " = add i64 ", t0, ", ", dns));
+    string:dabs0 = raw wait_deadline(x, t0, dns);
     drop irw_line(x.fe.w, raw cat4("store i64 ", dabs0, ", ptr ", dslot));
     drop irw_line(x.fe.w, raw cat3("store i64 0, ptr ", pslot, ""));
     drop irw_line(x.fe.w, raw cat3("store i32 0, ptr ", eslot, ""));
@@ -7343,8 +7356,7 @@ func:emit_barrier_arrive = IrVal(ExprEmitter->:x, ExprId:id, ExprId:cid,
                       string_concat(dv.ref, ", 0")));
     string:t0 = raw irw_temp(x.fe.w);
     drop irw_line(x.fe.w, raw cat3(t0, " = call i64 @npk_mono_now()", ""));
-    string:dabs0 = raw irw_temp(x.fe.w);
-    drop irw_line(x.fe.w, raw cat5(dabs0, " = add i64 ", t0, ", ", dns));
+    string:dabs0 = raw wait_deadline(x, t0, dns);
     drop irw_line(x.fe.w, raw cat4("store i64 ", dabs0, ", ptr ", dslot));
     drop irw_line(x.fe.w, raw cat3("store i32 0, ptr ", eslot, ""));
 
@@ -7487,8 +7499,7 @@ func:emit_lock_acquire = IrVal(ExprEmitter->:x, ExprId:id, ExprId:cid,
                       string_concat(dv.ref, ", 0")));
     string:t0 = raw irw_temp(x.fe.w);
     drop irw_line(x.fe.w, raw cat3(t0, " = call i64 @npk_mono_now()", ""));
-    string:dabs0 = raw irw_temp(x.fe.w);
-    drop irw_line(x.fe.w, raw cat5(dabs0, " = add i64 ", t0, ", ", dns));
+    string:dabs0 = raw wait_deadline(x, t0, dns);
     drop irw_line(x.fe.w, raw cat4("store i64 ", dabs0, ", ptr ", dslot));
     drop irw_line(x.fe.w, raw cat3("store i32 0, ptr ", eslot, ""));
 
@@ -7631,8 +7642,7 @@ func:emit_channel_await = IrVal(ExprEmitter->:x, ExprId:id, ExprId:cid,
                       string_concat(dv.ref, ", 0")));
     string:t0 = raw irw_temp(x.fe.w);
     drop irw_line(x.fe.w, raw cat3(t0, " = call i64 @npk_mono_now()", ""));
-    string:dabs0 = raw irw_temp(x.fe.w);
-    drop irw_line(x.fe.w, raw cat5(dabs0, " = add i64 ", t0, ", ", dns));
+    string:dabs0 = raw wait_deadline(x, t0, dns);
     drop irw_line(x.fe.w, raw cat4("store i64 ", dabs0, ", ptr ", dslot));
     drop irw_line(x.fe.w, raw cat3("store i32 0, ptr ", eslot, ""));
 

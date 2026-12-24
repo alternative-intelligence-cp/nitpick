@@ -1,0 +1,131 @@
+// expect-exit: 67
+// DEF-443: each built-in wait takes the longest span a `Duration` can say, about 292 years, and returns when what it waits for comes, 20 ms later. The clock
+// plus the span is past the largest `int64`: the sum wrapped to a time long gone, and every one of these answered `DeadlineExceeded` at once.
+mod:def443_longest_wait;
+error:E9;
+fixed Duration:LONGEST = Duration{ ns: 9223372036854775807i64 };
+fixed Duration:JOIN_2S = Duration{ ns: 2000000000i64 };
+thread async func:late = NIL(Channel<int32, 6i32, 4i64>:c) joins JOIN_2S {
+    await sleep(raw duration_ms(20i64)) ?| NIL;
+    await c.send(7i32, raw duration_ms(500i64)) ?! E9;
+    pass NIL;
+};
+thread async func:drains = NIL(Channel<int32, 7i32, 1i64>:c) joins JOIN_2S {
+    await sleep(raw duration_ms(20i64)) ?| NIL;
+    discard(await c.recv(raw duration_ms(500i64)) ?! E9);
+    pass NIL;
+};
+thread async func:holds = NIL(Mutex<int32, 3i32>->:m, Channel<int32, 8i32, 4i64>:up) joins JOIN_2S {
+    Guard<int32>:g = await m.acquire(raw duration_ms(500i64)) ?! E9;
+    await up.send(1i32, raw duration_ms(500i64)) ?! E9;
+    await sleep(raw duration_ms(20i64)) ?| NIL;
+    g.value = 5i32;
+    pass NIL;
+};
+thread async func:reads = NIL(RwLock<int32, 3i32>->:l, Channel<int32, 9i32, 4i64>:up) joins JOIN_2S {
+    RGuard<int32>:g = await l.read(raw duration_ms(500i64)) ?! E9;
+    await up.send(g.value, raw duration_ms(500i64)) ?! E9;
+    await sleep(raw duration_ms(20i64)) ?| NIL;
+    pass NIL;
+};
+thread async func:writes = NIL(RwLock<int32, 3i32>->:l, Channel<int32, 10i32, 4i64>:up) joins JOIN_2S {
+    Guard<int32>:g = await l.write(raw duration_ms(500i64)) ?! E9;
+    await up.send(1i32, raw duration_ms(500i64)) ?! E9;
+    await sleep(raw duration_ms(20i64)) ?| NIL;
+    g.value = 8i32;
+    pass NIL;
+};
+thread async func:signals = NIL(Mutex<int32, 3i32>->:m, CondVar<4i32>->:cv) joins JOIN_2S {
+    await sleep(raw duration_ms(20i64)) ?| NIL;
+    {
+        Guard<int32>:g = await m.acquire(raw duration_ms(500i64)) ?! E9;
+        g.value = 5i32;
+    }
+    discard(cv.signal() ?| NIL);
+    pass NIL;
+};
+thread async func:party = NIL(Barrier<2i32, 5i32>->:b) joins JOIN_2S {
+    await sleep(raw duration_ms(20i64)) ?| NIL;
+    await b.arrive(raw duration_ms(1000i64)) ?! E9;
+    pass NIL;
+};
+async func:main = int32(cstring[]:_~argv) {
+    Channel<int32, 6i32, 4i64>:ch = channel() ?! Unreachable;
+    drop late(ch);
+    if ((await ch.recv(LONGEST) ?| 0i32) != 7i32) { exit 1i32; }
+    Channel<int32, 7i32, 1i64>:full = channel() ?! Unreachable;
+    await full.send(1i32, raw duration_ms(500i64)) ?! E9;
+    drop drains(full);
+    Result<NIL>:sent = await full.send(2i32, LONGEST);
+    if (sent.is_error) { exit 2i32; }
+    Channel<int32, 8i32, 4i64>:up = channel() ?! Unreachable;
+    Mutex<int32, 3i32>:m = mutex(0i32) ?! Unreachable;
+    {
+        drop holds(@m, up);
+        discard(await up.recv(raw duration_ms(2000i64)) ?! E9);
+        {
+            Result<Guard<int32>>:r = await m.acquire(LONGEST);
+            if (r.is_error) { exit 3i32; }
+        }
+    }
+    Channel<int32, 9i32, 4i64>:rup = channel() ?! Unreachable;
+    RwLock<int32, 3i32>:l = rwlock(7i32) ?! Unreachable;
+    {
+        drop reads(@l, rup);
+        discard(await rup.recv(raw duration_ms(2000i64)) ?! E9);
+        {
+            Result<Guard<int32>>:r = await l.write(LONGEST);
+            if (r.is_error) { exit 4i32; }
+        }
+    }
+    Channel<int32, 10i32, 4i64>:wup = channel() ?! Unreachable;
+    RwLock<int32, 3i32>:l2 = rwlock(7i32) ?! Unreachable;
+    {
+        drop writes(@l2, wup);
+        discard(await wup.recv(raw duration_ms(2000i64)) ?! E9);
+        {
+            Result<RGuard<int32>>:r = await l2.read(LONGEST);
+            if (r.is_error) { exit 5i32; }
+        }
+    }
+    Mutex<int32, 3i32>:cm = mutex(0i32) ?! Unreachable;
+    CondVar<4i32>:cv = condvar() ?! Unreachable;
+    {
+        drop signals(@cm, @cv);
+        {
+            Guard<int32>:g = await cm.acquire(raw duration_ms(500i64)) ?! E9;
+            // waits until the value is set, each wait bounded by the longest span (D-316)
+            while (g.value == 0i32) unbounded {
+                Result<NIL>:w = await cv.timedwait(g, LONGEST);
+                if (w.is_error) { exit 6i32; }
+            }
+        }
+    }
+    Barrier<2i32, 5i32>:b = barrier() ?! Unreachable;
+    {
+        drop party(@b);
+        Result<NIL>:a = await b.arrive(LONGEST);
+        if (a.is_error) { exit 7i32; }
+    }
+    exit 67i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)               { exit 91i32; },
+        (IntOverflow) { exit 96i32; },
+        (StaleHandle)      { exit 92i32; },
+        (ChannelClosed)    { exit 93i32; },
+        (DeadlineExceeded) { exit 94i32; },
+        (HeapBadRequest)   { exit 95i32; },
+        (HeapOom)          { exit 95i32; },
+        (OutOfBounds)      { exit 95i32; },
+        (Unreachable)      { exit 96i32; },
+        (WildLeak)         { exit 97i32; },
+        (StackExhausted)   { exit 98i32; },
+        (MachineFault)     { exit 98i32; },
+        (DecreasesViolated) { exit 98i32; },
+        (*)                { exit 98i32; }
+    }
+    exit 99i32;
+};

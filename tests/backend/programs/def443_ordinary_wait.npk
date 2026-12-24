@@ -1,0 +1,44 @@
+// expect-exit: 67
+// The control for DEF-443: an ordinary span still bounds its wait. One gets the value that comes in time, and one with nothing to come expires after its 30 ms,
+// not before and not at the longest span's end. It passes before the fix too.
+mod:def443_ordinary_wait;
+error:E9;
+fixed Duration:JOIN_2S = Duration{ ns: 2000000000i64 };
+thread async func:late = NIL(Channel<int32, 6i32, 4i64>:c) joins JOIN_2S {
+    await sleep(raw duration_ms(20i64)) ?| NIL;
+    await c.send(7i32, raw duration_ms(500i64)) ?! E9;
+    pass NIL;
+};
+async func:main = int32(cstring[]:_~argv) {
+    Channel<int32, 6i32, 4i64>:ch = channel() ?! Unreachable;
+    drop late(ch);
+    if ((await ch.recv(raw duration_ms(1500i64)) ?| 0i32) != 7i32) { exit 1i32; }
+    int64:from = mono_now();
+    Result<int32>:none = await ch.recv(raw duration_ms(30i64));
+    int64:took = (mono_now()) - from;
+    if (!none.is_error) { exit 2i32; }
+    if (none.err != DeadlineExceeded) { exit 3i32; }
+    if (took < 30000000i64) { exit 4i32; }
+    if (took > 5000000000i64) { exit 5i32; }
+    exit 67i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)               { exit 91i32; },
+        (IntOverflow) { exit 96i32; },
+        (StaleHandle)      { exit 92i32; },
+        (ChannelClosed)    { exit 93i32; },
+        (DeadlineExceeded) { exit 94i32; },
+        (HeapBadRequest)   { exit 95i32; },
+        (HeapOom)          { exit 95i32; },
+        (OutOfBounds)      { exit 95i32; },
+        (Unreachable)      { exit 96i32; },
+        (WildLeak)         { exit 97i32; },
+        (StackExhausted)   { exit 98i32; },
+        (MachineFault)     { exit 98i32; },
+        (DecreasesViolated) { exit 98i32; },
+        (*)                { exit 98i32; }
+    }
+    exit 99i32;
+};

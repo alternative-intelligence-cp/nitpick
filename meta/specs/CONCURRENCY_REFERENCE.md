@@ -542,7 +542,9 @@ with a zero deadline, which asks and acts atomically.
   `Duration` (prelude `{ int64:ns }`) named `within` — the sheets here that
   write `deadline` predate the naming rule and read as `within` — converted
   ONCE to an absolute `CLOCK_MONOTONIC` timepoint at suspension entry
-  (`mono_now()`, the floor's clock), so re-arms cannot drift. Expiry is
+  (`mono_now()`, the floor's clock), so re-arms cannot drift. A sum past the
+  largest `int64` is held there, so a built-in wait lasts as long as its span says;
+  a thread's `joins` span is capped at 2^62 - 1 ns, about 146 years (DEF-443). Expiry is
   `DEADLINE_EXCEEDED` (−4107): a catchable `Result` error at a `recv`/
   `acquire`/`timedwait` (an expired `timedwait` fails without re-acquiring and
   its guard is SPENT — DEF-147, 1.6.1e step 1; until then it returned success
