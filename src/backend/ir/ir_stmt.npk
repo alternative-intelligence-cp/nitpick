@@ -397,9 +397,8 @@ func:emit_scope_join = IrVal(ExprEmitter->:x, int64:f, bool:leaving) never fails
 // the same point, by `failsafe`. A later join on this road finds the slot's
 // error and keeps it, as it keeps the function's own.
 //
-// A `give` HAS A VALUE IN HAND that this road would strand, and never takes it:
-// the pre-scan reserves no join mark inside a value `pick`, so a spawn in one is
-// refused by `emit_scope_join`. Whoever lifts that owes the value its drop here.
+// A `give` HAS A VALUE IN HAND, which this road doesn't deliver: `emit_give`
+// keeps it among the temporaries until its scopes have joined, so it's dropped here.
 func:emit_child_error_leaves = IrVal(ExprEmitter->:x, int64:f, IrVal:took) never fails {
     string:lgo = raw irw_new_label(x.fe.w, "jn.leave");
     string:lstay = raw irw_new_label(x.fe.w, "jn.stay");
@@ -491,6 +490,17 @@ func:run_scope_cleanup = IrVal(ExprEmitter->:x, int64:f) never fails {
     drop run_scope_gpend(x, f);
     drop run_scope_chfins(x, f);
     pass (raw iv_nil());
+};
+
+// Does an exit down to `depth` join a task on its way?
+func:joins_down_to = bool(ExprEmitter->:x, int64:depth) never fails {
+    if (!x.fe.is_async) { pass false; }
+    int64:f = raw fnem_defer_frames(x.fe);
+    while (f > depth) decreases f - depth {
+        f = f - 1i64;
+        if (raw fnem_scope_spawned(x.fe, f)) { pass true; }
+    }
+    pass false;
 };
 
 // Run the frames deeper than `depth`, innermost first, latest first — without
@@ -2906,8 +2916,18 @@ func:emit_give = IrVal(ExprEmitter->:x, StmtNode:s) never fails {
     // other temporaries drop here, since it leaves by a branch.
     drop temp_take(x, v.ref);
     drop emit_temp_drops(x, x.fe.cur_tmark);
-    IrVal:d = raw run_defers_down_to(x, raw fnem_pick_depth(x.fe));
+    int64:to = raw fnem_pick_depth(x.fe);
+    // A TASK OF THE ARM MAY STILL FAIL (DEF-797), and its error leaves the function with the given value undelivered. An owning
+    // one is a temporary until the arm's scopes have joined, so that road drops it as it drops the rest.
+    bool:kept = raw joins_down_to(x, to);
+    if (kept) {
+        int32:gt = raw subst_emitted_type(x.fe.ctx, raw fnem_pick_tid(x.fe));
+        kept = raw type_drops_recorded(x.fe.ctx.types, gt, 64i32);
+        if (kept) { drop temp_register(x, gt, v.ll, v.ref); }
+    }
+    IrVal:d = raw run_defers_down_to(x, to);
     if (!(raw iv_is_ok(d))) { pass d; }
+    if (kept) { drop temp_take(x, v.ref); }
     drop irw_line(x.fe.w, raw cat5("store ", v.ll, " ", v.ref,
                       string_concat(", ptr ", slot)));
     drop s_br(x, raw fnem_pick_done(x.fe));

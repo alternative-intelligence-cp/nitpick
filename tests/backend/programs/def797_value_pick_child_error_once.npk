@@ -1,0 +1,91 @@
+// expect-exit: 0
+//
+// THE ONCE TWIN of `def797_value_pick_child_error.npk`, one round in place of a thousand: `tests/cost/def797_value_pick_child_error.toml`
+// holds that file's peak to this one's.
+mod:def797_value_pick_child_error_once;
+error:E1;
+error:E9;
+async func:t1 = NIL(int32:x) { if (x < 0i32) { fail E1; } pass NIL; };
+async thread func:h1 = NIL(int32:x) { if (x < 0i32) { fail E1; } pass NIL; };
+async func:call_f = string(int32:x, move string:s) {
+    string:v = pick (x) { (5i32) { give string_concat(s, "-five"); }, (*) { drop t1(x); give string_concat(s, "-tail"); } };
+    pass move(v);
+};
+async func:move_f = string(int32:x, move string:s) {
+    string:v = pick (x) { (5i32) { give string_concat(s, "-five"); }, (*) { drop t1(x); string:q = string_concat(s, "-tail"); give move(q); } };
+    pass move(v);
+};
+async func:literal_f = string(int32:x, move string:s) {
+    string:v = pick (x) { (5i32) { give string_concat(s, "-five"); }, (*) { drop t1(x); give "thirty-five bytes of text, as given"; } };
+    pass move(v);
+};
+async func:nested_f = string(int32:x, move string:s) {
+    string:v = pick (x) { (5i32) { give string_concat(s, "-five"); }, (*) { drop t1(1i32); string:w = pick (x) { (6i32) { give string_concat(s, "-six!"); }, (*) { drop t1(x); give string_concat(s, "-tail"); } }; give move(w); } };
+    pass move(v);
+};
+async func:inner_f = string(int32:x, move string:s) {
+    string:v = pick (x) { (5i32) { give string_concat(s, "-five"); }, (*) { if (x != 9i32) { drop t1(x); give string_concat(s, "-tail"); } give string_concat(s, "-nine"); } };
+    pass move(v);
+};
+async func:argument_f = string(int32:x, move string:s) {
+    string:v = string_concat(pick (x) { (5i32) { give string_concat(s, "-fi"); }, (*) { drop t1(x); give string_concat(s, "-ta"); } }, "il");
+    pass move(v);
+};
+async func:thread_f = string(int32:x, move string:s) {
+    string:v = pick (x) { (5i32) { give string_concat(s, "-five"); }, (*) { drop h1(x); give string_concat(s, "-tail"); } };
+    pass move(v);
+};
+async func:number_f = int32(int32:x) { int32:v = pick (x) { (5i32) { give 2i32; }, (*) { drop t1(x); give 3i32; } }; pass v; };
+func:text = string() never fails { pass string_concat("abcdefghijklmnopqrstuvwxyz", "0123"); };
+// The task failed: the error arrives. It succeeded: the 35 bytes do.
+func:right = bool(Result<string>:r, int32:x) never fails {
+    if (r.is_error) { pass ((x < 0i32) && (r.err == E1)); }
+    pass ((x > 0i32) && (r.value.len == 35i64));
+};
+// 0, or the number of the case that went wrong.
+async func:round = int32(int32:x) {
+    Result<string>:r_call = await call_f(x, raw text());
+    if (!(raw right(r_call, x))) { pass 1i32; }
+    Result<string>:r_move = await move_f(x, raw text());
+    if (!(raw right(r_move, x))) { pass 2i32; }
+    Result<string>:r_literal = await literal_f(x, raw text());
+    if (!(raw right(r_literal, x))) { pass 3i32; }
+    Result<string>:r_nested = await nested_f(x, raw text());
+    if (!(raw right(r_nested, x))) { pass 4i32; }
+    Result<string>:r_inner = await inner_f(x, raw text());
+    if (!(raw right(r_inner, x))) { pass 5i32; }
+    Result<string>:r_argument = await argument_f(x, raw text());
+    if (!(raw right(r_argument, x))) { pass 6i32; }
+    Result<string>:r_thread = await thread_f(x, raw text());
+    if (!(raw right(r_thread, x))) { pass 7i32; }
+    Result<int32>:n = await number_f(x);
+    if (n.is_error) { if ((x > 0i32) || (n.err != E1)) { pass 8i32; } }
+    else { if ((x < 0i32) || (n.value != 3i32)) { pass 9i32; } }
+    pass 0i32;
+};
+async func:main = int32(cstring[]:_~argv) {
+    for (int32:i in 0i32...1i32) {
+        int32:bad = await round(0i32 - 1i32) ?! E9;
+        if (bad != 0i32) { exit bad; }
+        int32:good = await round(1i32) ?! E9;
+        if (good != 0i32) { exit (good + 20i32); }
+    }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E1)                { exit 71i32; },
+        (E9)                { exit 73i32; },
+        (IntOverflow)       { exit 93i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (DeadlineExceeded)  { exit 90i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 94i32; },
+        (Unreachable)       { exit 95i32; },
+        (WildLeak)          { exit 96i32; },
+        (StackExhausted)    { exit 97i32; },
+        (MachineFault)      { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
