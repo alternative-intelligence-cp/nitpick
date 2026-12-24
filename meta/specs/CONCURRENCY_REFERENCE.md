@@ -134,6 +134,16 @@ drop work();        // runs concurrently; VALUE discarded, ERROR joined (D-163)
 > compile — structured concurrency's rule, the natural completion of D-062's
 > lexical task lifetime. (An `async` function can never be `never fails`, so the
 > D-163 licence never applies to the spawn form.)
+>
+> **A child's error leaves the function where the scope that spawned it ends**
+> *[2026-12-24, DEF-797]*. An inner scope (a block, an `if`, a loop's body, a
+> `pick` arm) joins its own children at its exit (D-207). If one of them failed,
+> the function leaves there with that error, as `relay` leaves: the scope's own
+> `defer`s and drops run, then each enclosing scope's joins and cleanup, and no
+> statement after the scope runs. It is the same on every road out of the scope,
+> `break`, `continue`, `fall` and a jump among them. In `main` the same exit
+> enters `failsafe`. The error is then the function's own, so it wins over the
+> children of the scopes around it, which are still joined.
 
 > Restored from the prototype's `concurrency_specs.txt` §1.3. Chapter 11 omitted
 > it entirely, leaving no documented way to *start* a concurrent task — only to

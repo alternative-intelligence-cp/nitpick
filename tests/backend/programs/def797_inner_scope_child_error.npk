@@ -1,0 +1,167 @@
+// expect-exit: 0
+//
+// A TASK SPAWNED IN AN INNER SCOPE FAILS, AND ITS ERROR LEAVES THE FUNCTION WHERE THAT SCOPE ENDS (DEF-797, HIGH: a fabricated
+// success). D-207 has a scope's exit join the tasks that scope spawned and relay the first child error, and D-163 has it leave as
+// the function's own error. On a road that stays in the function the error was written to the result slot and the next `pass`
+// wrote a success over it, so each `*_f` below answered a success whose task had failed. Every road out of a spawning scope is
+// here: its end, `break`, `continue`, a jump out of two loops, `fall`, a `pick` arm's end and a `pass` inside one (that last was
+// refused, NITPICK-EMIT-002). Each case has its own exit code, and each is run with a task that succeeds too, which must change nothing.
+mod:def797_inner_scope_child_error;
+error:E1;
+error:E2;
+error:E9;
+struct:Log = { int64:v; };
+struct:S = { int32:k; };
+async func:t1 = NIL(int32:x) { if (x < 0i32) { fail E1; } pass NIL; };
+async func:t2 = NIL(int32:x) { if (x < 0i32) { fail E2; } pass NIL; };
+
+async func:block_f = int32(int32:x) { { drop t1(x); } pass 1i32; };
+async func:if_f = int32(int32:x) { if (x < 5i32) { drop t1(x); } pass 1i32; };
+async func:else_f = int32(int32:x) { if (x > 5i32) { pass 0i32; } else { drop t1(x); } pass 1i32; };
+async func:while_f = int32(int32:x) {
+    int32:i = 0i32;
+    while (i < 3i32) decreases 3i32 - i { drop t1(x); i = i + 1i32; }
+    pass i;
+};
+async func:for_f = int32(int32:x) {
+    int32:n = 0i32;
+    for (int32:i in 0i32...4i32) { n = n + 1i32; drop t1(x); }
+    pass n;
+};
+async func:break_f = int32(int32:x) {
+    int32:i = 0i32;
+    while (i < 3i32) decreases 3i32 - i { i = i + 1i32; drop t1(x); break; }
+    pass i;
+};
+async func:continue_f = int32(int32:x) {
+    int32:i = 0i32;
+    while (i < 3i32) decreases 3i32 - i { i = i + 1i32; drop t1(x); if (i > 0i32) { continue; } i = 9i32; }
+    pass i;
+};
+async func:jump_f = int32(int32:x) {
+    int32:i = 0i32;
+    out: while (i < 3i32) decreases 3i32 - i {
+        i = i + 1i32;
+        int32:j = 0i32;
+        while (j < 3i32) decreases 3i32 - j { j = j + 1i32; drop t1(x); break out; }
+    }
+    pass i;
+};
+async func:arm_f = int32(int32:x) { pick (x) { (5i32) { }, (*) { drop t1(x); } } pass 1i32; };
+async func:arm_pass_f = int32(int32:x) { pick (x) { (5i32) { }, (*) { drop t1(x); pass 1i32; } } pass 0i32; };
+async func:fall_f = int32(int32:x) {
+    int32:r = 0i32;
+    pick (x) { (5i32) { }, (1i32) { drop t1(x); fall b; }, (-1i32) { drop t1(x); fall b; }, b: (*) { r = 1i32; } }
+    pass r;
+};
+async func:nil_f = NIL(int32:x) { { drop t1(x); } pass NIL; };
+async func:text_f = string(int32:x) { { drop t1(x); } pass string_concat("a", "b"); };
+async func:generic_f<T: Copy> = T(T:t, int32:x) { { drop t1(x); } pass t; };
+async func:ensures_f = int32(int32:x) ensures result > 0i32 { { drop t1(x); } pass 1i32; };
+impl:S = { async func:method_f = int32(S:self, int32:x) { { drop t1(x); } pass self.k; }; };
+
+// WHOSE ERROR: the earliest-spawned child of the scope; an inner scope's before an outer child's, whose scope ends later; and
+// the function's own before any child's.
+async func:first_f = int32(int32:x) { { drop t2(x); drop t1(x); } pass 1i32; };
+async func:inner_f = int32(int32:x) { drop t2(x); { drop t1(x); } pass 1i32; };
+async func:outer_f = int32(int32:x) { drop t2(x); { drop t1(1i32); } pass 1i32; };
+async func:own_f = int32(int32:x) { { drop t1(x); if (x < 0i32) { fail E2; } } pass 1i32; };
+
+// THE ORDER: the scope's `defer`, then the function's, and nothing after the scope. Every owner is dropped once: `churn` runs it
+// two thousand times.
+async func:order_f = int32(int32:x, Log->:l, move string:o) {
+    defer { l.v = l.v * 10i64 + 1i64; }
+    string:p = string_concat(o, "-outer");
+    if (x < 5i32) {
+        defer { l.v = l.v * 10i64 + 2i64; }
+        string:q = string_concat(p, "-inner");
+        drop t1(x);
+        l.v = l.v * 10i64 + (q.len - p.len) - 3i64;
+    }
+    l.v = l.v * 10i64 + 4i64;
+    pass (p.len =>! int32);
+};
+async func:churn = NIL(int32:x) {
+    Log:l = Log{ v: 0i64 };
+    for (int32:i in 0i32...2000i32) {
+        l.v = 0i64;
+        Result<int32>:r = await order_f(x, @l, string_concat("round-", int_to_string(i => int64)));
+        if (r.is_error != (x < 0i32)) { fail E9; }
+    }
+    pass NIL;
+};
+
+func:has = bool(Result<int32>:r, Error:e) never fails { if (r.is_error) { pass (r.err == e); } pass false; };
+
+async func:main = int32(cstring[]:_~argv) {
+    int32:m = 0i32 - 1i32;
+    Result<int32>:a1 = await block_f(m);     if (!(raw has(a1, E1))) { exit 1i32; }
+    Result<int32>:a2 = await if_f(m);        if (!(raw has(a2, E1))) { exit 2i32; }
+    Result<int32>:a3 = await else_f(m);      if (!(raw has(a3, E1))) { exit 3i32; }
+    Result<int32>:a4 = await while_f(m);     if (!(raw has(a4, E1))) { exit 4i32; }
+    Result<int32>:a5 = await for_f(m);       if (!(raw has(a5, E1))) { exit 5i32; }
+    Result<int32>:a6 = await break_f(m);     if (!(raw has(a6, E1))) { exit 6i32; }
+    Result<int32>:a7 = await continue_f(m);  if (!(raw has(a7, E1))) { exit 7i32; }
+    Result<int32>:a8 = await jump_f(m);      if (!(raw has(a8, E1))) { exit 8i32; }
+    Result<int32>:a9 = await arm_f(m);       if (!(raw has(a9, E1))) { exit 9i32; }
+    Result<int32>:b1 = await arm_pass_f(m);  if (!(raw has(b1, E1))) { exit 10i32; }
+    Result<int32>:b2 = await fall_f(m);      if (!(raw has(b2, E1))) { exit 11i32; }
+    Result<NIL>:b3 = await nil_f(m);         if (!b3.is_error) { exit 12i32; }
+    Result<string>:b4 = await text_f(m);     if (!b4.is_error) { exit 13i32; }
+    Result<int32>:b5 = await generic_f::<int32>(4i32, m); if (!(raw has(b5, E1))) { exit 14i32; }
+    Result<int32>:b6 = await ensures_f(m);   if (!(raw has(b6, E1))) { exit 15i32; }
+    S:s = S{ k: 4i32 };
+    Result<int32>:b7 = await s.method_f(m);  if (!(raw has(b7, E1))) { exit 16i32; }
+    Result<int32>:c1 = await first_f(m);     if (!(raw has(c1, E2))) { exit 17i32; }
+    Result<int32>:c2 = await inner_f(m);     if (!(raw has(c2, E1))) { exit 18i32; }
+    Result<int32>:c3 = await outer_f(m);     if (!(raw has(c3, E2))) { exit 19i32; }
+    Result<int32>:c4 = await own_f(m);       if (!(raw has(c4, E2))) { exit 20i32; }
+
+    int32:n = await block_f(1i32) ?! E9;    if (n != 1i32) { exit 31i32; }
+    n = await if_f(1i32) ?! E9;             if (n != 1i32) { exit 32i32; }
+    n = await else_f(1i32) ?! E9;           if (n != 1i32) { exit 33i32; }
+    n = await while_f(1i32) ?! E9;          if (n != 3i32) { exit 34i32; }
+    n = await for_f(1i32) ?! E9;            if (n != 4i32) { exit 35i32; }
+    n = await break_f(1i32) ?! E9;          if (n != 1i32) { exit 36i32; }
+    n = await continue_f(1i32) ?! E9;       if (n != 3i32) { exit 37i32; }
+    n = await jump_f(1i32) ?! E9;           if (n != 1i32) { exit 38i32; }
+    n = await arm_f(1i32) ?! E9;            if (n != 1i32) { exit 39i32; }
+    n = await arm_pass_f(1i32) ?! E9;       if (n != 1i32) { exit 40i32; }
+    n = await fall_f(1i32) ?! E9;           if (n != 1i32) { exit 41i32; }
+    await nil_f(1i32) ?! E9;
+    string:t = await text_f(1i32) ?! E9;    if (t.len != 2i64) { exit 43i32; }
+    n = await generic_f::<int32>(4i32, 1i32) ?! E9; if (n != 4i32) { exit 44i32; }
+    n = await s.method_f(1i32) ?! E9;       if (n != 4i32) { exit 45i32; }
+    n = await own_f(1i32) ?! E9;            if (n != 1i32) { exit 46i32; }
+
+    Log:l = Log{ v: 0i64 };
+    Result<int32>:d1 = await order_f(m, @l, string_concat("a", "b"));
+    if (!(raw has(d1, E1))) { exit 50i32; }
+    if (l.v != 321i64) { exit 51i32; }
+    l.v = 0i64;
+    n = await order_f(1i32, @l, string_concat("a", "b")) ?! E9;
+    if (n != 8i32) { exit 52i32; }
+    if (l.v != 3241i64) { exit 53i32; }
+    await churn(m) ?! E9;
+    await churn(1i32) ?! E9;
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E1)                { exit 71i32; },
+        (E2)                { exit 72i32; },
+        (E9)                { exit 73i32; },
+        (EnsuresViolated)   { exit 85i32; },
+        (IntOverflow)       { exit 93i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (DeadlineExceeded)  { exit 90i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 94i32; },
+        (Unreachable)       { exit 95i32; },
+        (WildLeak)          { exit 96i32; },
+        (StackExhausted)    { exit 97i32; },
+        (MachineFault)      { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
