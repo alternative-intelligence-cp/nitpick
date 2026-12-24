@@ -1,0 +1,65 @@
+// expect-exit: 67
+// DEF-539's other side: the guards that are a `bool`, in both spellings of `pick`. A value `pick` in a value `pick`'s guard gives its `bool` too: it was
+// typed against the outer slot's `int32` and refused.
+mod:def539_guard_bool_ok;
+error:E9;
+func:odd = bool(int64:n) never fails { pass (n % 2i64) == 1i64; };
+func:st = int32(int64:n, bool:go) never fails {
+    pick (n) {
+        (1i64) where (go) { pass 1i32; },
+        (1i64) where (!go && (n < 2i64)) { pass 2i32; },
+        (*) where (raw odd(n)) { pass 3i32; },
+        (*) where (is (n > 9i64) : true : false) { pass 4i32; },
+        (*) { pass 5i32; }
+    }
+};
+func:val = int32(int64:n, bool:go) never fails {
+    pass pick (n) {
+        (1i64) where (go) { give 1i32; },
+        (1i64) where (pick (n) { (1i64) { give !go; }, (*) { give false; } }) { give 2i32; },
+        (*) where (raw odd(n)) { give 3i32; },
+        (*) where (is (n > 9i64) : true : false) { give 4i32; },
+        (*) { give 5i32; }
+    };
+};
+func:lanes = int32(simd<int32, 4>:a) never fails {
+    pick (0i32) {
+        (0i32) where ((a == a).all()) { pass 6i32; },
+        (*) { pass 7i32; }
+    }
+};
+func:main = int32(cstring[]:_~argv) {
+    if ((raw st(1i64, true)) != 1i32) { exit 1i32; }
+    if ((raw st(1i64, false)) != 2i32) { exit 2i32; }
+    if ((raw st(3i64, true)) != 3i32) { exit 4i32; }
+    if ((raw st(10i64, true)) != 4i32) { exit 5i32; }
+    if ((raw st(4i64, true)) != 5i32) { exit 6i32; }
+    if ((raw val(1i64, true)) != 1i32) { exit 7i32; }
+    if ((raw val(1i64, false)) != 2i32) { exit 10i32; }
+    if ((raw val(3i64, true)) != 3i32) { exit 11i32; }
+    if ((raw val(10i64, true)) != 4i32) { exit 12i32; }
+    if ((raw val(4i64, true)) != 5i32) { exit 13i32; }
+    if ((raw lanes(simd(1i32, 2i32, 3i32, 4i32))) != 6i32) { exit 14i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (TbbErr)            { exit 110i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

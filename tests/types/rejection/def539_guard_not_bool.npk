@@ -1,0 +1,134 @@
+// DEF-539: a `where` guard is a condition, held to `bool` as an `if`'s is, in both spellings of `pick`. A number or a `char` ran as "not zero" until this, and
+// a `string`, a float, a pointer or a `Result` passed the checker and stopped at LLVM.
+mod:def539_guard_not_bool;
+func:ready = bool() { pass true; };
+func:st_0 = NIL(int64:n) never fails {
+    pick (n) {
+        // expect-error: NITPICK-TYPE-007
+        (1i64) where (n + 1i64) { pass NIL; },
+        (*) { pass NIL; }
+    }
+};
+func:val_0 = int32(int64:n) never fails {
+    pass pick (n) {
+        // expect-error: NITPICK-TYPE-007
+        (1i64) where (n + 1i64) { give 1i32; },
+        (*) { give 2i32; }
+    };
+};
+func:st_1 = NIL(int64:n) never fails {
+    pick (n) {
+        // expect-error: NITPICK-TYPE-007
+        (1i64) where ("a") { pass NIL; },
+        (*) { pass NIL; }
+    }
+};
+func:val_1 = int32(int64:n) never fails {
+    pass pick (n) {
+        // expect-error: NITPICK-TYPE-007
+        (1i64) where ("a") { give 1i32; },
+        (*) { give 2i32; }
+    };
+};
+func:st_2 = NIL(int64:n) never fails {
+    pick (n) {
+        // expect-error: NITPICK-TYPE-007
+        (1i64) where (1.0f64) { pass NIL; },
+        (*) { pass NIL; }
+    }
+};
+func:val_2 = int32(int64:n) never fails {
+    pass pick (n) {
+        // expect-error: NITPICK-TYPE-007
+        (1i64) where (1.0f64) { give 1i32; },
+        (*) { give 2i32; }
+    };
+};
+func:st_3 = NIL(int64:n) never fails {
+    pick (n) {
+        // expect-error: NITPICK-TYPE-007
+        (1i64) where ('a') { pass NIL; },
+        (*) { pass NIL; }
+    }
+};
+func:val_3 = int32(int64:n) never fails {
+    pass pick (n) {
+        // expect-error: NITPICK-TYPE-007
+        (1i64) where ('a') { give 1i32; },
+        (*) { give 2i32; }
+    };
+};
+func:st_4 = NIL(int64:n) never fails {
+    pick (n) {
+        // expect-error: NITPICK-TYPE-007
+        (1i64) where (@n) { pass NIL; },
+        (*) { pass NIL; }
+    }
+};
+func:val_4 = int32(int64:n) never fails {
+    pass pick (n) {
+        // expect-error: NITPICK-TYPE-007
+        (1i64) where (@n) { give 1i32; },
+        (*) { give 2i32; }
+    };
+};
+func:st_5 = NIL(int64:n) never fails {
+    pick (n) {
+        // expect-error: NITPICK-TYPE-007
+        (1i64) where (NIL) { pass NIL; },
+        (*) { pass NIL; }
+    }
+};
+func:val_5 = int32(int64:n) never fails {
+    pass pick (n) {
+        // expect-error: NITPICK-TYPE-007
+        (1i64) where (NIL) { give 1i32; },
+        (*) { give 2i32; }
+    };
+};
+func:st_6 = NIL(int64:n) never fails {
+    pick (n) {
+        // expect-error: NITPICK-TYPE-007
+        (1i64) where (ready()) { pass NIL; },
+        (*) { pass NIL; }
+    }
+};
+func:val_6 = int32(int64:n) never fails {
+    pass pick (n) {
+        // expect-error: NITPICK-TYPE-007
+        (1i64) where (ready()) { give 1i32; },
+        (*) { give 2i32; }
+    };
+};
+func:st_7 = NIL(int64:n) never fails {
+    simd<int32, 4>:a = simd(1i32, 2i32, 3i32, 4i32);
+    pick (n) {
+        // expect-error: NITPICK-TYPE-007
+        (1i64) where (a == a) { pass NIL; },
+        (*) { pass NIL; }
+    }
+};
+func:val_7 = int32(int64:n) never fails {
+    simd<int32, 4>:a = simd(1i32, 2i32, 3i32, 4i32);
+    pass pick (n) {
+        // expect-error: NITPICK-TYPE-007
+        (1i64) where (a == a) { give 1i32; },
+        (*) { give 2i32; }
+    };
+};
+// A parameter's type is `bool` at some instances only, so the generic body is refused, as an `if (t)` is.
+func:generic<T> = NIL(int64:n, T:t) never fails {
+    pick (n) {
+        // expect-error: NITPICK-TYPE-007
+        (1i64) where (t) { pass NIL; },
+        (*) { pass NIL; }
+    }
+};
+// The guard is no slot of the `pick`: its literal has no width to take from the `give`s.
+func:literal = int32(int64:n) never fails {
+    pass pick (n) {
+        // expect-error: NITPICK-TYPE-001
+        (1i64) where (1) { give 1i32; },
+        (*) { give 2i32; }
+    };
+};

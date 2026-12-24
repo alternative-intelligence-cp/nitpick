@@ -2106,6 +2106,18 @@ pub func:require_bool = NIL(ExprTyper->:e, int32:t, Span:at) never fails {
     pass NIL;
 };
 
+// A `where` GUARD IS A CONDITION (DEF-539), and both spellings of `pick` ask it here: a `bool`, as an `if`'s is, and typed with no expected type, since in a
+// value `pick` `e.expected` is still what the `give`s fill (DEF-553). An arm with no guard has nothing to ask.
+pub func:check_guard = NIL(ExprTyper->:e, ExprId:g) never fails {
+    if (raw expr_is_none(g)) { pass NIL; }
+    int32:saved = e.expected;
+    e.expected = 0i32;
+    int32:t = raw type_of_expr(e, g);
+    e.expected = saved;
+    drop require_bool(e, t, (raw ast_expr(e.ast, g)).span);
+    pass NIL;
+};
+
 // Bitwise `& | ^ << >>`: INTEGERS ONLY. Not `bool` — `&&` is the logical
 // operator and a bitwise `&` on two booleans is someone reaching for it.
 pub func:type_bitwise = int32(ExprTyper->:e, Span:at, int32:lt, int32:rt) never fails {
@@ -4621,7 +4633,7 @@ func:type_pick_expr_arms = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fai
         bool:frz = false;
         if (froot != 0i32) { if (raw arm_binds_name(e, a)) { frz = true; } }
         if (frz) { drop list_push(@e.frozen, froot); }
-        discard(raw type_of_expr(e, raw arm_guard(a)));
+        drop check_guard(e, raw arm_guard(a));
         drop check_guard_writes(e, raw pickx_selector(n), raw arm_guard(a));   // D-381: the typed guard's writes
 
         // EVERY ARM IS WALKED AS A STATEMENT, so a mistake anywhere in its body is
