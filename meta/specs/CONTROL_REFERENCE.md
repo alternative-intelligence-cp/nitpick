@@ -353,6 +353,12 @@ for (int64:i in 1..3) {
 > The typed binding is required because the language forbids implicit type
 > inference outright — there is no `auto`, `var`, or `let`.
 >
+> **A bare literal bound takes the binding's type** (DEF-507), as `uint64:x = 0;`
+> takes its annotation, sign included: `1..3` above is a range of `int64`. A bound
+> beside a typed one takes that one's type (`0...n`), and a literal's own checks are
+> a declaration's: `for (uint64:i in -1...3)` is refused as `uint64:x = -1;` is.
+> Arithmetic over bare literals (`0...1 + 2`) has no type to take; give one a width.
+>
 > **What `for` iterates (D-166, D-377):** a range, a slice or an array. A
 > `for` over anything else that is no `Iterator` is `NITPICK-TYPE-033`, which
 > for a struct `P` reads "`P` is not iterable: `for` takes a range, a slice or an array (D-023, D-377); an `Iterator` is walked by `while`, and `loop`/`till` count".

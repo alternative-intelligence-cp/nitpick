@@ -1,0 +1,97 @@
+// expect-exit: 67
+//
+// DEF-507 (#158): A `for`'S RANGE BOUND WRITTEN WITH NO WIDTH TAKES THE BINDING'S TYPE, as `uint64:x = 0;` takes its
+// annotation. `for (int64:i in 1..3)` is D-023's own example, and was TYPE-001: "nothing here says what it should be". Both
+// endings, both signs, every width's edge, a bound beside a typed one (which gave it a type before, and still does), and a
+// `for` in a value `pick`'s arm, whose slot has another type. Each loop is held to what it visited, in order. The bounds that
+// are still refused: tests/types/rejection/def507_for_literal_bounds.npk.
+mod:def507_for_literal_bounds_ok;
+
+// The visits as decimal digits, offset so that a negative one has a digit too.
+func:put = int64(int64:acc, int64:v) never fails { pass acc *% 10i64 +% v; };
+
+func:in_generic<T> = int64(T:v) never fails {
+    int64:a = 0i64;
+    for (int16:i in 1...3) { a = raw put(a, i => int64); }
+    pass a;
+};
+
+func:main = int32(cstring[]:argv) {
+    int64:a = 0i64;
+    for (int64:i in 1..3)  { a = raw put(a, i); }
+    if (a != 123i64) { exit 1i32; }
+    a = 0i64;
+    for (int32:i in 0...3) { a = raw put(a, (i => int64) + 1i64); }
+    if (a != 123i64) { exit 2i32; }
+    a = 0i64;
+    for (uint64:i in 0...3) { a = raw put(a, (i =>! int64) + 1i64); }
+    if (a != 123i64) { exit 3i32; }
+    a = 0i64;
+    for (int8:i in -2..1) { a = raw put(a, (i => int64) + 3i64); }
+    if (a != 1234i64) { exit 4i32; }
+    a = 0i64;
+    for (int64:i in -3..-1) { a = raw put(a, i + 4i64); }
+    if (a != 123i64) { exit 5i32; }
+    a = 0i64;
+    for (uint8:i in 253..255) { a = raw put(a, (i => int64) - 252i64); }
+    if (a != 123i64) { exit 6i32; }
+    a = 0i64;
+    for (int8:i in -127...-125) { a = raw put(a, (i => int64) + 128i64); }
+    if (a != 12i64) { exit 7i32; }
+
+    // beside a typed bound, on either side
+    int32:n = 2i32;
+    a = 0i64;
+    for (int32:i in 0..n)  { a = raw put(a, (i => int64) + 1i64); }
+    if (a != 123i64) { exit 8i32; }
+    a = 0i64;
+    for (int32:i in n...5) { a = raw put(a, i => int64); }
+    if (a != 234i64) { exit 9i32; }
+    a = 0i64;
+    for (int32:i in -1..n) { a = raw put(a, (i => int64) + 2i64); }   // a sign made it no literal to the range, and it had no type
+    if (a != 1234i64) { exit 10i32; }
+
+    // an empty range and one of one
+    a = 7i64;
+    for (int64:i in 3...3) { a = raw put(a, i); }
+    for (int64:i in 3...0) { a = raw put(a, i); }
+    if (a != 7i64) { exit 11i32; }
+    for (int64:i in 3..3)  { a = raw put(a, i); }
+    if (a != 73i64) { exit 12i32; }
+
+    // nested, over a slice inside, and a second `for` after: no binding's type is left standing for another range
+    int64[4]:arr = [1i64, 2i64, 3i64, 4i64];
+    a = 0i64;
+    for (int32:j in 0..1) {
+        for (int64:x in arr[j...j + 2i32]) { a = raw put(a, x); }
+        for (uint16:k in 5..6) { a = raw put(a, k => int64); }
+    }
+    if (a != 12562356i64) { exit 13i32; }
+
+    // in a value `pick`'s arm: the binding's type, never the slot's
+    int64:v = pick (argv.len) {
+        (0i64) { give 0i64; },
+        (*) { int64:b = 0i64; for (int8:i in 1..3) { b = raw put(b, i => int64); } give b; }
+    };
+    if (v != 123i64) { exit 14i32; }
+    if ((raw in_generic::<bool>(true)) != 12i64) { exit 15i32; }
+    exit 67i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 91i32; },
+        (HeapOom) { exit 92i32; },
+        (IntOverflow) { exit 93i32; },
+        (OutOfBounds) { exit 94i32; },
+        (Unreachable) { exit 95i32; },
+        (WildLeak) { exit 96i32; },
+        (DivByZero) { exit 97i32; },
+        (DivOverflow) { exit 98i32; },
+        (StackExhausted) { exit 106i32; },
+        (MachineFault) { exit 107i32; },
+        (DecreasesViolated) { exit 109i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};
