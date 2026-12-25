@@ -1,0 +1,55 @@
+// `never fails` IS PART OF A FUNCTION TYPE'S IDENTITY AT EVERY DEPTH (DEF-1053, D-163 section 8). Only the function that is itself the value may go from
+// `never fails` to may-fail. Inside its type the mark is exact both ways, in a parameter and in the result, and two functions that differ in it alone meet
+// at the may-fail type. Each of these handed a function that can fail to a holder that reads its value with `raw`, or the twin the other way round.
+mod:def1053_nested_never_fails;
+error:E9;
+struct:Bx<T> = { T:v; };
+
+func:may = int64(int64:_~x) { fail E9; };
+func:sure = int64(int64:x) never fails { pass x; };
+func:cs = int64(func int64(int64) never fails:g) never fails { pass raw g(4i64); };
+func:cm = int64(func int64(int64):g) never fails { pass g(4i64) ?| 5i64; };
+func:csf = int64(func int64(int64) never fails:g) { pass raw g(4i64); };
+func:hm = int64(func int64(func int64(int64)):h) never fails { pass h(may) ?| 5i64; };
+func:hs = int64(func int64(func int64(int64) never fails):h) never fails { pass h(sure) ?| 5i64; };
+func:mm = (func int64(int64))() never fails { pass may; };
+func:ms = (func int64(int64) never fails)() never fails { pass sure; };
+func:rs = int64(func (func int64(int64) never fails)() never fails:h) never fails { func int64(int64) never fails:g = raw h(); pass raw g(1i64); };
+func:rm = int64(func (func int64(int64))() never fails:h) never fails { func int64(int64):g = raw h(); pass g(1i64) ?| 5i64; };
+func:same<T> = T(move T:a) never fails { pass a; };
+func:d1 = int64(func int64(func int64(int64) never fails):_~h) never fails { pass 1i64; };
+func:d2 = int64(func int64(func int64(func int64(int64))):_~h) never fails { pass 1i64; };
+
+func:main = int32(cstring[]:_~argv) {
+    // expect-error: NITPICK-TYPE-007
+    discard(raw hm(cs));
+    // expect-error: NITPICK-TYPE-007
+    discard(raw hm(csf));
+    // expect-error: NITPICK-TYPE-007
+    discard(raw hs(cm));
+    // expect-error: NITPICK-TYPE-007
+    discard(raw rs(mm));
+    // expect-error: NITPICK-TYPE-007
+    discard(raw rm(ms));
+    // expect-error: NITPICK-TYPE-007
+    discard(raw d2(d1));
+    // expect-error: NITPICK-TYPE-007
+    func int64(func int64(int64)):h1 = cs;
+    // expect-error: NITPICK-TYPE-007
+    (func int64(func int64(int64)))[1]:a1 = [cs];
+    // expect-error: NITPICK-TYPE-007
+    discard(raw hm(raw same::<func int64(func int64(int64) never fails)>(cs)));
+    // expect-error: NITPICK-TYPE-007
+    discard(raw same::<func int64(func int64(int64))>(cs));
+    // expect-error: NITPICK-TYPE-007
+    Bx<func int64(func int64(int64))>:b1 = Bx{ v: cs };
+    bool:c = false;
+    // expect-error: NITPICK-TYPE-038
+    func int64(int64) never fails:g1 = is (c) : sure : may;
+    // expect-error: NITPICK-TYPE-042
+    int64:z1 = raw (is (c) : sure : may)(1i64);
+    // expect-error: NITPICK-TYPE-007
+    discard(raw hm(is (c) : cs : cm));
+    exit 0i32;
+};
+func:failsafe = int32(Error:_~e) { exit 1i32; };

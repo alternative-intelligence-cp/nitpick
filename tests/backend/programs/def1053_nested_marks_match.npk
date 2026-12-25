@@ -1,0 +1,41 @@
+// expect-exit: 67
+// THE CONTROLS FOR `def1053_nested_never_fails` (DEF-1053): the same shapes with the `never fails` marks matching. The value's own mark still goes one way,
+// from `never fails` to may-fail (`csf` and `cs` both fill `hs`), and `is` over the two hands on a function that may fail, whichever arm comes first.
+mod:def1053_nested_marks_match;
+error:E9;
+
+func:may = int64(int64:_~x) { fail E9; };
+func:sure = int64(int64:x) never fails { pass x; };
+func:cs = int64(func int64(int64) never fails:g) never fails { pass raw g(4i64); };
+func:cm = int64(func int64(int64):g) never fails { pass g(4i64) ?| 5i64; };
+func:csf = int64(func int64(int64) never fails:g) { pass raw g(4i64); };
+func:hm = int64(func int64(func int64(int64)):h) never fails { pass h(may) ?| 6i64; };
+func:hs = int64(func int64(func int64(int64) never fails):h) never fails { pass h(sure) ?| 6i64; };
+func:mm = (func int64(int64))() never fails { pass may; };
+func:ms = (func int64(int64) never fails)() never fails { pass sure; };
+func:rs = int64(func (func int64(int64) never fails)() never fails:h) never fails { func int64(int64) never fails:g = raw h(); pass raw g(1i64); };
+func:rm = int64(func (func int64(int64))() never fails:h) never fails { func int64(int64):g = raw h(); pass g(1i64) ?| 5i64; };
+func:same<T> = T(move T:a) never fails { pass a; };
+
+func:main = int32(cstring[]:_~argv) {
+    if ((raw hm(cm)) != 5i64) { exit 1i32; }
+    if ((raw hs(cs)) != 4i64) { exit 2i32; }
+    if ((raw hs(csf)) != 4i64) { exit 3i32; }
+    if ((raw rs(ms)) != 1i64) { exit 4i32; }
+    if ((raw rm(mm)) != 5i64) { exit 5i32; }
+    if ((raw cm(sure)) != 4i64) { exit 6i32; }
+    func int64(func int64(int64) never fails):h = cs;
+    if ((raw hs(h)) != 4i64) { exit 7i32; }
+    if ((raw hs(raw same::<func int64(func int64(int64) never fails)>(cs))) != 4i64) { exit 8i32; }
+    bool:c = false;
+    func int64(int64):g = is (c) : sure : may;
+    if ((g(1i64) ?| 5i64) != 5i64) { exit 9i32; }
+    if ((raw cm(is (c) : sure : may)) != 5i64) { exit 10i32; }
+    if ((raw cm(is (c) : may : sure)) != 4i64) { exit 11i32; }
+    if ((raw cs(is (c) : sure : sure)) != 4i64) { exit 12i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) { (E9) { exit 9i32; }, (LimitViolated) { exit 8i32; }, (IntOverflow) { exit 3i32; }, (DivByZero) { exit 85i32; }, (DivOverflow) { exit 86i32; }, (OutOfBounds) { exit 90i32; }, (DecreasesViolated) { exit 91i32; }, (HeapOom) { exit 92i32; }, (HeapBadRequest) { exit 93i32; }, (Unreachable) { exit 94i32; }, (WildLeak) { exit 95i32; }, (StackExhausted) { exit 96i32; }, (MachineFault) { exit 97i32; }, (*) { exit 99i32; } }
+    exit 99i32;
+};
