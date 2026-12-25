@@ -177,9 +177,10 @@ func:main = int32(cstring[]:_~argv) {
     if (!(raw lossy_pair("1i64 => flt64", "1i64 =>! flt64", @it))) { exit 44i32; }
     // `int32 => flt32` is refused too: 24 significand bits is fewer than 31.
     if (!(raw lossy_pair("1i32 => flt32", "1i32 =>! flt32", @it))) { exit 45i32; }
-    // …and `flt128` has 113, so an `int64` does fit there.
+    // …and `flt128` has 113, so an `int64` would fit there, but it is a storage
+    // format and converts to and from nothing (D-143, DEF-721).
     Cx:f3 = raw cx("1i64 => flt128", @it);
-    if (raw errs(@f3) != 0i64)                               { exit 46i32; }
+    if (raw errs(@f3) != 1i64)                               { exit 46i32; }
 
     // --- `bool` IS NOT A SMALL INTEGER, AND `=>!` DOES NOT ARGUE ----------------
     // `bool => uint8` has an obvious meaning and loses nothing.

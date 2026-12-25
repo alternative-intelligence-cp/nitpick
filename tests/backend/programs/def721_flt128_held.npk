@@ -1,0 +1,24 @@
+// expect-exit: 67
+// WHAT `flt128` KEEPS (DEF-721): a value is held in an array, a struct and a local, passed, returned, read through a pointer, and cast to its own type.
+mod:def721_flt128_held;
+error:E9;
+struct:Q = { flt128:v; int32:k; };
+func:mv = flt128(flt128:a) never fails { flt128:b = a; pass b; };
+
+func:main = int32(cstring[]:_~argv) {
+    flt128[2]:z = [];
+    flt128:q = raw mv(z[1i64]);
+    Q:k = Q{ v: q, k: 5i32 };
+    if (k.k != 5i32) { exit 1i32; }
+    flt128->:p = @z[0i64];
+    flt128:r = <-p;
+    flt128:s = r => flt128;
+    flt128:t = k.v =>! flt128;
+    z[1i64] = t;
+    if (#size_of<flt128>() != 16i64) { exit 2i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) { (E9) { exit 9i32; }, (LimitViolated) { exit 8i32; }, (IntOverflow) { exit 3i32; }, (DivByZero) { exit 85i32; }, (DivOverflow) { exit 86i32; }, (OutOfBounds) { exit 90i32; }, (DecreasesViolated) { exit 91i32; }, (HeapOom) { exit 92i32; }, (HeapBadRequest) { exit 93i32; }, (Unreachable) { exit 94i32; }, (WildLeak) { exit 95i32; }, (StackExhausted) { exit 96i32; }, (MachineFault) { exit 97i32; }, (*) { exit 99i32; } }
+    exit 99i32;
+};

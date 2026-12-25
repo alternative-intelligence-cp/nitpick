@@ -1,0 +1,32 @@
+// `flt128` CONVERTS TO NOTHING, AND NOTHING TO IT (DEF-721, D-143). It is a storage format: a conversion at that width is a soft-float libcall, as its
+// arithmetic and its comparison are. Between `flt64` or `flt32` and `flt128` these passed the checker, and `llc` refused the module.
+mod:def721_flt128_conversions;
+
+func:main = int32(cstring[]:_~argv) {
+    flt128[2]:z = [];
+    // expect-error: NITPICK-TYPE-030
+    flt128:a = 1.5f64 => flt128;
+    // expect-error: NITPICK-TYPE-030
+    flt128:b = 1.5f32 =>! flt128;
+    // expect-error: NITPICK-TYPE-030
+    flt64:c = z[0i64] =>! flt64;
+    // expect-error: NITPICK-TYPE-030
+    flt32:d = z[0i64] => flt32;
+    // expect-error: NITPICK-TYPE-030
+    flt128:e = 1i64 => flt128;
+    // expect-error: NITPICK-TYPE-030
+    int64:f = z[0i64] =>! int64;
+    // expect-error: NITPICK-TYPE-030
+    flt128:g = true => flt128;
+    // expect-error: NITPICK-TYPE-030
+    flt128:h = 5tbb64 => flt128;
+    // expect-error: NITPICK-TYPE-030
+    bool:i = z[0i64] =>! bool;
+    // expect-error: NITPICK-TYPE-030
+    int64:j = (1i64 => flt128) =>! int64;
+    simd<2, flt64>:v = [1.5f64, 2.5f64];
+    // expect-error: NITPICK-TYPE-030
+    simd<2, flt128>:k = v => simd<2, flt128>;
+    exit 0i32;
+};
+func:failsafe = int32(Error:_~e) { exit 1i32; };

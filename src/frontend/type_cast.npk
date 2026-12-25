@@ -159,6 +159,7 @@ pub func:range_fits = bool(ValueRange:from, ValueRange:to) never fails {
 pub func:CAST_OK = int32() never fails        { pass 0i32; };  // `=>` accepts it
 pub func:CAST_LOSSY = int32() never fails     { pass 1i32; };  // `=>!` only
 pub func:CAST_IMPOSSIBLE = int32() never fails{ pass 2i32; };  // neither; there is no such conversion
+pub func:CAST_STORAGE = int32() never fails   { pass 3i32; };  // neither; one side is `flt128`, a storage format (D-143, DEF-721)
 
 pub func:cast_class = int32(TypeTable->:tyt, int32:from, int32:to) never fails {
     // A type failing to resolve already produced a diagnostic (0.4.1).
@@ -188,6 +189,14 @@ pub func:cast_class = int32(TypeTable->:tyt, int32:from, int32:to) never fails {
                              raw type_elem(tyt, to)));
     }
     if (tk == (raw TY_SIMD())) { pass (raw CAST_IMPOSSIBLE()); }
+
+    // --- `flt128` CONVERTS TO NOTHING, AND NOTHING TO IT (D-143, DEF-721) --------
+    //
+    // It stores and moves. A conversion at that width is a soft-float libcall,
+    // like the arithmetic and the comparison refused beside it, and it has no
+    // verified provider either.
+    if ((fk == (raw TY_FLOAT())) && ((raw type_int_bits(tyt, from)) == 128i32)) { pass (raw CAST_STORAGE()); }
+    if ((tk == (raw TY_FLOAT())) && ((raw type_int_bits(tyt, to)) == 128i32))   { pass (raw CAST_STORAGE()); }
 
     // --- `bool` is not a small integer, in either direction ---------------------
     //
@@ -544,6 +553,12 @@ pub func:check_cast = int32(Ast->:ast, TypeTable->:tyt, InternTable->:interns, D
         // `=>!` WHERE `=>` WOULD DO is not an error, and saying so would be
         // wrong: it is how a programmer writes a conversion whose safety they do
         // not want to depend on the two types staying as they are.
+        pass to;
+    }
+
+    if (c == (raw CAST_STORAGE())) {
+        drop diaglist_push(diags, raw diag_error(raw TYPE_FLOAT_RULES(),
+            "`flt128` is a storage format (D-143): it holds and moves values but has no conversions, by `=>` or by `=>!`", at));
         pass to;
     }
 
