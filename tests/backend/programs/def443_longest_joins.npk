@@ -1,0 +1,43 @@
+// expect-exit: 67
+// DEF-443 at a `joins` clause: a thread with the longest span waits at its scope's exit for its own task. That sum wrapped too, so the thread told the task to
+// stop while it slept.
+mod:def443_longest_joins;
+error:E9;
+fixed Duration:LONGEST = Duration{ ns: 9223372036854775807i64 };
+async func:inner = NIL(Channel<int32, 11i32, 4i64>:c) {
+    Result<NIL>:slept = await sleep(raw duration_ms(20i64));
+    int32:v = 1i32;
+    if (slept.is_error) { v = 2i32; }
+    await c.send(v, raw duration_ms(500i64)) ?! E9;
+    pass NIL;
+};
+thread async func:outer = NIL(Channel<int32, 11i32, 4i64>:c) joins LONGEST {
+    drop inner(c);
+    pass NIL;
+};
+async func:main = int32(cstring[]:_~argv) {
+    Channel<int32, 11i32, 4i64>:jc = channel() ?! Unreachable;
+    drop outer(jc);
+    if ((await jc.recv(raw duration_ms(3000i64)) ?| 0i32) != 1i32) { exit 8i32; }
+    exit 67i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)               { exit 91i32; },
+        (IntOverflow) { exit 96i32; },
+        (StaleHandle)      { exit 92i32; },
+        (ChannelClosed)    { exit 93i32; },
+        (DeadlineExceeded) { exit 94i32; },
+        (HeapBadRequest)   { exit 95i32; },
+        (HeapOom)          { exit 95i32; },
+        (OutOfBounds)      { exit 95i32; },
+        (Unreachable)      { exit 96i32; },
+        (WildLeak)         { exit 97i32; },
+        (StackExhausted)   { exit 98i32; },
+        (MachineFault)     { exit 98i32; },
+        (DecreasesViolated) { exit 98i32; },
+        (*)                { exit 98i32; }
+    }
+    exit 99i32;
+};
