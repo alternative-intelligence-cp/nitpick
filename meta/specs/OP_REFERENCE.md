@@ -51,6 +51,9 @@ Highest to lowest. Adopted from `FORMAL_DRAFT` 04 §4.2 with corrections.
 > `+%=` `-%=` `*%=` (D-312) are assignments as their trapping twins are:
 > the value is the whole expression up to the `;`, and `x +%= a +%= b;` is
 > refused as any chained assignment is (D-060).
+>
+> **An `is` that is an operand takes parentheses** (DEF-1050): it is at level 18, below every operator,
+> so a range's bound is `0i64...(is (c) : a : b)`, and without them it is `NITPICK-PARSE-002` at the `is`.
 
 > *[2026-12-09, D-387 (rulings l.58490; DEF-932 withdrawn, l.58433):]* **A cast binds
 > tighter than a prefix operator** (level 4 above level 5), **and a bare `~` before a
