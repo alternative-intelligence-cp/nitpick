@@ -4807,6 +4807,10 @@ func:walk_loop = NIL(Encoder->:e, StmtId:sid, VerifyId:inv, StmtId:body, ExprId:
     List<int32>:assigned = raw list_init::<int32>(4i64);
     List<int32>:aroots = raw list_init::<int32>(4i64);
     drop collect_assigned(e, body, @assigned, @aroots);
+    // THE CONDITION'S WRITES TOO (DEF-1015): the emitter runs a `while`'s or a
+    // `when`'s condition at every head visit, before the body, so what it
+    // assigns is havoced at the head and after the loop with the body's names.
+    drop collect_assigned_expr(e, cond, @assigned, @aroots, raw AST_DEPTH_MAX());
     // THE COUNTER (L-11, L-12): a `for` binding is an assigned name of its
     // loop (havoced with the rest); `$` starts at its start for the entry row.
     if ((ctr.kind == 1i32) || (ctr.kind == 3i32)) { drop list_push(@assigned, ctr.name); }
