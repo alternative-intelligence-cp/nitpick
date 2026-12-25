@@ -2603,6 +2603,14 @@ level, because `q.x` does.
   > has been removed from the language. Checking `is_error` is the remaining
   > route, and it was always the one that composed with the `Result` discipline.
 
+  A test counts wherever a condition decides which code runs (DEF-399): an `if`'s, a
+  `while`'s or a `when`'s, a ternary's, and the left side of `&&` and `||` for the right.
+  `!`, `&&`, `||` and a ternary combine tests: `if (!r.is_error && r.value > 0i32)` reads
+  a proved value on the right and in the arm, and past `if (r.is_error || c) { exit 1i32; }`
+  `r` holds a value. A road the test doesn't decide proves nothing: the `else` of
+  `!r.is_error && c`, or the arm of `!r.is_error || c`. An operand or a loop body that
+  writes `r` takes back what was proved before it.
+
   The check is read BY BRANCH (D-121): the arm the test proves safe may read
   `value`, and so may the code after an `if` whose error arm LEAVES — by `pass`,
   `fail`, `return`, `exit`, `!!!`, `break`, `continue`, `fall`, or a bare

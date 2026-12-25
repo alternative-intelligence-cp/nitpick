@@ -1,0 +1,96 @@
+// expect-exit: 67
+mod:def399_guard_forms;
+// EVERY FORM THAT DECIDES WHICH CODE RUNS READS THE `is_error` TEST IN IT (DEF-399), run on both roads of each: a read
+// is made only where the test proved it, so no zero stands in for a value or an error.
+error:E9;
+func:mf = int32(bool:c) { if (c) { fail E9; } pass 5i32; };
+func:and_v = int32(bool:c, bool:k) never fails {
+    Result<int32>:r = mf(c);
+    if (k && !r.is_error && r.value == 5i32) { pass r.value; }
+    pass 0i32;
+};
+func:or_v = int32(bool:c, bool:k) never fails {
+    Result<int32>:r = mf(c);
+    if (r.is_error || k) { pass 0i32; }
+    pass r.value;
+};
+func:not_or = int32(bool:c) never fails {
+    Result<int32>:r = mf(c);
+    if (!(r.is_error || r.value != 5i32)) { pass r.value; } else { pass 0i32; }
+};
+func:tern_v = int32(bool:c) never fails {
+    Result<int32>:r = mf(c);
+    pass (is (r.is_error) : 0i32 : r.value);
+};
+func:tern_two = int32(bool:c, bool:k) never fails {
+    Result<int32>:r = mf(c);
+    if (is (k) : !r.is_error : !r.is_error) { pass r.value; }
+    pass 0i32;
+};
+func:err_and = bool(bool:c) never fails {
+    Result<int32>:r = mf(c);
+    pass (r.is_error && r.err == E9);
+};
+func:while_v = int32(int32:n) never fails {
+    int32:i = 0i32;
+    int32:sum = 0i32;
+    Result<int32>:r = mf(n == 0i32);
+    while (!r.is_error) decreases n - i {
+        sum = sum + r.value;
+        i = i + 1i32;
+        r = mf(i >= n);
+    }
+    if (r.err != E9) { pass -1i32; }                  // past the loop, an error
+    pass sum;
+};
+func:when_v = int32(int32:n) never fails {
+    int32:i = 0i32;
+    int32:sum = 0i32;
+    Result<int32>:r = mf(n == 0i32);
+    when (!r.is_error) decreases n - i {
+        sum = sum + r.value;
+        i = i + 1i32;
+        r = mf(i >= n);
+    } then { sum = sum + 1i32; } end { if (r.err == E9) { sum = -2i32; } }
+    pass sum;
+};
+func:main = int32(cstring[]:_~argv) {
+    if ((raw and_v(false, true)) != 5i32)     { exit 1i32; }
+    if ((raw and_v(true, true)) != 0i32)      { exit 2i32; }
+    if ((raw and_v(false, false)) != 0i32)    { exit 3i32; }
+    if ((raw or_v(false, false)) != 5i32)     { exit 4i32; }
+    if ((raw or_v(true, false)) != 0i32)      { exit 5i32; }
+    if ((raw or_v(false, true)) != 0i32)      { exit 6i32; }
+    if ((raw not_or(false)) != 5i32)          { exit 10i32; }
+    if ((raw not_or(true)) != 0i32)           { exit 11i32; }
+    if ((raw tern_v(false)) != 5i32)          { exit 12i32; }
+    if ((raw tern_v(true)) != 0i32)           { exit 13i32; }
+    if ((raw tern_two(false, true)) != 5i32)  { exit 14i32; }
+    if ((raw tern_two(true, false)) != 0i32)  { exit 15i32; }
+    if (!(raw err_and(true)))                 { exit 16i32; }
+    if (raw err_and(false))                   { exit 17i32; }
+    if ((raw while_v(3i32)) != 15i32)         { exit 18i32; }
+    if ((raw while_v(0i32)) != 0i32)          { exit 19i32; }
+    if ((raw when_v(3i32)) != 16i32)          { exit 20i32; }
+    if ((raw when_v(0i32)) != -2i32)          { exit 21i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

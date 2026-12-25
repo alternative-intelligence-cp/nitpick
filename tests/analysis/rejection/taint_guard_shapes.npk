@@ -1,84 +1,109 @@
 // expect-error: NITPICK-TAINT-001
-// expect-error-at: 31:35
+// expect-error-at: 37:55
 // expect-error: NITPICK-TAINT-001
-// expect-error-at: 36:42
+// expect-error-at: 42:35
 // expect-error: NITPICK-TAINT-001
-// expect-error-at: 45:14
+// expect-error-at: 48:12
 // expect-error: NITPICK-TAINT-001
-// expect-error-at: 56:14
+// expect-error-at: 53:27
 // expect-error: NITPICK-TAINT-001
-// expect-error-at: 68:14
+// expect-error-at: 59:20
 // expect-error: NITPICK-TAINT-001
-// expect-error-at: 79:14
-// A TERNARY, `while` OR `when` CONDITION ON `is_error` IS NOT A GUARD TODAY (a pin; DEF-399 widened).
-//
-// The taint discipline recognises an error guard by SHAPE -- an `if` or a `pick` on
-// `is_error` (D-007), for `.value` and, since DEF-381, for `.err` -- and no other
-// condition refines either bit: the ternary's condition, a `while`'s and a `when`'s
-// are read by nobody, so the `.value`/`.err` under them is `NITPICK-TAINT-001`
-// although the test is right there. DEF-399 (LOW, placed after landing 180) is the
-// relaxation that would teach the guard reader these forms, for BOTH bits, together
-// with the short-circuit `&&`/`||` operands (`me0394`'s shape). Until it lands this
-// file PINS the refusal: a landing that relaxes one of these six reads moves its line
-// to `tests/accept/taint.npk` and is read against DEF-399.
+// expect-error-at: 65:30
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 69:46
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 75:79
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 85:14
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 94:11
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 102:17
+// expect-error: NITPICK-TAINT-001
+// expect-error-at: 108:27
+// Each read below stands on a road that its condition doesn't prove. `r` is what the
+// function's own test names, and the read is refused although a test of `r.is_error` is
+// there: the wrong side of `&&` or `||`, a road two others join, or a test made stale by a
+// write after it. The forms that ARE guards (DEF-399) are in `tests/accept/taint.npk`,
+// where this file's first six reads went.
 mod:taint_guard_shapes;
 error:E5;
 func:mf = int32(bool:c) { if (c) { fail E5; } pass 1i32; };
 
-// The ternary's condition.
-func:tern_err = Error(bool:c) never fails {
+// The false road of `&&` may have stopped at `k`.
+func:and_else = int32(bool:c, bool:k) never fails {
     Result<int32>:r = mf(c);
-    Error:e = (is (r.is_error) : r.err : E5);
-    pass e;
+    if (!r.is_error && k) { pass 0i32; } else { pass r.value; }
 };
+// The true road of `||` may have come by `k`.
+func:or_then = int32(bool:c, bool:k) never fails {
+    Result<int32>:r = mf(c);
+    if (!r.is_error || k) { pass r.value; }
+    pass 0i32;
+};
+// The left runs before the right has tested anything.
+func:and_order = bool(bool:c) never fails {
+    Result<int32>:r = mf(c);
+    pass (r.value == 1i32 && !r.is_error);
+};
+// The right of `||` runs where the left was false: here `r` holds an error.
+func:or_right = bool(bool:c) never fails {
+    Result<int32>:r = mf(c);
+    pass (!r.is_error || r.value == 1i32);
+};
+// Past the whole condition, the two roads have joined.
+func:and_after = int32(bool:c, bool:k) never fails {
+    Result<int32>:r = mf(c);
+    bool:b = !r.is_error && k;
+    if (b) { pass r.value; }
+    pass 0i32;
+};
+// A ternary's other arm, and a ternary only one arm of which tests.
 func:tern_val = int32(bool:c) never fails {
     Result<int32>:r = mf(c);
-    int32:v = (is (r.is_error) : 0i32 : r.value);
-    pass v;
+    pass (is (r.is_error) : r.value : 0i32);
 };
-// A `while`'s condition.
-func:while_err = Error(bool:c) never fails {
+func:tern_cond = int32(bool:c, bool:k) never fails {
     Result<int32>:r = mf(c);
-    Error:e = E5;
-    int32:k = 1i32;
-    while (r.is_error) decreases k {
-        e = r.err;
-        r = mf(false);
-        k = k - 1i32;
-    }
-    pass e;
+    if (is (k) : !r.is_error : true) { pass r.value; }
+    pass 0i32;
 };
-func:while_val = int32(bool:c) never fails {
+// The right operand writes `r` after the left tested it.
+func:and_write = int32(bool:c) never fails {
+    Result<int32>:r = mf(c);
+    if (!r.is_error && pick (c) { (*) { r = mf(true); give true; } }) { pass r.value; }
+    pass 0i32;
+};
+// A loop's body, after its own write; and past a loop that a `break` may have left.
+func:while_write = int32(bool:c) never fails {
     Result<int32>:r = mf(c);
     int32:v = 0i32;
     int32:k = 1i32;
     while (!r.is_error) decreases k {
-        v = r.value;
         r = mf(true);
+        v = r.value;
         k = k - 1i32;
     }
     pass v;
 };
-// A `when`'s condition.
-func:when_err = Error(bool:c) never fails {
+func:while_break = int32(bool:c) never fails {
     Result<int32>:r = mf(c);
-    Error:e = E5;
     int32:k = 1i32;
-    when (r.is_error) decreases k {
-        e = r.err;
-        r = mf(false);
-        k = k - 1i32;
-    } then { k = 0i32; } end { k = 0i32; }
-    pass e;
+    while (r.is_error) decreases k { k = k - 1i32; if (k == 0i32) { break; } }
+    pass r.value;
 };
-func:when_val = int32(bool:c) never fails {
+// `then` runs once the body has, which may have written `r`.
+func:when_then = int32(bool:c) never fails {
     Result<int32>:r = mf(c);
     int32:v = 0i32;
     int32:k = 1i32;
-    when (!r.is_error) decreases k {
-        v = r.value;
-        r = mf(true);
-        k = k - 1i32;
-    } then { k = 0i32; } end { k = 0i32; }
+    when (!r.is_error) decreases k { r = mf(true); k = k - 1i32; }
+    then { v = r.value; } end { v = 2i32; }
     pass v;
+};
+// `.err` is the other way round.
+func:err_order = bool(bool:c) never fails {
+    Result<int32>:r = mf(c);
+    pass (!r.is_error && r.err == E5);
 };
