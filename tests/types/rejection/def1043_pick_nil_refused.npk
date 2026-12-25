@@ -1,0 +1,67 @@
+// DEF-1043's controls: a `pick` gives `NIL` only where its slot is an `Optional`. A plain slot, a `pick` with no slot, a `pick` inside an arm that fills a plain
+// local, an arm of another type beside a `NIL`, and an `Optional` of another element stay TYPE-007 at the give; an owner given bare stays TYPE-046.
+mod:def1043_pick_nil_refused;
+func:f0 = int32(int64:n) never fails {
+    int32:v = pick (n) {
+        // expect-error: NITPICK-TYPE-007
+        (1i64) { give NIL; },
+        (*) { give 5; }
+    };
+    pass v;
+};
+func:f1 = bool(int64:n) never fails {
+    if ((pick (n) {
+        (1i64) { give NIL; },
+        // expect-error: NITPICK-TYPE-007
+        (*) { give 5i32; }
+    }) == NIL) { pass true; }
+    pass false;
+};
+func:f2 = int32?(int64:n) never fails {
+    pass pick (n) {
+        (1i64) {
+            int32:t = pick (n) {
+                // expect-error: NITPICK-TYPE-007
+                (1i64) { give NIL; },
+                (*) { give 4; }
+            };
+            give t;
+        },
+        (*) { give NIL; }
+    };
+};
+func:f3 = int32?(int64:n) never fails {
+    pass pick (n) {
+        (1i64) { give NIL; },
+        // expect-error: NITPICK-TYPE-007
+        (*) { give 5i64; }
+    };
+};
+func:f4 = int32?(int64:n, int64?:q) never fails {
+    pass pick (n) {
+        (1i64) { give NIL; },
+        // expect-error: NITPICK-TYPE-007
+        (*) { give q; }
+    };
+};
+func:f5 = NIL(int64:n) never fails {
+    string:s = `a&{n}`;
+    // expect-error: NITPICK-TYPE-046
+    string?:o = pick (n) { (1i64) { give NIL; }, (*) { give s; } };
+    pass NIL;
+};
+func:f6 = NIL(int64:n) never fails {
+    string?:s = `a&{n}`;
+    // expect-error: NITPICK-TYPE-046
+    string?:o = pick (n) { (1i64) { give NIL; }, (*) { give s; } };
+    pass NIL;
+};
+func:main = int32(cstring[]:_~argv) { exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable) { exit 74i32; }, (IntOverflow) { exit 91i32; }, (DivByZero) { exit 89i32; }, (DivOverflow) { exit 88i32; }, (HeapOom) { exit 92i32; },
+        (HeapBadRequest) { exit 93i32; }, (WildLeak) { exit 94i32; }, (StackExhausted) { exit 96i32; }, (MachineFault) { exit 97i32; }, (OutOfBounds) { exit 98i32; },
+        (*) { exit 99i32; }
+    }
+    exit 99i32;
+};
