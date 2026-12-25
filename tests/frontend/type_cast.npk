@@ -207,7 +207,12 @@ func:main = int32(cstring[]:_~argv) {
     // value. The surrogates are excluded and the maximum is U+10FFFF, so this is
     // a validity question rather than a width one.
     if (!(raw lossy_pair("1u32 => char32", "1u32 =>! char32", @it))) { exit 62i32; }
-    // …while `uint8 => char8` is fine, every byte being a code unit.
+    // A 16-BIT VALUE CAN BE A SURROGATE TOO (DEF-449), though its range fits.
+    if (!(raw lossy_pair("1u16 => char32", "1u16 =>! char32", @it))) { exit 65i32; }
+    // …while an 8-bit value never is, 0xD800 needing 16 bits,
+    Cx:h4 = raw cx("1u8 => char32", @it);
+    if (raw errs(@h4) != 0i64)                               { exit 66i32; }
+    // and `uint8 => char8` is fine, every byte being a code unit.
     Cx:h3 = raw cx("1u8 => char8", @it);
     if (raw errs(@h3) != 0i64)                               { exit 63i32; }
 
