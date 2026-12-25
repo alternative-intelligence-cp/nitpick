@@ -1,0 +1,61 @@
+// expect-exit: 57
+//
+// `return Result{value: v};` FOLDS WHERE `pass v;` DOES (DEF-379). The two are one statement in two spellings, and the
+// compile-time evaluator knew only the short one: the long one in a `comptime func:` was NITPICK-TYPE-004 at the use.
+//
+// Each case adds its own part to the exit code.
+mod:def379_comptime_return;
+
+comptime func:long_form  = int64() { return Result{ value: 3i64 }; };
+comptime func:short_form = int64() { pass 3i64; };
+
+// THE VALUE IS THE RETURN'S TYPE, with no suffix of its own.
+comptime func:unsuffixed = int64() { return Result{ value: 2 }; };
+
+// IT LEAVES what encloses it: a loop, a `pick`'s arm, an `if`.
+comptime func:first_past = int64(int64:n) {
+    int64:s = 0i64;
+    loop(0i64, n, 1i64) {
+        s = s + $;
+        if (s > 5i64) { return Result{ value: s }; }
+    }
+    return Result{ value: 100i64 };
+};
+comptime func:by_arm = int64(int64:n) {
+    pick (n) {
+        (1i64) { return Result{ value: 10i64 }; },
+        (*)    { pass 20i64; }
+    }
+};
+
+comptime func:text = string() { return Result{ value: "abc" }; };
+
+fixed int64:LONG  = comptime(long_form());
+fixed int64:SHORT = comptime(short_form());
+fixed int64:PLAIN = comptime(unsuffixed());
+fixed int64:LOOP  = comptime(first_past(9i64));
+fixed int64:ARM1  = comptime(by_arm(1i64));
+fixed int64:ARM2  = comptime(by_arm(2i64));
+fixed string:TEXT = comptime(text());
+
+func:main = int32(cstring[]:_~argv) {
+    // An array's length is a constant site too.
+    int64[comptime(long_form())]:a = [1i64, 2i64, 10i64];
+    exit ((LONG + SHORT + PLAIN + LOOP + ARM1 + ARM2 + TEXT.len + a[2i64]) =>! int32);     // 3 + 3 + 2 + 6 + 10 + 20 + 3 + 10
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 1i32; },
+        (HeapOom) { exit 1i32; },
+        (Unreachable) { exit 1i32; },
+        (WildLeak) { exit 1i32; },
+        (StackExhausted) { exit 1i32; },
+        (MachineFault) { exit 1i32; },
+        (DecreasesViolated) { exit 1i32; },
+        (IntOverflow) { exit 1i32; },
+        (OutOfBounds) { exit 1i32; },
+        (*) { exit 1i32; }
+    }
+    exit 1i32;
+};
