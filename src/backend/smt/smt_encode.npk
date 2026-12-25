@@ -5378,8 +5378,12 @@ func:enc_k_binary_expr = Term(Encoder->:e, ExprId:id, ExprNode:n, int32:ty) neve
         }
         drop region_enter_cond(e, ac);
         drop hyp_push(e, ac.text, ac.syms);
+        // ITS PROPOSITION FACTS TOO (DEF-811): a guard's condition gathered on
+        // the right holds only when the right ran.
+        int64:pm = e.pfacts.count;
         b = raw enc_expr(e, raw expr_rhs(n));
         drop region_leave(e);
+        for (int64:pi in pm...e.pfacts.count) { e.pfacts[pi] = raw term_app2("=>", ac, e.pfacts[pi], true); }
     } else {
         if ((op == TokenKind.OpAndAnd) || (op == TokenKind.OpOrOr)) {
             // A LEFT SIDE WITH NO TERM (DEF-543): the right side still runs only

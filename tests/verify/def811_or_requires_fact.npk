@@ -1,0 +1,51 @@
+// expect-exit: 110
+// expect-obligation: err-exit discharged 2
+// expect-obligation: err-exit open 2
+// expect-obligation: exhaustive checker 1
+// expect-obligation: failsafe-post discharged 11
+// expect-obligation: requires open 3
+//
+// A FACT FROM THE RIGHT SIDE OF `||` IN A `requires` HOLDS ONLY WHEN THAT SIDE RAN (DEF-811). `check_tfp(ERR)` meets
+// `is_err(x) || (x <= 10.0tfp32)` by its left side, and the body's `x <= 10.0tfp32` then compares ERR and traps: 110 (TbbErr). The
+// body's err-exit rows (in `check_tfp` and `check_tbb`) are open and the verified build keeps the traps: 110 at -O0 and -O2, as
+// the plain build. Before the fix the right side's "x is not ERR" fact entered the hypothesis unguarded, the rows were discharged,
+// and the verified build lost the trap: 1 at -O0, 99 at -O2.
+mod:def811_or_requires_fact;
+
+func:id_tfp = tfp32(tfp32:x) never fails { pass x; };
+
+func:check_tfp = int32(tfp32:x) never fails
+    requires (is_err(x) || (x <= 10.0tfp32))
+{
+    if (x <= 10.0tfp32) { pass 1i32; }
+    pass 2i32;
+};
+
+func:check_tbb = int32(tbb8:x) never fails
+    requires (is_err(x) || (x == 0tbb8))
+{
+    if (x == 0tbb8) { pass 1i32; }
+    pass 2i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    tfp32:e = raw id_tfp(ERR);
+    int32:r = raw check_tfp(e);
+    exit r;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (TbbErr) { exit 110i32; },
+        (RequiresViolated) { exit 115i32; },
+        (HeapBadRequest) { exit 91i32; },
+        (HeapOom) { exit 92i32; },
+        (Unreachable) { exit 95i32; },
+        (WildLeak) { exit 96i32; },
+        (StackExhausted) { exit 106i32; },
+        (MachineFault) { exit 107i32; },
+        (DecreasesViolated) { exit 109i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};

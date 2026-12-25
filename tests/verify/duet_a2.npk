@@ -1,0 +1,35 @@
+// expect-exit: 110
+// expect-obligation: err-exit discharged 1
+// expect-obligation: err-exit open 1
+// expect-obligation: exhaustive checker 1
+// expect-obligation: failsafe-post discharged 15
+// expect-obligation: requires discharged 1
+// expect-obligation: requires open 1
+//
+// `is_err(x) ||` IN A `requires` (DEF-811). `f(ERR)` meets `is_err(x) || (x == 3tbb8)` by its left side, and the body's
+// `x == 3tbb8` then compares ERR and traps: its err-exit row is open and the verified build keeps the trap, 110 (TbbErr) at -O0
+// and -O2, as the plain build. Before the fix the row was discharged and the verified build lost the trap: 2 at -O0, 1 at -O2.
+// Found by Claude Duet.
+mod:duet_a2;
+error:E9;
+func:f = int32(tbb8:x) requires is_err(x) || (x == 3tbb8) { if (x == 3tbb8) { pass 1i32; } pass 2i32; };
+func:main = int32(cstring[]:argv) { tbb8:k = ERR; if (argv.len > 5i64) { k = 3tbb8; } int32:r = f(k) ?! E9; exit r; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9) { exit 20i32; },
+        (RequiresViolated)  { exit 32i32; },
+        (DivByZero)         { exit 36i32; },
+        (DivOverflow)       { exit 37i32; },
+        (IntOverflow)       { exit 93i32; },
+        (TbbErr)            { exit 110i32; },
+        (HeapBadRequest)    { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (Unreachable)       { exit 95i32; },
+        (WildLeak)          { exit 96i32; },
+        (StackExhausted)    { exit 99i32; },
+        (MachineFault)      { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*)                 { exit 98i32; }
+    }
+    exit 9i32;
+};
