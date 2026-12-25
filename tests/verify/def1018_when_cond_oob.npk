@@ -1,0 +1,30 @@
+// expect-exit: 90
+// expect-obligation: bounds discharged 1
+// expect-obligation: exhaustive checker 2
+// expect-obligation: failsafe-post discharged 12
+// expect-obligation: invariant discharged 1
+// expect-obligation: invariant open 1
+// expect-obligation: overflow open 2
+//
+// A `when` LOOP STARTS FROM THE STATE BEFORE ITS CONDITION RAN (DEF-1018). The first head checks the invariant before the condition
+// runs, and there k is 900000000, so `invariant ((k == 1i64))` is false. The condition's first run would read `a[k]` and only then
+// set k = 1. The invariant's entry row is open and the verified build keeps the check: 90 (InvariantViolated) at -O0 and -O2, as
+// the plain build. Before the fix the loop was entered from the state the condition's first run left (k = 1), the row was
+// discharged, and the verified build ran that read far past `a`: 99 (a machine fault) at -O0, 89 at -O2.
+mod:def1018_when_cond_oob;
+func:g = int64(int64:n) never fails {
+    int64[2]:a = [40i64, 7i64];
+    int64:k = 900000000i64; int64:m = 0i64; int64:j = 0i64; int64:s = 0i64;
+    // unbounded: the count in the condition ends the loop; what is tested is the first head, not the end.
+    when (pick (n) { (*) { if (m == 0i64) { s = a[k]; } k = 1i64; m = m + 1i64; give (m < 2i64); } }) unbounded invariant ((k == 1i64)) { j = j + 1i64; } then { } end { }
+    pass s;
+};
+func:main = int32(cstring[]:_~argv) { int64:r = raw g(3i64); if (r == 7i64) { exit 7i32; } exit 1i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (InvariantViolated) { exit 90i32; }, (DecreasesViolated) { exit 91i32; }, (OutOfBounds) { exit 92i32; }, (IntOverflow) { exit 93i32; },
+        (Unreachable) { exit 94i32; }, (HeapOom) { exit 95i32; }, (HeapBadRequest) { exit 96i32; }, (WildLeak) { exit 97i32; }, (StackExhausted) { exit 98i32; }, (MachineFault) { exit 99i32; },
+        (*) { exit 89i32; }
+    }
+    exit 89i32;
+};

@@ -1,0 +1,48 @@
+// expect-exit: 70
+// expect-obligation: bounds discharged 1
+// expect-obligation: exhaustive checker 2
+// expect-obligation: failsafe-post discharged 12
+// expect-obligation: invariant discharged 1
+// expect-obligation: invariant open 1
+// expect-obligation: overflow discharged 1
+// expect-obligation: overflow open 1
+//
+// A `when` CONDITION'S FIRST READ COMES AFTER THE FIRST INVARIANT CHECK (DEF-1018). k is 5 when the loop is reached, so the
+// invariant `k == 1i64` is false at the first head. The condition's first run reads `m.a[k]`, past the end of `a`, and then sets
+// k = 1. The entry row is open: 70 (InvariantViolated) at -O0 and -O2, as the plain build. Before the fix the loop was entered from
+// the state after the condition's first run, the row was discharged, and the verified build read the next field: 7 at -O0 and -O2.
+mod:def1018_when_entry;
+struct:Room = { int64[4]:a; int64[8]:b; };
+
+func:main = int32(cstring[]:argv) {
+    Room:m = Room{ a: [1i64, 1i64, 1i64, 1i64], b: [1i64, 7i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64] };
+    int64:n = argv.len;
+    int64:k = 5i64;
+    int64:i = 0i64;
+    int64:r = 0i64;
+    // `k` is 5 when the loop is reached, so the invariant is false there.
+    // unbounded: the count in the condition ends the loop; what is tested is the first head, not the end.
+    when (pick (n) { (*) { if (i == 0i64) { r = m.a[k]; } k = 1i64; i = i + 1i64; give (i < 3i64); } })
+        unbounded invariant (k == 1i64) {
+        n = n + 0i64;
+    } then { } end { }
+    if (r == 7i64) { exit 7i32; }
+    exit 1i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)    { exit 60i32; },
+        (HeapOom)        { exit 61i32; },
+        (HeapBadRequest) { exit 62i32; },
+        (WildLeak)       { exit 63i32; },
+        (StackExhausted) { exit 64i32; },
+        (MachineFault)   { exit 65i32; },
+        (OutOfBounds)    { exit 67i32; },
+        (IntOverflow)    { exit 68i32; },
+        (DecreasesViolated) { exit 69i32; },
+        (InvariantViolated) { exit 70i32; },
+        (*)              { exit 79i32; }
+    }
+    exit 79i32;
+};

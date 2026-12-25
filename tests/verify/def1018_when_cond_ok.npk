@@ -1,0 +1,27 @@
+// expect-exit: 7
+// expect-obligation: bounds discharged 1
+// expect-obligation: exhaustive checker 2
+// expect-obligation: failsafe-post discharged 12
+// expect-obligation: invariant discharged 2
+// expect-obligation: overflow open 2
+//
+// A `when` WHOSE INVARIANT HOLDS BEFORE THE CONDITION RUNS (DEF-1018's twin): def1018_when_cond_oob with k = 1 from the start. The
+// condition's write of k changes nothing, both invariant rows stay discharged, and the read `a[k]` is in bounds: 7 at -O0 and -O2,
+// plain and verified, before the fix and after.
+mod:def1018_when_cond_ok;
+func:g = int64(int64:n) never fails {
+    int64[2]:a = [40i64, 7i64];
+    int64:k = 1i64; int64:m = 0i64; int64:j = 0i64; int64:s = 0i64;
+    // unbounded: the count in the condition ends the loop; what is tested is the first head, not the end.
+    when (pick (n) { (*) { if (m == 0i64) { s = a[k]; } k = 1i64; m = m + 1i64; give (m < 2i64); } }) unbounded invariant ((k == 1i64)) { j = j + 1i64; } then { } end { }
+    pass s;
+};
+func:main = int32(cstring[]:_~argv) { int64:r = raw g(3i64); if (r == 7i64) { exit 7i32; } exit 1i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (InvariantViolated) { exit 90i32; }, (DecreasesViolated) { exit 91i32; }, (OutOfBounds) { exit 92i32; }, (IntOverflow) { exit 93i32; },
+        (Unreachable) { exit 94i32; }, (HeapOom) { exit 95i32; }, (HeapBadRequest) { exit 96i32; }, (WildLeak) { exit 97i32; }, (StackExhausted) { exit 98i32; }, (MachineFault) { exit 99i32; },
+        (*) { exit 89i32; }
+    }
+    exit 89i32;
+};

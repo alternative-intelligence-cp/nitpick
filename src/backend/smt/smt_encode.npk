@@ -7388,11 +7388,16 @@ func:walk_k_when_stmt = NIL(Encoder->:e, StmtId:sid, StmtNode:s) never fails {
     List<int32>:ka = raw list_init::<int32>(4i64);
     List<int32>:kr = raw list_init::<int32>(4i64);
     drop collect_assigned(e, sid, @ka, @kr);
+    List<int32>:snap_entry = raw snapshot(e);
     e.quiet = e.quiet + 1i32;
     Term:cpre = raw enc_expr(e, raw stmt_cond(s));
     e.quiet = e.quiet - 1i32;
     bool:has_pre = cpre.ok && cpre.is_bool;
     List<int32>:snap_pre = raw snapshot(e);
+    // THE LOOP STARTS FROM THE PRE-LOOP STATE (DEF-1018): the emitter checks
+    // the invariant at the first head before the condition runs; `snap_pre`
+    // (after the condition's first run) is what `end` compares against.
+    drop restore(e, snap_entry);
     drop walk_loop(e, sid, raw stmt_when_invariant(e.ast, s), raw stmt_when_body(e.ast, s),
                    raw stmt_cond(s), raw stmt_label(s), raw counter_none(), raw stmt_when_measure(e.ast, s));
     List<int32>:snap_post = raw snapshot(e);
