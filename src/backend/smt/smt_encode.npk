@@ -6434,6 +6434,12 @@ func:walk_pick_arms = Term(Encoder->:e, int32:start, int32:count, Term:sel, int3
         drop list_push(@conds, move(ci));
     }
     List<int32>:snap = raw snapshot(e);
+    // A FAILED GUARD'S WRITES (DEF-542): a guard runs once its arm's pattern
+    // matched, and when it fails the later arms are tried with its writes
+    // made. So every later arm starts with each earlier guard's writes
+    // havoced, and its end versions -- what the merge reads -- carry that.
+    List<int32>:guard_pa = raw list_init::<int32>(4i64);
+    List<int32>:guard_pr = raw list_init::<int32>(4i64);
     // THE MERGE'S INPUTS (L-8, L-9): each arm's end versions, whether it
     // completes (falls through -- for a pick expression, to its trailing
     // `give`), and the `give` term of a completing arm. A `give` anywhere
@@ -6451,6 +6457,7 @@ func:walk_pick_arms = Term(Encoder->:e, int32:start, int32:count, Term:sel, int3
         if (conds[a => int64].ok && (!any_guard)) { region_c = raw term_copy(conds[a => int64]); }
         if (region_c.ok) { drop region_enter_cond(e, region_c); } else { drop region_enter(e); }
         drop bind_pattern(e, raw ast_pat(e.ast, raw arm_pattern(arm)));
+        if ((guard_pa.count + guard_pr.count) > 0i64) { drop invalidate(e, guard_pa); drop invalidate_aggs(e, guard_pr); }
         if (conds[a => int64].ok) {
             drop hyp_push(e, conds[a => int64].text, conds[a => int64].syms);
         }
@@ -6462,6 +6469,7 @@ func:walk_pick_arms = Term(Encoder->:e, int32:start, int32:count, Term:sel, int3
             }
         }
         Term:g = raw enc_expr(e, raw arm_guard(arm));
+        drop collect_assigned_expr(e, raw arm_guard(arm), @guard_pa, @guard_pr, raw AST_DEPTH_MAX());
         if (g.ok && g.is_bool && (!any_fall) && (e.quiet == 0i32)) { drop hyp_push(e, g.text, g.syms); }
         e.last_give = raw term_none();
         drop walk_block(e, body);
