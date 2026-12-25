@@ -1,0 +1,61 @@
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 36:84
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 37:75
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 38:89
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 39:90
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 40:83
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 42:80
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 43:80
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 44:79
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 45:90
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 46:89
+// DEF-562: AN ARM WHOSE PATTERN AN EARLIER ARM WITH NO GUARD ALREADY COVERS CAN'T RUN, whatever its own guard (D-363): the
+// exhaustiveness analysis's half, for a variant, a name and a struct. Constants and ranges are the checker's half,
+// tests/types/rejection/def562_dead_values.npk.
+//
+// The sites, in order: a guarded variant after the same one, with a payload and without; one of a list; an error identity;
+// a bare name; after a struct destructure with no guard, a guarded one, a second plain one and `(*)`; the same in a value
+// `pick`; and, over a generic struct, a guarded one.
+mod:def562_dead_arms;
+error:Boom;
+
+struct:P = { int64:a; int64:b; };
+struct:G<T> = { T:v; int64:k; };
+enum:E = { A(int64); B; C; };
+fixed int64:K = 7i64;
+
+func:variant = int64(E:v, int64:g) never fails { pick (v) { (E.B) { pass 1i64; }, (E.B) where (g > 0i64) { pass 2i64; }, (*) { pass 3i64; } } };
+func:payload = int64(E:v) never fails { pick (v) { (E.A(k)) { pass k; }, (E.A(j)) where (j > 0i64) { pass 2i64; }, (*) { pass 3i64; } } };
+func:in_list = int64(E:v, int64:g) never fails { pick (v) { (E.B) { pass 1i64; }, (E.C, E.B) where (g > 0i64) { pass 2i64; }, (*) { pass 3i64; } } };
+func:identity = int64(Error:e, int64:g) never fails { pick (e) { (Boom) { pass 1i64; }, (Boom) where (g > 0i64) { pass 2i64; }, (*) { pass 3i64; } } };
+func:name = int64(int64:v, int64:g) never fails { pick (v) { (K) { pass 1i64; }, (K) where (g > 0i64) { pass 2i64; }, (*) { pass 3i64; } } };
+
+func:struct_guard = int64(P:p) never fails { pick (p) { (P { a }) { pass a; }, (P { b }) where (b > 0i64) { pass b; } } };
+func:struct_plain = int64(P:p) never fails { pick (p) { (P { a }) { pass a; }, (P { b }) { pass b; } } };
+func:struct_wild = int64(P:p) never fails { pick (p) { (P { a }) { pass a; }, (*) { pass 0i64; } } };
+func:struct_value = int64(P:p) never fails { int64:z = pick (p) { (P { a }) { give a; }, (P { b }) where (b > 0i64) { give b; } }; pass z; };
+func:struct_generic = int64(G<int64>:p) never fails { pick (p) { (G { v }) { pass v; }, (G { k }) where (k > 0i64) { pass k; } } };
+
+func:main = int32(cstring[]:_~argv) { pass 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Boom)           { exit 1i32; },
+        (HeapOom)        { exit 1i32; },
+        (HeapBadRequest) { exit 1i32; },
+        (Unreachable)    { exit 1i32; },
+        (WildLeak)       { exit 1i32; },
+        (StackExhausted) { exit 1i32; },
+        (MachineFault)   { exit 1i32; },
+        (*)              { exit 1i32; }
+    }
+    exit 1i32;
+};

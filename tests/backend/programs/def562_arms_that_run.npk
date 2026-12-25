@@ -1,0 +1,55 @@
+// expect-exit: 45
+// DEF-562 and DEF-765: THE ARMS THAT DO RUN, beside tests/types/rejection/def562_dead_values.npk and
+// tests/analysis/rejection/def562_dead_arms.npk. A guarded arm BEFORE the plain one, two guarded ones, a value or a range
+// after a GUARDED range, a value past a range's end (`...` leaves its bound out), ranges that overlap or widen, a range
+// that several earlier ones cover only between them (accepted; not judged), an empty range, and arms a `fall` enters by
+// their label, whose pattern an earlier arm took.
+mod:def562_arms_that_run;
+
+struct:P = { int64:a; int64:b; };
+
+func:first = int64(int64:v, int64:g) never fails { pick (v) { (7i64) where (g > 0i64) { pass 1i64; }, (7i64) { pass 90i64; }, (*) { pass 90i64; } } };
+func:both = int64(int64:v, int64:g) never fails { pick (v) { (7i64) where (g > 5i64) { pass 90i64; }, (7i64) where (g > 0i64) { pass 2i64; }, (*) { pass 90i64; } } };
+func:after_guarded = int64(int64:v, int64:g) never fails { pick (v) { (0i64..10i64) where (g > 5i64) { pass 90i64; }, (7i64) { pass 3i64; }, (2i64..5i64) { pass 4i64; }, (*) { pass 90i64; } } };
+func:past_end = int64(int64:v) never fails { pick (v) { (0i64...10i64) { pass 90i64; }, (10i64) { pass 5i64; }, (*) { pass 90i64; } } };
+func:overlap = int64(int64:v) never fails { pick (v) { (2i64..5i64) { pass 90i64; }, (4i64..8i64) { pass 6i64; }, (0i64..20i64) { pass 7i64; }, (*) { pass 90i64; } } };
+func:between = int64(int64:v) never fails { pick (v) { (0i64..5i64) { pass 1i64; }, (6i64..9i64) { pass 1i64; }, (4i64..7i64) { pass 90i64; }, (*) { pass 90i64; } } };
+func:empty = int64(int64:v) never fails { pick (v) { (5i64..1i64) { pass 90i64; }, (3i64) { pass 1i64; }, (*) { pass 90i64; } } };
+func:falls = int64(int64:v, int64:g) never fails {
+    pick (v) {
+        (1i64)                        { fall guarded; },
+        (2i64)                        { fall ranged; },
+        (5i64..9i64)                  { pass 90i64; },
+        ranged: (7i64)                { pass 2i64; },
+        (3i64)                        { pass 90i64; },
+        guarded: (3i64) where (g > 90i64) { pass 3i64; },
+        (*)                           { pass 90i64; }
+    }
+};
+func:struct_first = int64(P:p) never fails { pick (p) { (P { a }) where (a > 5i64) { pass 90i64; }, (P { b }) { pass b; } } };
+func:struct_falls = int64(P:p) never fails { pick (p) { (P { a }) { fall rest; }, rest: (*) { pass 4i64; } } };
+
+func:main = int32(cstring[]:argv) {
+    int64:g = argv.len;                                                              // 1 at run time
+    int64:t = (raw first(7i64, g)) + (raw both(7i64, g));                            //  3
+    t = t + (raw after_guarded(7i64, g)) + (raw after_guarded(3i64, g));             // 10
+    t = t + (raw past_end(10i64)) + (raw overlap(7i64)) + (raw overlap(15i64));      // 28
+    t = t + (raw between(7i64)) + (raw empty(3i64));                                 // 30
+    t = t + (raw falls(1i64, g)) + (raw falls(2i64, g));                             // 35
+    t = t + (raw struct_first(P{ a: g, b: 6i64 })) + (raw struct_falls(P{ a: g, b: 0i64 }));   // 45
+    exit (t =>! int32);
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapOom)        { exit 91i32; },
+        (HeapBadRequest) { exit 92i32; },
+        (IntOverflow)    { exit 93i32; },
+        (Unreachable)    { exit 94i32; },
+        (WildLeak)       { exit 95i32; },
+        (StackExhausted) { exit 96i32; },
+        (MachineFault)   { exit 97i32; },
+        (*)              { exit 98i32; }
+    }
+    exit 99i32;
+};

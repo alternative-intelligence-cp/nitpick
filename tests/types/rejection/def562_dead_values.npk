@@ -1,0 +1,70 @@
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 49:91
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 50:91
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 51:91
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 52:98
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 54:86
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 55:83
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 56:101
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 57:90
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 58:85
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 59:83
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 60:99
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 61:88
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 62:100
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 64:88
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 65:90
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 66:90
+// expect-error: NITPICK-PICK-004
+// expect-error-at: 67:82
+// DEF-562 and DEF-765: AN ARM WHOSE VALUES AN EARLIER ARM WITH NO GUARD ALREADY TAKES CAN'T RUN, whatever its own guard
+// (D-363): the checker's half, for constants and ranges. A guard only narrows an arm, so the guarded logic never ran, in
+// silence; and a value inside an earlier range was compared with constants alone. The other half, for variants, names and
+// structs, is tests/analysis/rejection/def562_dead_arms.npk, and the arms that do run are
+// tests/backend/programs/def562_arms_that_run.npk.
+//
+// The sites, in order. Guarded, after the same value: an integer, a string, a `bool`, one value of a list. After a range: a
+// value inside it, its top under `..`, a value with a guard, one value of a list, a named constant, a `char`, a `uint64`
+// under an upper bound past the signed range, a negative, in a value `pick`; a range inside it, the same range, and the
+// same range spelled with `...`. After a value: the range that holds only it.
+mod:def562_dead_values;
+
+fixed int64:SEVEN = 7i64;
+
+func:int_guard = int64(int64:v, int64:g) never fails { pick (v) { (7i64) { pass 1i64; }, (7i64) where (g > 0i64) { pass 2i64; }, (*) { pass 3i64; } } };
+func:str_guard = int64(string:v, int64:g) never fails { pick (v) { ("a") { pass 1i64; }, ("a") where (g > 0i64) { pass 2i64; }, (*) { pass 3i64; } } };
+func:bool_guard = int64(bool:v, int64:g) never fails { pick (v) { (true) { pass 1i64; }, (true) where (g > 0i64) { pass 2i64; }, (false) { pass 3i64; } } };
+func:list_guard = int64(int64:v, int64:g) never fails { pick (v) { (1i64, 2i64) { pass 1i64; }, (2i64, 3i64) where (g > 0i64) { pass 2i64; }, (*) { pass 3i64; } } };
+
+func:inside = int64(int64:v) never fails { pick (v) { (0i64..10i64) { pass 1i64; }, (7i64) { pass 2i64; }, (*) { pass 3i64; } } };
+func:top = int64(int64:v) never fails { pick (v) { (0i64..10i64) { pass 1i64; }, (10i64) { pass 2i64; }, (*) { pass 3i64; } } };
+func:inside_guard = int64(int64:v, int64:g) never fails { pick (v) { (0i64..10i64) { pass 1i64; }, (7i64) where (g > 0i64) { pass 2i64; }, (*) { pass 3i64; } } };
+func:inside_list = int64(int64:v) never fails { pick (v) { (0i64..5i64) { pass 1i64; }, (3i64, 8i64) { pass 2i64; }, (*) { pass 3i64; } } };
+func:named = int64(int64:v) never fails { pick (v) { (0i64..10i64) { pass 1i64; }, (SEVEN) { pass 2i64; }, (*) { pass 3i64; } } };
+func:letter = int64(char8:v) never fails { pick (v) { ('a'..'z') { pass 1i64; }, ('q') { pass 2i64; }, (*) { pass 3i64; } } };
+func:unsigned = int64(uint64:v) never fails { pick (v) { (1u64..comptime(~0u64)) { pass 1i64; }, (7u64) { pass 2i64; }, (*) { pass 3i64; } } };
+func:negative = int64(int64:v) never fails { pick (v) { (-5i64..5i64) { pass 1i64; }, (-2i64) { pass 2i64; }, (*) { pass 3i64; } } };
+func:value_pick = int64(int64:v) never fails { int64:z = pick (v) { (0i64..10i64) { give 1i64; }, (7i64) { give 2i64; }, (*) { give 3i64; } }; pass z; };
+
+func:range_in = int64(int64:v) never fails { pick (v) { (0i64..10i64) { pass 1i64; }, (2i64..5i64) { pass 2i64; }, (*) { pass 3i64; } } };
+func:range_same = int64(int64:v) never fails { pick (v) { (0i64..10i64) { pass 1i64; }, (0i64..10i64) { pass 2i64; }, (*) { pass 3i64; } } };
+func:range_open = int64(int64:v) never fails { pick (v) { (0i64..10i64) { pass 1i64; }, (0i64...11i64) { pass 2i64; }, (*) { pass 3i64; } } };
+func:range_one = int64(int64:v) never fails { pick (v) { (7i64) { pass 1i64; }, (7i64..7i64) { pass 2i64; }, (*) { pass 3i64; } } };
+
+func:main = int32(cstring[]:_~argv) { pass 0i32; };
+func:failsafe = int32(Error:_~e) { exit 1i32; };
