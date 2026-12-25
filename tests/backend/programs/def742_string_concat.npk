@@ -1,0 +1,60 @@
+// expect-exit: 0
+//
+// The control of `def742_string_plus.npk` (DEF-742): the same program with `string_concat`.
+mod:def742_string_concat;
+error:E9;
+struct:H = { string:s; int64:n; };
+enum:En = { Sa(string); Nb; };
+func:len = int64(string:s) never fails { pass string_byte_length(s); };
+func:leno = int64(string?:s, int64:k) never fails { pass is (s != NIL) : k : 0i64; };
+func:own = int64(move string:s) never fails { pass string_byte_length(s); };
+func:mayf = int64(string:s) { if (string_byte_length(s) == 0i64) { fail E9; } pass string_byte_length(s); };
+func:lenh = int64(H:h) never fails { pass string_byte_length(h.s); };
+func:made = string(string:a, string:b) never fails { pass string_concat(a, b); };
+func:gen<T> = int64(string:a, string:b, T:_~t) never fails { pass raw len(string_concat(a, b)); };
+async func:alen = int64(string:s) { pass string_byte_length(s); };
+
+async func:main = int32(cstring[]:_~argv) {
+    string:a = string_concat("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde");
+    string:b = "x";
+    int64:n = 0i64;
+    for (int64:i in 0i64...1000i64) {
+        // Read and dropped with the statement.
+        n = n + raw len(string_concat(a, b));
+        n = n + raw leno(string_concat(a, b), 128i64);
+        n = n + (mayf(string_concat(a, b)) ?| 0i64);
+        n = n + (string_concat(a, b)).len;
+        n = n + raw len(string_concat(string_concat(a, b), a));
+        n = n + raw len(`&{ string_concat(a, b) }`);
+        n = n + raw gen::<int64>(a, b, 1i64);
+        int64:w = await alen(string_concat(a, b)) ?| 0i64;
+        n = n + w;
+        if (raw (string_concat(a, b)).eq(a)) { exit 1i32; }
+        if ((raw len(string_concat(a, b))) != 128i64) { exit 2i32; }
+        discard(string_concat(a, b));
+        pick (raw len(string_concat(a, b))) { (128i64) { n = n + 128i64; }, (*) { exit 3i32; } }
+        // Kept by what takes it.
+        n = n + raw own(string_concat(a, b));
+        n = n + raw lenh(H{ s: string_concat(a, b), n: 1i64 });
+        n = n + raw len(raw made(a, b));
+        string:t = string_concat(a, b);
+        t = string_concat(a, b);
+        n = n + t.len;
+        string:u = is (i > 500i64) : string_concat(a, b) : string_concat(a, b);
+        n = n + u.len;
+        string:v = pick (i) { (0i64) { give string_concat(a, b); }, (*) { give string_concat(a, b); } };
+        n = n + v.len;
+        En:e = En.Sa(string_concat(a, b));
+        pick (e) { (En.Sa(s)) { n = n + s.len; }, (*) { exit 4i32; } }
+        string[2]:r = [string_concat(a, b), string_concat(a, b)];
+        n = n + r[1i64].len;
+        string?:o = string_concat(a, b);
+        n = n + raw leno(move(o), 128i64);
+    }
+    if (n != 1000i64 * ((128i64 * 17i64) + 255i64)) { exit 5i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) { (DeadlineExceeded) { exit 88i32; }, (E9) { exit 9i32; }, (LimitViolated) { exit 8i32; }, (IntOverflow) { exit 3i32; }, (DivByZero) { exit 85i32; }, (DivOverflow) { exit 86i32; }, (OutOfBounds) { exit 90i32; }, (DecreasesViolated) { exit 91i32; }, (HeapOom) { exit 92i32; }, (HeapBadRequest) { exit 93i32; }, (Unreachable) { exit 94i32; }, (WildLeak) { exit 95i32; }, (StackExhausted) { exit 96i32; }, (MachineFault) { exit 97i32; }, (*) { exit 99i32; } }
+    exit 99i32;
+};

@@ -2175,7 +2175,8 @@ func:arg_refs_view_at = NIL(Escape->:x, ExprId:a, bool:auto_ref, int32:path, boo
     } else {
     if ((an.kind == ExprKind.ExprCallExpr) || (an.kind == ExprKind.ExprMethodCallExpr)
         || (an.kind == ExprKind.ExprBuiltinExpr) || (an.kind == ExprKind.ExprStructLiteralExpr)
-        || (an.kind == ExprKind.ExprArrayLiteralExpr) || (an.kind == ExprKind.ExprPickExpr)) {
+        || (an.kind == ExprKind.ExprArrayLiteralExpr) || (an.kind == ExprKind.ExprPickExpr)
+        || ((an.kind == ExprKind.ExprBinaryExpr) && ((raw type_kind(x.types, at)) == (raw TY_STRING())))) {   // a `+`, freed as `string_concat`'s result is (DEF-742)
         if (raw expr_is_none(raw view_place(x, an))) {
             drop escape_err(x, raw BORROW_VIEW_OF_TEMPORARY(),
                 "a view of a temporary through a call (D-325): the callee views the bytes of what it is handed here, and this argument has no name and dies when its statement ends (D-246) -- bind it first, so the view is a view of that binding, checked like any other",

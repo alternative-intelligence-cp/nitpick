@@ -1,0 +1,8 @@
+# DEF-742: a string `+` handed straight to a function that reads it. `def742_string_plus.npk` runs a loop of such statements 1000 times, and
+# `def742_string_concat.npk` is the same program with `string_concat`, whose result was always freed with its statement. Under NPK_HEAP_STATS the first
+# program's peak_live is held to `bound` times the second's. Before the fix nothing owned a `+` result that no one kept, and each one leaked.
+kind    = "probe"
+program = "tests/backend/programs/def742_string_plus.npk"
+against = "tests/backend/programs/def742_string_concat.npk"
+bound   = 2
+expect  = "pass"

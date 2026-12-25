@@ -532,6 +532,9 @@ func:temp_producer = bool(ExprEmitter->:x, ExprNode:n) never fails {
     if (n.kind == ExprKind.ExprEmphaticCoalesceExpr) { pass true; }   // D-360: the Optional taken, its value fresh
     if (n.kind == ExprKind.ExprRawUnwrapExpr)      { pass true; }
     if (n.kind == ExprKind.ExprRelayExpr)          { pass true; }
+    // A STRING `+` MAKES A BODY OF ITS OWN (DEF-742), as `string_concat` does. No other binary operator's result owns anything, and the caller
+    // asks the type.
+    if (n.kind == ExprKind.ExprBinaryExpr)         { pass true; }
     // A `dyn` CAST IS NOT A PRODUCER HERE (DEF-227, 1.6.1e): its cell is
     // registered by `emit_fit`'s transfer, exactly as the implicit coercion's
     // is, and a second registration under the cast's own name was taken once

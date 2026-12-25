@@ -35,7 +35,7 @@ int32:x = 42i32;           // Automatically managed on stack
 ### 1.1a Temporaries (D-246, 1.5.1b step 4)
 
 An owning value that no place takes — a call's result passed straight to another
-call, a literal built and bound to nothing, the operand of a comparison — is a
+call, the string a `+` makes (DEF-742), a literal built and bound to nothing, the operand of a comparison — is a
 **temporary**, and it is dropped **when its statement ends**. The rule has one
 shape everywhere: the value is registered where it is produced, taken by the
 place that keeps it (a binding's initialiser, a `move` parameter, a struct or
