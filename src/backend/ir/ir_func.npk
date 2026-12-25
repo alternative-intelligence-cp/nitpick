@@ -1211,8 +1211,16 @@ pub func:fnem_gpend_at = string(FnEmitter->:fe, int64:i) never fails {
 // frame's statements textually before it — a loop body is a DEEPER frame, and
 // `continue` runs that frame's exit before the back edge — so a child on
 // frame `f`'s segment at this exit was spawned textually before it.
+//
+// ASKED FROM INSIDE A DEEPER SCOPE THAT IS STILL OPEN, the count hasn't been
+// restored yet, so `f`'s own spawns are those before the next frame opened: a
+// `pass`, a jump or a child's error leaves through every enclosing frame. Until
+// DEF-797 the open scope's spawns were counted as `f`'s too, which wrote a walk
+// that found nothing, and refused the program (NITPICK-EMIT-002) where `f` was a
+// `pick` arm's frame, which holds no statement of its own and has no mark.
 pub func:fnem_scope_spawned = bool(FnEmitter->:fe, int64:f) never fails {
-    pass (fe.spawn_count > fe.dspawns[f => int64]);
+    if (f < (fe.dframes.count - 1i64)) { pass (fe.dspawns[f + 1i64] > fe.dspawns[f]); }
+    pass (fe.spawn_count > fe.dspawns[f]);
 };
 pub func:fnem_note_spawn = NIL(FnEmitter->:fe) never fails {
     fe.spawn_count = fe.spawn_count + 1i32;

@@ -1,0 +1,41 @@
+// expect-exit: 0
+// stress: 40
+// explore: 1000
+//
+// A THREAD SPAWNED IN AN INNER SCOPE FAILS, AND ITS ERROR LEAVES THE FUNCTION WHERE THAT SCOPE ENDS (DEF-797): the thread twin of
+// `def797_inner_scope_child_error.npk`. The join is the same and its wait isn't, so the error has to be there whichever side
+// arrives first. A thread, a task spawned inside a thread, two threads of one loop body, and a loop left with one running.
+mod:def797_inner_scope_thread_error;
+error:E1;
+error:E2;
+error:E9;
+async func:wn = NIL(int32:x) { if (x < 0i32) { fail E1; } pass NIL; };
+fixed Duration:JW = Duration{ ns: 5000000000i64 };
+thread async func:tn = NIL(int32:x) joins JW { if (x < 0i32) { fail E1; } pass NIL; };
+thread async func:outer = NIL(int32:x) joins JW { { drop wn(x); } pass NIL; };
+async func:h = int32(int32:x) { { drop tn(x); } pass 1i32; };
+async func:h2 = int32(int32:x) { { drop outer(x); } pass 1i32; };
+thread async func:tn2 = NIL(int32:x) joins JW { if (x < 0i32) { fail E2; } pass NIL; };
+async func:h3 = int32(int32:x) { int32:i = 0i32; while (i < 2i32) decreases 2i32 - i { i = i + 1i32; drop tn2(x); drop tn(x); } pass i; };
+async func:h4 = int32(int32:x) { int32:i = 0i32; while (i < 9i32) decreases 9i32 - i { i = i + 1i32; drop tn(x); break; } pass i; };
+async func:main = int32(cstring[]:_~argv) {
+    Result<int32>:r = await h(0i32 - 1i32); if (!r.is_error) { exit 1i32; } if (r.err != E1) { exit 2i32; }
+    if ((await h(1i32) ?! E9) != 1i32) { exit 3i32; }
+    Result<int32>:q = await h2(0i32 - 1i32); if (!q.is_error) { exit 4i32; } if (q.err != E1) { exit 5i32; }
+    if ((await h2(1i32) ?! E9) != 1i32) { exit 6i32; }
+    Result<int32>:p = await h3(0i32 - 1i32); if (!p.is_error) { exit 7i32; } if (p.err != E2) { exit 8i32; }
+    if ((await h3(1i32) ?! E9) != 2i32) { exit 21i32; }
+    Result<int32>:b = await h4(0i32 - 1i32); if (!b.is_error) { exit 22i32; } if (b.err != E1) { exit 23i32; }
+    if ((await h4(1i32) ?! E9) != 1i32) { exit 24i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (StaleHandle) { exit 70i32; }, (E1) { exit 11i32; }, (E2) { exit 12i32; }, (E9) { exit 9i32; },
+        (IntOverflow) { exit 3i32; }, (DecreasesViolated) { exit 91i32; }, (HeapOom) { exit 92i32; }, (OutOfBounds) { exit 90i32; },
+        (HeapBadRequest) { exit 93i32; }, (Unreachable) { exit 94i32; }, (WildLeak) { exit 95i32; },
+        (StackExhausted) { exit 96i32; }, (MachineFault) { exit 97i32; }, (DeadlineExceeded) { exit 86i32; },
+        (*) { exit 99i32; }
+    }
+    exit 99i32;
+};

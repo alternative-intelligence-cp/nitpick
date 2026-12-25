@@ -100,7 +100,14 @@ pub func:s_start = NIL(ExprEmitter->:x, string:label) never fails {
 // return seam now stores before the unwind and returns after it. In
 // `async main` there is no Result to relay into: a child error routes through
 // `failsafe`, the uncaught-error path (D-013).
-func:emit_scope_join = IrVal(ExprEmitter->:x, int64:f) never fails {
+//
+// `leaving` IS FALSE ON A ROAD THAT STAYS IN THE FUNCTION (DEF-797): an inner
+// scope's end, a `break`, a `continue`, a `give`, a `fall`. No result is stored
+// on such a road, so there is no error of the function's own to arbitrate
+// against, and a child's error is taken unasked. The answer is then the walk's
+// `jtook` slot, a `ptr`, for `emit_child_error_leaves`; it's `iv_nil` where no
+// walk was written, and in a bare function, whose walk enters `failsafe` itself.
+func:emit_scope_join = IrVal(ExprEmitter->:x, int64:f, bool:leaving) never fails {
     if (!x.fe.is_async) { pass (raw iv_nil()); }
     // THE FUNCTION'S OWN SCOPE ALWAYS JOINS; an inner one joins when a spawn
     // was emitted in it. The gate is sound (see `fnem_scope_spawned`), and
@@ -318,8 +325,12 @@ func:emit_scope_join = IrVal(ExprEmitter->:x, int64:f) never fails {
                           string_concat(jtk, ", 0")));
         string:jown = raw irw_temp(x.fe.w);
         drop irw_line(x.fe.w, raw cat5(jown, " = and i1 ", jfull, ", ", jtkz));
-        drop irw_line(x.fe.w, raw cat5("br i1 ", jown, ", label %", lhead,
-                          raw cat3(", label %", lset, "")));
+        if (leaving) {
+            drop irw_line(x.fe.w, raw cat5("br i1 ", jown, ", label %", lhead,
+                              raw cat3(", label %", lset, "")));
+        } else {
+            drop irw_line(x.fe.w, string_concat("br label %", lset));
+        }
         x.fe.terminated = true;
         drop s_start(x, lset);
         // The origin chain records this function ONCE per walk, at the first
@@ -369,7 +380,52 @@ func:emit_scope_join = IrVal(ExprEmitter->:x, int64:f) never fails {
         drop irw_line(x.fe.w, "unreachable");
         x.fe.terminated = true;
         drop s_start(x, lbend);
+        pass (raw iv_nil());
     }
+    if (leaving) { pass (raw iv_nil()); }
+    pass (raw iv("ptr", move(jtook), 0i32));
+};
+
+// A CHILD'S ERROR LEAVES THE FUNCTION WHERE ITS SCOPE ENDS (DEF-797, 1.6.1e).
+// D-207 has a scope's exit relay the first child error, and the walk stored it
+// in the result slot; on a road that stays in the function nothing read it, and
+// the next `pass` stored a success over it. So an inner scope's task failed and
+// the function returned success. The error is relayed here, as `relay` leaves:
+// the live temporaries, this scope's own cleanup (its join has run), every
+// enclosing scope's exit in the usual order, the `move` parameters, and the
+// return with the slot as the walk left it. A bare function already did this at
+// the same point, by `failsafe`. A later join on this road finds the slot's
+// error and keeps it, as it keeps the function's own.
+//
+// A `give` HAS A VALUE IN HAND, which this road doesn't deliver: `emit_give`
+// keeps it among the temporaries until its scopes have joined, so it's dropped here.
+func:emit_child_error_leaves = IrVal(ExprEmitter->:x, int64:f, IrVal:took) never fails {
+    string:lgo = raw irw_new_label(x.fe.w, "jn.leave");
+    string:lstay = raw irw_new_label(x.fe.w, "jn.stay");
+    string:t = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat4(t, " = load i8, ptr ", took.ref, ""));
+    string:b = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat3(b, " = icmp ne i8 ", string_concat(t, ", 0")));
+    drop irw_line(x.fe.w, raw cat5("br i1 ", b, ", label %", lgo,
+                      string_concat(", label %", lstay)));
+    x.fe.terminated = true;
+    drop s_start(x, lgo);
+    drop emit_temp_drops(x, 0i64);
+    IrVal:own = raw run_scope_cleanup(x, f);
+    if (!(raw iv_is_ok(own))) { pass own; }
+    int64:g = f;
+    while (g > 0i64) decreases g {
+        g = g - 1i64;
+        IrVal:jr = raw emit_scope_join(x, g, true);
+        if (!(raw iv_is_ok(jr))) { pass jr; }
+        IrVal:cr = raw run_scope_cleanup(x, g);
+        if (!(raw iv_is_ok(cr))) { pass cr; }
+    }
+    IrVal:pr = raw run_param_drops(x);
+    if (!(raw iv_is_ok(pr))) { pass pr; }
+    drop fnem_ret_done(x.fe);
+    x.fe.terminated = true;
+    drop s_start(x, lstay);
     pass (raw iv_nil());
 };
 
@@ -406,6 +462,47 @@ func:run_scope_gpend = NIL(ExprEmitter->:x, int64:f) never fails {
     pass NIL;
 };
 
+// ONE SCOPE'S CLEANUP, after its join: defers, drops, the guard's owed drops,
+// channel reclaims. Every road through a scope's exit writes it, the one a
+// child's error leaves by among them (DEF-797).
+func:run_scope_cleanup = IrVal(ExprEmitter->:x, int64:f) never fails {
+    int64:hi = raw fnem_defer_frame_hi(x.fe, f);
+    int64:lo = raw fnem_defer_frame_lo(x.fe, f);
+    int64:i = hi;
+    while (i > lo) decreases i - lo {
+        i = i - 1i64;
+        StmtId:body = StmtId{ index: raw fnem_defer_at(x.fe, i) };
+        // ANOTHER COPY OF THIS BODY (DEF-82, 1.5.8b step 5): the walk
+        // recorded its guards once and this is one of the exits that
+        // writes them, so the table multiplies those rows' traps.
+        if (x.fe.ctx.obl != NULL) { drop obl_note_defer_copy(x.fe.ctx.obl =>! ObTable->, body.index); }   // the crossing (D-361)
+        IrVal:r = raw emit_stmt(x, body);
+        if (!(raw iv_is_ok(r))) { pass r; }
+    }
+    // THIS SCOPE'S DROPS (D-183, 1.2.3) — after its defers, because a
+    // `defer` body can name the scope's bindings and dropping first would
+    // hand it freed storage; and before the enclosing scope's anything,
+    // because that is what innermost-first means. Held back until the
+    // move-only rule armed (1.2.2): drops in a language where a copy
+    // makes two owners are a use-after-free, measured, not a leak fix.
+    IrVal:dr = raw run_scope_drops(x, f);
+    if (!(raw iv_is_ok(dr))) { pass dr; }
+    drop run_scope_gpend(x, f);
+    drop run_scope_chfins(x, f);
+    pass (raw iv_nil());
+};
+
+// Does an exit down to `depth` join a task on its way?
+func:joins_down_to = bool(ExprEmitter->:x, int64:depth) never fails {
+    if (!x.fe.is_async) { pass false; }
+    int64:f = raw fnem_defer_frames(x.fe);
+    while (f > depth) decreases f - depth {
+        f = f - 1i64;
+        if (raw fnem_scope_spawned(x.fe, f)) { pass true; }
+    }
+    pass false;
+};
+
 // Run the frames deeper than `depth`, innermost first, latest first — without
 // popping anything: the frames belong to scopes that are still open on other
 // paths. A deferred body is emitted AT EACH EXIT that runs it; cleanup code is
@@ -419,35 +516,22 @@ func:run_scope_gpend = NIL(ExprEmitter->:x, int64:f) never fails {
 // because a defer body is user code over the same bindings a live child can
 // still reach: a scope's exit ends its concurrency before it runs any cleanup,
 // which is one rule rather than two.
+//
+// A ROAD TO `depth` 0 LEAVES THE FUNCTION and one to any other depth stays in
+// it: there, a scope that spawned relays its first child error (DEF-797).
 pub func:run_defers_down_to = IrVal(ExprEmitter->:x, int64:depth) never fails {
+    bool:leaving = (depth == 0i64);
     int64:f = raw fnem_defer_frames(x.fe);
     while (f > depth) decreases f - depth {
         f = f - 1i64;
-        IrVal:jr = raw emit_scope_join(x, f);
+        IrVal:jr = raw emit_scope_join(x, f, leaving);
         if (!(raw iv_is_ok(jr))) { pass jr; }
-        int64:hi = raw fnem_defer_frame_hi(x.fe, f);
-        int64:lo = raw fnem_defer_frame_lo(x.fe, f);
-        int64:i = hi;
-        while (i > lo) decreases i - lo {
-            i = i - 1i64;
-            StmtId:body = StmtId{ index: raw fnem_defer_at(x.fe, i) };
-            // ANOTHER COPY OF THIS BODY (DEF-82, 1.5.8b step 5): the walk
-            // recorded its guards once and this is one of the exits that
-            // writes them, so the table multiplies those rows' traps.
-            if (x.fe.ctx.obl != NULL) { drop obl_note_defer_copy(x.fe.ctx.obl =>! ObTable->, body.index); }   // the crossing (D-361)
-            IrVal:r = raw emit_stmt(x, body);
-            if (!(raw iv_is_ok(r))) { pass r; }
+        if (raw string_eq(jr.ll, "ptr")) {
+            IrVal:lr = raw emit_child_error_leaves(x, f, jr);
+            if (!(raw iv_is_ok(lr))) { pass lr; }
         }
-        // THIS SCOPE'S DROPS (D-183, 1.2.3) — after its defers, because a
-        // `defer` body can name the scope's bindings and dropping first would
-        // hand it freed storage; and before the enclosing scope's anything,
-        // because that is what innermost-first means. Held back until the
-        // move-only rule armed (1.2.2): drops in a language where a copy
-        // makes two owners are a use-after-free, measured, not a leak fix.
-        IrVal:dr = raw run_scope_drops(x, f);
-        if (!(raw iv_is_ok(dr))) { pass dr; }
-        drop run_scope_gpend(x, f);
-        drop run_scope_chfins(x, f);
+        IrVal:cr = raw run_scope_cleanup(x, f);
+        if (!(raw iv_is_ok(cr))) { pass cr; }
     }
     // A FULL EXIT ALSO RELEASES THE `move` PARAMETERS (D-183, 1.2.3): they
     // sit below every scope frame — bound in the prologue, before the body
@@ -573,7 +657,7 @@ pub func:run_exit_defers = IrVal(ExprEmitter->:x) never fails {
     int64:f = raw fnem_defer_frames(x.fe);
     while (f > 0i64) decreases f {
         f = f - 1i64;
-        IrVal:jr = raw emit_scope_join(x, f);
+        IrVal:jr = raw emit_scope_join(x, f, true);
         if (!(raw iv_is_ok(jr))) { pass jr; }
         int64:hi = raw fnem_defer_frame_hi(x.fe, f);
         int64:lo = raw fnem_defer_frame_lo(x.fe, f);
@@ -2844,8 +2928,18 @@ func:emit_give = IrVal(ExprEmitter->:x, StmtNode:s) never fails {
     // other temporaries drop here, since it leaves by a branch.
     drop temp_take(x, v.ref);
     drop emit_temp_drops(x, x.fe.cur_tmark);
-    IrVal:d = raw run_defers_down_to(x, raw fnem_pick_depth(x.fe));
+    int64:to = raw fnem_pick_depth(x.fe);
+    // A TASK OF THE ARM MAY STILL FAIL (DEF-797), and its error leaves the function with the given value undelivered. An owning
+    // one is a temporary until the arm's scopes have joined, so that road drops it as it drops the rest.
+    bool:kept = raw joins_down_to(x, to);
+    if (kept) {
+        int32:gt = raw subst_emitted_type(x.fe.ctx, raw fnem_pick_tid(x.fe));
+        kept = raw type_drops_recorded(x.fe.ctx.types, gt, 64i32);
+        if (kept) { drop temp_register(x, gt, v.ll, v.ref); }
+    }
+    IrVal:d = raw run_defers_down_to(x, to);
     if (!(raw iv_is_ok(d))) { pass d; }
+    if (kept) { drop temp_take(x, v.ref); }
     drop irw_line(x.fe.w, raw cat5("store ", v.ll, " ", v.ref,
                       string_concat(", ptr ", slot)));
     drop s_br(x, raw fnem_pick_done(x.fe));
