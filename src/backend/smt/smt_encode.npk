@@ -5381,7 +5381,19 @@ func:enc_k_binary_expr = Term(Encoder->:e, ExprId:id, ExprNode:n, int32:ty) neve
         b = raw enc_expr(e, raw expr_rhs(n));
         drop region_leave(e);
     } else {
-        b = raw enc_expr(e, raw expr_rhs(n));
+        if ((op == TokenKind.OpAndAnd) || (op == TokenKind.OpOrOr)) {
+            // A LEFT SIDE WITH NO TERM (DEF-543): the right side still runs only
+            // when the left decided nothing, under a condition the walk cannot name.
+            Term:rc = raw term_opaque(e, e.types.t_bool);
+            int64:pm0 = e.pfacts.count;
+            drop region_enter_cond(e, rc);
+            drop hyp_push(e, rc.text, rc.syms);
+            b = raw enc_expr(e, raw expr_rhs(n));
+            drop region_leave(e);
+            for (int64:pi0 in pm0...e.pfacts.count) { e.pfacts[pi0] = raw term_app2("=>", rc, e.pfacts[pi0], true); }
+        } else {
+            b = raw enc_expr(e, raw expr_rhs(n));
+        }
     }
     int32:lt = raw ty_of(e, raw expr_lhs(n));
     if ((op == TokenKind.OpAndAnd) || (op == TokenKind.OpOrOr)) {
