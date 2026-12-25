@@ -140,6 +140,82 @@ func:pick_leaver_unreachable = int32(bool:c) never fails {
     pass (r.value);
 };
 
+// --- a ternary's, a `while`'s and a `when`'s condition, and `&&` and `||` (DEF-399) -------
+//
+// The first six were pinned refused in `rejection/taint_guard_shapes.npk` until then.
+
+// The ternary's condition.
+func:tern_err = Error(bool:c) never fails {
+    Result<int32>:r = might_fail(c);
+    Error:e = (is (r.is_error) : r.err : E5);
+    pass e;
+};
+func:tern_val = int32(bool:c) never fails {
+    Result<int32>:r = might_fail(c);
+    int32:v = (is (r.is_error) : 0i32 : r.value);
+    pass v;
+};
+// A `while`'s condition.
+func:while_err = Error(bool:c) never fails {
+    Result<int32>:r = might_fail(c);
+    Error:e = E5;
+    int32:k = 1i32;
+    while (r.is_error) decreases k {
+        e = r.err;
+        r = might_fail(false);
+        k = k - 1i32;
+    }
+    pass e;
+};
+func:while_val = int32(bool:c) never fails {
+    Result<int32>:r = might_fail(c);
+    int32:v = 0i32;
+    int32:k = 1i32;
+    while (!r.is_error) decreases k {
+        v = r.value;
+        r = might_fail(true);
+        k = k - 1i32;
+    }
+    pass v;
+};
+// A `when`'s condition.
+func:when_err = Error(bool:c) never fails {
+    Result<int32>:r = might_fail(c);
+    Error:e = E5;
+    int32:k = 1i32;
+    when (r.is_error) decreases k {
+        e = r.err;
+        r = might_fail(false);
+        k = k - 1i32;
+    } then { k = 0i32; } end { k = 0i32; }
+    pass e;
+};
+func:when_val = int32(bool:c) never fails {
+    Result<int32>:r = might_fail(c);
+    int32:v = 0i32;
+    int32:k = 1i32;
+    when (!r.is_error) decreases k {
+        v = r.value;
+        r = might_fail(true);
+        k = k - 1i32;
+    } then { k = 0i32; } end { k = 0i32; }
+    pass v;
+};
+// The right of `&&` runs where the left was true, and the right of `||` where it was false.
+func:and_val = bool(bool:c) never fails {
+    Result<int32>:r = might_fail(c);
+    pass (!r.is_error && r.value == 1i32);
+};
+func:or_err = bool(bool:c) never fails {
+    Result<int32>:r = might_fail(c);
+    pass (!r.is_error || r.err == E9);
+};
+func:or_leaves = int32(bool:c, bool:k) never fails {
+    Result<int32>:r = might_fail(c);
+    if (r.is_error || k) { pass 0i32; }
+    pass r.value;
+};
+
 func:main = int32(cstring[]:_~argv) {
     exit 0i32;
 };

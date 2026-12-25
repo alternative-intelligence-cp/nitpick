@@ -876,7 +876,6 @@ func:assign_stmt = NIL(Assign->:x, AssignState:st, StmtId:id, int32:depth) never
     // THE MERGE. Each arm gets its own copy of the state, and what rejoins is the
     // intersection of what they agree on.
     if (s.kind == StmtKind.StmtIfStmt) {
-        drop assign_expr(x, st, raw stmt_cond(s), d);
         StmtId:then_id = raw stmt_then(s);
         StmtId:else_id = raw stmt_else(s);
 
@@ -884,24 +883,11 @@ func:assign_stmt = NIL(Assign->:x, AssignState:st, StmtId:id, int32:depth) never
         // proves, on the else path only, that `r.value` is safe to read — which is
         // the whole of how the taint is cleared. The early-exit form falls out of
         // this for free: a `then` arm that leaves contributes nothing to the merge,
-        // so what survives is the else arm's state, checked and all.
-        ErrTest:et = raw err_test_of(x, raw stmt_cond(s));
-
+        // so what survives is the else arm's state, checked and all. `assign_cond`
+        // answers with one state per road, so each arm starts from its own.
+        AssignState:b = raw assign_cond(x, st, raw stmt_cond(s), false, d);
         AssignState:a = raw state_copy(st);
-        if (et.found) {
-            // The THEN arm: value-safe where the test is true (`checked`), error-
-            // safe otherwise (`errchecked`, DEF-381) -- the two roads are dual.
-            if (et.then_checked) { drop state_mark_checked(a, et.slot); }
-            else                 { drop state_mark_errchecked(a, et.slot); }
-        }
         drop assign_stmt(x, a, then_id, d);
-
-        AssignState:b = raw state_copy(st);
-        if (et.found) {
-            // The ELSE arm: the opposite road to the THEN arm's.
-            if (!et.then_checked) { drop state_mark_checked(b, et.slot); }
-            else                  { drop state_mark_errchecked(b, et.slot); }
-        }
         drop assign_stmt(x, b, else_id, d);
 
         // NO `else` IS AN ARM THAT ASSIGNS NOTHING, not an arm that is absent. `b`
@@ -1145,8 +1131,7 @@ func:cond_is_true = bool(Assign->:x, ExprId:c) never fails {
 // arrives; every `break` arrives in `brk`.
 func:loop_trip = NIL(Assign->:x, AssignState:h, AssignState:back, AssignState:brk, StmtNode:s, StmtId:body,
                      ExprId:cond, int32:depth) never fails {
-    drop assign_expr(x, h, cond, depth);
-    AssignState:b = raw state_copy(h);
+    AssignState:b = raw assign_cond(x, h, cond, true, depth);
     if (raw cond_is_true(x, cond)) { h.dead[0i64] = true; }
     int64:n = x.lp_label.count;
     drop list_push(@x.lp_label, raw stmt_label(s));
@@ -1912,7 +1897,7 @@ func:assign_expr = NIL(Assign->:x, AssignState:st, ExprId:id, int32:depth) never
         pass NIL;
     }
 
-    if (raw assign_lazy_operands(x, st, n, d)) { pass NIL; }
+    if (raw assign_lazy_operands(x, st, id, n, depth)) { pass NIL; }
 
     int32:shape = raw expr_shape(n.kind);
     if (shape == (raw EXPR_SHAPE_LEAF())) { pass NIL; }
@@ -1960,16 +1945,85 @@ func:expr_rhs_may_not_run = bool(ExprNode:n) never fails {
 };
 
 // Merged as an `if`'s arms are, so a binding assigned on both arms of an `is` is assigned. The other
-// arm walks on `st`, and an operand with no twin merges with the state before it, `st` too.
-func:assign_lazy_operands = bool(Assign->:x, AssignState:st, ExprNode:n, int32:d) never fails {
-    bool:two_arms = (n.kind == ExprKind.ExprTernaryExpr);
-    if ((!two_arms) && (!(raw expr_rhs_may_not_run(n)))) { pass false; }
+// arm walks on `st`, and an operand with no twin merges with the state before it, `st` too. WHAT THE LEFT
+// PROVES, THE RIGHT STARTS FROM (DEF-399): `assign_cond` walks the left of `&&` and `||` and an `is`'s condition.
+func:assign_lazy_operands = bool(Assign->:x, AssignState:st, ExprId:id, ExprNode:n, int32:depth) never fails {
+    int32:d = depth - 1i32;
+    if (n.kind == ExprKind.ExprTernaryExpr) {
+        AssignState:e = raw assign_cond(x, st, raw expr_lhs(n), false, d);
+        drop assign_expr(x, st, raw expr_rhs(n), d);
+        drop assign_expr(x, e, raw expr_third(n), d);
+        drop state_merge(st, st, false, e, false);
+        pass true;
+    }
+    if (!(raw expr_rhs_may_not_run(n))) { pass false; }
+    if (n.kind == ExprKind.ExprBinaryExpr) {
+        AssignState:o = raw assign_cond(x, st, id, false, depth);
+        drop state_merge(st, st, false, o, false);
+        pass true;
+    }
     drop assign_expr(x, st, raw expr_lhs(n), d);
     AssignState:a = raw state_copy(st);
     drop assign_expr(x, a, raw expr_rhs(n), d);
-    if (two_arms) { drop assign_expr(x, st, raw expr_third(n), d); }
     drop state_merge(st, a, false, st, false);
     pass true;
+};
+
+// A CONDITION HAS TWO ROADS (DEF-399), and each knows something the other doesn't: past `!r.is_error && f(r.value)`
+// the true road read `r.value` with the left proved, and the false road may have stopped at the left. So a condition is
+// walked once and answers with a state for each: `st` ends as the road where `c` is true, or where it's false if `neg`,
+// and the other road is returned.
+//
+// THE STATE IS WHAT CARRIES THE PROOF, not a list of tests read off the text: the right of `&&` is walked from the
+// left's true road and the right of `||` from its false one, in the order they run, so a right operand that assigns,
+// moves or claims `r` clears what the left had proved, on the roads that pass through it. Where two roads join, the
+// join is `state_merge`'s, and a permission holds only if both have it: past `r.is_error || c` nothing is known of `r`
+// on the true road, and `r` holds a value on the false one.
+func:assign_cond = AssignState(Assign->:x, AssignState:st, ExprId:c, bool:neg, int32:depth) never fails {
+    if (raw expr_is_none(c)) { pass (raw state_copy(st)); }
+    ExprNode:n = raw ast_expr(x.ast, c);
+    if (depth > 0i32) {   // too deep is `assign_expr`'s to report, below
+        int32:d = depth - 1i32;
+        if ((n.kind == ExprKind.ExprUnaryExpr) && ((raw expr_op(n)) == TokenKind.OpBang)) {
+            pass (raw assign_cond(x, st, raw expr_operand(n), !neg, d));
+        }
+        if ((n.kind == ExprKind.ExprBinaryExpr) && (raw expr_rhs_may_not_run(n))) {
+            AssignState:o = raw assign_cond(x, st, raw expr_lhs(n), neg, d);
+            // `st`'s road is the one that runs both operands: `&&` true, or `||` false.
+            if (((raw expr_op(n)) == TokenKind.OpAndAnd) != neg) {
+                AssignState:p = raw assign_cond(x, st, raw expr_rhs(n), neg, d);
+                drop state_merge(o, o, false, p, false);
+                pass o;
+            }
+            // and here the other one is, so the right is walked on it.
+            AssignState:q = raw assign_cond(x, o, raw expr_rhs(n), neg, d);
+            drop state_merge(st, st, false, o, false);
+            pass q;
+        }
+        if (n.kind == ExprKind.ExprTernaryExpr) {
+            AssignState:e = raw assign_cond(x, st, raw expr_lhs(n), false, d);
+            AssignState:o = raw assign_cond(x, st, raw expr_rhs(n), neg, d);
+            AssignState:p = raw assign_cond(x, e, raw expr_third(n), neg, d);
+            drop state_merge(st, st, false, e, false);
+            drop state_merge(o, o, false, p, false);
+            pass o;
+        }
+    }
+    drop assign_expr(x, st, c, depth);
+    AssignState:other = raw state_copy(st);
+    ErrTest:et = raw err_test_of(x, c);
+    if (et.found) {
+        // Value-safe where the test says so (`checked`), error-safe on the other road (`errchecked`,
+        // DEF-381) -- the two are dual.
+        if (et.then_checked != neg) {
+            drop state_mark_checked(st, et.slot);
+            drop state_mark_errchecked(other, et.slot);
+        } else {
+            drop state_mark_errchecked(st, et.slot);
+            drop state_mark_checked(other, et.slot);
+        }
+    }
+    pass other;
 };
 
 func:assign_expr_window = NIL(Assign->:x, AssignState:st, int32:start,
