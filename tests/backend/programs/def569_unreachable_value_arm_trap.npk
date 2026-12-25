@@ -1,0 +1,24 @@
+// expect-exit: 7
+//
+// THE COUNTERPART OF `def569_unreachable_value_arm.npk`: the arm that says it is never reached, reached. The statement is
+// the controlled stop it is anywhere else, and `failsafe` names it.
+mod:def569_unreachable_value_arm_trap;
+
+func:main = int32(cstring[]:argv) {
+    int64:v = pick (argv.len) { (0i64) { give 5i64; }, (*) { #unreachable(); } };
+    exit (v =>! int32);
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 1i32; },
+        (HeapOom) { exit 1i32; },
+        (Unreachable) { exit 7i32; },
+        (WildLeak) { exit 1i32; },
+        (StackExhausted) { exit 1i32; },
+        (MachineFault) { exit 1i32; },
+        (DecreasesViolated) { exit 1i32; },
+        (*) { exit 1i32; }
+    }
+    exit 1i32;
+};
