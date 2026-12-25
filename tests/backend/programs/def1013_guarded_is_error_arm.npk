@@ -1,0 +1,51 @@
+// expect-exit: 67
+// A GUARDED ARM KNOWS WHAT ITS PATTERN SAID (DEF-1013). In a `pick` on `r.is_error` the `(false)` arm may read `r.value`, and a `where` guard runs only
+// once that pattern has matched, so the guard and the body may read it too; the refinement was asked of `arm_covers_bool`, which answers no for any
+// guarded arm because a guard may turn the value away. The `(true)` arm's `r.err` is the same question.
+mod:def1013_guarded_is_error_arm;
+error:E9;
+error:E8;
+func:good = int64(int64:v) { pass v; };
+func:bad = int64() { fail E9; };
+func:two = int64(int64:v) never fails {
+    Result<int64>:r = good(v);
+    pick (r.is_error) {
+        (false) where (r.value == 7i64) { pass r.value; },
+        (true) { pass 3i64; },
+        (*) { pass 9i64; }
+    }
+    pass 2i64;
+};
+func:err = int64() never fails {
+    Result<int64>:r = bad();
+    pick (r.is_error) {
+        (true) where (r.err == E9) { pass is (r.err == E8) : 1i64 : 9i64; },
+        (*) { pass 4i64; }
+    }
+    pass 2i64;
+};
+func:neg = int64() never fails {
+    Result<int64>:r = good(7i64);
+    pick (!r.is_error) { (true) where (r.value == 7i64) { pass r.value; }, (*) { pass 4i64; } }
+    pass 2i64;
+};
+// A guard that doesn't read `r` keeps the arm's refinement, in a value `pick` too.
+func:val = int64(bool:b) never fails {
+    Result<int64>:r = good(5i64);
+    int64:x = pick (r.is_error) { (false) where (b) { give r.value; }, (*) { give 0i64; } };
+    pass x;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    if ((raw two(7i64)) != 7i64) { exit 1i32; }
+    if ((raw two(8i64)) != 9i64) { exit 3i32; }
+    if ((raw err()) != 9i64) { exit 4i32; }
+    if ((raw neg()) != 7i64) { exit 5i32; }
+    if ((raw val(true)) != 5i64) { exit 6i32; }
+    if ((raw val(false)) != 0i64) { exit 7i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) { (E9) { exit 9i32; }, (LimitViolated) { exit 8i32; }, (IntOverflow) { exit 3i32; }, (DivByZero) { exit 85i32; }, (DivOverflow) { exit 86i32; }, (OutOfBounds) { exit 90i32; }, (DecreasesViolated) { exit 91i32; }, (HeapOom) { exit 92i32; }, (HeapBadRequest) { exit 93i32; }, (Unreachable) { exit 94i32; }, (WildLeak) { exit 95i32; }, (StackExhausted) { exit 96i32; }, (MachineFault) { exit 97i32; }, (*) { exit 99i32; } }
+    exit 99i32;
+};

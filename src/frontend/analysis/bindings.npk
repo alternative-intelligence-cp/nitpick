@@ -1357,6 +1357,7 @@ func:assign_pick = NIL(Assign->:x, AssignState:st, StmtNode:s, int32:depth, bool
     int64:outer_gg = x.give_gen;
     int64:outer_fg = x.fall_gen;
     x.pick_dh = x.dstack.count;
+    bool:guard_ran = false;   // an earlier arm's guard may have run, and written what the selector read (DEF-1013)
 
     for (int32:i in 0i32...count) {
         StmtId:aid = raw pick_arm_at(x.ast, start, i);
@@ -1378,7 +1379,8 @@ func:assign_pick = NIL(Assign->:x, AssignState:st, StmtNode:s, int32:depth, bool
                 }
             }
         }
-        if (et.found) {
+        // A GUARDED ARM TAKES ITS PATTERN'S WORD ONLY WHEN NO GUARD RAN BEFORE IT (DEF-1013): the selector is read once, at the top.
+        if (et.found && (!(guard_ran && (raw arm_is_guarded(arm))))) {
             // `pick (r.is_error) { (true) { … }, (false) { HERE } }` — the same
             // refinement an `if` gets, on the arm that matched the safe value.
             // Recognising only the `if` would push people toward the less
@@ -1388,16 +1390,16 @@ func:assign_pick = NIL(Assign->:x, AssignState:st, StmtNode:s, int32:depth, bool
             if (et.then_checked) { want = 1i32; other = 2i32; }
             // A VALUE LIST naming both values (D-363, landing 151) matches the
             // unsafe one too, so it is refined by nothing.
-            if (raw arm_covers_bool(x.ast, arm, want)) {
-                if (!(raw arm_covers_bool(x.ast, arm, other))) {
+            if (raw arm_names_bool(x.ast, arm, want)) {
+                if (!(raw arm_names_bool(x.ast, arm, other))) {
                     drop state_mark_checked(one, et.slot);
                 }
             }
             // THE ERROR ROAD is the arm covering the unsafe value and not the safe
             // one -- the dual of the line above (DEF-381): `.err` is licensed where
             // `is_error` matched true.
-            if (raw arm_covers_bool(x.ast, arm, other)) {
-                if (!(raw arm_covers_bool(x.ast, arm, want))) {
+            if (raw arm_names_bool(x.ast, arm, other)) {
+                if (!(raw arm_names_bool(x.ast, arm, want))) {
                     drop state_mark_errchecked(one, et.slot);
                 }
             }
@@ -1413,6 +1415,7 @@ func:assign_pick = NIL(Assign->:x, AssignState:st, StmtNode:s, int32:depth, bool
         // dead road, and `state_merge` takes none of it.
         if (!(raw expr_is_none(raw arm_guard(arm)))) {
             drop state_merge(pristine, pristine, false, one, false);
+            guard_ran = true;
         }
         // A `fall` ENTERS ITS TARGET'S BODY (DEF-437, DEF-536), past the pattern, the refinement and the guard, so
         // a labelled arm's body starts from its own road merged with what every `fall` before it carried: what

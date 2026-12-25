@@ -80,7 +80,7 @@ func:exhaust_err = NIL(Exhaust->:x, move string:code, move string:msg, Span:sp) 
 // reporting, for definite assignment to consume — and a helper that carried a
 // `DiagList` could report from inside it. Taking only what the question needs makes
 // the reporting-free path reporting-free BY CONSTRUCTION.
-func:arm_is_guarded = bool(StmtNode:arm) never fails {
+pub func:arm_is_guarded = bool(StmtNode:arm) never fails {
     pass (!(raw expr_is_none(raw arm_guard(arm))));
 };
 
@@ -146,6 +146,12 @@ func:arm_names_variant = bool(Ast->:ast, StmtNode:arm, int32:vname) never fails 
 // has, so this needs no table.
 pub func:arm_covers_bool = bool(Ast->:ast, StmtNode:arm, int32:which) never fails {
     if (raw arm_is_guarded(arm)) { pass false; }
+    pass (raw arm_names_bool(ast, arm, which));
+};
+
+// Does this arm's PATTERN name `which`, guarded or not? A guard may turn the value away, so a guarded arm covers nothing; but the guard and the body run
+// only once the pattern has matched, so what the pattern says of the value holds in both (DEF-1013).
+pub func:arm_names_bool = bool(Ast->:ast, StmtNode:arm, int32:which) never fails {
     PatId:p = raw arm_pattern(arm);
     int32:na = raw pat_alt_count(ast, p);
     for (int32:i in 0i32...na) {

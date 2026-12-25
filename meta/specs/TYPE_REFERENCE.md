@@ -2610,6 +2610,10 @@ level, because `q.x` does.
   to the merge; under another expression the statement completes and the taint
   stands). The same early exit through `pick (r.is_error) { … }` is not carried
   out of the `pick` (DEF-226, open): the refinement there holds inside the arm.
+  A guarded arm is refined as its pattern says, in the `where` guard and in the body
+  alike (DEF-1013): `(false) where (r.value == 7i64) { pass r.value; }`. The guard runs
+  only once the pattern has matched, and it licenses nothing of its own. Once an arm's
+  guard has run, a later guarded arm is refined by nothing: that guard may have written `r`.
 - IR: uses `undef` value with taint metadata in debug builds
 
 ---
