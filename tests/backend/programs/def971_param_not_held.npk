@@ -1,0 +1,57 @@
+// expect-exit: 67
+mod:def971_param_not_held;
+// A TYPE PARAMETER THAT IS NOT HELD BY VALUE BREAKS A CYCLE (DEF-971): behind a `->`, in a slice, in a `List`, or named
+// by nothing, an argument is not inside the instance, so a struct may hold a generic over itself there. The refused
+// twins, where the generic does hold its parameter, are `tests/modules/rejection/struct_cycle_param.npk`.
+error:E9;
+struct:Holds<U>    = { U:v; };
+struct:Points<U>   = { U->?:v; };
+struct:Views<U>    = { U[]:v; };
+struct:Names<U>    = { int32:v; };
+struct:First<X, Y> = { X:x; };
+struct:Turned<X, Y> = { First<Y, X>:p; };                // holds its `Y` alone
+struct:A = { int32:k; Holds<A->?>:p; Points<A>:q; Names<A>:n; Turned<A, int32>:t; Holds<Holds<int64>>:h; };
+struct:L = { int32:k; List<L>:kids; Holds<List<L>>:more; };
+struct:Vw = { int32:k; Views<Vw>:v; };
+struct:Node<T> = { T:v; Node<T>->?:next; };
+struct:C = { int32:k; Node<C->?>:n; };
+enum:E = { Leaf(int32); Kids(List<E>); };
+// A parameter hides a declaration of its own name: `W2<int32>` holds no `U`.
+struct:U = { D:d; };
+struct:W2<U> = { U:v; };
+struct:D = { W2<int32>:x; };
+// An inline module's names are its own: this `Holds` holds nothing, and this `D` is not the file's.
+mod:inner = {
+    pub struct:Holds<U> = { U->?:v; };
+    pub struct:D = { int32:k; Holds<D>:x; };
+    pub func:size = int64() never fails { pass #size_of<D>(); };
+};
+func:main = int32(cstring[]:_~argv) {
+    if (#size_of<A>() != 56i64)       { exit 1i32; }
+    if (#size_of<L>() <= 0i64)        { exit 2i32; }
+    if (#size_of<Vw>() != 24i64)      { exit 3i32; }
+    if (#size_of<C>() <= 0i64)        { exit 4i32; }
+    if (#size_of<E>() <= 0i64)        { exit 5i32; }
+    if (#size_of<U>() != 4i64)        { exit 6i32; }
+    if ((raw inner.size()) != 24i64)  { exit 7i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

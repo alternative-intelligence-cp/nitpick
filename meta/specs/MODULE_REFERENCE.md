@@ -211,6 +211,12 @@ The loader must therefore:
    depends on itself other than through a pointer, or a `const` whose initialiser
    depends on itself. The diagnostic names the members in the order they refer to
    each other; "circular import" is not something a reader can act on.
+   > **Note (DEF-971):** a struct's size depends on what its fields hold by value, and so
+   > on a generic's argument where the generic holds that parameter by value: with
+   > `struct:W<U> = { U:v; };`, `struct:A = { W<A>:x; };` is `NITPICK-RESOLVE-006`. The same
+   > holds through a fixed array, an optional, `Result<T>` and an enum's payload, and in an
+   > inline module. A parameter that stands only behind a `->`, in a slice or in a `List`
+   > breaks the cycle: `W<A->?>` is fine.
    > **Note (2026-10-09, 1.6.1e landing 113 — DEF-234 (c)):** kept for a constant
    > cycle at last: ONE `NITPICK-RESOLVE-006`, at the first member in source order,
    > reading "`A` is initialised from itself, so its value cannot be computed: `A`

@@ -1,0 +1,53 @@
+// expect-error: NITPICK-RESOLVE-006
+// expect-error-at: 35:1
+// expect-error: NITPICK-RESOLVE-006
+// expect-error-at: 36:1
+// expect-error: NITPICK-RESOLVE-006
+// expect-error-at: 37:1
+// expect-error: NITPICK-RESOLVE-006
+// expect-error-at: 38:1
+// expect-error: NITPICK-RESOLVE-006
+// expect-error-at: 39:1
+// expect-error: NITPICK-RESOLVE-006
+// expect-error-at: 40:1
+// expect-error: NITPICK-RESOLVE-006
+// expect-error-at: 41:1
+// expect-error: NITPICK-RESOLVE-006
+// expect-error-at: 42:1
+// expect-error: NITPICK-RESOLVE-006
+// expect-error-at: 43:1
+// expect-error: NITPICK-RESOLVE-006
+// expect-error-at: 45:1
+// expect-error: NITPICK-RESOLVE-006
+// expect-error-at: 46:1
+// expect-error: NITPICK-RESOLVE-006
+// expect-error-at: 49:5
+// A STRUCT THAT HOLDS ITSELF THROUGH A GENERIC'S PARAMETER (DEF-971). `W<U> = { U:v; }` holds whatever its argument is,
+// so `W<A>` inside `A` is an `A` inside `A`, and no size exists. The check read a field's own name and never its
+// arguments: `npkc` exited 0 and `llc` refused the IR as recursive. The same goes for a payload of an enum, which
+// stands inside it, for `Result<T>`, and for a type an inline module declares, none of which it had looked into.
+// The legal twins are `tests/backend/programs/def971_param_not_held.npk`.
+mod:struct_cycle_param;
+
+struct:W<U> = { U:v; };
+struct:Deep<U> = { W<U>[2]:w; };                 // holds its own only because `W` does
+struct:Two<S, U> = { S:s; U?:v; };
+struct:A1 = { int32:k; W<A1>:x; };
+struct:A2 = { int32:k; Deep<A2>:x; };
+struct:A3 = { int32:k; Two<int32, A3>:x; };
+struct:A4 = { int32:k; W<W<A4?>>:x; };
+struct:A5 = { int32:k; W<A5[3]>:x; };
+struct:M1 = { W<M2>:x; };                        // two that hold each other
+struct:M2 = { int32:k; W<M1>:y; };
+struct:G<T> = { T:k; W<G<T>>:x; };              // generic itself, and never instantiated
+struct:R = { int32:k; Result<R>:x; };
+enum:Opt<T> = { None; Some(T); };
+struct:N1 = { int32:k; Opt<N1>:next; };
+enum:N2 = { Nil; Cons(int32, W<N2>); };
+mod:inner = {
+    pub struct:In<U> = { U:v; };
+    pub struct:Z = { int32:k; In<Z>:x; };
+};
+
+func:main = int32(cstring[]:_~argv) { exit 0i32; };
+func:failsafe = int32(Error:_~e) { exit 1i32; };
