@@ -5581,12 +5581,26 @@ func:enc_k_ternary_expr = Term(Encoder->:e, ExprId:id, ExprNode:n, int32:ty) nev
         nc = Term{ ok: true, is_bool: true, text: raw smt_app1("not", c.text),
                    syms: raw syms_union(c.syms, raw list_init::<int32>(1i64)) };
     }
+    int64:pm1 = e.pfacts.count;
     if (tc) { drop region_enter_cond(e, c); drop hyp_push(e, c.text, c.syms); } else { drop region_enter(e); }
     Term:t1 = raw enc_expr(e, ExprId{ index: n.b });
     drop region_leave(e);
+    int64:pm2 = e.pfacts.count;
     if (tc) { drop region_enter_cond(e, nc); drop hyp_push(e, nc.text, nc.syms); } else { drop region_enter(e); }
     Term:t2 = raw enc_expr(e, ExprId{ index: n.c });
     drop region_leave(e);
+    // ITS PROPOSITION FACTS TOO (DEF-1014): a guard's condition gathered in
+    // an arm holds only when that arm ran -- under the condition, or under a
+    // fresh one the walk cannot name when the condition has no term.
+    int64:pm3 = e.pfacts.count;
+    if (pm3 > pm1) {
+        Term:pc = raw term_copy(c);
+        if (!tc) { pc = raw term_opaque(e, e.types.t_bool); }
+        Term:pn = Term{ ok: true, is_bool: true, text: raw smt_app1("not", pc.text),
+                        syms: raw syms_union(pc.syms, raw list_init::<int32>(1i64)) };
+        for (int64:pi1 in pm1...pm2) { e.pfacts[pi1] = raw term_app2("=>", pc, e.pfacts[pi1], true); }
+        for (int64:pi2 in pm2...pm3) { e.pfacts[pi2] = raw term_app2("=>", pn, e.pfacts[pi2], true); }
+    }
     if (c.ok && t1.ok && t2.ok && c.is_bool && (t1.is_bool == t2.is_bool)) {
         pass Term{ ok: true, is_bool: t1.is_bool,
                    text: raw smt_app3("ite", c.text, t1.text, t2.text),
