@@ -1,0 +1,54 @@
+// expect-exit: 67
+// DEF-1009: an arena's capacity narrower than `int64` was widened as if it were signed, so a `uint8` 200 asked for -56 slots and the program stopped with
+// `HeapBadRequest`. It's widened by its own sign now, for `arena_make` and `shared_arena_make`. An ERR capacity stays refused: def1009_arena_capacity_err.npk.
+mod:def1009_arena_capacity;
+error:E9;
+func:own_0 = bool() { uint8:c = 200u8; arena<int64>:a = arena_make(c); Handle<int64>:h = a.alloc(); relay a.put(h, 41i64); int64:v = relay a.get(h); pass v == 41i64; };
+func:own_1 = bool() { uint16:c = 40000u16; arena<int64>:a = arena_make(c); Handle<int64>:h = a.alloc(); relay a.put(h, 41i64); int64:v = relay a.get(h); pass v == 41i64; };
+func:own_2 = bool() { char16:c = 40000u16 =>! char16; arena<int64>:a = arena_make(c); Handle<int64>:h = a.alloc(); relay a.put(h, 41i64); int64:v = relay a.get(h); pass v == 41i64; };
+func:own_3 = bool() { int8:c = 100i8; arena<int64>:a = arena_make(c); Handle<int64>:h = a.alloc(); relay a.put(h, 41i64); int64:v = relay a.get(h); pass v == 41i64; };
+func:own_4 = bool() { int64:c = 200i64; arena<int64>:a = arena_make(c); Handle<int64>:h = a.alloc(); relay a.put(h, 41i64); int64:v = relay a.get(h); pass v == 41i64; };
+func:own_5 = bool() { tbb8:c = 100tbb8; arena<int64>:a = arena_make(c); Handle<int64>:h = a.alloc(); relay a.put(h, 41i64); int64:v = relay a.get(h); pass v == 41i64; };
+func:shared_0 = bool() { uint8:c = 200u8; shared_arena<int64>:a = shared_arena_make(c); Handle<int64>:h = a.alloc(41i64); int64:v = relay a.get(h); pass v == 41i64; };
+func:shared_1 = bool() { uint16:c = 40000u16; shared_arena<int64>:a = shared_arena_make(c); Handle<int64>:h = a.alloc(41i64); int64:v = relay a.get(h); pass v == 41i64; };
+func:shared_2 = bool() { char16:c = 40000u16 =>! char16; shared_arena<int64>:a = shared_arena_make(c); Handle<int64>:h = a.alloc(41i64); int64:v = relay a.get(h); pass v == 41i64; };
+func:shared_3 = bool() { int8:c = 100i8; shared_arena<int64>:a = shared_arena_make(c); Handle<int64>:h = a.alloc(41i64); int64:v = relay a.get(h); pass v == 41i64; };
+func:shared_4 = bool() { int64:c = 200i64; shared_arena<int64>:a = shared_arena_make(c); Handle<int64>:h = a.alloc(41i64); int64:v = relay a.get(h); pass v == 41i64; };
+func:shared_5 = bool() { tbb8:c = 100tbb8; shared_arena<int64>:a = shared_arena_make(c); Handle<int64>:h = a.alloc(41i64); int64:v = relay a.get(h); pass v == 41i64; };
+func:main = int32(cstring[]:_~argv) {
+    if (!(own_0() ?! E9)) { exit 20i32; }
+    if (!(own_1() ?! E9)) { exit 21i32; }
+    if (!(own_2() ?! E9)) { exit 22i32; }
+    if (!(own_3() ?! E9)) { exit 23i32; }
+    if (!(own_4() ?! E9)) { exit 24i32; }
+    if (!(own_5() ?! E9)) { exit 25i32; }
+    if (!(shared_0() ?! E9)) { exit 30i32; }
+    if (!(shared_1() ?! E9)) { exit 31i32; }
+    if (!(shared_2() ?! E9)) { exit 32i32; }
+    if (!(shared_3() ?! E9)) { exit 33i32; }
+    if (!(shared_4() ?! E9)) { exit 34i32; }
+    if (!(shared_5() ?! E9)) { exit 35i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (StaleHandle)       { exit 77i32; },
+        (TbbErr)            { exit 110i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
