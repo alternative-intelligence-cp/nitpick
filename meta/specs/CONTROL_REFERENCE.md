@@ -83,6 +83,8 @@ In a lending `pick` these names are views of `event`'s fields and payload
         plain body reached the emitter and stopped the compiler without a message. Inside a `defer`
         body either one is `NITPICK-TYPE-040`, the cleanup rule's (§4.5): the body runs at its scope's
         exit, after the arm it was written in has finished.
+*   **A `where` guard is a `bool`** (DEF-539; `NITPICK-TYPE-007`), as an `if`'s condition is, and it
+    takes no type from what the `pick` gives.
 *   **A `where` guard decides and does not consume** (DEF-138; 1.6.1d step 3; `NITPICK-TYPE-089`): a
     `move` of the arm's own binding inside its guard is refused — the guard runs before the arm is
     chosen, over bindings copied out of the selector, and a guard that fails hands the same payload
