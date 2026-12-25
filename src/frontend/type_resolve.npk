@@ -4075,6 +4075,35 @@ func:arena_elem_laid = NIL(TypeResolver->:r, int32:inner, int32:scope) never fai
     pass NIL;
 };
 
+// `atomic<T>`'s PERMITTED SET (D-182): the integer widths up to 64, `bool`, and
+// pointer-shaped values. Not floats — an atomic read-modify-write on one is a CAS
+// loop the author should write visibly. Not aggregates — a lock-free struct is a
+// different and much larger promise. And not `tbb`: its ERR taint is a computation
+// discipline (D-008), and a read-modify-write over a sticky sentinel has no
+// specified meaning at all.
+//
+// ONE SET, ASKED WHEREVER AN `atomic<T>` IS MADE (DEF-1045): at its spelling, at
+// `atomic_from_ptr::<T>`, which makes one with no annotation, and at a generic's
+// instance (`type_subst`), where a `T` that `atomic_from_ptr` was given has an answer.
+pub func:atomic_elem_ok = bool(TypeTable->:types, int32:elem) never fails {
+    int32:k = raw type_kind(types, elem);
+    if (k == (raw TY_INT())) { pass ((raw type_int_bits(types, elem)) <= 64i32); }
+    pass (k == (raw TY_BOOL())) || (k == (raw TY_POINTER())) || (k == (raw TY_KERNEL()));
+};
+
+// Where no annotation was written: an element that failed to resolve was reported, and a type parameter, `Self` or a
+// projection has no answer on the generic's page. Its instance asks again.
+pub func:atomic_elem_refused = bool(TypeTable->:types, int32:elem) never fails {
+    int32:k = raw type_kind(types, elem);
+    if ((k == (raw TY_INVALID())) || (k == (raw TY_PARAM())) || (k == (raw TY_SELF())) || (k == (raw TY_ASSOC()))) { pass false; }
+    pass !(raw atomic_elem_ok(types, elem));
+};
+
+pub func:atomic_elem_refusal = string(TypeResolver->:r, int32:elem) never fails {
+    string:a1 = string_concat("`atomic<", raw type_display(r.types, r.interns, elem));
+    pass string_concat(a1, ">` is not one of the atomic types (D-182 §4): the integer widths up to 64, `bool`, a pointer, or a kernel identifier — a float's read-modify-write is a CAS loop to write visibly, an aggregate is a lock-free promise this is not, and a `tbb`'s sticky ERR has no read-modify-write meaning");
+};
+
 // `Result<T>` and `Optional<T>` — one argument each, and the argument is a type.
 func:resolve_generic_builtin = int32(TypeResolver->:r, TypeNode:n,
                                      TokenKind:as_kind, int32:scope) never fails {
@@ -4341,28 +4370,10 @@ func:resolve_generic_builtin = int32(TypeResolver->:r, TypeNode:n,
     if (kind == (raw TY_RGUARD())) {
         pass (raw tt_rguard(r.types, inner));
     }
-    // `atomic<T>`'s PERMITTED SET (D-182): the integer widths up to 64,
-    // `bool`, and pointer-shaped values. Not floats — an atomic
-    // read-modify-write on one is a CAS loop the author should write
-    // visibly. Not aggregates — a lock-free struct is a different and much
-    // larger promise. And not `tbb`: its ERR taint is a computation
-    // discipline (D-008), and a read-modify-write over a sticky sentinel has
-    // no specified meaning at all.
+    // `atomic<T>`'s PERMITTED SET (D-182): `atomic_elem_ok`'s.
     if (kind == (raw TY_ATOMIC())) {
-        int32:ak = raw type_kind(r.types, inner);
-        bool:ok = false;
-        if (ak == (raw TY_INT())) {
-            if ((raw type_int_bits(r.types, inner)) <= 64i32) { ok = true; }
-        }
-        if (ak == (raw TY_BOOL()))    { ok = true; }
-        if (ak == (raw TY_POINTER())) { ok = true; }
-        if (ak == (raw TY_KERNEL()))  { ok = true; }
-        if (!ok) {
-            string:a1 = string_concat("`atomic<",
-                            raw type_display(r.types, r.interns, inner));
-            pass (raw ty_error(r, raw TYPE_UNKNOWN(),
-                string_concat(a1, ">` is not one of the atomic types (D-182): the integer widths up to 64, `bool`, a pointer, or a kernel identifier — a float's read-modify-write is a CAS loop to write visibly, an aggregate is a lock-free promise this is not, and a `tbb`'s sticky ERR has no read-modify-write meaning"),
-                n.span));
+        if (!(raw atomic_elem_ok(r.types, inner))) {
+            pass (raw ty_error(r, raw TYPE_UNKNOWN(), raw atomic_elem_refusal(r, inner), n.span));
         }
         pass (raw tt_atomic(r.types, inner,
                             raw type_size(r.types, inner),

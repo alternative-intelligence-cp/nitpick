@@ -1,0 +1,24 @@
+// DEF-1045 at a generic's instance: a body can't judge its `T`, so each instance does, at the call that makes it. `ok` is the control.
+mod:def1045_atomic_view_instance;
+struct:Pair = { int64:a; int64:b; };
+func:put<T> = NIL(wild T->:slot, move T:v) never fails { atomic_from_ptr::<T>(slot).store(move(v)); pass NIL; };
+func:main = int32(cstring[]:_~argv) {
+    wild int8->:buf = alloc(64i64);
+    drop put::<int64>(buf =>! wild int64->, 1i64);
+    // expect-error: NITPICK-TYPE-001
+    drop put::<Pair>(buf =>! wild Pair->, Pair{ a: 1i64, b: 2i64 });
+    // expect-error: NITPICK-TYPE-001
+    drop put::<int128>(buf =>! wild int128->, 5i128);
+    // expect-error: NITPICK-TYPE-001
+    drop put::<flt64>(buf =>! wild flt64->, 1.5f64);
+    dalloc(buf);
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable) { exit 74i32; }, (IntOverflow) { exit 91i32; }, (DivByZero) { exit 89i32; }, (DivOverflow) { exit 88i32; }, (HeapOom) { exit 92i32; },
+        (HeapBadRequest) { exit 93i32; }, (WildLeak) { exit 94i32; }, (StackExhausted) { exit 96i32; }, (MachineFault) { exit 97i32; }, (OutOfBounds) { exit 98i32; },
+        (*) { exit 99i32; }
+    }
+    exit 99i32;
+};

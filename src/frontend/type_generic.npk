@@ -210,6 +210,10 @@ pub func:type_subst = int32(TypeResolver->:r, int32:t, GenericScope:g, Span:at,
     }
     if (k == (raw TY_ATOMIC())) {
         int32:ael = raw type_subst(r, raw type_elem(r.types, t), g, at, fuel - 1i32, impls);
+        // D-182'S SET, AT THE INSTANCE (DEF-1045): the spelling refuses `atomic<T>` at a parameter, so only `atomic_from_ptr::<T>` brings one here.
+        if (raw atomic_elem_refused(r.types, ael)) {
+            drop diaglist_push(r.diags, raw diag_error(raw TYPE_UNKNOWN(), string_concat("at this instance, ", raw atomic_elem_refusal(r, ael)), at));
+        }
         pass (raw tt_atomic(r.types, ael,
                             raw type_size(r.types, ael),
                             raw type_align(r.types, ael)));

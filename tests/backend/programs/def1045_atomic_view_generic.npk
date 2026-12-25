@@ -1,0 +1,31 @@
+// expect-exit: 67
+// DEF-1045 inside a generic: `atomic_from_ptr::<T>` answers at each instance, and at a type an `atomic<T>` may have it builds. `T`'s alignment was read off
+// the parameter, 0, so `llc` refused every one of these. Each operation a `T` takes, at five widths, and through a second generic. `fd` is a kernel identifier.
+mod:def1045_atomic_view_generic;
+func:turn<T: Copy> = T(wild T->:slot, T:a, T:b) never fails {
+    atomic_from_ptr::<T>(slot).store(a);
+    T:was = atomic_from_ptr::<T>(slot).swap(b);
+    T:now = atomic_from_ptr::<T>(slot).compare_exchange(b, was);
+    pass atomic_from_ptr::<T>(slot).load();   // `a` again: the exchange found `b`
+};
+func:deep<U: Copy> = U(wild U->:slot, U:a, U:b) never fails { pass raw turn::<U>(slot, a, b); };
+func:main = int32(cstring[]:_~argv) {
+    wild int8->:buf = alloc(16i64);
+    if ((raw turn::<int8>(buf, 7i8, 9i8)) != 7i8) { exit 1i32; }
+    if ((raw turn::<uint16>(buf =>! wild uint16->, 700u16, 9u16)) != 700u16) { exit 2i32; }
+    if ((raw turn::<int32>(buf =>! wild int32->, -7i32, 9i32)) != -7i32) { exit 3i32; }
+    if ((raw deep::<int64>(buf =>! wild int64->, 5000000000i64, 9i64)) != 5000000000i64) { exit 4i32; }
+    if (!(raw deep::<bool>(buf =>! wild bool->, true, false))) { exit 5i32; }
+    fd:f = 3i32 =>! fd;
+    if ((raw turn::<fd>(buf =>! wild fd->, f, 4i32 =>! fd)) != f) { exit 6i32; }
+    dalloc(buf);
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable) { exit 74i32; }, (IntOverflow) { exit 91i32; }, (DivByZero) { exit 89i32; }, (DivOverflow) { exit 88i32; }, (HeapOom) { exit 92i32; },
+        (HeapBadRequest) { exit 93i32; }, (WildLeak) { exit 94i32; }, (StackExhausted) { exit 96i32; }, (MachineFault) { exit 97i32; }, (OutOfBounds) { exit 98i32; },
+        (*) { exit 99i32; }
+    }
+    exit 99i32;
+};
