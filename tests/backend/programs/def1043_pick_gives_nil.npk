@@ -1,0 +1,72 @@
+// expect-exit: 67
+// DEF-1043: a value `pick` that fills an `Optional` slot gives a value or `NIL`, as any expression there may. `NIL` was held to the slot's element and
+// refused. Each kind of slot, with `NIL` first and last, below an arm's top level, in a nested `pick` and through a `fall`; an `Optional` given whole; an
+// element that owns storage, freed once, in a loop; a `dyn` element, built from a concrete value beside a `NIL`; and a generic's `T?`.
+mod:def1043_pick_gives_nil;
+trait:Tr = { func:v = int32(Self->:self) never fails; };
+struct:S = { int32:a; };
+struct:Q = { string:s; int32:b; };
+impl:S:Tr = { func:v = int32(Self->:self) never fails { pass self.a; }; };
+impl:Q:Tr = { func:v = int32(Self->:self) never fails { pass self.b; }; };
+struct:H = { int32?:o; string?:s; (dyn Tr)?:d; };
+
+func:code = int32(int32?:o) never fails { if (o == NIL) { pass 0i32; } pass o ?? 0i32; };
+func:up = int32?(int64:n) never fails { pass pick (n) { (1i64) { give NIL; }, (*) { give 5; } }; };
+func:opt_of<T: Copy> = T?(int64:n, T:v) never fails { pass pick (n) { (1i64) { give NIL; }, (*) { give v; } }; };
+func:mk = (dyn Tr)?(int64:n) never fails {
+    pass pick (n) { (1i64) { give NIL; }, (2i64) { give S{ a: 3i32 }; }, (*) { Q:q = Q{ s: `q&{n}`, b: 4i32 }; give move(q); } };
+};
+
+func:run = int32(int64:n, int32:want) never fails {
+    int32?:o = pick (n) { (1i64) { give NIL; }, (*) { give 5; } };
+    if ((raw code(o)) != want) { pass 1i32; }
+    o = pick (n) { (1i64) { give 5i32; }, (*) { give NIL; } };
+    if ((raw code(o)) != (5i32 - want)) { pass 2i32; }
+    if ((raw code(pick (n) { (1i64) { give NIL; }, (*) { give 5; } })) != want) { pass 3i32; }
+    if ((raw code(raw up(n))) != want) { pass 4i32; }
+    if ((raw code(raw opt_of::<int32>(n, 5i32))) != want) { pass 5i32; }
+    o = pick (n) { (1i64) { if (n > 0i64) { give NIL; } give 4; }, (*) { give 5; } };
+    if ((raw code(o)) != want) { pass 6i32; }
+    o = pick (n) { (1i64) { give pick (n) { (1i64) { give NIL; }, (*) { give 4; } }; }, (*) { give 5; } };
+    if ((raw code(o)) != want) { pass 7i32; }
+    o = pick (n) { (1i64) { fall none; }, none:(7i64) { give NIL; }, (*) { give 5; } };
+    if ((raw code(o)) != want) { pass 8i32; }
+    int32?:q = 5i32;
+    o = pick (n) { (1i64) { give NIL; }, (*) { give q; } };
+    if ((raw code(o)) != want) { pass 9i32; }
+    o = pick (n) { (1i64) { give NIL; }, (*) { give NIL; } };
+    if (o != NIL) { pass 10i32; }
+    cstring?:c = pick (n) { (1i64) { give NIL; }, (*) { give "abc"; } };
+    if ((c == NIL) != (want == 0i32)) { pass 11i32; }
+    H:h = H{ o: pick (n) { (1i64) { give NIL; }, (*) { give 5; } }, s: pick (n) { (1i64) { give NIL; }, (*) { give `s&{n}`; } }, d: raw mk(n) };
+    if ((raw code(h.o)) != want) { pass 12i32; }
+    if ((h.s == NIL) != (want == 0i32)) { pass 13i32; }
+    if ((h.d == NIL) != (want == 0i32)) { pass 14i32; }
+    h.s = pick (n) { (1i64) { give `t&{n}`; }, (*) { give NIL; } };
+    if ((h.s == NIL) == (want == 0i32)) { pass 15i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int32:r = raw run(1i64, 0i32);
+    if (r != 0i32) { exit r; }
+    r = raw run(2i64, 5i32);
+    if (r != 0i32) { exit 20i32 + r; }
+    int64:none = 0i64;
+    for (int64:i in 0i64...90i64) {
+        string?:s = pick (i % 3i64) { (0i64) { give NIL; }, (1i64) { give `x&{i}`; }, (*) { string:t = `y&{i}`; give move(t); } };
+        (dyn Tr)?:d = raw mk((i % 3i64) + 1i64);
+        if (s == NIL) { none = none + 1i64; }
+        if (d == NIL) { none = none + 1i64; }
+    }
+    if (none != 60i64) { exit 40i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable) { exit 74i32; }, (IntOverflow) { exit 91i32; }, (DivByZero) { exit 89i32; }, (DivOverflow) { exit 88i32; }, (HeapOom) { exit 92i32; },
+        (HeapBadRequest) { exit 93i32; }, (WildLeak) { exit 94i32; }, (StackExhausted) { exit 96i32; }, (MachineFault) { exit 97i32; }, (OutOfBounds) { exit 98i32; },
+        (*) { exit 99i32; }
+    }
+    exit 99i32;
+};

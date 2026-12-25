@@ -177,6 +177,10 @@ pub struct:ExprTyper = {
     // against nothing.
     List<int32>:givex_pick;
     List<int32>:givex_cur;
+    // AND WHAT ITS SLOT TAKES WHERE THAT IS AN `Optional` (DEF-1043): the `Optional` itself (`givex_opt`, 0 for any other slot), since
+    // `givex_cur` starts at its element; and that same type once a `give` hands one out (`givex_took`), which makes it the pick's own.
+    List<int32>:givex_opt;
+    List<int32>:givex_took;
     // DEF-416 (3)(b), landing 177b: the pointer-typed locals (the symbol) and fields (minus the name) this function assigns from its own
     // frame's storage, and those a `move` path read a pointer from -- consulted both ways, so the order of the two does not matter.
     List<int32>:ptr_tainted;
@@ -319,6 +323,8 @@ pub func:etyper_init = ExprTyper(Ast->:ast, TypeTable->:types, SymbolTable->:tab
                              range_binds: raw list_init::<int32>(8i64),
                              givex_pick: raw list_init::<int32>(8i64),
                              givex_cur: raw list_init::<int32>(8i64),
+                             givex_opt: raw list_init::<int32>(8i64),
+                             givex_took: raw list_init::<int32>(8i64),
                              ptr_tainted: raw list_init::<int32>(8i64),
                              ptr_keys: raw list_init::<int32>(8i64),
                              ptr_vals: raw list_init::<int32>(8i64),
@@ -4585,7 +4591,16 @@ func:type_pick_expr = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fails {
     if (e.ptr_ok == id.index) { e.give_free = id.index; }
     e.null_ctx = 0i32;
     e.door_role = 0i32;
+    // AN `Optional` SLOT TAKES A VALUE OR `NIL` (D-099), AND SO DOES A `pick` THAT FILLS ONE (DEF-1043). The pick's type stays the element while
+    // every `give` hands out one, and the wrap is the slot's; one `give` of an `Optional` makes it the `Optional`, and each give wraps its own.
+    int32:slot = 0i32;
+    if ((e.expected != 0i32) && ((raw type_kind(e.types, e.expected)) == (raw TY_OPTIONAL()))) { slot = e.expected; }
+    drop list_push(@e.givex_opt, slot);
+    drop list_push(@e.givex_took, 0i32);
     int32:pt = raw type_pick_expr_arms(e, id, n);
+    int32:took = raw list_pop(@e.givex_took);
+    discard(raw list_pop(@e.givex_opt));
+    if ((took != 0i32) && (pt != 0i32)) { pt = took; }
     e.give_ctx = gcsv;
     pass pt;
 };
@@ -4665,8 +4680,14 @@ pub func:type_give_operand = NIL(ExprTyper->:e, StmtNode:s) never fails {
     if (top < 0i64) { pass NIL; }
     int32:cur = e.givex_cur[top];
     ExprNode:pn = raw ast_expr(e.ast, ExprId{ index: e.givex_pick[top] });
+    int32:slot = e.givex_opt[top];
     int32:saved = e.expected;
     e.expected = cur;
+    // `NIL`, AND A `pick` WHOSE OWN ARMS MAY GIVE IT, READ THE `Optional` ITSELF (DEF-1043); every other operand reads the element, as before.
+    if (slot != 0i32) {
+        ExprKind:gk = (raw ast_expr(e.ast, ExprId{ index: s.a })).kind;
+        if ((gk == ExprKind.ExprPickExpr) || (raw expr_is_nil_lit(e, ExprId{ index: s.a }))) { e.expected = slot; }
+    }
     int32:nsv = e.null_ctx;
     e.null_ctx = e.give_ctx;
     int32:got = raw type_of_expr(e, ExprId{ index: s.a });
@@ -4683,6 +4704,7 @@ pub func:type_give_operand = NIL(ExprTyper->:e, StmtNode:s) never fails {
     if (!(raw type_is_invalid(e.types, got))) {
         if (got != 0i32) {
             if (cur == 0i32) { e.givex_cur[top] = got; }
+            else if ((slot != 0i32) && (got == slot)) { e.givex_took[top] = slot; }
             else {
                 if (!(raw fits(e, cur, got, s.span))) {
                     drop te_assign_mismatch(e, cur, got, s.span);

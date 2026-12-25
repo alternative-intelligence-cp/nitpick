@@ -1,0 +1,37 @@
+// DEF-1043: a `pick` that can now give `NIL` beside an address is held to the same borrow rules as one whose arms all give addresses: no borrow of what
+// the arm declares, and a `List` element's address stays held, given straight or out of an `Optional`.
+mod:def1043_pick_optional_borrow;
+func:f0 = int32->?(int64:n) never fails {
+    int32->?:o = pick (n) {
+        // expect-error: NITPICK-BORROW-002
+        (1i64) { int32:k = 3i32; give @k; },
+        (*) { give NIL; }
+    };
+    pass NIL;
+};
+func:f1 = bool(int64:n) never fails {
+    List<int32>:l = raw list_init::<int32>(4i64);
+    drop list_push(@l, 5i32);
+    int32->?:o = pick (n) { (1i64) { give @l[0i64]; }, (*) { give NIL; } };
+    // expect-error: NITPICK-BORROW-015
+    drop list_push(@l, 6i32);
+    pass o == NIL;
+};
+func:f2 = bool(int64:n) never fails {
+    List<int32>:l = raw list_init::<int32>(4i64);
+    drop list_push(@l, 5i32);
+    int32->?:p = @l[0i64];
+    int32->?:o = pick (n) { (1i64) { give p; }, (*) { give NIL; } };
+    // expect-error: NITPICK-BORROW-015
+    drop list_push(@l, 6i32);
+    pass o == NIL;
+};
+func:main = int32(cstring[]:_~argv) { exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable) { exit 74i32; }, (IntOverflow) { exit 91i32; }, (DivByZero) { exit 89i32; }, (DivOverflow) { exit 88i32; }, (HeapOom) { exit 92i32; },
+        (HeapBadRequest) { exit 93i32; }, (WildLeak) { exit 94i32; }, (StackExhausted) { exit 96i32; }, (MachineFault) { exit 97i32; }, (OutOfBounds) { exit 98i32; }, (DecreasesViolated) { exit 87i32; }, (LimitViolated) { exit 86i32; },
+        (*) { exit 99i32; }
+    }
+    exit 99i32;
+};

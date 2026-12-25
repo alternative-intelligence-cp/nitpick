@@ -2838,7 +2838,14 @@ func:emit_give = IrVal(ExprEmitter->:x, StmtNode:s) never fails {
     IrVal:v = raw emit_expr(x, raw stmt_operand(s));
     if (!(raw iv_is_ok(v))) { pass v; }
     // THE PICK'S SLOT IS A SLOT (1.0.6e): each arm's `give` is fit to it.
-    v = raw emit_fit(x, raw fnem_pick_tid(x.fe), move(v), s.span);
+    // A `pick` THAT IS ITSELF AN `Optional` (DEF-1043) wraps what an arm gives, and `emit_fit` wraps the element as it stands: a
+    // concrete value given where the element is a `dyn` becomes the `dyn` first, as it does in a `pick` of the element's type.
+    int32:gtid = raw fnem_pick_tid(x.fe);
+    if (((raw type_kind(x.fe.ctx.types, gtid)) == (raw TY_OPTIONAL())) && ((raw type_kind(x.fe.ctx.types, v.type_id)) != (raw TY_OPTIONAL()))) {
+        v = raw emit_fit(x, raw type_elem(x.fe.ctx.types, gtid), move(v), s.span);
+        if (!(raw iv_is_ok(v))) { pass v; }
+    }
+    v = raw emit_fit(x, gtid, move(v), s.span);
     if (!(raw iv_is_ok(v))) { pass v; }
     // The given value is the pick expression's (D-246); the give statement's
     // other temporaries drop here, since it leaves by a branch.

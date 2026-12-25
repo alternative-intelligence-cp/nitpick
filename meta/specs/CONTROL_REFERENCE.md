@@ -123,7 +123,8 @@ In a lending `pick` these names are views of `event`'s fields and payload
     `break` of its own never does. A `give` anywhere in the arm -- at its top level, under an `if`, inside a loop -- hands the pick
     its value and is held to the pick's type: the slot's expectation where there is one, else the FIRST `give` met in source order
     sets it and every later `give` must fit it exactly (`NITPICK-TYPE-007` at the give; DEF-283, landing 152 -- before it a give
-    below the arm's top level was typed against nothing). A `give` may not hand out a borrow of what its arm declares
+    below the arm's top level was typed against nothing). Where the slot is an `Optional<T>`, a `give` hands it a `T`, a whole
+    `Optional<T>` or `NIL`, as any other expression there may (D-099, DEF-1043). A `give` may not hand out a borrow of what its arm declares
     or binds (`NITPICK-BORROW-002`; D-004 rule 3, DEF-566): the arm ends, and whatever takes the value goes on. Give a borrow of
     something declared outside the `pick`, or a copy.
 
