@@ -806,8 +806,11 @@ func:vtmap_members = NIL(ModuleGraph->:g, TypeResolver->:tr, LlCtx->:c,
     for (int32:i in 0i32...k) {
         DeclId:item = raw item_member(@g.ast, mn, i);
         DeclNode:d = raw ast_decl(@g.ast, item);
+        // A NESTED MODULE'S `impl` HEADERS NAME ITS OWN TYPES AND TRAITS (DEF-463): an `impl` declares no symbol,
+        // so `symtab_home_scope` answers with the scope it is handed, and the outer one holds neither name.
         if (d.kind == DeclKind.DeclModuleDecl) {
-            drop vtmap_members(g, tr, c, d, scope);
+            int32:inner = raw nested_module_scope(@g.tab, d, scope);
+            if (inner != 0i32) { drop vtmap_members(g, tr, c, d, inner); }
         }
         if (d.kind == DeclKind.DeclImplDecl) {
             // A FAMILY IMPL HAS NO ONE TABLE. Its target is a template, and each
