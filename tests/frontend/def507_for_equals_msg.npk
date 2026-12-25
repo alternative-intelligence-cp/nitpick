@@ -1,0 +1,102 @@
+// DEF-507 (#158), its second line: `for` WRITTEN WITH `=` WHERE `in` BELONGS stays NITPICK-PARSE-001, one report, and says
+// what to write, since the writer has the C `for` or a declaration in mind and "expected `in`" names neither. Anything else
+// there keeps the parser's plain sentence.
+mod:def507_for_equals_msg;
+use "../../src/frontend/source_location.npk".*;
+use "../../src/frontend/intern.npk".*;
+use "../../src/frontend/ast_kind.npk".*;
+use "../../src/frontend/ast.npk".*;
+use "../../src/frontend/diag_codes.npk".*;
+use "../../src/frontend/diagnostics.npk".*;
+use "../../src/frontend/token.npk".*;
+use "../../src/frontend/lexer.npk".*;
+use "../../src/frontend/parser.npk".*;
+use "../../src/frontend/parse_codes.npk".*;
+use "../../src/frontend/parse_decl.npk".*;
+
+struct:Parsed = {
+    Ast:ast;
+    DiagList:diags;
+    DeclId:root;
+};
+
+// Lex and parse a module, as the driver does, and keep what came out.
+func:parsed = Parsed(string:src, InternTable->:it) never fails {
+    Ast:ast = raw ast_init();
+    DiagList:diags = raw diaglist_init();
+    TokenList:toks = raw lex_all(0i32, src, it, @diags);
+    DeclId:root = DeclId{ index: 0i32 };
+    {   // the parser holds `ast` by address, so its block ends before `ast` is moved out (DEF-413, landing 176)
+        Parser:p = raw parser_init(@toks, @ast, @diags, it);
+        root = raw p_parse_module(@p);
+    }
+    Parsed:out = Parsed{ ast: move(ast), diags: diags, root: root };
+    pass out;
+};
+
+// Exactly `n` diagnostics, and every one carries `code`.
+func:n_of = bool(Parsed->:x, int64:n, string:code) never fails {
+    int64:c = raw diaglist_count(@x.diags);
+    if (c != n) { pass false; }
+    for (int64:i in 0i64...c) {
+        Diagnostic:d = raw diaglist_at(@x.diags, i);
+        if (!(raw string_eq(d.code, code))) { pass false; }
+    }
+    pass true;
+};
+
+// One report, with this text.
+func:says = bool(string:src, string:want, InternTable->:it) never fails {
+    Parsed:x = raw parsed(src, it);
+    if (!(raw n_of(@x, 1i64, raw PARSE_EXPECTED()))) { pass false; }
+    Diagnostic:d = raw diaglist_at(@x.diags, 0i64);
+    pass (raw string_eq(d.message, want));
+};
+
+func:main = int32(cstring[]:_~argv) {
+    InternTable:it = raw intern_init();
+    string:eq = "expected `in`, found `=`: `for` iterates, `for (int64:i in 0i64...n)`, and a counted loop is `till` or `loop` (D-023)";
+
+    // the C three clauses, and a range after the wrong word
+    if (!(raw says("mod:m; func:f = NIL() never fails { for (int32:i = 0i32; i < 3i32; i += 1i32) { } pass NIL; };", eq, @it))) { exit 10i32; }
+    if (!(raw says("mod:m; func:f = NIL() never fails { for (int64:i = 0i64...3i64) { } pass NIL; };", eq, @it))) { exit 11i32; }
+    // controls: another token there, and the right word
+    if (!(raw says("mod:m; func:f = NIL() never fails { for (int64:i : 0i64...3i64) { } pass NIL; };", "expected `in`, found `:`", @it))) { exit 20i32; }
+    Parsed:ok = raw parsed("mod:m; func:f = NIL() never fails { for (int64:i in 0...3) { } pass NIL; };", @it);
+    if (!(raw n_of(@ok, 0i64, ""))) { exit 21i32; }
+    wild_release_all();   // the frontend's tables live in `wild` storage
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (ast.BoundsId) { exit 1i32; },
+        (diagnostics.BoundsId) { exit 1i32; },
+        (token.BoundsId) { exit 1i32; },
+        (source.FileUnknown) { exit 1i32; },
+        (source.BoundsIndex) { exit 1i32; },
+        (source.BoundsOffset) { exit 1i32; },
+        (types.BoundsId) { exit 1i32; },
+        (types.BoundsIndex) { exit 1i32; },
+        (ShiftRange)  { exit 1i32; },
+        (IntOverflow) { exit 1i32; },
+        (BoundsId) { exit 1i32; },
+        (BoundsScratch) { exit 1i32; },
+        (BoundsWindow) { exit 1i32; },
+        (DeadlineExceeded) { exit 1i32; },
+        (DivByZero) { exit 1i32; },
+        (DivOverflow) { exit 1i32; },
+        (HeapBadRequest) { exit 1i32; },
+        (HeapOom) { exit 1i32; },
+        (OutOfBounds) { exit 1i32; },
+        (ProvenSlice) { exit 1i32; },
+        (Unreachable) { exit 1i32; },
+        (WildLeak) { exit 1i32; },
+        (StackExhausted) { exit 1i32; },
+        (MachineFault) { exit 1i32; },
+        (LimitViolated) { exit 1i32; },
+        (DecreasesViolated) { exit 1i32; },
+        (*) { exit 1i32; }
+    }
+    exit 1i32;
+};

@@ -103,6 +103,7 @@ pub struct:ExprTyper = {
     // The context a pick expression's `give`s take: the pick's own (`type_pick_expr`), since its selector, guards and the other
     // statements of its arms are no value of the slot.
     int32:give_ctx;
+    int32:for_want;    // a `for`'s binding type, for the bare literal bounds of the range it walks (DEF-507); set by `check_for`, taken by the range
     int32:give_free;   // the pick whose parent says it is no slot (`=>!`, a comparison, an index's base, a register): its `give`s are not judged as a plain slot's (R9)
     // The one `.ptr` node its parent has said is in a position of I3's (`type_of_expr`): the base of an index, a comparison's operand, `=>!`'s. Read at the node's entry, so a nested expression's own word costs nothing.
     int32:ptr_ok;
@@ -303,7 +304,7 @@ pub func:etyper_init = ExprTyper(Ast->:ast, TypeTable->:types, SymbolTable->:tab
                                  FnInstTable->:fninsts,
                                  ExprTypes->:expr_types) never fails {
     ExprTyper:e = ExprTyper{ ast: ast, types: types, tab: tab, interns: interns,
-                             diags: diags, expected: 0i32, expect_refused: false, null_ctx: 0i32, door_role: 0i32, door_count: raw expr_none(), give_ctx: 0i32, give_free: 0i32, ptr_ok: 0i32, scope: scope,
+                             diags: diags, expected: 0i32, expect_refused: false, null_ctx: 0i32, door_role: 0i32, door_count: raw expr_none(), give_ctx: 0i32, for_want: 0i32, give_free: 0i32, ptr_ok: 0i32, scope: scope,
                              fn_success: 0i32, fn_decl: 0i32, wip_mark: false, wip_param: false, wip_probe: 0i32, wip_hdr: false, wip_drop: false, wip_elem: 0i32, wtemps: raw list_init::<int32>(8i64), fn_terminal: false, fn_never_fails: false, in_defer: false, fn_is_async: false, fn_gives: false, give_operand: 0i32, await_operand: 0i32, return_lit: 0i32, callee_typing: 0i32, arm_depth: 0i32, givex_depth: 0i32,
                              counted_depth: 0i32, guard_deep_said: false, guard_writes: false,
                              contract_ctx: 0i32, rules_subject: 0i32,
@@ -2278,23 +2279,35 @@ func:type_deref = int32(ExprTyper->:e, ExprNode:n) never fails {
     pass pointee;
 };
 
+// ONE BOUND OF A RANGE, typed against the other bound's type where that is known, else -- a bare literal alone -- against
+// the `for` binding's (`fw`, 0 where there is none).
+func:type_range_bound = int32(ExprTyper->:e, ExprId:b, int32:other, int32:fw) never fails {
+    int32:saved = e.expected;
+    if (other != 0i32) { e.expected = other; }
+    else { if (fw != 0i32) { if (raw bare_literal(e, b)) { e.expected = fw; } } }
+    int32:t = raw type_of_expr(e, b);
+    e.expected = saved;
+    pass t;
+};
+
 // `lo..hi` / `lo...hi` (D-093). The endpoints must have a common type AND that
 // type must have an ordering, because a range whose ends cannot be ordered
 // describes no set of values.
+//
+// A `for`'S RANGE HAS A TYPE ON THE PAGE (DEF-507, #158): the binding's, which D-023 requires. A bare literal bound that
+// the other bound gives no type takes it, as `uint64:x = 0;` takes its annotation -- `for (int64:i in 1..3)`, D-023's own
+// example, had none for its last bound to take. A bound beside a typed one still takes that one's type.
 func:type_range_expr = int32(ExprTyper->:e, ExprNode:n) never fails {
-    int32:saved = e.expected;
+    int32:fw = e.for_want;
+    e.for_want = 0i32;
     int32:lo = 0i32;
     int32:hi = 0i32;
     if (raw takes_type_from_context(e, raw expr_lhs(n))) {
-        hi = raw type_of_expr(e, raw expr_rhs(n));
-        if (hi != 0i32) { e.expected = hi; }
-        lo = raw type_of_expr(e, raw expr_lhs(n));
-        e.expected = saved;
+        hi = raw type_range_bound(e, raw expr_rhs(n), 0i32, fw);
+        lo = raw type_range_bound(e, raw expr_lhs(n), hi, fw);
     } else {
-        lo = raw type_of_expr(e, raw expr_lhs(n));
-        if (lo != 0i32) { e.expected = lo; }
-        hi = raw type_of_expr(e, raw expr_rhs(n));
-        e.expected = saved;
+        lo = raw type_range_bound(e, raw expr_lhs(n), 0i32, fw);
+        hi = raw type_range_bound(e, raw expr_rhs(n), lo, fw);
     }
     if (raw type_is_invalid(e.types, lo)) { pass 0i32; }
     if (raw type_is_invalid(e.types, hi)) { pass 0i32; }
@@ -3260,6 +3273,19 @@ pub func:takes_type_from_context = bool(ExprTyper->:e, ExprId:id) never fails {
     if (n.kind == ExprKind.ExprSentinelLiteral) { pass (n.payload != 2i64); }
     if (n.kind != ExprKind.ExprIntLiteral) { pass false; }
     pass (!(raw num_width_is_integer(raw expr_num_width(n))));
+};
+
+// A NUMBER WRITTEN WITH NO WIDTH, its sign included: `3`, `-3`, `2.5`. What `takes_type_from_context` says of an integer
+// and not of its negation, which is an operator over it. A `for`'s range asks (DEF-507).
+pub func:bare_literal = bool(ExprTyper->:e, ExprId:id) never fails {
+    if (raw expr_is_none(id)) { pass false; }
+    ExprNode:n = raw ast_expr(e.ast, id);
+    if (n.kind == ExprKind.ExprUnaryExpr) {
+        if ((raw expr_op(n)) != TokenKind.OpMinus) { pass false; }
+        n = raw ast_expr(e.ast, raw expr_operand(n));
+    }
+    if ((n.kind != ExprKind.ExprIntLiteral) && (n.kind != ExprKind.ExprFloatLiteral)) { pass false; }
+    pass ((raw expr_num_width(n)) == NumWidth.WNone);
 };
 
 // THE `NULL` CONTEXT'S HELPERS (D-355, 1.6.1e landing 119).

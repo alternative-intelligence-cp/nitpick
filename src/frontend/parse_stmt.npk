@@ -879,7 +879,13 @@ func:p_parse_loop = StmtId(Parser->:p, Span:sp, int64:label) never fails {
         DeclId:binding = raw ast_add_decl(p.ast, DeclKind.DeclParamDecl,
                                             bindN.span, bt.index, 0i32, 0i32,
                                             bindN.payload);
-        discard(raw p_expect(p, TokenKind.KwIn));
+        // `=` WHERE `in` BELONGS is the C `for`, or a declaration's habit: the same code, and what to write (DEF-507).
+        if ((raw p_kind(p)) == TokenKind.OpAssign) {
+            drop p_error(p, raw PARSE_EXPECTED(),
+                "expected `in`, found `=`: `for` iterates, `for (int64:i in 0i64...n)`, and a counted loop is `till` or `loop` (D-023)");
+        } else {
+            discard(raw p_expect(p, TokenKind.KwIn));
+        }
         ExprId:iter = raw p_parse_expr(p);
         discard(raw p_expect(p, TokenKind.PRParen));
         // A FAILED `for` HEADER IS SKIPPED TO ITS `)` (DEF-271's landing, found by its chain's reading of the fuzz

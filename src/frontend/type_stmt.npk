@@ -1593,8 +1593,30 @@ func:for_over_range = bool(ExprTyper->:e, StmtNode:s) never fails {
     pass ((raw type_kind(e.types, it)) == (raw TY_RANGE()));
 };
 
+// DOES A `for` WALK A RANGE WRITTEN IN ITS HEADER WITH A BARE LITERAL FOR A BOUND (DEF-507)?
+func:for_range_has_bare = bool(ExprTyper->:e, ExprId:iter) never fails {
+    if (raw expr_is_none(iter)) { pass false; }
+    ExprNode:n = raw ast_expr(e.ast, iter);
+    if (n.kind != ExprKind.ExprRangeExpr) { pass false; }
+    if (raw bare_literal(e, raw expr_lhs(n))) { pass true; }
+    pass (raw bare_literal(e, raw expr_rhs(n)));
+};
+
 func:check_for = NIL(ExprTyper->:e, StmtNode:s) never fails {
+    TypeResolver:r = raw etyper_resolver(e);
+    DeclNode:bd = raw ast_decl(e.ast, raw stmt_for_binding(s));
+    int32:bt = 0i32;
+    // A RANGE'S BARE LITERAL BOUND TAKES THE BINDING'S TYPE (DEF-507): the binding is read first where a bound may need it.
+    // A binding whose own type is refused leaves a bare bound nothing to take, and that is the one report.
+    bool:bfirst = raw for_range_has_bare(e, raw stmt_for_iter(e.ast, s));
+    if (bfirst) {
+        bt = raw resolve_type(@r, raw param_type(bd), e.scope);
+        if (bt == 0i32) { pass NIL; }
+        if (raw type_is_invalid(e.types, bt)) { pass NIL; }
+        e.for_want = bt;
+    }
     int32:it = raw type_of_expr(e, raw stmt_for_iter(e.ast, s));
+    e.for_want = 0i32;   // the range took it; this is the belt: no other range may read it
     if (it == 0i32) { pass NIL; }
     if (raw type_is_invalid(e.types, it)) { pass NIL; }
     // ONE LEVEL OF AUTO-DEREFERENCE (D-098), as `.` and UFCS do: `for` over a
@@ -1607,7 +1629,6 @@ func:check_for = NIL(ExprTyper->:e, StmtNode:s) never fails {
         it1 = raw type_elem(e.types, it);
     }
     int32:k = raw type_kind(e.types, it1);
-    TypeResolver:r = raw etyper_resolver(e);
     int32:elem = 0i32;
     bool:is_iter = false;
     if (k == (raw TY_RANGE())) { elem = raw type_elem(e.types, it1); }
@@ -1649,10 +1670,11 @@ func:check_for = NIL(ExprTyper->:e, StmtNode:s) never fails {
             s.span));
         pass NIL;
     }
-    DeclNode:bd = raw ast_decl(e.ast, raw stmt_for_binding(s));
-    int32:bt = raw resolve_type(@r, raw param_type(bd), e.scope);
-    if (bt == 0i32) { pass NIL; }
-    if (raw type_is_invalid(e.types, bt)) { pass NIL; }
+    if (!bfirst) {
+        bt = raw resolve_type(@r, raw param_type(bd), e.scope);
+        if (bt == 0i32) { pass NIL; }
+        if (raw type_is_invalid(e.types, bt)) { pass NIL; }
+    }
     // a callable `for` binding may not take a builtin's name (D-296)
     drop check_callable_name(e, raw decl_name(bd), bt, "a `for` binding", bd.span);
     // EQUAL, NOT `fits`: a typed binding is the element, with no wrap and no
