@@ -1145,11 +1145,18 @@ pub func:unify = int32(ExprTyper->:e, int32:a, int32:b) never fails {
     // never share an id. Nothing consumed function types until values of them
     // existed, which is how the artifact survived 0.4 unnoticed.
     if (raw types_agree(e, a, b)) { pass a; }
+    // TWO FUNCTIONS THAT DIFFER IN `never fails` ALONE MEET AT THE MAY-FAIL TYPE (DEF-1053): `is (c) : sure : may` may hand on either. It took
+    // the first arm's type, so with `sure` written first the value was `never fails` and `raw` read a failed call's empty value.
+    if (raw func_fits(e, a, b)) { pass a; }
+    if (raw func_fits(e, b, a)) { pass b; }
     pass 0i32;
 };
 
 // Structural agreement for the window-carrying callable kinds; everything else
-// is its interned id, exactly as before.
+// is its interned id, exactly as before. `never fails` IS PART OF A FUNCTION
+// TYPE'S IDENTITY (D-163 §8), so it must agree too, at every depth (DEF-1053):
+// ignored below the outer type, `func int64(func int64(int64) never fails)`
+// fitted a slot whose holder may hand it a function that fails.
 pub func:types_agree = bool(ExprTyper->:e, int32:a, int32:b) never fails {
     if (a == b) { pass true; }
     int32:ka = raw type_kind(e.types, a);
@@ -1162,6 +1169,14 @@ pub func:types_agree = bool(ExprTyper->:e, int32:a, int32:b) never fails {
 func:func_types_equal = bool(ExprTyper->:e, int32:a, int32:b) never fails {
     Type:ta = raw tt_get(e.types, a);
     Type:tb = raw tt_get(e.types, b);
+    if ((ta.name != 0i32) != (tb.name != 0i32)) { pass false; }   // the `never fails` bit (D-163)
+    pass (raw func_shapes_equal(e, a, b));
+};
+
+// The parameters and the result, each held to its exact type, and not this function's own `never fails`.
+func:func_shapes_equal = bool(ExprTyper->:e, int32:a, int32:b) never fails {
+    Type:ta = raw tt_get(e.types, a);
+    Type:tb = raw tt_get(e.types, b);
     if (ta.c != tb.c) { pass false; }
     if (!(raw types_agree(e, ta.a, tb.a))) { pass false; }
     int32:i = 0i32;
@@ -1172,6 +1187,15 @@ func:func_types_equal = bool(ExprTyper->:e, int32:a, int32:b) never fails {
         i = i + 1i32;
     }
     pass true;
+};
+
+// Does a function value fit this function slot? D-163's ONE-WAY RULE, at the outer type only: a `never fails` function SATISFIES a may-fail expectation
+// (it just never uses the error), and a may-fail function CANNOT fill a never-fails slot. False for anything that isn't two functions of one kind.
+pub func:func_fits = bool(ExprTyper->:e, int32:want, int32:got) never fails {
+    if (!(raw type_is_func(e.types, want))) { pass false; }
+    if ((raw type_kind(e.types, want)) != (raw type_kind(e.types, got))) { pass false; }
+    if ((raw func_never_fails(e.types, want)) && (!(raw func_never_fails(e.types, got)))) { pass false; }
+    pass (raw func_shapes_equal(e, want, got));
 };
 
 // --- literals ---------------------------------------------------------------------------
@@ -3962,18 +3986,7 @@ pub func:expected_value = int32(ExprTyper->:e) never fails {
 // the family instance it commits to (DEF-528), which `span_none()` was.
 pub func:fits = bool(ExprTyper->:e, int32:want, int32:got, Span:at) never fails {
     if (want == got) { pass true; }
-    // D-163: a `never fails` function SATISFIES a may-fail expectation (it just
-    // never uses the error), but a may-fail function CANNOT fill a never-fails
-    // slot. `types_agree` compares only the shape (it ignores the never-fails
-    // bit), so the one-directional refusal is applied here, before it.
-    if (raw type_is_func(e.types, want)) {
-        if (raw type_is_func(e.types, got)) {
-            if (raw func_never_fails(e.types, want)) {
-                if (!(raw func_never_fails(e.types, got))) { pass false; }
-            }
-        }
-    }
-    if (raw types_agree(e, want, got)) { pass true; }
+    if (raw func_fits(e, want, got)) { pass true; }
     // A PLAIN VIEW CONVERTS TO THE READ-ONLY VIEW OF ITS ELEMENT, AND NEVER BACK
     // (D-348 (ii), D-350; 1.6.1e landing 103): fewer rights over one
     // representation -- the one conversion beside D-099's wrap that changes no
