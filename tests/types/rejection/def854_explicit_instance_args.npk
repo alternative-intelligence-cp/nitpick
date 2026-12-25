@@ -1,0 +1,29 @@
+// WHAT A CALL'S OWN TYPE ARGUMENT DOES NOT EXCUSE (DEF-854). A variant given where nothing says the instance is still TYPE-022, an argument
+// before the one that would teach it included, and a payload or a whole value of another instance is TYPE-007 against the written one. Each once.
+mod:def854_explicit_instance_args;
+
+enum:Op<T> = { Som(T); Non; };
+func:f<T> = int64(Op<T>:_~o, int64:k) never fails { pass k; };
+func:later<T> = int64(Op<T>:_~a, Op<T>:_~b) never fails { pass 1i64; };
+func:known<T> = int64(Op<int64>:_~o, T:_~v) never fails { pass 1i64; };
+
+func:main = int32(cstring[]:_~argv) {
+    Op<int64>:a = Op.Non;
+    Op<string>:s = Op.Non;
+    // expect-error: NITPICK-TYPE-022
+    int64:n1 = raw f(Op.Non, 7i64);
+    // expect-error: NITPICK-TYPE-022
+    int64:n2 = raw later(Op.Non, a);
+    // expect-error: NITPICK-TYPE-007
+    int64:n3 = raw f::<int64>(Op.Som("s"), 7i64);
+    // expect-error: NITPICK-TYPE-007
+    int64:n4 = raw f::<int64>(s, 7i64);
+    // expect-error: NITPICK-TYPE-007
+    int64:n5 = raw known("s", 5i32);
+    // expect-error: NITPICK-TYPE-019
+    int64:n6 = raw f::<int64>(Op.Zed, 7i64);
+    // expect-error: NITPICK-TYPE-022
+    int64:n7 = raw known(Op.Non, 5);
+    exit 0i32;
+};
+func:failsafe = int32(Error:_~e) { exit 1i32; };

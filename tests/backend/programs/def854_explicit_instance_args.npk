@@ -1,0 +1,44 @@
+// expect-exit: 67
+// A VARIANT OF A GENERIC ENUM TAKES ITS INSTANCE FROM THE CALL'S OWN TYPE ARGUMENT (DEF-854; D-261's "a parameter" road). `f::<int64>(Op.Non, 7i64)`
+// says that `o` is an `Op<int64>`, and the argument was typed first with no context at all, by the pass that learns type parameters, and refused
+// (TYPE-022). A parameter whose type is already known teaches that pass nothing now, so its argument is typed once, at that type: every type
+// argument written, only some of them, a parameter that names none, and one solved by an earlier argument.
+mod:def854_explicit_instance_args;
+error:E9;
+enum:Op<T> = { Som(T); Non; };
+enum:Ex<T> = { V(int64); W(T); };
+func:f<T> = int64(Op<T>:o, int64:k) never fails { pick (o) { (Op.Som(_)) { pass k + 1i64; }, (Op.Non) { pass k; } } };
+func:own<T> = int64(move Op<T>:o, int64:k) never fails { pick (o) { (Op.Som(_)) { pass k + 1i64; }, (Op.Non) { pass k; } } };
+func:ex<T> = int64(Ex<T>:o, T:_~v) never fails { pick (o) { (Ex.V(n)) { pass n; }, (Ex.W(_)) { pass 0i64; } } };
+// `T` is written and `U` is learned from `u`; both `Op<T>` arguments stand beside it.
+func:two<T, U> = int64(Op<T>:o, U:_~u, Op<T>:q) never fails { pass (raw f::<T>(o, 1i64)) + (raw f::<T>(q, 1i64)); };
+// The first parameter names no type parameter at all.
+func:known<T> = int64(Op<int64>:o, T:_~v) never fails { pass raw f::<int64>(o, 7i64); };
+// `T` is solved by the first argument, and the second is read at it.
+func:later<T> = int64(Op<T>:a, Op<T>:b) never fails { pass (raw f::<T>(a, 1i64)) + (raw f::<T>(b, 1i64)); };
+func:inside<T> = int64(int64:k) never fails { Op<T>:z = Op.Non; pass (raw f::<T>(Op.Non, k)) + (raw f::<T>(z, 0i64)); };
+func:arr<T> = int64(Op<T>[2]:a) never fails { pass (raw f::<T>(a[0i64], 1i64)) + (raw f::<T>(a[1i64], 1i64)); };
+
+func:main = int32(cstring[]:_~argv) {
+    bool:c = true;
+    int64:n = 1i64;
+    if ((raw f::<int64>(Op.Non, 7i64)) != 7i64) { exit 1i32; }
+    if ((raw f::<int64>(Op.Som(5), 7i64)) != 8i64) { exit 2i32; }
+    if ((raw ex::<int32>(Ex.V(3i64), 4i32)) != 3i64) { exit 3i32; }
+    if ((raw own::<string>(Op.Non, 7i64)) != 7i64) { exit 4i32; }
+    if ((raw own::<string>(Op.Som(string_concat("a", "b")), 7i64)) != 8i64) { exit 5i32; }
+    if ((raw two::<int64>(Op.Non, true, Op.Som(5))) != 3i64) { exit 6i32; }
+    if ((raw known(Op.Non, 5i32)) != 7i64) { exit 7i32; }
+    Op<int32>:a = Op.Som(4i32);
+    if ((raw later(a, Op.Non)) != 3i64) { exit 8i32; }
+    if ((raw inside::<int32>(4i64)) != 4i64) { exit 9i32; }
+    if ((raw arr::<int32>([Op.Non, Op.Som(1)])) != 3i64) { exit 10i32; }
+    if ((raw f::<int64>(is (c) : Op.Non : Op.Som(4i64), 7i64)) != 7i64) { exit 11i32; }
+    if ((raw f::<int64>(pick (n) { (1i64) { give Op.Som(4); }, (*) { give Op.Non; } }, 7i64)) != 8i64) { exit 12i32; }
+    if ((f::<int64>(Op.Non, 7i64) ?| 0i64) != 7i64) { exit 13i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) { (E9) { exit 9i32; }, (LimitViolated) { exit 8i32; }, (IntOverflow) { exit 3i32; }, (DivByZero) { exit 85i32; }, (DivOverflow) { exit 86i32; }, (OutOfBounds) { exit 90i32; }, (DecreasesViolated) { exit 91i32; }, (HeapOom) { exit 92i32; }, (HeapBadRequest) { exit 93i32; }, (Unreachable) { exit 94i32; }, (WildLeak) { exit 95i32; }, (StackExhausted) { exit 96i32; }, (MachineFault) { exit 97i32; }, (*) { exit 99i32; } }
+    exit 99i32;
+};

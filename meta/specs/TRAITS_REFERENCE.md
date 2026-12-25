@@ -667,6 +667,12 @@ are always the turbofish** (D-064):
 int32:val = extract_value::<int32>(my_container) ?| 0i32;
 ```
 
+An argument is read at its parameter's type as soon as that type is known: from the
+turbofish, or from an earlier argument. `f::<int64>(Op.Non, 7i64)` over `o: Op<T>` reads
+`Op.Non` as an `Op<int64>` (D-261's "a parameter"); it was refused, NITPICK-TYPE-022, until
+DEF-854. Inference goes left to right, so a bare variant before the argument that would
+settle its instance is still refused.
+
 | Position | Form |
 |---|---|
 | Type | bare brackets — `Handle<Node<int64>>:h;`, `struct:Container<T>` |
