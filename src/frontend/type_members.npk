@@ -2379,7 +2379,13 @@ pub func:type_method_call = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fa
         }
     }
 
+    // A `pick` STANDING AS THE RECEIVER FILLS NO SLOT (DEF-370): `e.expected` is what
+    // the CALL's result fills, and each `give` was held to it. Any other receiver keeps
+    // it as a hint: `int8:a = raw (5).m();` has no other width to read.
+    int32:esaved = e.expected;
+    if (rn.kind == ExprKind.ExprPickExpr) { e.expected = 0i32; }
     int32:recv = raw type_of_expr(e, raw expr_operand(n));
+    e.expected = esaved;
     // NO `expr_generic_count` HERE. That accessor reads the payload, and on a
     // method call the payload is the METHOD NAME — so asking for a generic count
     // returns an intern index and slices the argument window by it. A method

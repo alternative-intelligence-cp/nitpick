@@ -1,0 +1,29 @@
+// expect-error: NITPICK-TYPE-007
+// expect-error-at: 13:76
+//
+// THE COUNTERPART OF `def370_pick_receiver.npk`: a receiver `pick` whose arms disagree is still refused, now where they
+// disagree. It was refused at the first arm instead, against the `int64` the CALL's result fills, and again as a method the
+// `int64` does not have.
+mod:def370_receiver_arms_differ;
+
+struct:PS = { int64:k; };
+impl:PS = { func:take = int64(PS:self) never fails { pass self.k; }; };
+
+func:main = int32(cstring[]:argv) {
+    int64:n = raw (pick (argv.len) { (1i64) { give PS{ k: 1i64 }; }, (*) { give 2i64; } }).take();
+    exit (n =>! int32);
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 1i32; },
+        (HeapOom) { exit 1i32; },
+        (Unreachable) { exit 1i32; },
+        (WildLeak) { exit 1i32; },
+        (StackExhausted) { exit 1i32; },
+        (MachineFault) { exit 1i32; },
+        (DecreasesViolated) { exit 1i32; },
+        (*) { exit 1i32; }
+    }
+    exit 1i32;
+};
