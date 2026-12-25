@@ -1,0 +1,57 @@
+// expect-exit: 95
+// expect-obligation: bounds discharged 2
+// expect-obligation: exhaustive checker 2
+// expect-obligation: failsafe-post discharged 19
+// expect-obligation: invariant discharged 3
+// expect-obligation: overflow discharged 5
+// expect-obligation: overflow open 7
+// expect-obligation: terminate discharged 1
+// expect-obligation: terminate open 2
+//
+// THE MEASURE AT A `continue` IS COMPARED AFTER THE CONDITION RUNS AGAIN TOO (DEF-1019): def1019_measure_cond with `continue;` at
+// the end of the body. The compare rows at the `continue` and at the body's end are both open, each with the overflow row of the
+// `10i64 - m` it reads: 95 at -O0 and -O2, as the plain build. Before the fix both were discharged, and the verified build let the loop run on: 67 at -O0, 99 at -O2.
+mod:def1019_measure_cond_continue;
+error:E5;
+func:code = int32(int64:v) never fails { int32:c = 0i32; int64:w = v & 255i64; for (int64:i in 0i64...w) { c = c + 1i32; } pass c; };
+func:ok = int64() { pass 7i64; };
+func:bad = int64() { fail E5; };
+func:main = int32(cstring[]:argv) {
+    int64[4]:b = [113i64, 113i64, 113i64, 113i64];
+    int64[4]:a = [7i64, 7i64, 7i64, 7i64];
+    int64[4]:c = [113i64, 113i64, 113i64, 113i64];
+    int64:n = argv.len;
+    int64:i = 0i64;
+    int64:j = 0i64;
+    int64:r = 0i64;
+    int64:m = 0i64;
+    while (pick (n) { (*) { m = m - 1i64; j = j + 1i64; give (j < 5i64); } }) decreases 10i64 - m invariant (m == 0i64) {
+        m = m + 1i64;
+        continue;
+    }
+    r = 7i64;
+    exit (raw code(r + 60i64 + (b[0i64] - 113i64) + (c[0i64] - 113i64)));
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (InvariantViolated) { exit 90i32; },
+        (RequiresViolated) { exit 86i32; },
+        (EnsuresViolated)  { exit 87i32; },
+        (TbbErr)           { exit 110i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

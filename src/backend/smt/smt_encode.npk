@@ -4917,7 +4917,17 @@ func:walk_loop = NIL(Encoder->:e, StmtId:sid, VerifyId:inv, StmtId:body, ExprId:
     if (has_meas) {
         StmtNode:mbs = raw ast_stmt(e.ast, body);
         ExprId:me1 = raw measure_expr(raw ast_verify(e.ast, meas));
+        // THE NEXT VISIT RUNS THE CONDITION FIRST: the emitter compares the
+        // measure at the top of the body, after the condition ran again, so
+        // what the condition writes is unknown in the value compared.
+        List<int32>:mpa = raw list_init::<int32>(4i64);
+        List<int32>:mpr = raw list_init::<int32>(4i64);
+        drop collect_assigned_expr(e, cond, @mpa, @mpr, raw AST_DEPTH_MAX());
+        List<int32>:msnap = raw snapshot(e);
+        if (mpa.count > 0i64) { drop invalidate(e, mpa); }
+        if (mpr.count > 0i64) { drop invalidate_aggs(e, mpr); }
         Term:m1 = raw enc_expr(e, me1);
+        drop restore(e, msnap);
         if (m0.ok && m1.ok) {
             Term:lt = raw term_app2("<", m1, m0, true);
             drop record_at(e, raw OK_TERMINATE(), lt.text, lt.syms, raw SITE_STMT(), body.index, mbs.span, true,
@@ -7611,7 +7621,18 @@ func:walk_k_continue_stmt = NIL(Encoder->:e, StmtId:sid, StmtNode:s) never fails
             int32:cmt = 1i32;
             if (e.loop_msigned[fr]) { cmt = 2i32; }
             Term:cm0 = raw term_copy(e.loop_mstart[fr]);
+            // THE NEXT VISIT RUNS THE CONDITION FIRST (as at the body's end).
+            List<int32>:cpa = raw list_init::<int32>(4i64);
+            List<int32>:cpr = raw list_init::<int32>(4i64);
+            StmtNode:cls = raw ast_stmt(e.ast, StmtId{ index: e.loop_sids[fr] });
+            if ((cls.kind == StmtKind.StmtWhileStmt) || (cls.kind == StmtKind.StmtWhenStmt)) {
+                drop collect_assigned_expr(e, raw stmt_cond(cls), @cpa, @cpr, raw AST_DEPTH_MAX());
+            }
+            List<int32>:csnap = raw snapshot(e);
+            if (cpa.count > 0i64) { drop invalidate(e, cpa); }
+            if (cpr.count > 0i64) { drop invalidate_aggs(e, cpr); }
             Term:cmc = raw enc_expr(e, raw measure_expr(raw ast_verify(e.ast, cmeas)));
+            drop restore(e, csnap);
             if (cm0.ok && cmc.ok) {
                 Term:clt = raw term_app2("<", cmc, cm0, true);
                 drop record_at(e, raw OK_TERMINATE(), clt.text, clt.syms, raw SITE_STMT(), sid.index, s.span, true,

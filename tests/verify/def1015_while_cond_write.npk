@@ -3,10 +3,12 @@
 // expect-obligation: bounds open 1
 // expect-obligation: exhaustive checker 2
 // expect-obligation: failsafe-post discharged 19
-// expect-obligation: overflow discharged 2
-// expect-obligation: overflow open 8
+// expect-obligation: overflow discharged 1
+// expect-obligation: overflow open 9
 // expect-obligation: terminate discharged 1
 // expect-obligation: terminate open 1
+// One more overflow row is open since the fix for DEF-1019: the measure is compared after the condition runs again,
+// so `6i64 - i` at that compare is not proved.
 //
 // A `while` CONDITION'S WRITES REACH EVERY ITERATION (DEF-1015). The condition's `pick` adds 1 to i on every test, so the body's
 // `a[i - 1i64]` reads `a[0]` up to `a[4]`, and `a[4]` is past the end of `a`. Its bounds row is open (two overflow rows of the loop
