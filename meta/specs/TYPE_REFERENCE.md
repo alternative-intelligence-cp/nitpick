@@ -181,7 +181,7 @@ keeps `llvm.smul.with.overflow`, and each tests both operands against ERR.)*
 |---|---|---|---|---|
 | `flt32` | `float` | 4 bytes | 4 | everything |
 | `flt64` | `double` | 8 bytes | 8 | everything |
-| `flt128` | `fp128` | 16 bytes | 16 | **storage only** — holds, moves, crosses FFI; no literals, arithmetic, or comparison (each is a soft-float libcall with no verified provider) |
+| `flt128` | `fp128` | 16 bytes | 16 | **storage only** — holds, moves, crosses FFI; no literals, arithmetic, comparison, or conversion to or from another type (each is a soft-float libcall with no verified provider; `NITPICK-TYPE-030`) |
 
 `flt256`/`flt512` are **reserved words, not types** (D-143): LLVM has no
 fp256/fp512, and a soft-float that wide has no consumer. The resolver refuses
