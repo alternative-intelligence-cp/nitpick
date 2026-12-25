@@ -1364,6 +1364,10 @@ pointer field read their true size. A size that depends on itself, directly or t
   where its trait's is (`NITPICK-TYPE-014`, TRAITS_REFERENCE §3): a caller through
   the bound reads the trait's signature.
 
+An inclusive range `arr[lo..hi]` needs `hi` below the length, or it traps
+`OutOfBounds`, and the largest `uint64` is no exception (DEF-1004). `hi == lo - 1`
+is the empty view, a signed `hi` of -1 included.
+
 Constructed by ranging a fixed array or another slice — `arr[0...n]` — a
 `List` (`l[lo...hi]`, D-314 §2) or a `buffer` (`b[lo...hi]`, a `uint8[]`; D-341,
 landing 128), or from a raw pointer and a length with
