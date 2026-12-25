@@ -2128,14 +2128,17 @@ func:infer_from_args = NIL(ExprTyper->:e, TypeResolver->:r, ExprNode:n,
     for (int32:i in 0i32...count) {
         if (i < np) {
             ExprId:a = ExprId{ index: raw ast_id_at(e.ast, start, i) };
+            int32:declared = raw type_param_at_of(e.ast, e.types, generic_ft, i);
+            // A PARAMETER WHOSE TYPE IS ALREADY KNOWN HAS NOTHING TO LEARN (DEF-854): `f::<int64>(Op.Non)` fixes `Op<T>`, so the argument
+            // is typed once, by `check_args`, at that type. Typed here, at no context, `Op.Non` was refused for having none.
+            if (!(raw mentions_unsolved(e, declared, gp, mark))) { continue; }
             if (!(raw takes_type_from_context(e, a))) {
                 int32:saved = e.expected;
                 e.expected = 0i32;
                 int32:got = raw type_of_expr(e, a);
                 e.expected = saved;
                 if (got != 0i32) {
-                    drop unify_into(e, raw type_param_at_of(e.ast, e.types, generic_ft, i),
-                                    got, gp, mark, 32i32);
+                    drop unify_into(e, declared, got, gp, mark, 32i32);
                 }
             }
         }
@@ -2143,6 +2146,17 @@ func:infer_from_args = NIL(ExprTyper->:e, TypeResolver->:r, ExprNode:n,
     // This pass is speculative, at context 0: `check_args` types each argument at its slot's own context and judges it there (R12; `a6` was refused for a door entry nothing removed).
     drop list_truncate(@e.expr_types.door, door0);
     pass NIL;
+};
+
+// Does this declared type name a parameter of the call's own that nothing has solved yet?
+func:mentions_unsolved = bool(ExprTyper->:e, int32:declared, IdSpan:gp, int32:mark) never fails {
+    if (declared == 0i32) { pass true; }
+    for (int32:i in 0i32...gp.count) {
+        if ((raw ast_scratch_at(e.ast, mark, i)) == 0i32) {
+            if (raw type_mentions_params_of(e.types, e.ast, declared, gp.start + i, 1i32, 64i32)) { pass true; }
+        }
+    }
+    pass false;
 };
 
 // MATCH A DECLARED PARAMETER TYPE AGAINST AN ACTUAL ARGUMENT TYPE, structurally,
