@@ -1364,6 +1364,21 @@ func:container_len = Term(Encoder->:e, ExprId:base, Term:base_term, int32:bty) n
     pass lt;
 };
 
+// THE LENGTH AFTER THE INDEX, for the kinds whose emitter loads it after the index (`addr_of_place`'s `List` and
+// `buffer` arms, `addr_of_header_elem`): a bare name keeps `container_len` (its binding's length as it stands now),
+// a fixed array's is its type's, and any other base is read again, quietly, once the index has run
+// (`agg_read_quiet`), so an index that re-assigns a field is asked of the container it left. The term the base had
+// before the index names the container the index may have left, and is not used for it. Without a term the row
+// stays open and the guard is kept.
+func:len_after_index = Term(Encoder->:e, ExprId:base, Term:base_term, int32:bty) never fails {
+    ExprNode:bn = raw ast_expr(e.ast, base);
+    if (bn.kind == ExprKind.ExprIdentifierExpr) { pass (raw container_len(e, base, base_term, bty)); }
+    if ((raw type_kind(e.types, bty)) == (raw TY_ARRAY())) { pass (raw container_len(e, base, base_term, bty)); }
+    Term:now = raw agg_read_quiet(e, base);
+    if (!now.ok) { pass (raw term_none()); }
+    pass (raw container_len(e, base, now, bty));
+};
+
 // THE FIELD FUNCTION (D-317): `|npk.f.<TYPEID>.<field>|`, `(Int) <sort>`, one
 // per (struct type id, field name), declared on first use -- the type id is
 // the INSTANCE's, so `Pair<int32>.a` and `Pair<bool>.a` never share a sort.
@@ -5989,11 +6004,17 @@ func:enc_k_index_expr = Term(Encoder->:e, ExprId:id, ExprNode:n, int32:ty) never
         drop enc_alias_site(e, id);
         pass (raw term_opaque(e, ty));
     }
+    // A SLICE'S LENGTH BEFORE ITS INDEX (`addr_of_place`'s slice arm loads the pair before the index, and its guard
+    // compares with that length): taken before the index walk, so an index that re-points the slice leaves the row on
+    // the length the guard reads. Every other kind (a `List`'s `count`, a `buffer`'s `len`) loads after the index, and
+    // takes its length after it (`len_after_index`).
+    bool:islice = (raw type_kind(e.types, bty2)) == (raw TY_SLICE());
+    Term:ilen = raw term_none();
+    if (islice) { ilen = raw container_len(e, raw expr_lhs(n), ibase, bty2); }
     Term:iidx = raw enc_expr(e, raw expr_rhs(n));
     drop memo_put(e, (raw expr_rhs(n)).index, iidx);
-    Term:ilen = raw term_none();
-    if ((raw has_len_term(e, bty2)) || (raw type_is_list(e.tr, bty2))) {
-        ilen = raw container_len(e, raw expr_lhs(n), ibase, bty2);
+    if ((!islice) && ((raw has_len_term(e, bty2)) || (raw type_is_list(e.tr, bty2)))) {
+        ilen = raw len_after_index(e, raw expr_lhs(n), ibase, bty2);
     }
     // A POINTER's element has no bound at all (D-038: pointers are thin),
     // and the emitter guards nothing there -- so no row either.
@@ -6012,7 +6033,7 @@ func:enc_k_header_elem = Term(Encoder->:e, ExprId:id, ExprNode:n, int32:ty, Expr
     Term:iidx = raw enc_expr(e, raw expr_rhs(n));
     drop memo_put(e, (raw expr_rhs(n)).index, iidx);
     Term:ilen = raw term_none();
-    if (raw has_len_term(e, hty)) { ilen = raw container_len(e, hdr, hbase, hty); }
+    if (raw has_len_term(e, hty)) { ilen = raw len_after_index(e, hdr, hbase, hty); }
     if (ilen.ok && ((raw type_kind(e.types, hty)) == (raw TY_CSTRING()))) { ilen = raw term_app2("+", ilen, raw term_lit("1", false), false); }
     drop record_bounds(e, iidx, ilen, (raw expr_rhs(n)).index, n.span);
     drop enc_alias_site(e, id);
@@ -7121,6 +7142,13 @@ func:walk_k_assign_stmt = NIL(Encoder->:e, StmtId:sid, StmtNode:s) never fails {
         // once, the top node's index kept for the `disjoint` row.
         if (tn.kind == ExprKind.ExprIndexExpr) {
             Term:tbase = raw enc_expr(e, raw expr_lhs(tn));
+            // A SLICE'S LENGTH BEFORE ITS INDEX, as in `enc_k_index_expr`: the target's guard compares with the
+            // length `addr_of_place` loaded before the index, so a target index that re-points the slice leaves the
+            // row on that length. Every other kind takes its length after the index (`len_after_index`).
+            int32:tbty = raw ty_of(e, raw expr_lhs(tn));
+            bool:tslice = (raw type_kind(e.types, tbty)) == (raw TY_SLICE());
+            Term:tlen = raw term_none();
+            if (tslice) { tlen = raw container_len(e, raw expr_lhs(tn), tbase, tbty); }
             Term:tidx = raw enc_expr(e, raw expr_rhs(tn));
             drop memo_put(e, (raw expr_rhs(tn)).index, tidx);
             // THE WRITE'S OWN `bounds` ROW (1.5.8b step 5): an element
@@ -7130,11 +7158,9 @@ func:walk_k_assign_stmt = NIL(Encoder->:e, StmtId:sid, StmtNode:s) never fails {
             // could not account for (71 of them in the compiler's own
             // emission). The site is the INDEX node, the key the emitter
             // elides under, and the length is the target base's.
-            int32:tbty = raw ty_of(e, raw expr_lhs(tn));
             if ((raw type_kind(e.types, tbty)) != (raw TY_POINTER())) {
-                Term:tlen = raw term_none();
-                if ((raw has_len_term(e, tbty)) || (raw type_is_list(e.tr, tbty))) {
-                    tlen = raw container_len(e, raw expr_lhs(tn), tbase, tbty);
+                if ((!tslice) && ((raw has_len_term(e, tbty)) || (raw type_is_list(e.tr, tbty)))) {
+                    tlen = raw len_after_index(e, raw expr_lhs(tn), tbase, tbty);
                 }
                 drop record_bounds(e, tidx, tlen, (raw expr_rhs(tn)).index, s.span);
             }

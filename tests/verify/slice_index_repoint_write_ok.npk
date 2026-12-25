@@ -1,0 +1,43 @@
+// expect-exit: 60
+// expect-obligation: bounds discharged 2
+// expect-obligation: bounds open 1
+// expect-obligation: exhaustive checker 2
+// expect-obligation: failsafe-post discharged 19
+// expect-obligation: overflow discharged 2
+// expect-obligation: overflow open 1
+// The control of `slice_index_repoint_write`: the same program, with index 0, valid for both lengths. Both builds exit 60.
+mod:slice_index_repoint_write_ok;
+error:E9;
+
+func:main = int32(cstring[]:argv) {
+    int64[1]:a1 = [5i64];
+    int64[4]:a4 = [1i64, 2i64, 3i64, 4i64];
+    int64[]:s = a1[0i64...1i64];
+    int64:k = argv.len - 1i64;
+    s[pick (k) { (0i64) { s = a4[0i64...4i64]; if (s.len < 4i64) { exit 70i32; } give 0i64; }, (*) { exit 71i32; } }] = 10i64;
+    exit 60i32 + ((s.len - 4i64) =>! int32);
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 20i32; },
+        (BadStep)           { exit 38i32; },
+        (RequiresViolated)  { exit 32i32; },
+        (EnsuresViolated)   { exit 33i32; },
+        (InvariantViolated) { exit 90i32; },
+        (DivByZero)         { exit 36i32; },
+        (DivOverflow)       { exit 37i32; },
+        (IntOverflow)       { exit 93i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (LimitViolated)     { exit 94i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (Unreachable)       { exit 96i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 91i32; },
+        (WildLeak)          { exit 97i32; },
+        (StackExhausted)    { exit 88i32; },
+        (MachineFault)      { exit 89i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};
