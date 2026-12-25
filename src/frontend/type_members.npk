@@ -3539,6 +3539,29 @@ func:module_scope_of = int32(ExprTyper->:e, int32:scope) never fails {
     pass 0i32;
 };
 
+// THE ARGUMENT A BUILTIN WRITES THROUGH (W3, DEF-423): its position, or -1 for one that writes through none.
+func:builtin_write_slot = int32(string:name) never fails {
+    if ((raw string_eq(name, "memset")) || (raw string_eq(name, "mcpy")) || (raw string_eq(name, "mmov"))) { pass 0i32; }
+    if (raw string_eq(name, "read")) { pass 1i32; }
+    pass 0i32 - 1i32;
+};
+
+// The pointer a call to such a builtin writes through, its casts peeled, or none: any other call, and one that passes too few.
+pub func:call_write_arg = ExprId(ExprTyper->:e, ExprNode:n) never fails {
+    ExprNode:cn = raw ast_expr(e.ast, raw expr_callee(n));
+    if ((cn.kind != ExprKind.ExprIdentifierExpr) || (cn.a != 0i32)) { pass (raw expr_none()); }   // a symbol is a user's own `read`
+    int32:slot = raw builtin_write_slot(raw intern_get(e.interns, raw expr_name(cn) =>! int32));
+    int32:first = raw expr_generic_count(n);
+    if ((slot < 0i32) || (slot >= ((raw expr_list_count(n)) - first))) { pass (raw expr_none()); }
+    ExprId:a = ExprId{ index: raw ast_id_at(e.ast, (raw expr_list_start(n)) + first, slot) };
+    for (int32:hop in 0i32...64i32) {
+        ExprNode:an = raw ast_expr(e.ast, a);
+        if ((an.kind != ExprKind.ExprCastExpr) && (an.kind != ExprKind.ExprUncheckedCastExpr)) { break; }
+        a = raw expr_operand(an);
+    }
+    pass a;
+};
+
 func:type_builtin_regular = int32(ExprTyper->:e, ExprId:id, ExprNode:n,
                                   string:name, int32:start,
                                   int32:count) never fails {
@@ -3592,7 +3615,7 @@ func:type_builtin_regular = int32(ExprTyper->:e, ExprId:id, ExprNode:n,
                 // writing: `read`, `memset`, a `mcpy` or `mmov` destination. The count is the argument after the pointer; a copy's is position 2.
                 bool:cpy = (raw string_eq(name, "mcpy")) || (raw string_eq(name, "mmov"));
                 if ((raw string_eq(name, "string_from_bytes")) || (raw string_eq(name, "write")) || (cpy && (i == 1i32))) { e.door_role = 1i32; }
-                if ((raw string_eq(name, "read")) || (raw string_eq(name, "memset")) || (cpy && (i == 0i32))) { e.door_role = 2i32; }
+                if (i == (raw builtin_write_slot(name))) { e.door_role = 2i32; }
                 int32:cp = i + 1i32;
                 if (raw string_eq(name, "memset") || (cpy && (i == 0i32))) { cp = 2i32; }
                 if (cp >= count) { e.door_role = 0i32; }

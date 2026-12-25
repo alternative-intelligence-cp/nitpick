@@ -1,0 +1,56 @@
+// expect-exit: 67
+// DEF-888's legal side: a consuming `pick`'s guard may read its binding, hand its bytes to a builtin that reads them, and write another
+// buffer through its `.ptr`; and an arm's body may write its own binding. The refused forms: tests/types/rejection/def888_guard_ptr_write.npk.
+mod:def888_guard_ptr_read_ok;
+error:E9;
+enum:EB = { A(buffer); B; };
+func:mkb = buffer() never fails { buffer:b = buffer_new(4i64); b[0i64] = 42u8; b[1i64] = 43u8; pass b; };
+// each answers the first byte its second arm reads, 42 where the failing guard wrote nothing
+func:reads = int64() never fails { EB:e = EB.A(raw mkb());
+    pick (move(e)) { (EB.A(b)) where (b[0i64] == 1u8) { pass 1i64; }, (EB.A(c)) { pass (c[0i64] => int64); }, (EB.B) { } }
+    pass 2i64; };
+func:copies_out = int64() never fails { EB:e = EB.A(raw mkb());
+    buffer:o = buffer_new(4i64);
+    pick (move(e)) { (EB.A(b)) where ((mcpy((o.ptr =>! wild any->), b.ptr, b.len) == NULL) || (o[0i64] != 42u8)) { pass 1i64; }, (EB.A(c)) { pass (c[0i64] => int64); }, (EB.B) { } }
+    pass 2i64; };
+func:writes_other = int64() never fails { EB:e = EB.A(raw mkb());
+    buffer:o = buffer_new(4i64);
+    pick (move(e)) { (EB.A(b)) where ((memset(o.ptr, 9i64, o.len) == NULL) || (o[0i64] != 9u8) || (b.len == 1i64)) { pass 1i64; }, (EB.A(c)) { pass (c[0i64] => int64); }, (EB.B) { } }
+    pass 2i64; };
+func:body_writes = int64() never fails { EB:e = EB.A(raw mkb());
+    pick (move(e)) { (EB.A(b)) where (b.len == 1i64) { pass 1i64; }, (EB.A(c)) { discard(memset(c.ptr, 42i64, c.len)); pass (c[1i64] => int64); }, (EB.B) { } }
+    pass 2i64; };
+// a program's own function of a builtin's kind of work, whose parameter is a plain slice of another buffer
+func:fill = bool(uint8[]:v) never fails { discard(memset(v.ptr, 9i64, v.len)); pass false; };
+func:callee_writes_other = int64() never fails { EB:e = EB.A(raw mkb());
+    buffer:o = buffer_new(4i64);
+    pick (move(e)) { (EB.A(b)) where (raw fill(o[0i64...2i64])) { pass 1i64; }, (EB.A(c)) { pass (c[0i64] => int64); }, (EB.B) { } }
+    pass 2i64; };
+func:main = int32(cstring[]:_~argv) {
+    if ((raw reads()) != 42i64) { exit 1i32; }
+    if ((raw copies_out()) != 42i64) { exit 2i32; }
+    if ((raw writes_other()) != 42i64) { exit 3i32; }
+    if ((raw body_writes()) != 42i64) { exit 4i32; }
+    if ((raw callee_writes_other()) != 42i64) { exit 5i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

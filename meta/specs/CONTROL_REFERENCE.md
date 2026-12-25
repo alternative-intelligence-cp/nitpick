@@ -91,7 +91,9 @@ In a lending `pick` these names are views of `event`'s fields and payload
     `NITPICK-TYPE-120`): in a consuming `pick`, when the binding's type may drop (a type parameter, `Self` and an
     associated type count), an assignment rooted at
     it, `@b`, `$$m b` and a `Self->` call on it are refused inside its guard, for the same reason: a
-    write can free what the selector still holds, and the next arm binds and frees it again. `@b` to a
+    write can free what the selector still holds, and the next arm binds and frees it again. So is a
+    builtin that writes through its `.ptr` (`memset`, `read`, a `mcpy` or `mmov` destination; DEF-888),
+    which frees nothing and leaves the next arm the written bytes. `@b` to a
     callee that only reads is refused too, since the checker doesn't read the callee: hand that callee
     `$$i b`, a shared claim, which reaches no writer (`NITPICK-BORROW-013`). Read the part in the guard
     (`b.len`); write in the body.
