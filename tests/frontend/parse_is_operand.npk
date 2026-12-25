@@ -1,0 +1,129 @@
+// AN `is` AS AN OPERAND TAKES PARENTHESES, AND THE REPORT SAYS SO (DEF-1050): NITPICK-PARSE-002 at the `is`, once per site. `is` is level 18
+// (OP_REFERENCE §0), below every operator, so after a range's `...`, a `+`, a `-`, a `??`, a `?|`, a `raw` or an `==` it can't be read as the
+// operand. The report was "expected an expression", of a token that begins one, and past a range it was followed by a second report at the `)`.
+// A parser refusal is a UNIT case (D-085). Controls: the parenthesised spelling, an `is` that is a whole expression (an initialiser, an
+// argument, an arm of another `is`), a later mistake still reported, and `is` with no condition after it.
+mod:parse_is_operand;
+use "../../src/frontend/source_location.npk".*;
+use "../../src/frontend/intern.npk".*;
+use "../../src/frontend/ast_kind.npk".*;
+use "../../src/frontend/ast.npk".*;
+use "../../src/frontend/diag_codes.npk".*;
+use "../../src/frontend/diagnostics.npk".*;
+use "../../src/frontend/token.npk".*;
+use "../../src/frontend/lexer.npk".*;
+use "../../src/frontend/parser.npk".*;
+use "../../src/frontend/parse_codes.npk".*;
+use "../../src/frontend/parse_decl.npk".*;
+
+struct:Parsed = {
+    Ast:ast;
+    DiagList:diags;
+    DeclId:root;
+};
+
+// Lex and parse a module, as the driver does, and keep what came out.
+func:parsed = Parsed(string:src, InternTable->:it) never fails {
+    Ast:ast = raw ast_init();
+    DiagList:diags = raw diaglist_init();
+    TokenList:toks = raw lex_all(0i32, src, it, @diags);
+    DeclId:root = DeclId{ index: 0i32 };
+    {   // the parser holds `ast` by address, so its block ends before `ast` is moved out (DEF-413, landing 176)
+        Parser:p = raw parser_init(@toks, @ast, @diags, it);
+        root = raw p_parse_module(@p);
+    }
+    Parsed:out = Parsed{ ast: move(ast), diags: diags, root: root };
+    pass out;
+};
+
+// Exactly `n` diagnostics, and every one carries `code`.
+func:n_of = bool(Parsed->:x, int64:n, string:code) never fails {
+    int64:c = raw diaglist_count(@x.diags);
+    if (c != n) { pass false; }
+    for (int64:i in 0i64...c) {
+        Diagnostic:d = raw diaglist_at(@x.diags, i);
+        if (!(raw string_eq(d.code, code))) { pass false; }
+    }
+    pass true;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    InternTable:it = raw intern_init();
+    string:pc = raw PARSE_UNEXPECTED();
+
+    // FACES.
+    Parsed:f0 = raw parsed("mod:m; func:h = int64(int64:a, bool:c) { for (int64:i in 0i64...is (c) : 2i64 : 3i64) { } pass a; };", @it);
+    if (!(raw n_of(@f0, 1i64, pc))) { exit 10i32; }
+    Parsed:f1 = raw parsed("mod:m; func:h = int64(int64:a, bool:c) { for (int64:i in 0i64..is (c) : 2i64 : 3i64) { } pass a; };", @it);
+    if (!(raw n_of(@f1, 1i64, pc))) { exit 11i32; }
+    Parsed:f2 = raw parsed("mod:m; func:h = int64(int64:a, bool:c) { a = a + is (c) : 2i64 : 3i64; pass a; };", @it);
+    if (!(raw n_of(@f2, 1i64, pc))) { exit 12i32; }
+    Parsed:f3 = raw parsed("mod:m; func:h = int64(int64:a, bool:c) { a = -is (c) : 2i64 : 3i64; pass a; };", @it);
+    if (!(raw n_of(@f3, 1i64, pc))) { exit 13i32; }
+    Parsed:f4 = raw parsed("mod:m; func:h = int64(int64:a, bool:c) { a = o ?? is (c) : 2i64 : 3i64; pass a; };", @it);
+    if (!(raw n_of(@f4, 1i64, pc))) { exit 14i32; }
+    Parsed:f5 = raw parsed("mod:m; func:h = int64(int64:a, bool:c) { a = f() ?| is (c) : 2i64 : 3i64; pass a; };", @it);
+    if (!(raw n_of(@f5, 1i64, pc))) { exit 15i32; }
+    Parsed:f6 = raw parsed("mod:m; func:h = int64(int64:a, bool:c) { a = raw is (c) : 2i64 : 3i64; pass a; };", @it);
+    if (!(raw n_of(@f6, 1i64, pc))) { exit 16i32; }
+    Parsed:f7 = raw parsed("mod:m; func:h = int64(int64:a, bool:c) { if (a == is (c) : 2i64 : 3i64) { a = 1i64; } pass a; };", @it);
+    if (!(raw n_of(@f7, 1i64, pc))) { exit 17i32; }
+    Parsed:f8 = raw parsed("mod:m; func:h = int64(int64:a, bool:c) { a = a * is (c) : 2i64 : 3i64 + is (c) : 4i64 : 5i64; pass a; };", @it);
+    if (!(raw n_of(@f8, 2i64, pc))) { exit 18i32; }
+    // the report is at the `is`, and it names what is missing
+    Diagnostic:d0 = raw diaglist_at(@f0.diags, 0i64);
+    if ((d0.span.line != 1i32) || (d0.span.col != 65i32)) { exit 27i32; }
+    if (!(raw string_eq(d0.message, "an `is` that is an operand takes parentheses: every operator binds tighter than `is` (OP_REFERENCE §0), so write `(is (cond) : a : b)`"))) { exit 28i32; }
+
+    // CONTROLS: no report.
+    Parsed:k0 = raw parsed("mod:m; func:h = int64(int64:a, bool:c) { for (int64:i in 0i64...(is (c) : 2i64 : 3i64)) { } pass a; };", @it);
+    if ((raw diaglist_count(@k0.diags)) != 0i64) { exit 30i32; }
+    Parsed:k1 = raw parsed("mod:m; func:h = int64(int64:a, bool:c) { a = is (c) : is (c) : 1i64 : 2i64 : 3i64; pass a; };", @it);
+    if ((raw diaglist_count(@k1.diags)) != 0i64) { exit 31i32; }
+    Parsed:k2 = raw parsed("mod:m; func:h = int64(int64:a, bool:c) { a = g(is (c) : 2i64 : 3i64); a = (is (c) : 1i64 : 2i64) + 3i64; pass a; };", @it);
+    if ((raw diaglist_count(@k2.diags)) != 0i64) { exit 32i32; }
+    // a later mistake is still reported, and an `is` with no condition is what it was: the parser's own report, once
+    Parsed:k8 = raw parsed("mod:m; func:h = int64(int64:a, bool:c) { a = a + is (c) : 2i64 : 3i64; a = ; pass a; };", @it);
+    if (!(raw n_of(@k8, 2i64, pc))) { exit 38i32; }
+    Diagnostic:d8 = raw diaglist_at(@k8.diags, 1i64);
+    if (!(raw string_eq(d8.message, "expected an expression"))) { exit 39i32; }
+    Parsed:k9 = raw parsed("mod:m; func:h = int64(int64:a, bool:c) { a = a + is; pass a; };", @it);
+    if (!(raw n_of(@k9, 1i64, pc))) { exit 40i32; }
+    Diagnostic:d9 = raw diaglist_at(@k9.diags, 0i64);
+    if (!(raw string_eq(d9.message, "expected an expression"))) { exit 41i32; }
+
+    wild_release_all();
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (ast.BoundsId) { exit 1i32; },
+        (diagnostics.BoundsId) { exit 1i32; },
+        (token.BoundsId) { exit 1i32; },
+        (source.FileUnknown) { exit 1i32; },
+        (source.BoundsIndex) { exit 1i32; },
+        (source.BoundsOffset) { exit 1i32; },
+        (types.BoundsId) { exit 1i32; },
+        (types.BoundsIndex) { exit 1i32; },
+        (ShiftRange)  { exit 1i32; },
+        (IntOverflow) { exit 1i32; },
+        (BoundsId) { exit 1i32; },
+        (BoundsScratch) { exit 1i32; },
+        (BoundsWindow) { exit 1i32; },
+        (DeadlineExceeded) { exit 1i32; },
+        (DivByZero) { exit 1i32; },
+        (DivOverflow) { exit 1i32; },
+        (HeapBadRequest) { exit 1i32; },
+        (HeapOom) { exit 1i32; },
+        (OutOfBounds) { exit 1i32; },
+        (ProvenSlice) { exit 1i32; },
+        (Unreachable) { exit 1i32; },
+        (WildLeak) { exit 1i32; },
+        (StackExhausted) { exit 1i32; },
+        (MachineFault) { exit 1i32; },
+        (LimitViolated) { exit 1i32; },
+        (DecreasesViolated) { exit 1i32; },
+        (*) { exit 1i32; }
+    }
+    exit 1i32;
+};

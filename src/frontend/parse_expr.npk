@@ -1032,6 +1032,19 @@ func:p_primary = ExprId(Parser->:p) never fails {
                                  0i32, 0i32, 0i32, t.payload));
     }
 
+    // AN `is` HERE IS AN OPERAND (DEF-1050): a whole expression's `is` is `p_ternary`'s, so only an operator can have asked for
+    // this one, and every operator binds tighter than `is` (OP_REFERENCE §0, level 18). "expected an expression" was said of
+    // something that does begin one. It is refused by what it lacks, read whole as the parentheses would have it, and enters
+    // no panic: nothing after it is out of step, so a later mistake is still reported and no second report is made of this one.
+    if ((k == TokenKind.KwIs) && ((raw p_peek_at(p, 1i64)).kind == TokenKind.PLParen)) {
+        if (!p.panic) {
+            drop diaglist_push(p.diags, raw diag_error(raw PARSE_UNEXPECTED(),
+                "an `is` that is an operand takes parentheses: every operator binds tighter than `is` (OP_REFERENCE §0), so write `(is (cond) : a : b)`",
+                sp));
+        }
+        pass (raw p_ternary(p));
+    }
+
     drop p_error(p, raw PARSE_UNEXPECTED(), "expected an expression");
     pass (raw expr_none());
 };
