@@ -141,6 +141,12 @@ In a lending `pick` these names are views of `event`'s fields and payload
 > explicit `ERR:` arm** (D-008 §5.1). `(*)` may not absorb the ERR case, or a
 > tainted value ends up steering a branch.
 >
+> **A `uint8` or an `int8` can be covered by listing** (D-120, DEF-1051): when the unguarded
+> arms' values, lists and ranges take in all 256 of them, the `pick` needs no `(*)`, in the
+> statement and the value form alike, and one that leaves some out is `NITPICK-PICK-001`,
+> naming them as ranges. A guarded arm counts for nothing, and arms may overlap. Every wider
+> integer needs an unguarded `(*)` (`NITPICK-PICK-003`).
+>
 > *[2026-12-23, DEF-812:]* **A guarded `(*)` before the `ERR:` arm lets ERR by.** Arms are
 > tried in source order, and `(*) where (g)` may stand before `ERR:` (an unguarded `(*)`
 > may not: every arm after one is `NITPICK-PICK-004`). A selector holding ERR goes past it

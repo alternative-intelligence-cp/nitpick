@@ -1,0 +1,76 @@
+// expect-exit: 67
+// DEF-1051: a `pick` over a `uint8` or an `int8` is exhaustive when its unguarded arms' values are all 256 of the type's (D-120 as amended). Each function
+// here lists every value with no `(*)`; `main` asks every one of them for every value. The refused forms: tests/analysis/rejection/def1051_byte_pick.npk.
+mod:def1051_byte_pick_exhaustive;
+fixed uint8:K = 99u8;
+struct:S = { uint8:b; int32:n; };
+// two ranges, the issue's own; the statement form, each arm leaving
+func:halves = int32(uint8:b) never fails { pick (b) { (0u8..127u8) { pass 1i32; }, (128u8..255u8) { pass 2i32; } } };
+// the value form: an exclusive range, a list, ranges and a last single value
+func:mixed = int32(uint8:b) never fails { pass pick (b) { (0u8...100u8) { give 1i32; }, (100u8, 200u8) { give 2i32; }, (101u8..199u8) { give 3i32; }, (201u8..254u8) { give 5i32; }, (255u8) { give 4i32; } }; };
+// overlap is no matter: the first arm that takes the value runs
+func:overlap = int32(uint8:b) never fails { pass pick (b) { (50u8..200u8) { give 1i32; }, (0u8..255u8) { give 2i32; } }; };
+// named constants, and unsuffixed literals
+func:named = int32(uint8:b) never fails { pass pick (b) { (0..K) { give 1i32; }, (comptime(K + 1u8)..255) { give 2i32; } }; };
+// a guarded arm proves nothing, and does no harm beside unguarded ones that cover
+func:guarded = int32(uint8:b, int32:n) never fails { pass pick (b) { (0u8..9u8) where (n > 0i32) { give 1i32; }, (0u8..99u8) { give 2i32; }, (100u8..255u8) { give 3i32; } }; };
+// `int8`: the least value is arithmetic (D-148)
+func:signs = int32(int8:b) never fails { pass pick (b) { ((-127i8 - 1i8)..-1i8) { give 1i32; }, (0i8) { give 2i32; }, (1i8..127i8) { give 3i32; } }; };
+func:signs_split = int32(int8:b) never fails { pick (b) { (-127i8..126i8) { pass 1i32; }, (127i8, (-127i8 - 1i8)) { pass 2i32; } } };
+// a binding every arm assigns is assigned after the `pick`
+func:assigned = int32(uint8:b) never fails { int32:r; pick (b) { (0u8..9u8) { r = 1i32; }, (10u8..255u8) { r = 2i32; } } pass r; };
+// `fall` between listed arms
+func:falls = int32(uint8:b) never fails { int32:r = 0i32; pick (b) { one:(0u8..9u8) { r = r + 1i32; fall two; }, two:(10u8..99u8) { r = r + 10i32; }, (100u8..255u8) { r = 100i32; } } pass r; };
+// a place for a selector, and a `fixed` parameter
+func:member = int32(S->:s) never fails { pick (s.b) { (0u8..K) { pass s.n; }, (100u8..255u8) { pass 0i32 - s.n; } } };
+func:held = int32(fixed uint8:b) never fails { pick (b) { (0u8..99u8) { pass 1i32; }, (100u8..255u8) { pass 2i32; } } };
+// all 256 written out, one arm each
+func:each = int32(uint8:b) never fails { pass pick (b) { (0u8) { give 0i32; }, (1u8) { give 1i32; }, (2u8) { give 2i32; }, (3u8) { give 3i32; }, (4u8) { give 4i32; }, (5u8) { give 5i32; }, (6u8) { give 6i32; }, (7u8) { give 7i32; }, (8u8) { give 8i32; }, (9u8) { give 9i32; }, (10u8) { give 10i32; }, (11u8) { give 11i32; }, (12u8) { give 12i32; }, (13u8) { give 13i32; }, (14u8) { give 14i32; }, (15u8) { give 15i32; }, (16u8) { give 16i32; }, (17u8) { give 17i32; }, (18u8) { give 18i32; }, (19u8) { give 19i32; }, (20u8) { give 20i32; }, (21u8) { give 21i32; }, (22u8) { give 22i32; }, (23u8) { give 23i32; }, (24u8) { give 24i32; }, (25u8) { give 25i32; }, (26u8) { give 26i32; }, (27u8) { give 27i32; }, (28u8) { give 28i32; }, (29u8) { give 29i32; }, (30u8) { give 30i32; }, (31u8) { give 31i32; }, (32u8) { give 32i32; }, (33u8) { give 33i32; }, (34u8) { give 34i32; }, (35u8) { give 35i32; }, (36u8) { give 36i32; }, (37u8) { give 37i32; }, (38u8) { give 38i32; }, (39u8) { give 39i32; }, (40u8) { give 40i32; }, (41u8) { give 41i32; }, (42u8) { give 42i32; }, (43u8) { give 43i32; }, (44u8) { give 44i32; }, (45u8) { give 45i32; }, (46u8) { give 46i32; }, (47u8) { give 47i32; }, (48u8) { give 48i32; }, (49u8) { give 49i32; }, (50u8) { give 50i32; }, (51u8) { give 51i32; }, (52u8) { give 52i32; }, (53u8) { give 53i32; }, (54u8) { give 54i32; }, (55u8) { give 55i32; }, (56u8) { give 56i32; }, (57u8) { give 57i32; }, (58u8) { give 58i32; }, (59u8) { give 59i32; }, (60u8) { give 60i32; }, (61u8) { give 61i32; }, (62u8) { give 62i32; }, (63u8) { give 63i32; }, (64u8) { give 64i32; }, (65u8) { give 65i32; }, (66u8) { give 66i32; }, (67u8) { give 67i32; }, (68u8) { give 68i32; }, (69u8) { give 69i32; }, (70u8) { give 70i32; }, (71u8) { give 71i32; }, (72u8) { give 72i32; }, (73u8) { give 73i32; }, (74u8) { give 74i32; }, (75u8) { give 75i32; }, (76u8) { give 76i32; }, (77u8) { give 77i32; }, (78u8) { give 78i32; }, (79u8) { give 79i32; }, (80u8) { give 80i32; }, (81u8) { give 81i32; }, (82u8) { give 82i32; }, (83u8) { give 83i32; }, (84u8) { give 84i32; }, (85u8) { give 85i32; }, (86u8) { give 86i32; }, (87u8) { give 87i32; }, (88u8) { give 88i32; }, (89u8) { give 89i32; }, (90u8) { give 90i32; }, (91u8) { give 91i32; }, (92u8) { give 92i32; }, (93u8) { give 93i32; }, (94u8) { give 94i32; }, (95u8) { give 95i32; }, (96u8) { give 96i32; }, (97u8) { give 97i32; }, (98u8) { give 98i32; }, (99u8) { give 99i32; }, (100u8) { give 100i32; }, (101u8) { give 101i32; }, (102u8) { give 102i32; }, (103u8) { give 103i32; }, (104u8) { give 104i32; }, (105u8) { give 105i32; }, (106u8) { give 106i32; }, (107u8) { give 107i32; }, (108u8) { give 108i32; }, (109u8) { give 109i32; }, (110u8) { give 110i32; }, (111u8) { give 111i32; }, (112u8) { give 112i32; }, (113u8) { give 113i32; }, (114u8) { give 114i32; }, (115u8) { give 115i32; }, (116u8) { give 116i32; }, (117u8) { give 117i32; }, (118u8) { give 118i32; }, (119u8) { give 119i32; }, (120u8) { give 120i32; }, (121u8) { give 121i32; }, (122u8) { give 122i32; }, (123u8) { give 123i32; }, (124u8) { give 124i32; }, (125u8) { give 125i32; }, (126u8) { give 126i32; }, (127u8) { give 127i32; }, (128u8) { give 128i32; }, (129u8) { give 129i32; }, (130u8) { give 130i32; }, (131u8) { give 131i32; }, (132u8) { give 132i32; }, (133u8) { give 133i32; }, (134u8) { give 134i32; }, (135u8) { give 135i32; }, (136u8) { give 136i32; }, (137u8) { give 137i32; }, (138u8) { give 138i32; }, (139u8) { give 139i32; }, (140u8) { give 140i32; }, (141u8) { give 141i32; }, (142u8) { give 142i32; }, (143u8) { give 143i32; }, (144u8) { give 144i32; }, (145u8) { give 145i32; }, (146u8) { give 146i32; }, (147u8) { give 147i32; }, (148u8) { give 148i32; }, (149u8) { give 149i32; }, (150u8) { give 150i32; }, (151u8) { give 151i32; }, (152u8) { give 152i32; }, (153u8) { give 153i32; }, (154u8) { give 154i32; }, (155u8) { give 155i32; }, (156u8) { give 156i32; }, (157u8) { give 157i32; }, (158u8) { give 158i32; }, (159u8) { give 159i32; }, (160u8) { give 160i32; }, (161u8) { give 161i32; }, (162u8) { give 162i32; }, (163u8) { give 163i32; }, (164u8) { give 164i32; }, (165u8) { give 165i32; }, (166u8) { give 166i32; }, (167u8) { give 167i32; }, (168u8) { give 168i32; }, (169u8) { give 169i32; }, (170u8) { give 170i32; }, (171u8) { give 171i32; }, (172u8) { give 172i32; }, (173u8) { give 173i32; }, (174u8) { give 174i32; }, (175u8) { give 175i32; }, (176u8) { give 176i32; }, (177u8) { give 177i32; }, (178u8) { give 178i32; }, (179u8) { give 179i32; }, (180u8) { give 180i32; }, (181u8) { give 181i32; }, (182u8) { give 182i32; }, (183u8) { give 183i32; }, (184u8) { give 184i32; }, (185u8) { give 185i32; }, (186u8) { give 186i32; }, (187u8) { give 187i32; }, (188u8) { give 188i32; }, (189u8) { give 189i32; }, (190u8) { give 190i32; }, (191u8) { give 191i32; }, (192u8) { give 192i32; }, (193u8) { give 193i32; }, (194u8) { give 194i32; }, (195u8) { give 195i32; }, (196u8) { give 196i32; }, (197u8) { give 197i32; }, (198u8) { give 198i32; }, (199u8) { give 199i32; }, (200u8) { give 200i32; }, (201u8) { give 201i32; }, (202u8) { give 202i32; }, (203u8) { give 203i32; }, (204u8) { give 204i32; }, (205u8) { give 205i32; }, (206u8) { give 206i32; }, (207u8) { give 207i32; }, (208u8) { give 208i32; }, (209u8) { give 209i32; }, (210u8) { give 210i32; }, (211u8) { give 211i32; }, (212u8) { give 212i32; }, (213u8) { give 213i32; }, (214u8) { give 214i32; }, (215u8) { give 215i32; }, (216u8) { give 216i32; }, (217u8) { give 217i32; }, (218u8) { give 218i32; }, (219u8) { give 219i32; }, (220u8) { give 220i32; }, (221u8) { give 221i32; }, (222u8) { give 222i32; }, (223u8) { give 223i32; }, (224u8) { give 224i32; }, (225u8) { give 225i32; }, (226u8) { give 226i32; }, (227u8) { give 227i32; }, (228u8) { give 228i32; }, (229u8) { give 229i32; }, (230u8) { give 230i32; }, (231u8) { give 231i32; }, (232u8) { give 232i32; }, (233u8) { give 233i32; }, (234u8) { give 234i32; }, (235u8) { give 235i32; }, (236u8) { give 236i32; }, (237u8) { give 237i32; }, (238u8) { give 238i32; }, (239u8) { give 239i32; }, (240u8) { give 240i32; }, (241u8) { give 241i32; }, (242u8) { give 242i32; }, (243u8) { give 243i32; }, (244u8) { give 244i32; }, (245u8) { give 245i32; }, (246u8) { give 246i32; }, (247u8) { give 247i32; }, (248u8) { give 248i32; }, (249u8) { give 249i32; }, (250u8) { give 250i32; }, (251u8) { give 251i32; }, (252u8) { give 252i32; }, (253u8) { give 253i32; }, (254u8) { give 254i32; }, (255u8) { give 255i32; } }; };
+func:main = int32(cstring[]:_~argv) {
+    for (int32:i in 0i32..255i32) {
+        uint8:b = i =>! uint8;
+        int32:h = is (i < 128i32) : 1i32 : 2i32;
+        if ((raw halves(b)) != h) { exit 1i32; }
+        int32:m = 3i32;
+        if (i < 100i32) { m = 1i32; }
+        if ((i == 100i32) || (i == 200i32)) { m = 2i32; }
+        if (i > 200i32) { m = 5i32; }
+        if (i == 255i32) { m = 4i32; }
+        if ((raw mixed(b)) != m) { exit 2i32; }
+        int32:o = is ((i >= 50i32) && (i <= 200i32)) : 1i32 : 2i32;
+        if ((raw overlap(b)) != o) { exit 3i32; }
+        int32:k = is (i < 100i32) : 1i32 : 2i32;
+        if ((raw named(b)) != k) { exit 4i32; }
+        if ((raw held(b)) != k) { exit 5i32; }
+        int32:g = is (i < 100i32) : 2i32 : 3i32;
+        if ((raw guarded(b, 0i32)) != g) { exit 6i32; }
+        if (i < 10i32) { g = 1i32; }
+        if ((raw guarded(b, 1i32)) != g) { exit 7i32; }
+        int32:a = is (i < 10i32) : 1i32 : 2i32;
+        if ((raw assigned(b)) != a) { exit 8i32; }
+        int32:f = 100i32;
+        if (i < 100i32) { f = 10i32; }
+        if (i < 10i32) { f = 11i32; }
+        if ((raw falls(b)) != f) { exit 9i32; }
+        S:s = S{ b: b, n: i + 1i32 };
+        int32:w = is (i < 100i32) : (i + 1i32) : (0i32 - (i + 1i32));
+        if ((raw member(@s)) != w) { exit 10i32; }
+        if ((raw each(b)) != i) { exit 11i32; }
+    }
+    for (int32:j in -128i32..127i32) {
+        int8:c = j =>! int8;
+        int32:n = 3i32;
+        if (j < 0i32) { n = 1i32; }
+        if (j == 0i32) { n = 2i32; }
+        if ((raw signs(c)) != n) { exit 12i32; }
+        int32:p = is ((j == 127i32) || (j == -128i32)) : 2i32 : 1i32;
+        if ((raw signs_split(c)) != p) { exit 13i32; }
+    }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable) { exit 94i32; }, (StackExhausted) { exit 96i32; }, (MachineFault) { exit 97i32; }, (IntOverflow) { exit 98i32; }, (HeapOom) { exit 92i32; }, (HeapBadRequest) { exit 93i32; }, (WildLeak) { exit 95i32; }, (*) { exit 99i32; }
+    }
+    exit 99i32;
+};

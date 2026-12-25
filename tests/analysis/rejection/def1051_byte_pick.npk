@@ -1,0 +1,30 @@
+// DEF-1051: what still leaves a byte `pick` open (D-120 as amended), and the wider integers, which the amendment leaves as they were. The accepted forms:
+// tests/backend/programs/def1051_byte_pick_exhaustive.npk; the message's text: tests/frontend/def1051_byte_pick_msg.npk.
+mod:def1051_byte_pick;
+// the issue's table with its last value missing
+// expect-error: NITPICK-PICK-001
+func:last_missing = int32(uint8:b) never fails { pass pick (b) { (0u8..127u8) { give 1i32; }, (128u8...255u8) { give 2i32; } }; };
+// one value in the middle, the statement form
+// expect-error: NITPICK-PICK-001
+func:one_missing = int32(uint8:b) never fails { int32:r = 0i32; pick (b) { (0u8..99u8) { r = 1i32; }, (101u8..255u8) { r = 2i32; } } pass r; };
+// a guarded arm counts for nothing
+// expect-error: NITPICK-PICK-001
+func:guard_counts_for_nothing = int32(uint8:b, bool:t) never fails { pass pick (b) { (0u8..127u8) { give 1i32; }, (128u8..255u8) where (t) { give 2i32; } }; };
+// nor do two guards that between them take everything
+// expect-error: NITPICK-PICK-001
+func:two_guards = int32(uint8:b, bool:t) never fails { pass pick (b) { (0u8..255u8) where (t) { give 1i32; }, (0u8..255u8) where (!t) { give 2i32; } }; };
+// an empty range covers nothing
+// expect-error: NITPICK-PICK-001
+func:empty_range = int32(uint8:b) never fails { pass pick (b) { (0u8..99u8) { give 1i32; }, (255u8..100u8) { give 2i32; } }; };
+// `int8` without its least value
+// expect-error: NITPICK-PICK-001
+func:least_missing = int32(int8:b) never fails { pass pick (b) { (-127i8..-1i8) { give 1i32; }, (0i8..127i8) { give 2i32; } }; };
+// a binding is not assigned after a partial one: both speak
+// expect-error: NITPICK-PICK-001
+// expect-error: NITPICK-ASSIGN-001
+func:partial_assign = int32(uint8:b) never fails { int32:r; pick (b) { (0u8..99u8) { r = 1i32; }, (101u8..255u8) { r = 2i32; } } pass r; };
+// every other integer still needs `(*)`, whatever its arms list
+// expect-error: NITPICK-PICK-003
+func:u16 = int32(uint16:b) never fails { pass pick (b) { (0u16..65535u16) { give 1i32; } }; };
+// expect-error: NITPICK-PICK-003
+func:i32 = int32(int32:b) never fails { pass pick (b) { (0i32..255i32) { give 1i32; }, (256i32) { give 2i32; } }; };

@@ -1251,6 +1251,10 @@ func:check_value_patterns = NIL(ExprTyper->:e, int32:selt, int32:start, int32:co
                 ExprId:v = raw pat_value(pn);
                 ConstVal:cv = raw fold_pattern_constant(e, selt, v);
                 if (cv.kind == (raw CV_NONE())) { continue; }
+                if (raw type_is_byte(e.types, selt)) {
+                    int64:at = cv.num - (raw byte_least(e.types, selt));
+                    drop ast_set_pat_payload(e.ast, raw pat_alt_at(e.ast, vp, ai), raw pat_bytes(at, at));   // DEF-1051: what the coverage count reads
+                }
                 drop refuse_repeated_value(e, @cmp, @seen, @seen_arm, @seen_guarded, @seen_expr, cv, i, guarded, v);
                 drop list_push(@seen, move(cv));
                 drop list_push(@seen_arm, i);
@@ -1266,8 +1270,15 @@ func:check_value_patterns = NIL(ExprTyper->:e, int32:selt, int32:start, int32:co
                         pn.span));
                     continue;
                 }
-                if (raw check_pattern_constant(e, selt, raw pat_range_lo(pn))) {
-                    discard(raw check_pattern_constant(e, selt, raw pat_range_hi(pn)));
+                ConstVal:rlo = raw fold_pattern_constant(e, selt, raw pat_range_lo(pn));
+                if (rlo.kind == (raw CV_NONE())) { continue; }
+                ConstVal:rhi = raw fold_pattern_constant(e, selt, raw pat_range_hi(pn));
+                if (rhi.kind == (raw CV_NONE())) { continue; }
+                if (raw type_is_byte(e.types, selt)) {
+                    int64:least = raw byte_least(e.types, selt);
+                    int64:last = rhi.num - least;
+                    if (!(raw pat_range_inclusive(pn))) { last = last - 1i64; }
+                    drop ast_set_pat_payload(e.ast, raw pat_alt_at(e.ast, vp, ai), raw pat_bytes(rlo.num - least, last));
                 }
             }
             // A PATH OVER A SELECTOR THAT IS NO ENUM (landing 151): `(m.K)`, `(Some(x))` over an `int32` named

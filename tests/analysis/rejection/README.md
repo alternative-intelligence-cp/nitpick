@@ -54,7 +54,7 @@ Silence has no stage.
 | `MOVE-001` | D-065 — use after move | `moves.npk`, `path_shapes.npk` |
 | `MOVE-002` | use after free, and double free | `moves.npk`, `path_shapes.npk` |
 | `MOVE-003` | `nodrop` with no drop to suppress | `moves.npk` |
-| `PICK-001` | D-008 — a case left uncovered | `exhaustiveness.npk` |
+| `PICK-001` | D-008 — a case left uncovered, a byte's values among them (D-120 as amended, DEF-1051) | `exhaustiveness.npk`, `def1051_byte_pick.npk` |
 | `PICK-002` | D-008 §5.1 — a `tbb` with no `ERR:` arm | `exhaustiveness.npk` |
 | `PICK-003` | a selector that cannot be covered by listing, and a struct `pick` whose every arm has a guard (DEF-545 with DEF-472, landing 177d2b) | `exhaustiveness.npk`, `struct_pick_guarded_not_exhaustive.npk` |
 | `PICK-004` | an arm, or one value of an arm's list, nothing can reach (D-363, landing 151: the paths and bare names here; the checker's half, the folded constants, in `tests/types/rejection/pick_values_rules.npk`) | `exhaustiveness.npk`, `pick_values_dead.npk` |
