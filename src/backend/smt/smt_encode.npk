@@ -5244,7 +5244,22 @@ func:expr_children = NIL(Encoder->:e, ExprNode:n, List<int32>->:out) never fails
 func:walk_children = NIL(Encoder->:e, ExprNode:n) never fails {
     List<int32>:kids = raw list_init::<int32>(4i64);
     drop expr_children(e, n, @kids);
+    // THE RIGHT OPERAND OF `??` AND `?|` IS AN ARM (DEF-543): it runs only when
+    // the left is NIL or failed, so it is walked under a fresh condition the
+    // walk cannot name, as `&&`'s right side is under its left: its facts, and
+    // the proposition facts it gathers, come back guarded by that condition.
+    bool:lazy = (n.kind == ExprKind.ExprNullCoalesceExpr) || (n.kind == ExprKind.ExprSafeUnwrapExpr);
     for (int64:i in 0i64...kids.count) {
+        if (lazy && (i == 1i64)) {
+            Term:rc = raw term_opaque(e, e.types.t_bool);
+            int64:pm = e.pfacts.count;
+            drop region_enter_cond(e, rc);
+            drop hyp_push(e, rc.text, rc.syms);
+            Term:t2 = raw enc_expr(e, ExprId{ index: kids[i] });
+            drop region_leave(e);
+            for (int64:pi in pm...e.pfacts.count) { e.pfacts[pi] = raw term_app2("=>", rc, e.pfacts[pi], true); }
+            continue;
+        }
         Term:t = raw enc_expr(e, ExprId{ index: kids[i] });
     }
     pass NIL;

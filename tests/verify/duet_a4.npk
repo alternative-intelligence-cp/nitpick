@@ -1,0 +1,36 @@
+// expect-exit: 36
+// expect-obligation: div-min discharged 2
+// expect-obligation: div-zero open 2
+// expect-obligation: exhaustive checker 1
+// expect-obligation: failsafe-post discharged 15
+// expect-obligation: overflow open 1
+// expect-obligation: requires open 2
+//
+// `??` IN A `requires` (DEF-543). `o` holds 1, so `(o ?? (10i32 / x)) > 0i32` never runs its right side, and for x = 0 the body's
+// `100i32 / x` divides by zero: its div-zero row is open, 36 at -O0 and -O2, as the plain build. Before the fix the right side's
+// divisor fact held unguarded, the row was discharged, and the verified build divided by zero: 99 (a machine fault) at -O0, 99 at
+// -O2.
+// Found by Claude Duet.
+mod:duet_a4;
+error:E9;
+func:f = int32(int32?:o, int32:x) requires (o ?? (10i32 / x)) > 0i32 { pass (100i32 / x); };
+func:main = int32(cstring[]:argv) { int32:k = (argv.len =>! int32) - 1i32; int32?:o = 1i32; int32:r = f(o, k) ?! E9; exit r; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9) { exit 20i32; },
+        (RequiresViolated)  { exit 32i32; },
+        (DivByZero)         { exit 36i32; },
+        (DivOverflow)       { exit 37i32; },
+        (IntOverflow)       { exit 93i32; },
+        (TbbErr)            { exit 110i32; },
+        (HeapBadRequest)    { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (Unreachable)       { exit 95i32; },
+        (WildLeak)          { exit 96i32; },
+        (StackExhausted)    { exit 99i32; },
+        (MachineFault)      { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*)                 { exit 98i32; }
+    }
+    exit 9i32;
+};
