@@ -1,0 +1,94 @@
+// expect-exit: 67
+//
+// DEF-553 (#179): WHAT A VALUE `pick`'S SLOT EXPECTS IS FOR ITS OWN `give`S. It was left standing while the rest of the
+// `pick` was typed, so a value `pick` written in an arm's `where` guard, in the selector, or in a condition in an arm's body
+// had its `give true` held to the outer slot's `int64`: TYPE-007, a right program refused. Each place beside its twin through
+// a `bool` local, and the outer `give`s still read the slot. The literals that took the slot's width there by accident:
+// tests/types/rejection/def553_value_pick_slot_hint.npk.
+mod:def553_value_pick_inner_pick_ok;
+
+enum:Hue = { Red; Green; Blue; };
+
+func:run = int32(int64:n, int64:want) never fails {
+    bool:g = pick (n) { (1i64) { give true; }, (*) { give false; } };
+    int64:twin = pick (n) { (1i64, 2i64) where (g) { give 10i64; }, (*) { give 20i64; } };
+    if (twin != want) { pass 1i32; }
+
+    // the guard, the issue's own shape; under an operator; and two deep
+    int64:v = pick (n) {
+        (1i64) where (pick (n) { (1i64) { give true; }, (*) { give false; } }) { give 10i64; },
+        (*) { give 20i64; }
+    };
+    if (v != twin) { pass 2i32; }
+    v = pick (n) {
+        (1i64, 2i64) where (!(pick (n) { (1i64) { give false; }, (*) { give true; } })) { give 10i64; },
+        (*) { give 20i64; }
+    };
+    if (v != twin) { pass 3i32; }
+    v = pick (n) {
+        (1i64, 2i64) where (pick (g) { (true) where (pick (n) { (1i64) { give true; }, (*) { give false; } }) { give true; }, (*) { give false; } }) { give 10i64; },
+        (*) { give 20i64; }
+    };
+    if (v != twin) { pass 4i32; }
+
+    // the selector: a `bool`, and an enum
+    v = pick (pick (n) { (1i64) { give true; }, (*) { give false; } }) { (true) { give 10i64; }, (false) { give 20i64; } };
+    if (v != twin) { pass 5i32; }
+    v = pick (pick (n) { (1i64) { give Hue.Red; }, (*) { give Hue.Blue; } }) { (Hue.Red) { give 10i64; }, (*) { give 20i64; } };
+    if (v != twin) { pass 6i32; }
+
+    // conditions in an arm's body: an `if`, a `while`, and a statement `pick`'s guard and selector
+    v = pick (n) {
+        (0i64) { give 0i64; },
+        (*) {
+            int64:z = 0i64;
+            if (pick (n) { (1i64) { give true; }, (*) { give false; } }) { z = 10i64; } else { z = 20i64; }
+            int64:k = 0i64;
+            while (pick (k) { (3i64) { give false; }, (*) { give true; } }) unbounded { k = k + 1i64; }
+            if (k != 3i64) { z = 0i64; }
+            pick (n) {
+                (1i64) where (pick (n) { (1i64) { give true; }, (*) { give false; } }) { z = z + 1i64; },
+                (*) { z = z + 2i64; }
+            }
+            pick (pick (n) { (1i64) { give true; }, (*) { give false; } }) { (true) { z = z - 1i64; }, (false) { z = z - 2i64; } }
+            give z;
+        }
+    };
+    if (v != twin) { pass 7i32; }
+
+    // the outer `give`s read the slot: a literal with no width, an `Optional`, and an owner
+    int8:l = pick (n) { (1i64) where (pick (n) { (*) { give true; } }) { give 1; }, (*) { give 2; } };
+    if ((l == 1i8) != g) { pass 8i32; }
+    int32?:o = pick (n) { (1i64) where (pick (n) { (*) { give true; } }) { give 4; }, (*) { give 5; } };
+    if (((o ?? 0i32) == 4i32) != g) { pass 9i32; }
+    string:s = pick (n) { (1i64) where (pick (n) { (*) { give true; } }) { give `n&{ n }`; }, (*) { give `m&{ n }`; } };
+    string:t = `n1`;
+    if ((raw s.eq(t)) != g) { pass 10i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:argv) {
+    int32:r = raw run(1i64, 10i64);
+    if (r != 0i32) { exit r; }
+    r = raw run(2i64, 20i64);
+    if (r != 0i32) { exit r + 20i32; }
+    exit 67i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 91i32; },
+        (HeapOom) { exit 92i32; },
+        (IntOverflow) { exit 93i32; },
+        (OutOfBounds) { exit 94i32; },
+        (Unreachable) { exit 95i32; },
+        (WildLeak) { exit 96i32; },
+        (DivByZero) { exit 97i32; },
+        (DivOverflow) { exit 98i32; },
+        (StackExhausted) { exit 106i32; },
+        (MachineFault) { exit 107i32; },
+        (DecreasesViolated) { exit 109i32; },
+        (*) { exit 99i32; }
+    }
+    exit 9i32;
+};
