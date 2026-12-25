@@ -371,6 +371,10 @@ pub struct:Encoder = {
     // measure's term at the body's start (what a `continue` and the preservation
     // row compare against), and its signedness (the traps a signed one keeps).
     List<int32>:loop_meas;
+    // THE DEFERS MET SO FAR (DEF-456): each defer statement the walk has passed
+    // in the blocks still open, and each loop frame's depth in that list.
+    List<int32>:defers_on;
+    List<int64>:loop_ddepth;
     List<Term>:loop_mstart;
     List<bool>:loop_msigned;
     // THE FUNCTION'S OWN MEASURE AT ENTRY (D-304 (5), 1.5.8c step 4): the term
@@ -497,6 +501,8 @@ pub func:enc_init = Encoder(Ast->:ast, ExprTypes->:et, SymbolTable->:tab, TypeTa
                   loop_invs: raw list_init::<int32>(4i64),
                   fn_m0: raw term_none(), in_body: false,
                   loop_meas: raw list_init::<int32>(4i64),
+                  defers_on: raw list_init::<int32>(4i64),
+                  loop_ddepth: raw list_init::<int64>(4i64),
                   loop_mstart: raw list_init::<Term>(4i64),
                   loop_msigned: raw list_init::<bool>(4i64),
                   memo_ids: raw list_init::<int32>(8i64),
@@ -4898,6 +4904,7 @@ func:walk_loop = NIL(Encoder->:e, StmtId:sid, VerifyId:inv, StmtId:body, ExprId:
         }
     }
     drop list_push(@e.loop_meas, meas.index);
+    drop list_push(@e.loop_ddepth, e.defers_on.count);
     drop list_push(@e.loop_mstart, raw term_copy(m0));
     drop list_push(@e.loop_msigned, msigned);
     drop list_push(@e.loop_sids, sid.index);
@@ -4944,6 +4951,7 @@ func:walk_loop = NIL(Encoder->:e, StmtId:sid, VerifyId:inv, StmtId:body, ExprId:
         drop region_leave(e);
     }
     discard(raw list_pop(@e.loop_meas));
+    discard(raw list_pop(@e.loop_ddepth));
     discard(raw list_pop(@e.loop_mstart));
     discard(raw list_pop(@e.loop_msigned));
     discard(raw list_pop(@e.loop_sids));
@@ -6992,6 +7000,7 @@ func:walk_block = NIL(Encoder->:e, StmtId:sid) never fails {
     StmtNode:s = raw ast_stmt(e.ast, sid);
     if (s.kind != StmtKind.StmtBlockStmt) { drop walk_stmt(e, sid); pass NIL; }
     int64:mark = raw scope_mark(e);
+    int64:dmark = e.defers_on.count;
     for (int32:i in 0i32...(raw stmt_list_count(s))) {
         drop walk_stmt(e, StmtId{ index: raw ast_id_at(e.ast, raw stmt_list_start(s), i) });
     }
@@ -7005,6 +7014,7 @@ func:walk_block = NIL(Encoder->:e, StmtId:sid) never fails {
     }
     drop invalidate(e, dpa);
     drop invalidate_aggs(e, dpr);
+    drop list_truncate(@e.defers_on, dmark);
     drop scope_release(e, mark);
     pass NIL;
 };
@@ -7485,6 +7495,7 @@ func:walk_k_defer_stmt = NIL(Encoder->:e, StmtId:sid, StmtNode:s) never fails {
     drop region_leave(e);
     drop restore(e, snap);
     e.cur_defer = pdefer;
+    drop list_push(@e.defers_on, sid.index);
     pass NIL;
 };
 
@@ -7619,6 +7630,17 @@ func:walk_k_continue_stmt = NIL(Encoder->:e, StmtId:sid, StmtNode:s) never fails
         e.hide_lo = e.loop_bmark[fr];
         e.hide_hi = e.binds.count;
         e.dollar_hi = e.loop_dmark[fr];
+        // THE DEFERS THIS `continue` RUNS (DEF-456): the emitter runs each defer
+        // registered since the loop's body began before it jumps to the head,
+        // so the head's rows below see what they write.
+        List<int32>:kpa = raw list_init::<int32>(4i64);
+        List<int32>:kpr = raw list_init::<int32>(4i64);
+        for (int64:di in e.loop_ddepth[fr]...e.defers_on.count) {
+            drop collect_assigned(e, StmtId{ index: e.defers_on[di] }, @kpa, @kpr);
+        }
+        List<int32>:ksnap = raw snapshot(e);
+        if (kpa.count > 0i64) { drop invalidate(e, kpa); }
+        if (kpr.count > 0i64) { drop invalidate_aggs(e, kpr); }
         // THE MEASURE AT A `continue` (D-304): the head's check runs again
         // with the values here -- a row against the body-start value.
         VerifyId:cmeas = VerifyId{ index: e.loop_meas[fr] };
@@ -7688,6 +7710,7 @@ func:walk_k_continue_stmt = NIL(Encoder->:e, StmtId:sid, StmtNode:s) never fails
             if (keep_d.ok) { e.dollars[kd] = move(keep_d); }
             if (kb >= 0i64) { e.binds[kb].sym = keep_s; }
         }
+        drop restore(e, ksnap);
         e.hide_lo = hlo;
         e.hide_hi = hhi;
         e.dollar_hi = dhi;

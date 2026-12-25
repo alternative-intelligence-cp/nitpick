@@ -1,0 +1,48 @@
+// expect-exit: 70
+// expect-obligation: bounds discharged 1
+// expect-obligation: exhaustive checker 1
+// expect-obligation: failsafe-post discharged 12
+// expect-obligation: invariant discharged 2
+// expect-obligation: invariant open 1
+// expect-obligation: overflow discharged 3
+// expect-obligation: overflow open 1
+// expect-obligation: terminate discharged 3
+//
+// A `continue` RUNS ITS DEFER BEFORE THE NEXT HEAD, READING A FIELD (DEF-456, wider). The block's `defer { x = 5i64; }` runs as the
+// `continue` leaves it, so `invariant (x == 0i64)` is false at the next head. The invariant row at the `continue` is open: 70
+// (InvariantViolated) at -O0 and -O2, as the plain build. Before the fix it was discharged, and after the loop `m.a[x]` read the
+// next field: 7 at -O0, 1 at -O2.
+mod:def456_continue_defer_field;
+struct:Room = { int64[4]:a; int64[8]:b; };
+
+func:main = int32(cstring[]:argv) {
+    Room:m = Room{ a: [1i64, 1i64, 1i64, 1i64], b: [1i64, 7i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64] };
+    int64:n = argv.len;
+    int64:k = 0i64;
+    int64:x = 0i64;
+    while (k < 3i64) decreases 3i64 - k invariant (x == 0i64) {
+        k = k + 1i64;
+        // The deferred write runs as `continue` leaves the block.
+        if (n > 0i64) { defer { x = 5i64; } continue; }
+    }
+    int64:r = m.a[x];
+    if (r == 7i64) { exit 7i32; }
+    exit 1i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)    { exit 60i32; },
+        (HeapOom)        { exit 61i32; },
+        (HeapBadRequest) { exit 62i32; },
+        (WildLeak)       { exit 63i32; },
+        (StackExhausted) { exit 64i32; },
+        (MachineFault)   { exit 65i32; },
+        (OutOfBounds)    { exit 67i32; },
+        (IntOverflow)    { exit 68i32; },
+        (DecreasesViolated) { exit 69i32; },
+        (InvariantViolated) { exit 70i32; },
+        (*)              { exit 79i32; }
+    }
+    exit 79i32;
+};
