@@ -500,6 +500,19 @@ nothing, and may be bound twice in a row; a function that hands a user-levelled
 lease on writes `acquires N` (D-056: what marks an acquisition is a contract).
 The level raised is the HIGHEST the result may carry (DEF-181 (3)).
 
+> *[2026-12-24, DEF-476 and DEF-881:]* **A lock is held as long as what holds its
+> guard.** The held level belongs to the HOLDER's block, however the guard got
+> there: a declaration, an assignment (`g = relay await m.acquire(d);`), a field of a
+> struct literal, an element, a variant's payload, a value `pick`'s `give`, or a call
+> that was handed the guard. A holder declared further out holds the lock to the end
+> of ITS block, so a guard moved into it from an inner block is still held after that
+> block, and a loop that fills it holds the lock on its next trip. A callee that
+> stores a guard through a pointer leaves it held in its caller. A store through a
+> pointer that may lead to more than one holder counts to the function's end, and in
+> its callers. The converse holds too: `int32:v = (relay await m.acquire(d)).value;`
+> keeps a number, so nothing is held after it. A holder's level is not lowered inside
+> its block: end the block to release early.
+
 **A rendezvous is not a one-slot buffer.** Its sender waits for a RECEIVER,
 not for buffer space: a `CAP == 0` send deposits only when a receiver is
 registered and therefore certain to take it, and that hand-off is the

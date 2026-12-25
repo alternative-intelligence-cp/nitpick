@@ -1,0 +1,180 @@
+// expect-exit: 3
+//
+// WHAT DEF-476 LEAVES ALONE: a lock whose guard's holder is gone, or never was one, isn't held. The twin of
+// `tests/analysis/rejection/def476_hold_by_storage.npk`. The first four were refused until then (DEF-881): binding a number read
+// out of a guard counted as binding the guard. Exit 3, not 0: a mutex lives in `main` at the exit, and D-151's leak count is asked
+// of a 0 alone.
+mod:def476_hold_by_storage_ok;
+error:E9;
+error:E1;
+
+struct:H = { Guard<int32>?:g; int32:n; };
+struct:P = { Guard<int32>:g; };
+struct:N = { P:p; int32:n; };
+enum:Opt = { Some(Guard<int32>); Nope; };
+struct:Ls = { int32:v; };
+struct:Lh = { Ls?:l; };
+func:l2 = Ls() acquires 2i32 { pass Ls{ v: 1i32 }; };
+func:wrap = P(move Guard<int32>:g) never fails { pass P{ g: move(g) }; };
+func:put = NIL(H->:h, move Guard<int32>:g) never fails { h.g = move(g); pass NIL; };
+func:idp<T> = T(move T:v) never fails { pass move(v); };
+func:takeg = Guard<int32>?(move H:h) never fails { pass move(h.g); };
+func:stores = int32(move Guard<int32>:g) never fails { H:h = H{ g: NIL, n: 0i32 }; h.g = move(g); pass h.n; };
+async func:mk = P(Mutex<int32, 2i32>->:m) { pass P{ g: relay await m.acquire(raw duration_ms(200i64)) }; };
+async func:mkg = Guard<int32>(Mutex<int32, 2i32>->:m) { pass (relay await m.acquire(raw duration_ms(200i64))); };
+async func:mko = Opt(Mutex<int32, 2i32>->:m) { Guard<int32>:g = relay await m.acquire(raw duration_ms(200i64)); pass Opt.Some(move(g)); };
+async func:lo = int32(Mutex<int32, 1i32>->:m) { Guard<int32>:g = relay await m.acquire(raw duration_ms(200i64)); pass g.value; };
+async func:hi2 = int32(Mutex<int32, 2i32>->:m) { Guard<int32>:g = relay await m.acquire(raw duration_ms(200i64)); pass g.value; };
+async func:fill = NIL(H->:h, Mutex<int32, 2i32>->:m) { Guard<int32>:g = relay await m.acquire(raw duration_ms(200i64)); h.g = move(g); pass NIL; };
+async func:fill2 = NIL(H->:h, Mutex<int32, 2i32>->:m) { relay await fill(h, m); pass NIL; };
+async func:spw = NIL(Mutex<int32, 1i32>->:m) { Guard<int32>:g = await m.acquire(raw duration_ms(200i64)) ?! E9; pass NIL; };
+impl:H = { async func:take = NIL(Self->:self, Mutex<int32, 2i32>->:m) { Guard<int32>:g = relay await m.acquire(raw duration_ms(200i64)); self.g = move(g); pass NIL; }; };
+trait:Tk = { async func:tk = NIL(Self->:self, Mutex<int32, 2i32>->:m) acquires <= 2i32; };
+impl:H:Tk = { async func:tk = NIL(Self->:self, Mutex<int32, 2i32>->:m) { Guard<int32>:g = relay await m.acquire(raw duration_ms(200i64)); self.g = move(g); pass NIL; }; };
+
+// ONLY A NUMBER IS KEPT, so the guard is gone at the statement's end (DEF-881)
+async func:value = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    int32:v = (relay await b.acquire(d)).value;
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:value_same = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    int32:v = (relay await b.acquire(d)).value;
+    int32:w = (relay await b.acquire(d)).value;
+    pass 0i32;
+};
+
+async func:value_assigned = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    int32:v = 0i32;
+    v = (relay await b.acquire(d)).value;
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:value_chain = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    int32:v = (relay await mk(b)).g.value;
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+// THE HOLDER ENDS WITH AN INNER BLOCK, and the lock with it
+async func:block = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    { Guard<int32>:g = relay await b.acquire(d); }
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:block_field = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    { H:h = H{ g: NIL, n: 0i32 }; Guard<int32>:i = relay await b.acquire(d); h.g = move(i); }
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:block_pointer = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    { H:h = H{ g: NIL, n: 0i32 }; H->:p = @h; Guard<int32>:q = relay await b.acquire(d); p.g = move(q); }
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:block_fill = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    { H:h = H{ g: NIL, n: 0i32 }; relay await fill(@h, b); }
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:block_list = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    { List<P>:l = raw list_init::<P>(2i64); Guard<int32>:q = relay await b.acquire(d); drop list_push(@l, P{ g: move(q) }); }
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+// a holder declared inside the loop is empty on every trip
+async func:loop_inner = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    int32:i = 0i32;
+    while (i < 3i32) decreases 3i32 - i { i = i + 1i32; Guard<int32>?:g = NIL; g = relay await b.acquire(d); }
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:loop_lower = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    for (int32:i in 0i32...2i32) { int32:q = relay await lo(a); Guard<int32>?:g = NIL; g = relay await b.acquire(d); }
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+// upward, by assignment and by declaration
+async func:upward = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    Guard<int32>?:g = NIL;
+    g = relay await a.acquire(d);
+    Guard<int32>:z = relay await b.acquire(d);
+    pass 0i32;
+};
+
+async func:upward_calls = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    Guard<int32>:z = relay await a.acquire(d);
+    int32:v = relay await hi2(b);
+    Guard<int32>:q = relay await b.acquire(d);
+    pass 0i32;
+};
+
+// a callee that stores the guard in its own local
+async func:kept_by_callee = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    { int32:v = raw stores(relay await b.acquire(d)); }
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+// a `pick` that gives a number
+async func:pick_number = int32(Mutex<int32, 2i32>->:b, Mutex<int32, 1i32>->:a) {
+    Duration:d = raw duration_ms(200i64);
+    int32:v = pick (d.ns) { (0i64) { give 1i32; }, (*) { Guard<int32>:g = relay await b.acquire(d); give g.value; } };
+    Guard<int32>:z = relay await a.acquire(d);
+    pass 0i32;
+};
+
+async func:main = int32(cstring[]:_~argv) {
+    Mutex<int32, 2i32>:b = mutex(5i32) ?! E9;
+    Mutex<int32, 1i32>:a = mutex(6i32) ?! E9;
+    int32:r0 = await value(@b, @a) ?! E1;
+    int32:r1 = await value_same(@b, @a) ?! E1;
+    int32:r2 = await value_assigned(@b, @a) ?! E1;
+    int32:r3 = await value_chain(@b, @a) ?! E1;
+    int32:r4 = await block(@b, @a) ?! E1;
+    int32:r5 = await block_field(@b, @a) ?! E1;
+    int32:r6 = await block_pointer(@b, @a) ?! E1;
+    int32:r7 = await block_fill(@b, @a) ?! E1;
+    int32:r8 = await block_list(@b, @a) ?! E1;
+    int32:r9 = await loop_inner(@b, @a) ?! E1;
+    int32:r10 = await loop_lower(@b, @a) ?! E1;
+    int32:r11 = await upward(@b, @a) ?! E1;
+    int32:r12 = await upward_calls(@b, @a) ?! E1;
+    int32:r13 = await kept_by_callee(@b, @a) ?! E1;
+    int32:r14 = await pick_number(@b, @a) ?! E1;
+    exit 3i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9) { exit 91i32; }, (E1) { exit 81i32; },
+        (IntOverflow)      { exit 96i32; }, (StaleHandle)      { exit 92i32; }, (ChannelClosed)    { exit 93i32; },
+        (DeadlineExceeded) { exit 94i32; }, (HeapBadRequest)   { exit 95i32; }, (HeapOom)          { exit 95i32; },
+        (OutOfBounds)      { exit 95i32; }, (LimitViolated) { exit 95i32; }, (Unreachable)      { exit 96i32; }, (WildLeak)         { exit 97i32; },
+        (StackExhausted)   { exit 98i32; }, (MachineFault)     { exit 98i32; }, (DecreasesViolated) { exit 98i32; },
+        (*)                { exit 98i32; }
+    }
+    exit 99i32;
+};

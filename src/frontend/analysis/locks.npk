@@ -51,6 +51,7 @@ mod:locks;
 error:Rederived;
 
 use "../source_location.npk".*;
+use "../token_kind.npk".*;
 use "../ast_kind.npk".*;
 use "../ast.npk".*;
 use "../intern.npk".*;
@@ -96,7 +97,7 @@ pub struct:LockTable = {
     // (1.6.1e step 3). `acq_min` answers "what may this function WAIT FOR or
     // take" -- the question a caller holding something has to ask -- and until
     // channels joined the analysis it was also read as "what may its result
-    // hold", by the binding rule (`raise_held`). Those are two questions the
+    // hold", by the binding rule (`bind_holds`). Those are two questions the
     // moment a summary contains a WAIT: a `timedwait`, an `arrive`, a `send`
     // and a `recv` are ordered against what is held and leave nothing held
     // (D-056's own amendment at 1.1.11b), so a function that only receives
@@ -119,6 +120,10 @@ pub struct:LockTable = {
     // held: every later acquisition must clear ALL of it. `LOCK_NONE_MAX` is
     // "holds nothing", widened upward.
     wild int32->:hold_max;
+
+    // THE HIGHEST LEVEL A CALL MAY LEAVE HELD IN STORAGE ITS CALLER HANDED IT (DEF-476), or none: a callee that writes a
+    // guard through a pointer parameter returns nothing that holds, and its caller holds the lock all the same.
+    wild int32->:leaves_max;
 
     // NO FLOOR (D-339 (a), landing 127): this function reaches through a
     // `<=`-bounded trait method -- directly, or through a callee that does --
@@ -208,7 +213,35 @@ pub struct:Locks = {
     List<int32>:defers;
     List<PendingSpawn>:spawns;
     int32:skip_call;
+
+    // WHAT IS HELD, BY THE STORAGE THAT HOLDS IT (DEF-476). A guard's lifetime is its HOLDER's, and a holder isn't always a
+    // declaration of the block the guard was taken in: `g = move(i);` in an inner block leaves the lock held to the end of
+    // the block that declares `g`. `frames` is the held level of every open block, outermost first (slot 0 is the function
+    // itself), and a store raises its holder's block and every block inside it. `binds` answers for a local, by its
+    // declaring statement. `given` is what each value `pick` of the statement being walked may hand on.
+    List<int32>:frames;
+    List<HoldBind>:binds;
+    List<PickHold>:given;
+    Hold:giving;
+
+    // The spawned call being walked, which leaves nothing held in what it was handed: no address of a guard's holder crosses a
+    // spawn (BORROW-004).
+    int32:spawned;
+
+    // Has this function met anything that yields a hold? Until it has, no value in it carries one, and the questions
+    // below aren't asked: most functions never take a lock.
+    bool:fn_live;
 };
+
+// WHAT A VALUE CARRIES. `typed` is a guard's own level, from an `acquire`, a `read`, a `write` or a function whose result can
+// hold one; it is worth something only where the value's TYPE can carry a guard, so `(relay await m.acquire(d)).value` carries
+// nothing (DEF-881). `lease` is the level of a callee that says `acquires N`: the contract is the mark there, whatever the type.
+pub struct:Hold = { int32:typed; int32:lease; };
+
+// One local: the block that declares it (an index into `frames`), what it may hold, and, for a pointer or a slice, the local it
+// points into, by declaring statement (0 not known yet, -1 not one local).
+pub struct:HoldBind = { int32:frame; Hold:h; int32:target; };
+pub struct:PickHold = { int32:expr; Hold:h; };
 
 // A spawn waiting for its block's end: the callee, and where to report.
 pub struct:PendingSpawn = { int32:target; Span:at; };
@@ -229,10 +262,12 @@ pub func:locks_init = Locks(Ast->:ast, SymbolTable->:tab, TypeTable->:types,
     wild int8->:m8 = alloc(size * #size_of<int32>());
     wild int8->:m9 = alloc(size * #size_of<bool>());
     wild int8->:m10 = alloc(size * #size_of<bool>());
+    wild int8->:m11 = alloc(size * #size_of<int32>());
 
     LockTable:t = LockTable{ acq_min: m1 =>! wild int32->,
                              acq_max: m2 =>! wild int32->,
                              hold_max: m6 =>! wild int32->,
+                             leaves_max: m11 =>! wild int32->,
                              floorless: m7 =>! wild bool->,
                              floor_via: m8 =>! wild int32->,
                              in_trait: m9 =>! wild bool->,
@@ -245,6 +280,7 @@ pub func:locks_init = Locks(Ast->:ast, SymbolTable->:tab, TypeTable->:types,
         t.acq_min[i] = raw LOCK_NONE_MIN();
         t.acq_max[i] = raw LOCK_NONE_MAX();
         t.hold_max[i] = raw LOCK_NONE_MAX();
+        t.leaves_max[i] = raw LOCK_NONE_MAX();
         t.floorless[i] = false;
         t.floor_via[i] = 0i32;
         t.in_trait[i] = false;
@@ -260,7 +296,13 @@ pub func:locks_init = Locks(Ast->:ast, SymbolTable->:tab, TypeTable->:types,
                      reporting: false, cur_trait: 0i32,
                      defers: raw list_init::<int32>(16i64),
                      spawns: raw list_init::<PendingSpawn>(16i64),
-                     skip_call: 0i32 };
+                     skip_call: 0i32,
+                     frames: raw list_init::<int32>(16i64),
+                     binds: raw list_init::<HoldBind>(16i64),
+                     given: raw list_init::<PickHold>(8i64),
+                     giving: raw hold_none(), spawned: 0i32, fn_live: false };
+    int32:nstmts = raw ast_stmt_count(ast);
+    for (int32:q in 0i32...nstmts) { drop list_push(@x.binds, HoldBind{ frame: 0i32, h: raw hold_none(), target: 0i32 }); }
     pass x;
 };
 
@@ -306,6 +348,18 @@ func:table_hold = NIL(Locks->:x, int32:decl, int32:hi) never fails {
     int64:i = decl => int64;
     if (hi > x.table.hold_max[i]) {
         x.table.hold_max[i] = hi;
+        x.table.changed = true;
+    }
+    pass NIL;
+};
+
+// And for what it may leave held in its caller's storage (`LockTable.leaves_max`).
+func:table_leaves = NIL(Locks->:x, int32:decl, int32:hi) never fails {
+    if (decl < 0i32)           { pass NIL; }
+    if (decl >= x.table.count) { pass NIL; }
+    int64:i = decl => int64;
+    if (hi > x.table.leaves_max[i]) {
+        x.table.leaves_max[i] = hi;
         x.table.changed = true;
     }
     pass NIL;
@@ -722,6 +776,9 @@ func:locks_widen_decl = NIL(Locks->:x, DeclId:id, int32:scope) never fails {
         if (own.found) {
             if (!own.bounded) { held = own.level; }
         }
+        drop list_truncate(@x.frames, 0i64);
+        drop list_push(@x.frames, held);
+        x.fn_live = false;
         drop locks_stmt(x, id.index, raw fn_body(x.ast, d), held, raw LOCK_DEPTH());
         drop check_against_bound(x, d, id.index);
         pass NIL;
@@ -776,8 +833,10 @@ pub func:locks_new_round = NIL(Locks->:x) never fails { x.table.changed = false;
 // acquisition nobody checks.
 //
 // `held` IS THE HIGHEST LEVEL HELD AT THIS POINT, threaded down the walk and
-// scoped by the block that raised it — which is exactly a guard's lifetime under
-// D-056, where release is automatic at scope exit and there is no unlock to forget.
+// scoped by the block whose binding holds it — which is exactly a guard's lifetime
+// under D-056, where release is automatic at scope exit and there is no unlock to
+// forget. The block is the HOLDER's, not the one the lock was taken in (DEF-476;
+// `Locks.frames`).
 
 func:locks_stmt = NIL(Locks->:x, int32:caller, StmtId:id, int32:held, int32:depth) never fails {
     if (raw stmt_is_none(id)) { pass NIL; }
@@ -792,11 +851,25 @@ func:locks_stmt = NIL(Locks->:x, int32:caller, StmtId:id, int32:held, int32:dept
     }
     int32:d = depth - 1i32;
 
-    // A BLOCK IS WHERE A GUARD LIVES. An acquisition bound inside it raises the
+    // A LOOP'S SECOND TRIP HOLDS WHAT ITS FIRST ONE KEPT (DEF-476): a guard stored in a holder declared outside the loop is
+    // held when the body starts again. The loop is walked once without reporting, for what it leaves held, and judged under
+    // that. The widening rounds need no second walk: what they collect doesn't depend on what is held.
+    if (x.reporting) {
+        if (raw stmt_loops(s.kind)) {
+            x.reporting = false;
+            drop locks_stmt(x, caller, id, held, d);
+            x.reporting = true;
+            held = raw held_now(x, held);
+        }
+    }
+
+    // A BLOCK IS WHERE A GUARD LIVES. A hold its bindings take raises the
     // held level for the REST of the block and no further, which is release at
     // scope exit without a release to write.
     if (s.kind == StmtKind.StmtBlockStmt) {
         int32:h = held;
+        drop list_push(@x.frames, held);
+        int64:my = x.frames.count - 1i64;
         int64:mark_d = x.defers.count;
         int64:mark_s = x.spawns.count;
         int32:i = 0i32;
@@ -809,8 +882,10 @@ func:locks_stmt = NIL(Locks->:x, int32:caller, StmtId:id, int32:held, int32:dept
                 // at this block's exit, after every later guard was taken.
                 drop list_push(@x.defers, sub.index);
             } else {
+                int64:mark_g = x.given.count;
                 drop locks_stmt(x, caller, sub, h, d);
-                h = raw raise_held(x, caller, sub, h);
+                drop list_truncate(@x.given, mark_g);
+                h = raw held_now(x, h);
             }
             i = i + 1i32;
         }
@@ -822,6 +897,7 @@ func:locks_stmt = NIL(Locks->:x, int32:caller, StmtId:id, int32:held, int32:dept
         while (di < dn) decreases dn - di {
             StmtNode:ds = raw ast_stmt(x.ast, StmtId{ index: x.defers[di] });
             drop locks_stmt(x, caller, StmtId{ index: ds.a }, h, d);
+            h = raw held_now(x, h);
             di = di + 1i64;
         }
         drop list_truncate(@x.defers, mark_d);
@@ -838,49 +914,54 @@ func:locks_stmt = NIL(Locks->:x, int32:caller, StmtId:id, int32:held, int32:dept
             }
             drop list_truncate(@x.spawns, mark_s);
         }
+        drop list_truncate(@x.frames, my);
         pass NIL;
     }
 
     if (s.kind == StmtKind.StmtVarDeclStmt) {
         drop locks_expr(x, caller, raw stmt_decl_init(x.ast, s), held, d);
+        drop bind_holds(x, caller, id, s);
         pass NIL;
     }
     if (s.kind == StmtKind.StmtAssignStmt) {
         drop locks_expr(x, caller, raw stmt_target(s), held, d);
         drop locks_expr(x, caller, raw stmt_assigned(s), held, d);
+        drop store_holds(x, caller, s);
         pass NIL;
     }
     if (s.kind == StmtKind.StmtIfStmt) {
         drop locks_expr(x, caller, raw stmt_cond(s), held, d);
-        drop locks_stmt(x, caller, raw stmt_then(s), held, d);
-        drop locks_stmt(x, caller, raw stmt_else(s), held, d);
+        int32:hi = raw held_now(x, held);
+        drop locks_stmt(x, caller, raw stmt_then(s), hi, d);
+        drop locks_stmt(x, caller, raw stmt_else(s), hi, d);
         pass NIL;
     }
     if (s.kind == StmtKind.StmtWhileStmt) {
         drop locks_expr(x, caller, raw stmt_cond(s), held, d);
-        drop locks_stmt(x, caller, raw stmt_body(x.ast, s), held, d);
+        drop locks_stmt(x, caller, raw stmt_body(x.ast, s), raw held_now(x, held), d);
         pass NIL;
     }
     if (s.kind == StmtKind.StmtWhenStmt) {
         drop locks_expr(x, caller, raw stmt_cond(s), held, d);
-        drop locks_stmt(x, caller, raw stmt_when_body(x.ast, s), held, d);
-        drop locks_stmt(x, caller, raw stmt_when_then(x.ast, s), held, d);
-        drop locks_stmt(x, caller, raw stmt_when_end(x.ast, s), held, d);
+        drop locks_stmt(x, caller, raw stmt_when_body(x.ast, s), raw held_now(x, held), d);
+        drop locks_stmt(x, caller, raw stmt_when_then(x.ast, s), raw held_now(x, held), d);
+        drop locks_stmt(x, caller, raw stmt_when_end(x.ast, s), raw held_now(x, held), d);
         pass NIL;
     }
     if (s.kind == StmtKind.StmtLoopStmt) { drop locks_counted(x, caller, s, held, d); pass NIL; }
     if (s.kind == StmtKind.StmtTillStmt) { drop locks_counted(x, caller, s, held, d); pass NIL; }
     if (s.kind == StmtKind.StmtForStmt) {
         drop locks_expr(x, caller, raw stmt_for_iter(x.ast, s), held, d);
-        drop locks_stmt(x, caller, raw stmt_for_body(x.ast, s), held, d);
+        drop locks_stmt(x, caller, raw stmt_for_body(x.ast, s), raw held_over(x, raw stmt_for_iter(x.ast, s), held), d);
         pass NIL;
     }
     if (s.kind == StmtKind.StmtPickStmt) {
         drop locks_expr(x, caller, raw pick_selector(s), held, d);
+        int32:hs = raw held_over(x, raw pick_selector(s), held);
         int32:i2 = 0i32;
         int32:narms = raw pick_arm_count(s);
         while (i2 < narms) decreases narms - i2 {
-            drop locks_stmt(x, caller, raw pick_arm_at(x.ast, raw pick_arm_start(s), i2), held, d);
+            drop locks_stmt(x, caller, raw pick_arm_at(x.ast, raw pick_arm_start(s), i2), hs, d);
             i2 = i2 + 1i32;
         }
         pass NIL;
@@ -904,6 +985,9 @@ func:locks_stmt = NIL(Locks->:x, int32:caller, StmtId:id, int32:held, int32:dept
     if (s.kind == StmtKind.StmtFallStmt)     { pass NIL; }
     if (raw stmt_carries_expr(s.kind)) {
         drop locks_expr(x, caller, raw stmt_expr(s), held, d);
+        if (s.kind == StmtKind.StmtGiveStmt) {
+            if (x.fn_live) { x.giving = raw hold_join(x.giving, raw value_holds(x, raw stmt_expr(s), raw LOCK_DEPTH())); }
+        }
         pass NIL;
     }
 
@@ -915,27 +999,287 @@ func:locks_stmt = NIL(Locks->:x, int32:caller, StmtId:id, int32:held, int32:dept
     pass NIL;
 };
 
-// DOES THIS STATEMENT LEAVE A LOCK HELD AFTERWARDS?
+// --- who holds a lock after a statement ------------------------------------------
 //
-// ONLY A BINDING DOES. `Guard<Config>:g = relay await cfg_lock.acquire(deadline);`
-// holds the lock for the rest of the block, because the guard is bound HERE and
-// drops at the end of THIS scope. A bare call to a function that acquires and
-// releases internally leaves nothing held — its guard was scoped inside it — and
-// treating the two alike would refuse every second call to an ordinary helper.
-func:raise_held = int32(Locks->:x, int32:caller, StmtId:id, int32:held) never fails {
-    if (raw stmt_is_none(id)) { pass held; }
-    StmtNode:s = raw ast_stmt(x.ast, id);
-    if (s.kind != StmtKind.StmtVarDeclStmt) { pass held; }
+// A HOLD IS A VALUE IN STORAGE, and it lasts as long as the storage does (DEF-476). `Guard<Config>:g = relay await
+// cfg_lock.acquire(deadline);` holds the lock for the rest of the block, because `g` drops at the end of THIS scope. So does the
+// guard inside a struct literal, an array, an enum's payload or the result of a call it was handed to; and so does one ASSIGNED
+// to a holder, for the block that declares the holder, which may be further out. A bare call to a function that acquires and
+// releases internally leaves nothing held: its guard was scoped inside it, and treating the two alike would refuse every second
+// call to an ordinary helper.
+//
+// Until DEF-476 a declaration was the only statement that raised the level, and only for an acquisition its initialiser spelled
+// bare, so `g = relay await m.acquire(d);` and `P{ g: relay await m.acquire(d) }` left the lock held and the walk believing
+// nothing was.
+//
+// THE CEILING, EVERYWHERE (DEF-181 (3)): every later acquisition must clear all of what is held, so where two values may be
+// meant the higher level stands, and a holder's level is never lowered inside its block. A holder emptied by hand
+// (`g = NIL;`) still counts to the block's end, as a binding always has; an inner block is the way to release early.
+func:hold_none = Hold() never fails { pass Hold{ typed: raw LOCK_NONE_MAX(), lease: raw LOCK_NONE_MAX() }; };
 
+func:hold_join = Hold(Hold:a, Hold:b) never fails {
+    Hold:r = a;
+    if (b.typed > r.typed) { r.typed = b.typed; }
+    if (b.lease > r.lease) { r.lease = b.lease; }
+    pass r;
+};
+
+func:hold_top = int32(Hold:h) never fails {
+    if (h.typed > h.lease) { pass h.typed; }
+    pass h.lease;
+};
+
+// The held level here: what the walk threaded down, or what a store has since raised the innermost open block to.
+func:held_now = int32(Locks->:x, int32:held) never fails {
+    if (x.frames.count < 1i64) { pass held; }
+    int32:top = x.frames[x.frames.count - 1i64];
+    if (top > held) { pass top; }
+    pass held;
+};
+
+// The held level while the body of a `pick` or a `for` runs: the value it was opened on lives until the body ends.
+func:held_over = int32(Locks->:x, ExprId:e, int32:held) never fails {
+    int32:h = raw held_now(x, held);
+    if (!x.fn_live) { pass h; }
+    int32:v = raw hold_top(raw value_holds(x, e, raw LOCK_DEPTH()));
+    if (v > h) { pass v; }
+    pass h;
+};
+
+// Raise block `f` and every open block inside it.
+func:frames_raise = NIL(Locks->:x, int32:f, int32:level) never fails {
+    int64:n = x.frames.count;
+    int64:i = f => int64;
+    if (i >= n) { i = n - 1i64; }
+    if (i < 0i64) { i = 0i64; }
+    while (i < n) decreases n - i {
+        if (level > x.frames[i]) { x.frames[i] = level; }
+        i = i + 1i64;
+    }
+    pass NIL;
+};
+
+func:stmt_loops = bool(StmtKind:k) never fails {
+    if (k == StmtKind.StmtWhileStmt) { pass true; }
+    if (k == StmtKind.StmtWhenStmt)  { pass true; }
+    if (k == StmtKind.StmtLoopStmt)  { pass true; }
+    if (k == StmtKind.StmtTillStmt)  { pass true; }
+    pass (k == StmtKind.StmtForStmt);
+};
+
+// MAY A VALUE OF THIS TYPE LEAD TO A GUARD? A guard, a container of one, and an address of either: a call handed `@h` may hand
+// back what `h` holds. A `dyn` and an `any` hide their contents, and a type the checker didn't record says nothing, so they may.
+func:may_carry = bool(Locks->:x, int32:ty) never fails {
+    int32:t = ty;
+    for (int32:hop in 0i32...16i32) {
+        if (t <= 0i32) { pass true; }
+        int32:k = raw type_kind(x.types, t);
+        if (k == (raw TY_DYN())) { pass true; }
+        if (k == (raw TY_ANY())) { pass true; }
+        if (!((k == (raw TY_POINTER())) || (k == (raw TY_SLICE())))) {
+            pass (raw type_contains_guard(x.tyres, t, x.cur_scope));
+        }
+        t = raw type_elem(x.types, t);
+    }
+    pass true;
+};
+
+// WHERE A STORE LANDS, by whose lifetime. A value made in the statement; a local, by its declaring statement; storage that lasts
+// as long as the function (a by-value parameter's); or storage no local of this function names, which may be the caller's.
+func:PLACE_TEMP = int32() never fails { pass 0i32; };
+func:PLACE_LOCAL = int32() never fails { pass 1i32; };
+func:PLACE_FUNC = int32() never fails { pass 2i32; };
+func:PLACE_OUT = int32() never fails { pass 3i32; };
+struct:HoldPlace = { int32:kind; int32:local; };
+
+func:hold_place = HoldPlace(Locks->:x, ExprId:id, bool:pointer) never fails {
+    // `ptr`: the node in hand is a pointer or a slice, and the question is what it points INTO.
+    bool:ptr = pointer;
+    ExprId:cur = id;
+    for (int32:hop in 0i32...(raw LOCK_DEPTH())) {
+        if (raw expr_is_none(cur)) { break; }
+        ExprNode:n = raw ast_expr(x.ast, cur);
+        if ((n.kind == ExprKind.ExprAddressOfExpr) || (n.kind == ExprKind.ExprBorrowExpr)) {
+            if (!ptr) { pass HoldPlace{ kind: raw PLACE_TEMP(), local: 0i32 }; }
+            ptr = false;
+            cur = raw expr_operand(n);
+            continue;
+        }
+        if (n.kind == ExprKind.ExprDerefExpr) {
+            if (ptr) { break; }
+            ptr = true;
+            cur = raw expr_operand(n);
+            continue;
+        }
+        if ((n.kind == ExprKind.ExprMemberAccessExpr) || (n.kind == ExprKind.ExprSafeNavExpr) || (n.kind == ExprKind.ExprIndexExpr)) {
+            ExprId:base = raw expr_operand(n);
+            if (n.kind == ExprKind.ExprIndexExpr) { base = raw expr_lhs(n); }
+            int32:bk = raw type_kind(x.types, raw exprtypes_get(x.etypes, base));
+            bool:through = (bk == (raw TY_POINTER())) || (bk == (raw TY_SLICE()));
+            // A guard's `value` is the lock's cell, which outlives the guard.
+            if ((bk == (raw TY_GUARD())) || (bk == (raw TY_RGUARD()))) { break; }
+            if (ptr) {
+                // A pointer read out of storage names no local. A range of a local's own storage does.
+                if (n.kind != ExprKind.ExprIndexExpr) { break; }
+                if ((raw type_kind(x.types, raw exprtypes_get(x.etypes, cur))) != (raw TY_SLICE())) { break; }
+                ptr = through;
+            } else {
+                ptr = through;
+            }
+            cur = base;
+            continue;
+        }
+        if ((n.kind == ExprKind.ExprSafeUnwrapExpr) || (n.kind == ExprKind.ExprNullCoalesceExpr) || (n.kind == ExprKind.ExprEmphaticUnwrapExpr)
+            || (n.kind == ExprKind.ExprEmphaticCoalesceExpr)) {
+            cur = raw expr_lhs(n);
+            continue;
+        }
+        if ((n.kind == ExprKind.ExprMoveExpr) || (n.kind == ExprKind.ExprCastExpr) || (n.kind == ExprKind.ExprUncheckedCastExpr)
+            || (n.kind == ExprKind.ExprRawUnwrapExpr) || (n.kind == ExprKind.ExprRelayExpr) || (n.kind == ExprKind.ExprDynCastExpr)) {
+            cur = raw expr_operand(n);
+            continue;
+        }
+        if (n.kind == ExprKind.ExprIdentifierExpr) {
+            if (n.a == 0i32) { break; }
+            Symbol:s = raw symtab_get(x.tab, n.a);
+            if (s.origin_kind == (raw SYM_STMT())) {
+                if (!ptr) { pass HoldPlace{ kind: raw PLACE_LOCAL(), local: s.origin }; }
+                int32:t = (raw bind_of(x, s.origin)).target;
+                if (t > 0i32) { pass HoldPlace{ kind: raw PLACE_LOCAL(), local: t }; }
+                break;
+            }
+            // A `pick`'s binding is a part of its selector, viewed or taken over.
+            if ((s.origin_kind == (raw SYM_PAT())) && (s.link != 0i32)) {
+                if (ptr) { break; }
+                cur = ExprId{ index: s.link };
+                continue;
+            }
+            if (ptr) { break; }
+            pass HoldPlace{ kind: raw PLACE_FUNC(), local: 0i32 };
+        }
+        if (ptr) { break; }
+        pass HoldPlace{ kind: raw PLACE_TEMP(), local: 0i32 };
+    }
+    pass HoldPlace{ kind: raw PLACE_OUT(), local: 0i32 };
+};
+
+func:bind_of = HoldBind(Locks->:x, int32:stmt) never fails {
+    if ((stmt <= 0i32) || ((stmt => int64) >= x.binds.count)) { pass HoldBind{ frame: 0i32, h: raw hold_none(), target: 0i32 - 1i32 }; }
+    pass x.binds[stmt => int64];
+};
+
+// What a local may hold, widened up. A level raised in one round is read by the next, as a function's is.
+func:bind_widen = NIL(Locks->:x, int32:stmt, Hold:h) never fails {
+    if ((stmt <= 0i32) || ((stmt => int64) >= x.binds.count)) { pass NIL; }
+    HoldBind:b = x.binds[stmt => int64];
+    Hold:j = raw hold_join(b.h, h);
+    if ((j.typed == b.h.typed) && (j.lease == b.h.lease)) { pass NIL; }
+    b.h = j;
+    x.binds[stmt => int64] = b;
+    if (!x.reporting) { x.table.changed = true; }
+    pass NIL;
+};
+
+// The one local a pointer local points into, or -1 once it may be another: the answer has to hold wherever the pointer is used.
+func:bind_target = NIL(Locks->:x, int32:stmt, HoldPlace:to) never fails {
+    if ((stmt <= 0i32) || ((stmt => int64) >= x.binds.count)) { pass NIL; }
+    int32:t = 0i32 - 1i32;
+    if (to.kind == (raw PLACE_LOCAL())) { t = to.local; }
+    HoldBind:b = x.binds[stmt => int64];
+    if (b.target == t) { pass NIL; }
+    if (b.target != 0i32) { t = 0i32 - 1i32; }
+    b.target = t;
+    x.binds[stmt => int64] = b;
+    pass NIL;
+};
+
+// A HOLD LANDS IN A PLACE: its block is held from here to its end, and so is everything open inside it. Storage no local names
+// may be the caller's, so the function's summary says so too (`LockTable.leaves_max`).
+func:place_raise = NIL(Locks->:x, int32:caller, HoldPlace:p, Hold:h) never fails {
+    int32:level = raw hold_top(h);
+    if (level == (raw LOCK_NONE_MAX())) { pass NIL; }
+    if (p.kind == (raw PLACE_TEMP())) { pass NIL; }
+    if (p.kind == (raw PLACE_LOCAL())) {
+        drop bind_widen(x, p.local, h);
+        drop frames_raise(x, (raw bind_of(x, p.local)).frame, level);
+        pass NIL;
+    }
+    drop frames_raise(x, 0i32, level);
+    if (p.kind == (raw PLACE_OUT())) { if (!x.reporting) { drop table_leaves(x, caller, level); } }
+    pass NIL;
+};
+
+func:is_address = bool(Locks->:x, ExprId:e) never fails {
+    int32:k = raw type_kind(x.types, raw exprtypes_get(x.etypes, e));
+    pass ((k == (raw TY_POINTER())) || (k == (raw TY_SLICE())));
+};
+
+// A declaration: the local's block, what it points into, and what its initialiser hands it.
+func:bind_holds = NIL(Locks->:x, int32:caller, StmtId:id, StmtNode:s) never fails {
+    if ((id.index => int64) >= x.binds.count) { pass NIL; }
+    x.binds[id.index => int64].frame = (x.frames.count - 1i64) =>! int32;
     ExprId:init = raw stmt_decl_init(x.ast, s);
-    if (raw expr_is_none(init)) { pass held; }
-    // THE HIGHEST LEVEL THE BINDING MAY HOLD (DEF-181 (3), landing 127): every
-    // later acquisition must clear all of what is held, so the ceiling is what
-    // the rest of the block is ordered against.
-    int32:hi = raw init_acquires(x, init, raw LOCK_DEPTH());
-    if (hi == (raw LOCK_NONE_MAX())) { pass held; }
-    if (hi <= held) { pass held; }
-    pass hi;
+    if (raw expr_is_none(init)) { pass NIL; }
+    if (raw is_address(x, init)) { drop bind_target(x, id.index, raw hold_place(x, init, true)); }
+    if (!x.fn_live) { pass NIL; }
+    drop place_raise(x, caller, HoldPlace{ kind: raw PLACE_LOCAL(), local: id.index }, raw value_holds(x, init, raw LOCK_DEPTH()));
+    pass NIL;
+};
+
+// An assignment: the hold lasts as long as what it was stored in.
+func:store_holds = NIL(Locks->:x, int32:caller, StmtNode:s) never fails {
+    if ((raw stmt_op(s)) != TokenKind.OpAssign) { pass NIL; }   // a compound assignment stores a number
+    ExprId:v = raw stmt_assigned(s);
+    HoldPlace:p = raw hold_place(x, raw stmt_target(s), false);
+    if ((raw is_address(x, v)) && (p.kind == (raw PLACE_LOCAL()))) { drop bind_target(x, p.local, raw hold_place(x, v, true)); }
+    if (!x.fn_live) { pass NIL; }
+    drop place_raise(x, caller, p, raw value_holds(x, v, raw LOCK_DEPTH()));
+    pass NIL;
+};
+
+// A CALL THAT MAY STORE A HOLD (DEF-476): one its body takes and leaves behind a pointer it was handed (`leaves_max`), or one it
+// was handed by value, beside a place to put it (`list_push(@l, move(g))`). What it was handed by address, the receiver
+// among it, holds the level from here on. A call through a trait answers for its bound.
+func:call_stores = NIL(Locks->:x, int32:caller, ExprId:id, ExprNode:n, int32:target) never fails {
+    if (id.index == x.spawned) { x.spawned = 0i32; pass NIL; }
+    Hold:h = raw hold_none();
+    if ((target > 0i32) && (target < x.table.count)) {
+        int64:ti = target => int64;
+        h.typed = x.table.leaves_max[ti];
+        if (x.table.in_trait[ti] && x.table.has_bound[ti]) { h.typed = x.table.bound[ti]; }
+        if (h.typed != (raw LOCK_NONE_MAX())) { x.fn_live = true; }
+        if (raw hold_visible(x, target, id)) { x.fn_live = true; }
+    }
+    if (!x.fn_live) { pass NIL; }
+    int32:first = raw expr_list_start(n);
+    int32:count = raw expr_list_count(n);
+    ExprId:recv = raw expr_none();
+    if (n.kind == ExprKind.ExprCallExpr) {
+        first = first + (raw expr_generic_count(n));
+        count = count - (raw expr_generic_count(n));
+    } else { recv = raw expr_operand(n); }
+    for (int32:i in 0i32...count) {
+        ExprId:a = ExprId{ index: raw ast_id_at(x.ast, first, i) };
+        if (!(raw is_address(x, a))) {
+            Hold:v = raw value_holds(x, a, raw LOCK_DEPTH());
+            if (v.typed > h.typed) { h.typed = v.typed; }
+        }
+    }
+    if (h.typed == (raw LOCK_NONE_MAX())) { pass NIL; }
+    for (int32:j in 0i32...count) {
+        ExprId:b = ExprId{ index: raw ast_id_at(x.ast, first, j) };
+        if (raw is_address(x, b)) {
+            if (raw may_carry(x, raw exprtypes_get(x.etypes, b))) { drop place_raise(x, caller, raw hold_place(x, b, true), h); }
+        }
+    }
+    if (raw expr_is_none(recv)) { pass NIL; }
+    int32:rt = raw exprtypes_get(x.etypes, recv);
+    if (rt == 0i32) { pass NIL; }                // `Trait.m(x)` and a module's name: no value stands there
+    int32:rk = raw type_kind(x.types, rt);
+    bool:keeps = (rk == (raw TY_ARENA())) || (rk == (raw TY_SHARED_ARENA()));
+    if (!keeps) { keeps = raw may_carry(x, rt); }
+    if (keeps) { drop place_raise(x, caller, raw hold_place(x, recv, raw is_address(x, recv)), h); }
+    pass NIL;
 };
 
 // WHAT A CALL OF THIS FUNCTION MAY LEAVE HELD in the value it returns, or none:
@@ -980,45 +1324,114 @@ func:hold_visible = bool(Locks->:x, int32:target, ExprId:call) never fails {
     pass (raw type_contains_guard(x.tyres, ty, x.cur_scope));
 };
 
-// The lowest level an initialiser's calls may leave held, unwrapping the operators
-// that sit between a binding and its acquisition — `relay await cfg_lock.acquire(…)`
-// is three of them before the call is reached.
-func:init_acquires = int32(Locks->:x, ExprId:id, int32:depth) never fails {
-    if (raw expr_is_none(id))  { pass (raw LOCK_NONE_MAX()); }
-    if (depth <= 0i32)         { pass (raw LOCK_NONE_MAX()); }
+// WHAT THE VALUE OF THIS EXPRESSION HOLDS: the highest level among the acquisitions, the calls and the holders it is made from,
+// kept only where its type can carry a guard. Every form that hands a value on is stepped; one that computes a new value (an
+// operator, a template, a comparison) holds nothing.
+func:value_holds = Hold(Locks->:x, ExprId:id, int32:depth) decreases depth * 2i32 never fails {
+    if (raw expr_is_none(id)) { pass (raw hold_none()); }
+    if (depth <= 0i32)        { pass (raw hold_none()); }   // `locks_expr` has refused the depth
     ExprNode:n = raw ast_expr(x.ast, id);
+    Hold:h = raw value_parts(x, id, n, depth - 1i32);
+    if (h.typed != (raw LOCK_NONE_MAX())) {
+        if (!(raw may_carry(x, raw exprtypes_get(x.etypes, id)))) { h.typed = raw LOCK_NONE_MAX(); }
+    }
+    pass h;
+};
 
-    int32:target = raw call_target(x, id, n);
-    if (target != 0i32) {
-        if (raw hold_visible(x, target, id)) { pass (raw call_holds(x, target)); }
-        pass (raw LOCK_NONE_MAX());
+func:value_parts = Hold(Locks->:x, ExprId:id, ExprNode:n, int32:d) decreases d * 2i32 + 1i32 never fails {
+    Hold:h = raw hold_none();
+
+    // `Guard<T>:g = relay await m.acquire(…);`: the level is the receiver type's.
+    int32:mlv = raw mutex_acquire_level(x, n);
+    if (mlv != (raw LOCK_NONE_MIN())) { h.typed = mlv; pass h; }
+
+    if ((n.kind == ExprKind.ExprCallExpr) || (n.kind == ExprKind.ExprMethodCallExpr) || (n.kind == ExprKind.ExprBuiltinExpr)) {
+        int32:target = raw call_target(x, id, n);
+        if ((target > 0i32) && (raw hold_visible(x, target, id))) {
+            bool:contract = x.table.declares[target => int64];
+            if (x.table.has_bound[target => int64]) { contract = true; }
+            if (contract) { h.lease = raw call_holds(x, target); } else { h.typed = raw call_holds(x, target); }
+        }
+        // What it was handed it may hand back: `wrap(move(g))`, `list_pop(@l)`, a variant's constructor.
+        int32:rt = raw exprtypes_get(x.etypes, id);
+        if (!(raw may_carry(x, rt))) { pass h; }
+        int32:first = raw expr_list_start(n);
+        int32:count = raw expr_list_count(n);
+        int32:skip = 0i32;
+        if (n.kind == ExprKind.ExprCallExpr)    { skip = raw expr_generic_count(n); }
+        if (n.kind == ExprKind.ExprBuiltinExpr) { skip = raw builtin_generic_count(n); }
+        if (n.kind == ExprKind.ExprMethodCallExpr) { h.typed = raw max_level(h.typed, (raw value_holds(x, raw expr_operand(n), d)).typed); }
+        for (int32:i in skip...count) {
+            ExprId:a = ExprId{ index: raw ast_id_at(x.ast, first, i) };
+            h.typed = raw max_level(h.typed, (raw value_holds(x, a, d)).typed);
+        }
+        pass h;
     }
 
-    // `Guard<T>:g = relay await m.acquire(…);` — the binding this walk's own
-    // header quotes: the acquisition is the receiver type's level.
-    int32:milv = raw mutex_acquire_level(x, n);
-    if (milv != (raw LOCK_NONE_MIN())) { pass milv; }
+    if (n.kind == ExprKind.ExprIdentifierExpr) {
+        if (n.a == 0i32) { pass h; }
+        Symbol:s = raw symtab_get(x.tab, n.a);
+        if (s.origin_kind == (raw SYM_STMT())) { pass ((raw bind_of(x, s.origin)).h); }
+        if ((s.origin_kind == (raw SYM_PAT())) && (s.link != 0i32)) {
+            h.typed = (raw value_holds(x, ExprId{ index: s.link }, d)).typed;
+        }
+        // A PARAMETER'S HOLD IS ITS CALLER'S, which counts it held across this whole call and judges what this reaches by it.
+        pass h;
+    }
 
-    // `?!` and `?|` sit between a binding and its acquisition exactly as
-    // `raw`/`relay` do, but they are TWO-operand shapes — and this walk
-    // unwrapped only the one-operand family, so an acquisition under them was
-    // silently invisible (found at 1.1.2, when the licence's rewrites first
-    // spelled a lock constructor `take_1() ?! c`; latent since 0.9.7 shipped
-    // the operators). The LHS is the call; the code/default acquires nothing.
-    if (n.kind == ExprKind.ExprEmphaticUnwrapExpr) {
-        pass (raw init_acquires(x, raw expr_lhs(n), depth - 1i32));
+    if (n.kind == ExprKind.ExprStructLiteralExpr) {
+        int32:fields = raw expr_list_count(n);
+        int32:j = 1i32;
+        while (j < fields) decreases fields - j {
+            h = raw hold_join(h, raw value_holds(x, ExprId{ index: raw ast_id_at(x.ast, raw expr_list_start(n), j) }, d));
+            j = j + 2i32;
+        }
+        pass h;
     }
-    if (n.kind == ExprKind.ExprEmphaticCoalesceExpr) {   // D-360: the Optional's twin of `?!`
-        pass (raw init_acquires(x, raw expr_lhs(n), depth - 1i32));
+    if (n.kind == ExprKind.ExprArrayLiteralExpr) {
+        int32:items = raw expr_list_count(n);
+        for (int32:k in 0i32...items) {
+            h = raw hold_join(h, raw value_holds(x, ExprId{ index: raw ast_id_at(x.ast, raw expr_list_start(n), k) }, d));
+        }
+        pass h;
     }
-    if (n.kind == ExprKind.ExprSafeUnwrapExpr) {
-        pass (raw init_acquires(x, raw expr_lhs(n), depth - 1i32));
+    if (n.kind == ExprKind.ExprPickExpr) {
+        // Its arms were walked as statements, and what their `give`s hold was written down there.
+        int64:g = x.given.count;
+        while (g > 0i64) decreases g {
+            g = g - 1i64;
+            if (x.given[g].expr == id.index) { h = raw hold_join(h, x.given[g].h); }
+        }
+        pass h;
     }
-    int32:shape = raw expr_shape(n.kind);
-    if (shape == (raw EXPR_SHAPE_ONE())) {
-        pass (raw init_acquires(x, raw expr_operand(n), depth - 1i32));
+
+    // `?!`, `??!`: the left side, or the function stops. `?|`, `??`: either side.
+    if ((n.kind == ExprKind.ExprEmphaticUnwrapExpr) || (n.kind == ExprKind.ExprEmphaticCoalesceExpr)) {
+        pass (raw value_holds(x, raw expr_lhs(n), d));
     }
-    pass (raw LOCK_NONE_MAX());
+    if ((n.kind == ExprKind.ExprSafeUnwrapExpr) || (n.kind == ExprKind.ExprNullCoalesceExpr) || (n.kind == ExprKind.ExprResultLiteralExpr)) {
+        pass (raw hold_join(raw value_holds(x, raw expr_lhs(n), d), raw value_holds(x, raw expr_rhs(n), d)));
+    }
+    if (n.kind == ExprKind.ExprTernaryExpr) {
+        pass (raw hold_join(raw value_holds(x, raw expr_rhs(n), d), raw value_holds(x, raw expr_third(n), d)));
+    }
+    if (n.kind == ExprKind.ExprIndexExpr) {
+        h.typed = (raw value_holds(x, raw expr_lhs(n), d)).typed;
+        pass h;
+    }
+    if ((raw expr_shape(n.kind)) == (raw EXPR_SHAPE_ONE())) {
+        h = raw value_holds(x, raw expr_operand(n), d);
+        // A part copied out of a local that is a lease isn't the lease.
+        if (n.kind == ExprKind.ExprMemberAccessExpr) {
+            if ((raw hold_place(x, id, false)).kind == (raw PLACE_LOCAL())) { h.lease = raw LOCK_NONE_MAX(); }
+        }
+    }
+    pass h;
+};
+
+func:max_level = int32(int32:a, int32:b) never fails {
+    if (a > b) { pass a; }
+    pass b;
 };
 
 func:locks_counted = NIL(Locks->:x, int32:caller, StmtNode:s, int32:held, int32:depth) never fails {
@@ -1061,6 +1474,7 @@ func:locks_expr = NIL(Locks->:x, int32:caller, ExprId:id, int32:held, int32:dept
         m_holds = false;
     }
     if (mlv != (raw LOCK_NONE_MIN())) {
+        if (m_holds) { x.fn_live = true; }
         if (!x.reporting) {
             drop table_widen(x, caller, mlv, mlv);
             // AN ACQUISITION MAY BE RETURNED; A WAIT IS OVER WHEN IT RETURNS.
@@ -1111,6 +1525,7 @@ func:locks_expr = NIL(Locks->:x, int32:caller, ExprId:id, int32:held, int32:dept
             if (st != 0i32) {
                 DeclNode:sd = raw ast_decl(x.ast, DeclId{ index: st });
                 if (raw decl_has(sd, raw DECL_ASYNC())) {
+                    x.spawned = op.index;
                     if (x.reporting) {
                         drop list_push(@x.spawns, PendingSpawn{ target: st, at: opn.span });
                         x.skip_call = op.index;
@@ -1146,12 +1561,14 @@ func:locks_expr = NIL(Locks->:x, int32:caller, ExprId:id, int32:held, int32:dept
         int32:gc = raw expr_generic_count(n);
         drop locks_window(x, caller, (raw expr_list_start(n)) + gc,
                           (raw expr_list_count(n)) - gc, held, d);
+        drop call_stores(x, caller, id, n, target);
         pass NIL;
     }
     if (n.kind == ExprKind.ExprMethodCallExpr) {
         drop locks_expr(x, caller, raw expr_operand(n), held, d);
         drop locks_window(x, caller, raw expr_list_start(n),
                           raw expr_list_count(n), held, d);
+        drop call_stores(x, caller, id, n, target);
         pass NIL;
     }
     if (n.kind == ExprKind.ExprBuiltinExpr) {
@@ -1172,12 +1589,17 @@ func:locks_expr = NIL(Locks->:x, int32:caller, ExprId:id, int32:held, int32:dept
     }
     if (n.kind == ExprKind.ExprPickExpr) {
         drop locks_expr(x, caller, raw pickx_selector(n), held, d);
+        int32:hp = raw held_over(x, raw pickx_selector(n), held);
+        Hold:outer = x.giving;
+        x.giving = raw hold_none();
         int32:j = 0i32;
         int32:narms = raw pickx_arm_count(n);
         while (j < narms) decreases narms - j {
-            drop locks_stmt(x, caller, raw pick_arm_at(x.ast, raw pickx_arm_start(n), j), held, d);
+            drop locks_stmt(x, caller, raw pick_arm_at(x.ast, raw pickx_arm_start(n), j), hp, d);
             j = j + 1i32;
         }
+        if ((raw hold_top(x.giving)) != (raw LOCK_NONE_MAX())) { drop list_push(@x.given, PickHold{ expr: id.index, h: x.giving }); }
+        x.giving = outer;
         pass NIL;
     }
 
