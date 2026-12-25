@@ -1,0 +1,62 @@
+// expect-exit: 0
+//
+// A STRING `+` HANDED STRAIGHT TO A READER IS FREED WITH ITS STATEMENT (DEF-742), as `string_concat`'s result is, and one that is kept is freed once, by
+// what keeps it. Under NPK_HEAP_STATS (`tests/cost/def742_string_plus.toml`) its peak is held to `def742_string_concat.npk`'s, the same program with
+// the builtin in place of the operator: before the fix every `+` that nothing kept leaked, 1.8 MB in all against 1 KB.
+mod:def742_string_plus;
+error:E9;
+struct:H = { string:s; int64:n; };
+enum:En = { Sa(string); Nb; };
+func:len = int64(string:s) never fails { pass string_byte_length(s); };
+func:leno = int64(string?:s, int64:k) never fails { pass is (s != NIL) : k : 0i64; };
+func:own = int64(move string:s) never fails { pass string_byte_length(s); };
+func:mayf = int64(string:s) { if (string_byte_length(s) == 0i64) { fail E9; } pass string_byte_length(s); };
+func:lenh = int64(H:h) never fails { pass string_byte_length(h.s); };
+func:made = string(string:a, string:b) never fails { pass a + b; };
+func:gen<T> = int64(string:a, string:b, T:_~t) never fails { pass raw len(a + b); };
+async func:alen = int64(string:s) { pass string_byte_length(s); };
+
+async func:main = int32(cstring[]:_~argv) {
+    string:a = string_concat("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde");
+    string:b = "x";
+    int64:n = 0i64;
+    for (int64:i in 0i64...1000i64) {
+        // Read and dropped with the statement.
+        n = n + raw len(a + b);
+        n = n + raw leno(a + b, 128i64);
+        n = n + (mayf(a + b) ?| 0i64);
+        n = n + (a + b).len;
+        n = n + raw len(a + b + a);
+        n = n + raw len(`&{ a + b }`);
+        n = n + raw gen::<int64>(a, b, 1i64);
+        int64:w = await alen(a + b) ?| 0i64;
+        n = n + w;
+        if (raw (a + b).eq(a)) { exit 1i32; }
+        if ((raw len(a + b)) != 128i64) { exit 2i32; }
+        discard(a + b);
+        pick (raw len(a + b)) { (128i64) { n = n + 128i64; }, (*) { exit 3i32; } }
+        // Kept by what takes it.
+        n = n + raw own(a + b);
+        n = n + raw lenh(H{ s: a + b, n: 1i64 });
+        n = n + raw len(raw made(a, b));
+        string:t = a + b;
+        t = a + b;
+        n = n + t.len;
+        string:u = is (i > 500i64) : a + b : a + b;
+        n = n + u.len;
+        string:v = pick (i) { (0i64) { give a + b; }, (*) { give a + b; } };
+        n = n + v.len;
+        En:e = En.Sa(a + b);
+        pick (e) { (En.Sa(s)) { n = n + s.len; }, (*) { exit 4i32; } }
+        string[2]:r = [a + b, a + b];
+        n = n + r[1i64].len;
+        string?:o = a + b;
+        n = n + raw leno(move(o), 128i64);
+    }
+    if (n != 1000i64 * ((128i64 * 17i64) + 255i64)) { exit 5i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) { (DeadlineExceeded) { exit 88i32; }, (E9) { exit 9i32; }, (LimitViolated) { exit 8i32; }, (IntOverflow) { exit 3i32; }, (DivByZero) { exit 85i32; }, (DivOverflow) { exit 86i32; }, (OutOfBounds) { exit 90i32; }, (DecreasesViolated) { exit 91i32; }, (HeapOom) { exit 92i32; }, (HeapBadRequest) { exit 93i32; }, (Unreachable) { exit 94i32; }, (WildLeak) { exit 95i32; }, (StackExhausted) { exit 96i32; }, (MachineFault) { exit 97i32; }, (*) { exit 99i32; } }
+    exit 99i32;
+};
