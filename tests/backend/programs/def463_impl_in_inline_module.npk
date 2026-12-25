@@ -1,0 +1,76 @@
+// expect-exit: 67
+mod:def463_impl_in_inline_module;
+// AN `impl` INSIDE AN INLINE MODULE NAMES THAT MODULE'S OWN TYPE AND TRAIT (DEF-463). The emitter built its table of
+// `dyn` tables with the file's scope for every `impl`, so a header in `mod:inner = { … }` was read where neither name
+// stands: TYPE-001 for a right program, and a `dyn` over the pair had no table. `outer` holds a second `M` and `Tr`
+// of the same spelling, so each header must be read in its own scope and not in whichever answers.
+error:E9;
+struct:M = { int64:v; };
+trait:Tr = { func:get = int64(Self:self) never fails; };
+impl:M:Tr = { func:get = int64(M:self) never fails { pass self.v + 100i64; }; };
+func:via = int64(dyn Tr:d) never fails { pass raw d.get(); };
+mod:inner = {
+    pub struct:M = { int64:v; };
+    pub enum:K = { A; Bb; };
+    pub trait:Tr = {
+        func:get = int64(Self:self) never fails;
+        func:twice = int64(Self:self) never fails { pass (raw self.get()) * 2i64; };
+    };
+    pub trait:Of<X> = { func:of = X(Self:self) never fails; };
+    pub trait:Up = { func:up = int64(Self:self) never fails; };
+    impl:M:Tr = { func:get = int64(M:self) never fails { pass self.v; }; };
+    impl:K:Tr = { func:get = int64(K:self) never fails { if (self == K.A) { pass 3i64; } pass 4i64; }; };
+    impl:M:Of<int32> = { func:of = int32(M:self) never fails { pass 5i32; }; };
+    impl:<T: Tr>:T:Up = { func:up = int64(T:self) never fails { pass (raw self.get()) + 1i64; }; };
+    func:via = int64(dyn Tr:d) never fails { pass raw d.get(); };
+    func:bound<T: Tr> = int64(T:t) never fails { pass raw t.twice(); };
+    pub func:run = int64() never fails {
+        M:m = M{ v: 7i64 };
+        if ((raw m.get()) != 7i64)     { pass 1i64; }
+        dyn Tr:d = m;
+        if ((raw via(d)) != 7i64)      { pass 2i64; }
+        if ((raw bound::<M>(m)) != 14i64) { pass 3i64; }
+        if ((raw m.of()) != 5i32)      { pass 4i64; }
+        if ((raw m.up()) != 8i64)      { pass 5i64; }
+        K:k = K.A;
+        if ((raw k.twice()) != 6i64)   { pass 6i64; }
+        pass 0i64;
+    };
+    // one level further in, with its own pair again
+    pub mod:deep = {
+        pub struct:M = { int64:v; };
+        pub trait:Tr = { func:get = int64(Self:self) never fails; };
+        impl:M:Tr = { func:get = int64(M:self) never fails { pass self.v + 1000i64; }; };
+        func:via = int64(dyn Tr:d) never fails { pass raw d.get(); };
+        pub func:run = int64() never fails { M:m = M{ v: 7i64 }; dyn Tr:d = m; pass raw via(d); };
+    };
+    pub func:run_deep = int64() never fails { pass raw deep.run(); };
+};
+func:main = int32(cstring[]:_~argv) {
+    int64:at = raw inner.run();
+    if (at != 0i64) { exit (at =>! int32); }
+    if ((raw inner.run_deep()) != 1007i64) { exit 20i32; }
+    M:m = M{ v: 7i64 };
+    dyn Tr:d = m;
+    if ((raw via(d)) != 107i64) { exit 21i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
