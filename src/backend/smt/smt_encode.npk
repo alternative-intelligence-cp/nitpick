@@ -6946,6 +6946,16 @@ func:walk_block = NIL(Encoder->:e, StmtId:sid) never fails {
     for (int32:i in 0i32...(raw stmt_list_count(s))) {
         drop walk_stmt(e, StmtId{ index: raw ast_id_at(e.ast, raw stmt_list_start(s), i) });
     }
+    // A BLOCK'S DEFERS RUN AT ITS END (DEF-456), where the emitter writes them:
+    // what they assign is havoced there, before the block's names go.
+    List<int32>:dpa = raw list_init::<int32>(4i64);
+    List<int32>:dpr = raw list_init::<int32>(4i64);
+    for (int32:di in 0i32...(raw stmt_list_count(s))) {
+        StmtId:ds = StmtId{ index: raw ast_id_at(e.ast, raw stmt_list_start(s), di) };
+        if (((raw ast_stmt(e.ast, ds)).kind == StmtKind.StmtDeferStmt)) { drop collect_assigned(e, ds, @dpa, @dpr); }
+    }
+    drop invalidate(e, dpa);
+    drop invalidate_aggs(e, dpr);
     drop scope_release(e, mark);
     pass NIL;
 };
