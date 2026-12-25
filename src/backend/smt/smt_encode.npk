@@ -6440,6 +6440,12 @@ func:walk_pick_arms = Term(Encoder->:e, int32:start, int32:count, Term:sel, int3
     // havoced, and its end versions -- what the merge reads -- carry that.
     List<int32>:guard_pa = raw list_init::<int32>(4i64);
     List<int32>:guard_pr = raw list_init::<int32>(4i64);
+    // A `fall` TARGET'S ENTRY (DEF-541): a `fall` goes only to a later labelled
+    // arm of its own pick (DEF-487) and lands in that arm's body with the
+    // source arm's writes made. So every labelled arm starts with what each
+    // earlier arm holding a `fall` writes havoced (their guards: DEF-542's).
+    List<int32>:fall_pa = raw list_init::<int32>(4i64);
+    List<int32>:fall_pr = raw list_init::<int32>(4i64);
     // THE MERGE'S INPUTS (L-8, L-9): each arm's end versions, whether it
     // completes (falls through -- for a pick expression, to its trailing
     // `give`), and the `give` term of a completing arm. A `give` anywhere
@@ -6458,6 +6464,7 @@ func:walk_pick_arms = Term(Encoder->:e, int32:start, int32:count, Term:sel, int3
         if (region_c.ok) { drop region_enter_cond(e, region_c); } else { drop region_enter(e); }
         drop bind_pattern(e, raw ast_pat(e.ast, raw arm_pattern(arm)));
         if ((guard_pa.count + guard_pr.count) > 0i64) { drop invalidate(e, guard_pa); drop invalidate_aggs(e, guard_pr); }
+        if ((raw arm_label(arm)) != 0i32) { drop invalidate(e, fall_pa); drop invalidate_aggs(e, fall_pr); }
         if (conds[a => int64].ok) {
             drop hyp_push(e, conds[a => int64].text, conds[a => int64].syms);
         }
@@ -6468,11 +6475,17 @@ func:walk_pick_arms = Term(Encoder->:e, int32:start, int32:count, Term:sel, int3
                 }
             }
         }
+        // A TARGET'S OWN GUARD (DEF-541): a body entered by `fall` never ran it,
+        // so what its checks leave known stays in a region of its own.
+        bool:apart = any_fall && ((raw arm_label(arm)) != 0i32);
+        if (apart) { drop region_enter(e); }
         Term:g = raw enc_expr(e, raw arm_guard(arm));
+        if (apart) { drop region_leave(e); }
         drop collect_assigned_expr(e, raw arm_guard(arm), @guard_pa, @guard_pr, raw AST_DEPTH_MAX());
         if (g.ok && g.is_bool && (!any_fall) && (e.quiet == 0i32)) { drop hyp_push(e, g.text, g.syms); }
         e.last_give = raw term_none();
         drop walk_block(e, body);
+        if (raw stmt_has_fall(e, body, 64i32)) { drop collect_assigned(e, body, @fall_pa, @fall_pr); }
         drop region_leave(e);
         drop scope_release(e, mark);
         drop list_push(@snaps, raw snapshot(e));
