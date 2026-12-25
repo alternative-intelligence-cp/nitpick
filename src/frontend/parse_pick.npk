@@ -68,6 +68,19 @@ pub func:pat_range_hi = ExprId(PatNode:p) never fails{ ExprId:e = ExprId{ index:
 // why this is recorded on the node instead of being re-derived by whoever reads
 // it next.
 pub func:pat_range_inclusive = bool(PatNode:p) never fails { pass (p.c != 0i32); };
+// THE BYTES A VALUE PATTERN OR A RANGE MATCHES (D-120 as amended, DEF-1051), where the selector is a `uint8` or an `int8`: the first and the last as
+// positions 0 to 255, counted from the type's least value. The checker folds the pattern's constants and writes them in the node's `payload`, which these
+// two kinds leave at 0; the exhaustiveness analysis reads them. 0 is "none": no byte selector, an empty range, or a pattern the checker refused.
+pub func:pat_bytes = int64(int64:lo, int64:hi) never fails {
+    if ((lo < 0i64) || (hi > 255i64) || (lo > hi)) { pass 0i64; }
+    pass 65536i64 + (lo * 256i64) + hi;
+};
+pub func:pat_has_bytes = bool(PatNode:p) never fails {
+    if ((p.kind != PatKind.PatValue) && (p.kind != PatKind.PatRange)) { pass false; }
+    pass (p.payload >= 65536i64);
+};
+pub func:pat_bytes_lo = int32(PatNode:p) never fails { pass (((p.payload - 65536i64) / 256i64) =>! int32); };
+pub func:pat_bytes_hi = int32(PatNode:p) never fails { pass ((p.payload % 256i64) =>! int32); };
 pub func:pat_struct_type = TypeId(PatNode:p) never fails { TypeId:t = TypeId{ index: p.a }; pass t; };
 
 // A struct pattern's bindings are a plain window of intern indices.

@@ -165,6 +165,83 @@ func:pat_bool = int32(Ast->:ast, PatNode:pn) never fails {
     pass 2i32;
 };
 
+// --- byte coverage ------------------------------------------------------------
+//
+// A BYTE'S VALUES CAN BE LISTED (D-120 as amended, DEF-1051): over a `uint8` or an `int8`, the values, the lists and the ranges of the unguarded arms
+// cover the selector when their union is all 256. Every wider integer still needs `(*)`. The checker folded each pattern's constants and left the
+// positions on the pattern (`pat_bytes`), so these two take the AST alone, as the classifiers above do. Overlap is no matter: the union is asked.
+
+// The first position at `from` or past it that no unguarded arm covers; 256 when there is none.
+func:byte_gap = int32(Ast->:ast, int32:start, int32:count, int32:from) never fails {
+    int32:v = from;
+    bool:moved = true;
+    while (moved && (v < 256i32)) decreases 256i32 - v {
+        moved = false;
+        for (int32:i in 0i32...count) {
+            StmtNode:arm = raw ast_stmt(ast, raw pick_arm_at(ast, start, i));
+            if (raw arm_is_guarded(arm)) { continue; }
+            PatId:p = raw arm_pattern(arm);
+            int32:na = raw pat_alt_count(ast, p);
+            for (int32:j in 0i32...na) {
+                PatNode:pn = raw ast_pat(ast, raw pat_alt_at(ast, p, j));
+                if (!(raw pat_has_bytes(pn))) { continue; }
+                if (((raw pat_bytes_lo(pn)) <= v) && (v <= (raw pat_bytes_hi(pn)))) { v = (raw pat_bytes_hi(pn)) + 1i32; moved = true; }
+            }
+        }
+    }
+    pass v;
+};
+
+// The last position of the gap that starts at `from`: the one before the next covered position.
+func:byte_gap_end = int32(Ast->:ast, int32:start, int32:count, int32:from) never fails {
+    int32:tail = 255i32;
+    for (int32:i in 0i32...count) {
+        StmtNode:arm = raw ast_stmt(ast, raw pick_arm_at(ast, start, i));
+        if (raw arm_is_guarded(arm)) { continue; }
+        PatId:p = raw arm_pattern(arm);
+        int32:na = raw pat_alt_count(ast, p);
+        for (int32:j in 0i32...na) {
+            PatNode:pn = raw ast_pat(ast, raw pat_alt_at(ast, p, j));
+            if (!(raw pat_has_bytes(pn))) { continue; }
+            int32:lo = raw pat_bytes_lo(pn);
+            if ((lo > from) && (lo <= tail)) { tail = lo - 1i32; }
+        }
+    }
+    pass tail;
+};
+
+// One value, spelled as an arm would write it. A signed type's least value has no literal (D-148), so it is the arithmetic that makes it.
+func:byte_text = string(int32:at, int64:least) never fails {
+    if (least == 0i64) { pass string_concat(int_to_string(at => int64), "u8"); }
+    if (at == 0i32) { pass "(-127i8 - 1i8)"; }
+    pass string_concat(int_to_string((at => int64) + least), "i8");
+};
+
+// THE MISSING VALUES, NAMED AS RANGES.
+func:check_byte_coverage = NIL(Exhaust->:x, int32:ty, int32:start, int32:count, Span:at) never fails {
+    int32:gap = raw byte_gap(x.ast, start, count, 0i32);
+    if (gap > 255i32) { pass NIL; }
+    int64:least = raw byte_least(x.types, ty);
+    string:names = "";
+    int32:named = 0i32;
+    int32:missing = 0i32;
+    while (gap < 256i32) decreases 256i32 - gap {
+        int32:tail = raw byte_gap_end(x.ast, start, count, gap);
+        missing = missing + 1i32;
+        if (named < (raw EXHAUST_NAME_LIMIT())) {
+            if (named > 0i32) { names = string_concat(names, ", "); }
+            names = string_concat(names, raw byte_text(gap, least));
+            if (tail > gap) { names = string_concat(names, string_concat("..", raw byte_text(tail, least))); }
+            named = named + 1i32;
+        }
+        gap = raw byte_gap(x.ast, start, count, tail + 1i32);
+    }
+    string:m1 = string_concat("this `pick` does not cover ", names);
+    if (missing > named) { m1 = string_concat(m1, string_concat(" and ", string_concat(int_to_string((missing - named) => int64), " more"))); }
+    drop exhaust_err(x, raw PICK_NOT_EXHAUSTIVE(), string_concat(m1, "; add an arm for each, or `(*)` for the rest"), at);
+    pass NIL;
+};
+
 // --- one `pick` ---------------------------------------------------------------
 
 pub func:check_pick = NIL(Exhaust->:x, ExprId:selector, int32:start,
@@ -249,6 +326,10 @@ pub func:check_pick = NIL(Exhaust->:x, ExprId:selector, int32:start,
     }
     if (kind == (raw TY_BOOL())) {
         drop check_bool_coverage(x, start, count, at);
+        pass NIL;
+    }
+    if (raw type_is_byte(x.types, ty)) {
+        drop check_byte_coverage(x, ty, start, count, at);
         pass NIL;
     }
 
@@ -754,6 +835,8 @@ pub func:pick_covers_all = bool(Ast->:ast, TypeTable->:types, ExprTypes->:etypes
         if (t) { pass f; }
         pass false;
     }
+
+    if (raw type_is_byte(types, ty)) { pass ((raw byte_gap(ast, start, count, 0i32)) > 255i32); }
 
     // ANYTHING ELSE CANNOT BE COVERED BY LISTING, so without an arm that catches
     // every value it is not exhaustive — which is the same answer `check_pick`

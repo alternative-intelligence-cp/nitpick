@@ -9394,6 +9394,10 @@ wildcard does run; it is refused for *acting on ERR*, which is a different
 objection with its own code. Conflating them would make a missing `ERR:` arm look
 like a definite-assignment problem.
 
+> **Amended 2026-12-24 (DEF-1051, #393).** A `pick` over a `uint8` or an `int8` is exhaustive when its unguarded arms
+> cover all 256 values; guarded arms count for nothing; wider integers still need `(*)` (not ruled here); an incomplete
+> byte `pick` reports PICK-001 naming the missing ranges.
+
 
 ---
 

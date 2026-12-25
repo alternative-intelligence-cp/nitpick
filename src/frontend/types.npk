@@ -2263,6 +2263,15 @@ pub func:type_is_integer = bool(TypeTable->:t, int32:id) never fails {
     pass ((raw type_kind(t, id)) == (raw TY_INT()));
 };
 
+// THE TWO INTEGERS WHOSE VALUES A `pick` MAY LIST (D-120 as amended, DEF-1051), and the least value of each.
+pub func:type_is_byte = bool(TypeTable->:t, int32:id) never fails {
+    pass ((raw type_kind(t, id)) == (raw TY_INT())) && ((raw type_int_bits(t, id)) == 8i32);
+};
+pub func:byte_least = int64(TypeTable->:t, int32:id) never fails {
+    if (raw type_is_signed(t, id)) { pass -128i64; }
+    pass 0i64;
+};
+
 pub func:type_int_bits = int32(TypeTable->:t, int32:id) never fails {
     pass ((raw tt_get(t, id)).a);
 };
