@@ -1,0 +1,58 @@
+// WHAT A GUARDED ARM OF A `pick` ON `r.is_error` STILL MAY NOT READ (DEF-1013). The pattern is what licenses a read, never the guard: `(true)` says there
+// is no value, `(false)` that there is no error, `(true, false)` and `(*)` nothing. A guard that turns the value away hands the later arms nothing, and
+// one that writes `r` takes the licence from its own arm's body and from the later guarded arms.
+mod:def1013_guarded_is_error_arm;
+error:E9;
+func:good = int64() { pass 7i64; };
+func:bad = int64() { fail E9; };
+func:a = int64(int64:n) never fails {
+    Result<int64>:r = good();
+    pick (r.is_error) {
+        // expect-error: NITPICK-TAINT-001
+        (true) where (n == 1i64) { pass r.value; },
+        // expect-error: NITPICK-TAINT-001
+        (true) where (r.value == 1i64) { pass 1i64; },
+        // expect-error: NITPICK-TAINT-001
+        (true, false) where (n == 2i64) { pass r.value; },
+        // expect-error: NITPICK-TAINT-001
+        (*) { pass r.value; }
+    }
+    pass 3i64;
+};
+func:b = int64() never fails {
+    Result<int64>:r = good();
+    pick (r.is_error) {
+        // expect-error: NITPICK-TAINT-001
+        (false) where (pick (1i64) { (*) { r = bad(); give true; } }) { pass r.value; },
+        (*) { pass 4i64; }
+    }
+    pass 5i64;
+};
+// An earlier guard ran after `r.is_error` was read and left an error in `r`, so the later guarded arm's `(false)` is out of date.
+func:c = int64(int64:n) never fails {
+    Result<int64>:r = good();
+    pick (r.is_error) {
+        (false) where (pick (n) { (1i64) { r = bad(); give false; }, (*) { give false; } }) { pass 1i64; },
+        // expect-error: NITPICK-TAINT-001
+        (false) where (n == 1i64) { pass r.value; },
+        // expect-error: NITPICK-TAINT-001
+        (false) where (r.value == 0i64) { pass 2i64; },
+        (*) { pass 4i64; }
+    }
+    pass 5i64;
+};
+func:d = int64(int64:n) never fails {
+    Result<int64>:r = bad();
+    pick (r.is_error) {
+        (true) where (pick (n) { (1i64) { r = good(); give false; }, (*) { give false; } }) { pass 1i64; },
+        // expect-error: NITPICK-TAINT-001
+        (true) where (r.err == E9) { pass 2i64; },
+        (*) { pass 4i64; }
+    }
+    pass 5i64;
+};
+func:main = int32(cstring[]:_~argv) { int64:x = raw a(1i64); int64:y = raw b(); int64:z = raw c(1i64); int64:w = raw d(1i64); exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) { (E9) { exit 9i32; }, (LimitViolated) { exit 8i32; }, (IntOverflow) { exit 3i32; }, (DivByZero) { exit 85i32; }, (DivOverflow) { exit 86i32; }, (OutOfBounds) { exit 90i32; }, (DecreasesViolated) { exit 91i32; }, (HeapOom) { exit 92i32; }, (HeapBadRequest) { exit 93i32; }, (Unreachable) { exit 94i32; }, (WildLeak) { exit 95i32; }, (StackExhausted) { exit 96i32; }, (MachineFault) { exit 97i32; }, (*) { exit 99i32; } }
+    exit 99i32;
+};
