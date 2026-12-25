@@ -1,0 +1,75 @@
+// DEF-1045: `atomic_from_ptr::<T>` makes an `atomic<T>`, so its `T` is held to D-182's set, as the spelling `atomic<T>` is. The first seven passed the checker,
+// and LLVM's tools refused what was emitted; the last five built, at types the spelling refuses. `ok` is the control.
+mod:def1045_atomic_view_types;
+struct:Pair = { int64:a; int64:b; };
+enum:Hue = { Red; Blue; };
+func:f0 = NIL(wild Pair->:slot, Pair:v) never fails {
+    // expect-error: NITPICK-TYPE-001
+    atomic_from_ptr::<Pair>(slot).store(v);
+    pass NIL;
+};
+func:f1 = NIL(wild int128->:slot, int128:v) never fails {
+    // expect-error: NITPICK-TYPE-001
+    atomic_from_ptr::<int128>(slot).store(v);
+    pass NIL;
+};
+func:f2 = NIL(wild uint256->:slot, uint256:v) never fails {
+    // expect-error: NITPICK-TYPE-001
+    atomic_from_ptr::<uint256>(slot).store(v);
+    pass NIL;
+};
+func:f3 = NIL(wild int32[2]->:slot, int32[2]:v) never fails {
+    // expect-error: NITPICK-TYPE-001
+    atomic_from_ptr::<int32[2]>(slot).store(v);
+    pass NIL;
+};
+func:f4 = NIL(wild int32?->:slot, int32?:v) never fails {
+    // expect-error: NITPICK-TYPE-001
+    atomic_from_ptr::<int32?>(slot).store(v);
+    pass NIL;
+};
+func:f5 = NIL(wild simd<int32, 4>->:slot, simd<int32, 4>:v) never fails {
+    // expect-error: NITPICK-TYPE-001
+    atomic_from_ptr::<simd<int32, 4>>(slot).store(v);
+    pass NIL;
+};
+func:f6 = NIL(wild complex<flt32>->:slot, complex<flt32>:v) never fails {
+    // expect-error: NITPICK-TYPE-001
+    atomic_from_ptr::<complex<flt32>>(slot).store(v);
+    pass NIL;
+};
+func:f7 = NIL(wild flt64->:slot, flt64:v) never fails {
+    // expect-error: NITPICK-TYPE-001
+    atomic_from_ptr::<flt64>(slot).store(v);
+    pass NIL;
+};
+func:f8 = NIL(wild flt32->:slot, flt32:v) never fails {
+    // expect-error: NITPICK-TYPE-001
+    atomic_from_ptr::<flt32>(slot).store(v);
+    pass NIL;
+};
+func:f9 = NIL(wild tbb32->:slot, tbb32:v) never fails {
+    // expect-error: NITPICK-TYPE-001
+    atomic_from_ptr::<tbb32>(slot).store(v);
+    pass NIL;
+};
+func:f10 = NIL(wild trit->:slot, trit:v) never fails {
+    // expect-error: NITPICK-TYPE-001
+    atomic_from_ptr::<trit>(slot).store(v);
+    pass NIL;
+};
+func:f11 = NIL(wild Hue->:slot, Hue:v) never fails {
+    // expect-error: NITPICK-TYPE-001
+    atomic_from_ptr::<Hue>(slot).store(v);
+    pass NIL;
+};
+func:ok = int64(wild int64->:slot) never fails { atomic_from_ptr::<int64>(slot).store(1i64); pass atomic_from_ptr::<int64>(slot).load(); };
+func:main = int32(cstring[]:_~argv) { exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable) { exit 74i32; }, (IntOverflow) { exit 91i32; }, (DivByZero) { exit 89i32; }, (DivOverflow) { exit 88i32; }, (HeapOom) { exit 92i32; },
+        (HeapBadRequest) { exit 93i32; }, (WildLeak) { exit 94i32; }, (StackExhausted) { exit 96i32; }, (MachineFault) { exit 97i32; }, (OutOfBounds) { exit 98i32; },
+        (*) { exit 99i32; }
+    }
+    exit 99i32;
+};

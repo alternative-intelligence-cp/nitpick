@@ -1304,6 +1304,12 @@ pub func:type_call = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fails {
                     "`atomic_from_ptr::<T>(p)` hands the storage behind `p` out as an atomic's element, which `load()` reads as a plain `T`, and nothing asks what a `wild` cell holds (D-361): `T` here is or holds an address, so a pointer in that storage would be read as a plain one with no `=>!` on the page -- alias storage of a type that holds no address, or read the cell as the `wild` place it is and cross what you read with `v =>! T->`",
                     n.span));
             }
+            // AND THE ELEMENT IS ONE AN `atomic<T>` MAY HAVE (DEF-1045): D-182's set, which the spelling asks. Nothing asked it here, so a
+            // struct or an `int128` passed and LLVM's tools refused what was emitted. A type parameter, `Self` or a projection is answered
+            // at the instance (`type_subst`), as the address question above is.
+            if (raw atomic_elem_refused(e.types, afel)) {
+                pass (raw te_error(e, raw TYPE_UNKNOWN(), raw atomic_elem_refusal(@afr, afel), n.span));
+            }
             pass (raw tt_atomic(e.types, afel,
                       raw type_size(e.types, afel), raw type_align(e.types, afel)));
         }

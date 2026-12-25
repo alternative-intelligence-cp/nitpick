@@ -6837,7 +6837,9 @@ func:emit_atomic_method = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n,
         if (pl.state != (raw LL_OK())) { pass (raw iv_from_place(move(pl))); }
         cell = string_concat(pl.addr, "");
     }
-    int32:elem = raw type_elem(x.fe.ctx.types, recv_tid);
+    // THE ELEMENT AS THE INSTANCE THE BODY IS EMITTED FOR (DEF-1045): read raw, a generic body's `T` has no alignment, and
+    // `align 0` is IR that `llc` refuses. The substitution is also where the instance's element is held to D-182's set.
+    int32:elem = raw type_elem(x.fe.ctx.types, raw subst_emitted_type(x.fe.ctx, recv_tid));
     LlType:ell = raw ll_type(x.fe.ctx, elem);
     if (!(raw ll_is_ok(ell))) { pass (raw iv_from_ll_at(x, ell, elem, n.span)); }
     string:algn = int_to_string((raw type_align(x.fe.ctx.types, elem)) => int64);
