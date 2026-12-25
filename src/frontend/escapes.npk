@@ -8,6 +8,8 @@
 //                           | "x" HexDigit HexDigit
 //                           | "u" "{" HexDigit+ "}")
 //
+// and §6.4's, for a template's text: these, `\`` and `\&` (DEF-506).
+//
 // Decoding happens in the LEXER, not later: a string literal's value is what it
 // denotes, and carrying the raw text forward would mean every consumer decodes
 // it again -- and one of them eventually gets it wrong.
@@ -96,6 +98,17 @@ pub func:escape_decode = EscapeResult(string:text, int64:at) never fails {
     pass (raw esc_fail());
 };
 
+// AN ESCAPE IN A TEMPLATE'S TEXT (DEF-506, LEXICAL_REFERENCE §6.4): §6.3's, plus the two
+// only a template needs, `\`` for a backtick and `\&` for an `&` that opens nothing.
+pub func:template_escape_decode = EscapeResult(string:text, int64:at) never fails {
+    if ((at + 1i64) < text.len) {
+        uint8:e = text.ptr[at + 1i64] => uint8;
+        if (e == 96u8) { pass (raw esc_ok(96i64, 2i64)); }    // `
+        if (e == 38u8) { pass (raw esc_ok(38i64, 2i64)); }    // &
+    }
+    pass (raw escape_decode(text, at));
+};
+
 // --- UTF-8 decoding ---------------------------------------------------------
 //
 // ONE CODE POINT FROM THE BYTES AT `pos` (1.0.8). A character literal holds a
@@ -174,7 +187,12 @@ pub struct:DecodedString = {
 // Decode a string literal's CONTENT (between the quotes) into its value.
 // The output is never longer than the input: every escape is at least two bytes
 // and produces at most four, and \u{10FFFF} is eight bytes producing four.
-pub func:decode_string = DecodedString(string:content) never fails {
+pub func:decode_string = DecodedString(string:content) never fails { pass (raw decode_text(content, false)); };
+
+// A template part's text, the same way, with its two escapes more (DEF-506).
+pub func:decode_template_text = DecodedString(string:content) never fails { pass (raw decode_text(content, true)); };
+
+func:decode_text = DecodedString(string:content, bool:in_template) never fails {
     wild int8->:buf = alloc(content.len + 4i64);
     int64:out = 0i64;
     int64:i = 0i64;
@@ -183,7 +201,7 @@ pub func:decode_string = DecodedString(string:content) never fails {
     while (i < content.len) decreases content.len - i {
         uint8:c = content.ptr[i] => uint8;
         if (c == 92u8) {
-            EscapeResult:e = raw escape_decode(content, i);
+            EscapeResult:e = is (in_template) : (raw template_escape_decode(content, i)) : (raw escape_decode(content, i));
             if (!(e.valid)) {
                 valid = false;
                 i = i + 1i64;

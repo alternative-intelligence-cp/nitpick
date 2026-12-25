@@ -463,9 +463,15 @@ and `TEMPLATE_END`; the embedded expressions are parsed by the syntactic grammar
 
 ```ebnf
 TemplateLiteral ::= "`" TemplateContent "`"
-TemplateContent ::= (SourceCharacter - ("`" | "&{"))* (Interpolation TemplateContent)?
+TemplateContent ::= TemplateText* (Interpolation TemplateContent)?
+TemplateText    ::= (SourceCharacter - ("`" | "&{" | "\")) | EscapeSequence | "\`" | "\&"
 Interpolation   ::= "&{" /* syntactic expression */ "}"
 ```
+
+> **A template's text decodes its escapes as a string literal's does** (DEF-506): `EscapeSequence`
+> is §6.3's, each with the value it has in a string. Two more are a template's own: `` \` `` is a
+> backtick and `\&` an `&`, so `\&{` is the two characters `&{` and opens no interpolation. Any
+> other character after a backslash is `NITPICK-LEX-007`, at the escape. A real line break is text.
 
 ---
 

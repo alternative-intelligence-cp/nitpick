@@ -1,0 +1,37 @@
+// expect-exit: 67
+// DEF-506: a template's text decodes its escapes as a string literal's does (LEXICAL_REFERENCE §6.4), so each template here equals the string beside it:
+// every escape of §6.3, `\`` and `\&`, which only a template has, escapes before, between and after interpolations, in a template inside another, beside a
+// real line break and text beyond ASCII. The refused forms and where they are reported: tests/frontend/lexer_template_escapes.npk.
+mod:def506_template_escapes;
+error:E9;
+func:eq = bool(string:a, string:b) never fails { pass string_equals(a, b); };
+func:main = int32(cstring[]:_~argv) {
+    string:g = "hi";
+    if (!(raw eq(`a\nb`, "a\nb"))) { exit 101i32; }
+    if (!(raw eq(`a\tb\r\\\"\'\0z`, "a\tb\r\\\"\'\0z"))) { exit 102i32; }
+    if (!(raw eq(`\x41\u{1F600}\u{e9}`, "A😀é"))) { exit 103i32; }
+    if (!(raw eq(`\``, "\x60"))) { exit 104i32; }
+    if (!(raw eq(`x\&{g}`, "x&{g}"))) { exit 105i32; }
+    if (!(raw eq(`\&&{g}\&`, "&hi&"))) { exit 106i32; }
+    if (!(raw eq(`&{g}\n&{g}\t`, "hi\nhi\t"))) { exit 107i32; }
+    if (!(raw eq(`\\n`, "\\n"))) { exit 108i32; }
+    if (!(raw eq(`\\&{g}`, "\\hi"))) { exit 109i32; }
+    if (!(raw eq(`&{`in\n\`&{g}`}\n`, "in\n\x60hi\n"))) { exit 110i32; }
+    if (!(raw eq(`l1
+l2\n`, "l1\nl2\n"))) { exit 111i32; }
+    if (!(raw eq(`\n`, "\n"))) { exit 112i32; }
+    if (!(raw eq(`é\né`, "é\né"))) { exit 113i32; }
+    if (!(raw eq(`a&b\nc`, "a&b\nc"))) { exit 114i32; }
+    if (!(raw eq(`&{"\n"}`, "\n"))) { exit 115i32; }
+    if (!(raw eq(`\\`, "\\"))) { exit 116i32; }
+    if (!(raw eq(`\xE9`, "\xE9"))) { exit 117i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9) { exit 9i32; }, (LimitViolated) { exit 8i32; }, (IntOverflow) { exit 3i32; }, (DivByZero) { exit 85i32; }, (DivOverflow) { exit 86i32; }, (OutOfBounds) { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; }, (HeapOom) { exit 92i32; }, (HeapBadRequest) { exit 93i32; }, (Unreachable) { exit 94i32; }, (WildLeak) { exit 95i32; },
+        (StackExhausted) { exit 96i32; }, (MachineFault) { exit 97i32; }, (*) { exit 99i32; }
+    }
+    exit 99i32;
+};

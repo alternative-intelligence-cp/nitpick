@@ -238,7 +238,11 @@ pub func:lexer_next = Token(Lexer->:lx, InternTable->:interns,
     if (lx.in_template) {
         // Accumulate until ` or &{ . A part is emitted even when empty only if
         // nothing else follows, so `&{x}` produces no spurious empty part.
+        // THE TEXT DECODES ITS ESCAPES AS A STRING'S DOES (DEF-506): each is read
+        // where it stands, so `\`` and `\&` end nothing, and a bad one is reported
+        // at its own place, a template's text running over many lines.
         int64:tstart = lx.pos;
+        bool:escaped = false;
         while (true) decreases lx.text.len - lx.pos {
             uint8:t = raw lexer_peek(lx);
             if (t == 0u8) {
@@ -253,11 +257,36 @@ pub func:lexer_next = Token(Lexer->:lx, InternTable->:interns,
             if (t == 38u8) {                                // &
                 if ((raw lexer_peek2(lx)) == 123u8) { break; }   // &{
             }
+            if (t == 92u8) {                                // an escape
+                escaped = true;
+                int64:epos = lx.pos;
+                int32:eline = lx.line;
+                int32:ecol = lx.col;
+                EscapeResult:te = raw template_escape_decode(lx.text, lx.pos);
+                int64:len = 2i64;    // a bad one: the backslash and the byte after it
+                if (te.valid) { len = te.consumed; }
+                for (int64:k in 0i64...len) {
+                    if ((raw lexer_peek(lx)) != 0u8) { discard(raw lexer_advance(lx)); }
+                }
+                // A backslash that ends the text is the open template's to report.
+                if ((!te.valid) && ((raw lexer_peek(lx)) != 0u8)) {
+                    drop diaglist_push(diags,
+                        raw diag_error(raw LEX_BAD_ESCAPE(), "invalid escape sequence",
+                                       raw lexer_span_from(lx, epos, eline, ecol)));
+                }
+                continue;
+            }
             discard(raw lexer_advance(lx));
         }
 
         if (lx.pos > tstart) {
             string:part = raw slice_proven(lx.text, tstart, lx.pos);
+            if (escaped) {
+                DecodedString:tdec = raw decode_template_text(part);
+                pass (raw token_make(TokenKind.TemplatePart,
+                          raw lexer_span_from(lx, tstart, line, col),
+                          (raw intern_add(interns, move(tdec.value))) => int64));
+            }
             pass (raw token_make(TokenKind.TemplatePart,
                       raw lexer_span_from(lx, tstart, line, col),
                       (raw intern_add(interns, move(part))) => int64));
