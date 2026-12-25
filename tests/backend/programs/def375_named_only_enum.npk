@@ -1,0 +1,35 @@
+// expect-exit: 67
+// AN ENUM INSTANCE THAT A GENERIC BODY ONLY NAMES HAS ITS TYPE DEFINITION (DEF-375). `List<Op<T>>` in a generic body, with no `Op` value built
+// anywhere, interned `Op<int64>` while the body was emitted, after every layout was finished, and its `= type` line was dropped for want of a size:
+// `npkc` exited 0 and `llc` refused the module. Named as a list's element, inside another enum, a struct, an array and an Optional, and by `#size_of`.
+mod:def375_named_only_enum;
+error:E9;
+enum:Op<T> = { Som(T); Non; };
+enum:In<T> = { A(Op<T>); B; };
+struct:Wp<T> = { Op<T>:o; int64:k; };
+func:li<T> = int64(int64:k) never fails { List<Op<T>>:l = raw list_init::<Op<T>>(2i64); pass k + l.count; };
+func:nest<T> = int64(int64:k) never fails { List<In<T>>:l = raw list_init::<In<T>>(2i64); pass k + l.count; };
+func:st<T> = int64(int64:k) never fails { List<Wp<T>>:l = raw list_init::<Wp<T>>(2i64); pass k + l.count; };
+func:arr<T> = int64(int64:k) never fails { List<Op<T>[3]>:l = raw list_init::<Op<T>[3]>(2i64); pass k + l.count; };
+func:opt<T> = int64(int64:k) never fails { List<In<T>?>:l = raw list_init::<In<T>?>(2i64); pass k + l.count; };
+// The instance is named two calls down, at an instance of its own family.
+func:down<T> = int64(int64:k) never fails { pass raw li::<Op<T>>(k); };
+func:sz<T> = int64() never fails { pass #size_of<Op<T>>(); };
+
+func:main = int32(cstring[]:_~argv) {
+    if ((raw li::<int64>(7i64)) != 7i64) { exit 1i32; }
+    if ((raw li::<string>(7i64)) != 7i64) { exit 2i32; }
+    if ((raw li::<int128>(7i64)) != 7i64) { exit 3i32; }
+    if ((raw nest::<string>(7i64)) != 7i64) { exit 4i32; }
+    if ((raw st::<uint8>(7i64)) != 7i64) { exit 5i32; }
+    if ((raw arr::<int32>(7i64)) != 7i64) { exit 6i32; }
+    if ((raw opt::<char32>(7i64)) != 7i64) { exit 7i32; }
+    if ((raw down::<int16>(7i64)) != 7i64) { exit 8i32; }
+    if ((raw sz::<flt64>()) != 16i64) { exit 9i32; }
+    if ((raw sz::<string[2]>()) != 56i64) { exit 10i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) { (E9) { exit 9i32; }, (LimitViolated) { exit 8i32; }, (IntOverflow) { exit 3i32; }, (DivByZero) { exit 85i32; }, (DivOverflow) { exit 86i32; }, (OutOfBounds) { exit 90i32; }, (DecreasesViolated) { exit 91i32; }, (HeapOom) { exit 92i32; }, (HeapBadRequest) { exit 93i32; }, (Unreachable) { exit 94i32; }, (WildLeak) { exit 95i32; }, (StackExhausted) { exit 96i32; }, (MachineFault) { exit 97i32; }, (*) { exit 99i32; } }
+    exit 99i32;
+};

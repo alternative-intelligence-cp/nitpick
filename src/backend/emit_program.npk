@@ -693,6 +693,9 @@ func:emit_instance_header = NIL(IrWriter->:w, TypeResolver->:tr, LlCtx->:c,
     // Any scope will do as the starting point: `ll_struct_body` re-homes it to
     // the declaring module's (the same rule field access follows, 0.8.1).
     int32:scope = (raw graph_at(g, 0i32)).scope;
+    // AN INSTANCE THE BODIES ONLY NAMED HAS NO LAYOUT YET (DEF-375): `List<Op2<T>>` in a generic body interns `Op2<int64>` while it is emitted, after
+    // `finish_layouts`, and an enum's body is written from its size, so its header was dropped. Building a value laid it out, which hid this.
+    drop ensure_layout(tr, t, scope, 64i32);
     LlType:body = raw ll_enum_body(c, t);
     if (k == (raw TY_STRUCT())) {
         body = raw ll_struct_body(tr, c, t, scope);
