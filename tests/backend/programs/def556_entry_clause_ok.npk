@@ -1,0 +1,87 @@
+// expect-exit: 0
+//
+// WHAT A `requires` AND A RECURSIVE FUNCTION'S OWN `decreases` MAY STILL SAY OF A `Result` PARAMETER (DEF-556). A clause may ask
+// `is_error`, and a `pure` function that takes the `Result`, tests it and reads its value, which is the remedy the refusal
+// names (`tests/analysis/rejection/def556_entry_clause_reads.npk`). A clause's walk marks nothing the body can lean on, so
+// the body tests for itself, and a parameter whose address the body takes is still asked in the clause. Each case's own exit.
+mod:def556_entry_clause_ok;
+error:E9;
+func:good = int32(int32:x) { if (x < 0i32) { fail E9; } pass x; };
+func:above = bool(Result<int32>:r, int32:k) pure never fails {
+    if (r.is_error) { pass false; }
+    pass (r.value > k);
+};
+func:left = int32(Result<int32>:r) pure never fails {
+    if (r.is_error) { pass 0i32; }
+    pass r.value;
+};
+func:failed_with = bool(Result<int32>:r) pure never fails {
+    if (r.is_error) { pass (r.err == E9); }
+    pass false;
+};
+func:tested = int32(Result<int32>:r) requires !r.is_error {
+    if (r.is_error) { pass 0i32; }
+    pass r.value;
+};
+func:asked = int32(Result<int32>:r, int32:k) requires k >= 0i32 requires (raw above(r, k)) {
+    if (r.is_error) { pass 0i32; }
+    pass (r.value - k);
+};
+func:either = int32(Result<int32>:r) requires r.is_error || (raw above(r, 2i32)) {
+    if (r.is_error) { pass 1i32; }
+    pass r.value;
+};
+func:on_error = int32(Result<int32>:r) requires (raw failed_with(r)) { pass 4i32; };
+func:generic<T> = int32(Result<int32>:r, Result<T>:q) requires (raw above(r, 0i32)) && (!q.is_error) { pass 5i32; };
+func:peek = int32(Result<int32>->:p) never fails { pass 6i32; };
+func:address_taken = int32(Result<int32>:r) requires (raw above(r, 0i32)) { pass (raw peek(@r)); };
+func:down = int32(Result<int32>:r) decreases (raw left(r)) never fails {
+    if (r.is_error) { pass 0i32; }
+    int32:v = r.value;
+    if (v <= 0i32) { pass 0i32; }
+    Result<int32>:next = good(v - 1i32);
+    pass (1i32 + (raw down(next)));
+};
+async func:later = int32(Result<int32>:r) requires (raw above(r, 1i32)) {
+    if (r.is_error) { pass 0i32; }
+    pass r.value;
+};
+trait:Ask = { func:ask = int32(Self:self, Result<int32>:r) requires !r.is_error; };
+struct:Box = { int32:k; };
+impl:Box:Ask = {
+    func:ask = int32(Box:self, Result<int32>:r) requires !r.is_error { pass self.k; };
+};
+async func:main = int32(cstring[]:_~argv) {
+    Result<int32>:g = good(7i32);
+    Result<int32>:b = good(0i32 - 1i32);
+    if ((tested(g) ?! E9) != 7i32) { exit 1i32; }
+    if ((asked(g, 3i32) ?! E9) != 4i32) { exit 2i32; }
+    if ((either(b) ?! E9) != 1i32) { exit 3i32; }
+    if ((either(g) ?! E9) != 7i32) { exit 4i32; }
+    if ((on_error(b) ?! E9) != 4i32) { exit 5i32; }
+    if ((generic::<int32>(g, g) ?! E9) != 5i32) { exit 6i32; }
+    if ((address_taken(g) ?! E9) != 6i32) { exit 7i32; }
+    if ((raw down(g)) != 7i32) { exit 8i32; }
+    int32:a = await later(g) ?! E9;
+    if (a != 7i32) { exit 10i32; }
+    Box:x = Box{ k: 8i32 };
+    if ((x.ask(g) ?! E9) != 8i32) { exit 11i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (RequiresViolated)  { exit 32i32; },
+        (IntOverflow)       { exit 93i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (DeadlineExceeded)  { exit 90i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 94i32; },
+        (Unreachable)       { exit 95i32; },
+        (WildLeak)          { exit 96i32; },
+        (StackExhausted)    { exit 97i32; },
+        (MachineFault)      { exit 98i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
