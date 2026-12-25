@@ -1,0 +1,28 @@
+// WHAT A `defer` BODY STILL MAY NOT DO (DEF-1012): `give` or `fall` to a `pick` the `defer` stands in, at any depth of its own `defer`s, or leave by
+// `exit` or `break` from an arm of its own `pick`. A `give` in a statement `pick`'s arm inside the body is TYPE-094, as it is outside one.
+mod:def1012_give_leaves_defer;
+
+func:main = int32(cstring[]:_~argv) {
+    int64:o = 0i64;
+    // expect-error: NITPICK-TYPE-040
+    int64:a = pick (o) { (0i64) { defer { give 3i64; } give 7i64; }, (*) { give 8i64; } };
+    // expect-error: NITPICK-TYPE-040
+    pick (o) { (0i64) { defer { fall two; } }, two:(9i64) { o = 1i64; }, (*) { o = 99i64; } }
+    // expect-error: NITPICK-TYPE-040
+    { defer { give 1i64; } }
+    // expect-error: NITPICK-TYPE-040
+    { defer { int64:v = pick (o) { (0i64) { defer { give 1i64; } give 3i64; }, (*) { give 2i64; } }; } }
+    // expect-error: NITPICK-TYPE-040
+    { defer { int64:v = pick (o) { (0i64) { exit 1i32; }, (*) { give 2i64; } }; } }
+    while (o < 3i64) decreases 3i64 - o {
+        o = o + 1i64;
+        // expect-error: NITPICK-TYPE-040
+        defer { int64:v = pick (o) { (0i64) { break; }, (*) { give 2i64; } }; }
+    }
+    // expect-error: NITPICK-TYPE-094
+    { defer { pick (o) { (0i64) { give 1i64; }, (*) { o = 2i64; } } } }
+    // expect-error: NITPICK-TYPE-094
+    int64:b = pick (o) { (0i64) { defer { pick (o) { (0i64) { give 1i64; }, (*) { o = 2i64; } } } give 7i64; }, (*) { give 8i64; } };
+    exit 0i32;
+};
+func:failsafe = int32(Error:_~e) { exit 1i32; };
