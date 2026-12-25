@@ -4597,8 +4597,11 @@ func:loop_has_break = bool(Encoder->:e, StmtId:sid, int32:label, bool:nested, in
     }
     if (s.kind == StmtKind.StmtWhenStmt) {
         if (raw loop_has_break(e, raw stmt_when_body(e.ast, s), label, true, fuel - 1i32)) { pass true; }
-        if (raw loop_has_break(e, raw stmt_when_then(e.ast, s), label, true, fuel - 1i32)) { pass true; }
-        pass (raw loop_has_break(e, raw stmt_when_end(e.ast, s), label, true, fuel - 1i32));
+        // `then` AND `end` RUN OUTSIDE THE `when`'S LOOP (DEF-544): the emitter
+        // writes them after its frame is popped, so a bare `break` there leaves
+        // the loop around the `when`.
+        if (raw loop_has_break(e, raw stmt_when_then(e.ast, s), label, nested, fuel - 1i32)) { pass true; }
+        pass (raw loop_has_break(e, raw stmt_when_end(e.ast, s), label, nested, fuel - 1i32));
     }
     if (s.kind == StmtKind.StmtPickStmt) {
         for (int32:a in 0i32...(raw pick_arm_count(s))) {
