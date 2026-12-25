@@ -705,6 +705,8 @@ tfp128:w  = 1.5tfp64 => tfp128; // widening keeps every value; ERR maps to ERR
 - **`%`:** the dividend's sign (`-1.25 % 1` is −0.25, `1.25 % -1` is 0.25), following `/`. Today's rule; open under DEF-802 (iii).
 - **Float entry `flt64 =>! tfpN`:** toward zero, so `0.1f64 =>! tfp32` isn't `0.1tfp32`. Today's rule; open under DEF-802 (v).
 - **A literal, and `-` on a literal:** to nearest, ties to even, by exact compile-time arithmetic (D-195).
+  The digits and the exponent are read together, so `0.<400 zeros>1e401tfp64` and `1<400 zeros>.0e-400tfp64` are both
+  1.0: an exponent alone never puts a literal past the range, or at zero (DEF-208).
 - **`tfp =>! flt32` and `tfp =>! flt64`:** to nearest, ties to even, rounded once (IEEE; rulings l.28205). `tfp64` and `tfp256`
   `=>! flt32` round once since 177d2q (DEF-770's `tfp` face); a `tfp128` ⇄ float cast doesn't link (DEF-764), and its `flt32`
   road stays open under DEF-770.
