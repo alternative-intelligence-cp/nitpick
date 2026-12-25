@@ -1,0 +1,23 @@
+// ONE PLAIN ARM KEEPS A TERNARY PLAIN (DEF-352, D-365). The cast crosses the wild boundary only when both arms are of wild provenance; with a plain
+// arm it would retype a plain pointer on that road, NITPICK-TYPE-032 as for the pointer alone.
+mod:def352_wild_ternary_cast;
+
+func:main = int32(cstring[]:_~argv) {
+    wild int8->:w1 = calloc(8i64, 1i64);
+    wild int8->:w2 = calloc(8i64, 1i64);
+    int8:loc = 3i8;
+    int8->:p = @loc;
+    bool:c = w1[0i64] == 0i8;
+    // expect-error: NITPICK-TYPE-032
+    uint8->:a = (is (c) : w1 : p) =>! uint8->;
+    // expect-error: NITPICK-TYPE-032
+    uint8->:b = (is (c) : p : w1) =>! uint8->;
+    // expect-error: NITPICK-TYPE-032
+    uint8->:d = (is (c) : p : p) =>! uint8->;
+    // expect-error: NITPICK-TYPE-032
+    uint8->:g = (is (c) : w1 : (is (c) : w2 : p)) =>! uint8->;
+    dalloc(w1);
+    dalloc(w2);
+    exit 0i32;
+};
+func:failsafe = int32(Error:_~e) { exit 1i32; };

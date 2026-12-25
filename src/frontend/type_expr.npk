@@ -2365,6 +2365,17 @@ func:type_defaults = int32(ExprTyper->:e, ExprNode:n) never fails {
     pass common;
 };
 
+// IS A POINTER CAST'S OPERAND OF `wild` PROVENANCE? `expr_wild_provenance`'s answer, and a TERNARY'S when both its arms are (DEF-352): `is (c) : w1 : w2`
+// hands on one of two `wild` pointers, as either alone would be. Asked here only: that walk's other readers keep its answers (TYPE-097, TYPE-104).
+func:cast_operand_wild = bool(ExprTyper->:e, ExprId:id, int32:d) decreases d never fails {
+    if ((d <= 0i32) || (raw expr_is_none(id))) { pass false; }
+    ExprNode:n = raw ast_expr(e.ast, id);
+    if (n.kind == ExprKind.ExprTernaryExpr) {
+        pass (raw cast_operand_wild(e, raw expr_rhs(n), d - 1i32)) && (raw cast_operand_wild(e, raw expr_third(n), d - 1i32));
+    }
+    pass (raw expr_wild_provenance(e.ast, e.tab, e.interns, e.expr_types, e.types, id, d));
+};
+
 // `expr => T` and `expr =>! T`.
 //
 // THE TARGET TYPE IS THE CONTEXT the operand is typed in, so `1 => int64` works:
@@ -2429,7 +2440,7 @@ func:type_cast_expr = int32(ExprTyper->:e, ExprNode:n, bool:unchecked) never fai
         int32:fe = raw type_elem(e.types, from);
         int32:te = raw type_elem(e.types, to);
         bool:plain = ((raw null_ctx_of_quals(raw expr_cast_quals(n))) == 0i32)
-            && !(raw expr_wild_provenance(e.ast, e.tab, e.interns, e.expr_types, e.types, raw expr_operand(n), 16i32));
+            && !(raw cast_operand_wild(e, raw expr_operand(n), 16i32));
         if (plain && (fe != te) && ((raw type_kind(e.types, fe)) != (raw TY_ANY())) && ((raw type_kind(e.types, te)) != (raw TY_ANY()))) {
             TypePairNames:pair = raw type_display_pair(e.ast, e.types, e.interns, from, to);
             string:pc = string_concat(string_concat("there is no conversion from `", pair.a), "` to `");

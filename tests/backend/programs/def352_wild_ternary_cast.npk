@@ -1,0 +1,28 @@
+// expect-exit: 67
+// A TERNARY OVER TWO `wild` POINTERS CROSSES TO A PLAIN ONE AS EITHER ARM WOULD (DEF-352; D-365's wild crossing). `(is (c) : w1 : w2) =>! uint8->`
+// was refused TYPE-032 as a retype of a plain pointer. Both arms `wild`, at any depth, is the whole of it: `def352_wild_ternary_cast.npk` in
+// `tests/types/rejection` has the arm that is plain.
+mod:def352_wild_ternary_cast;
+error:E9;
+func:first = uint8(uint8->:p) never fails { pass <-p; };
+
+func:main = int32(cstring[]:_~argv) {
+    wild int8->:w1 = calloc(8i64, 1i64);
+    wild int8->:w2 = calloc(8i64, 1i64);
+    w1[0i64] = 5i8; w1[1i64] = 6i8; w2[0i64] = 9i8;
+    bool:c = w1[0i64] == 5i8;
+    uint8->:u = (is (c) : w1 : w2) =>! uint8->;
+    if ((<-u) != 5u8) { exit 1i32; }
+    uint8->:v = (is (!c) : w1 : (is (c) : w2 : w1)) =>! uint8->;
+    if ((<-v) != 9u8) { exit 2i32; }
+    if ((raw first((is (c) : #ptr_add<int8>(w1, 1i64) : w2) =>! uint8->)) != 6u8) { exit 3i32; }
+    <-((is (c) : w1 : w2) =>! uint8->) = 200u8;
+    if (w1[0i64] != -56i8) { exit 4i32; }
+    dalloc(w1);
+    dalloc(w2);
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) { (E9) { exit 9i32; }, (LimitViolated) { exit 8i32; }, (IntOverflow) { exit 3i32; }, (DivByZero) { exit 85i32; }, (DivOverflow) { exit 86i32; }, (OutOfBounds) { exit 90i32; }, (DecreasesViolated) { exit 91i32; }, (HeapOom) { exit 92i32; }, (HeapBadRequest) { exit 93i32; }, (Unreachable) { exit 94i32; }, (WildLeak) { exit 95i32; }, (StackExhausted) { exit 96i32; }, (MachineFault) { exit 97i32; }, (*) { exit 99i32; } }
+    exit 99i32;
+};
