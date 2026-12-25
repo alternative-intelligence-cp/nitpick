@@ -1,0 +1,104 @@
+// The escapes of a template's text, as the lexer reads them (DEF-506; LEXICAL_REFERENCE §6.4): a bad one is NITPICK-LEX-007 once, over the backslash and
+// the byte after it, wherever it stands in the text, and the template goes on after it; a good one's value is the part's. The values, run, are
+// tests/backend/programs/def506_template_escapes.npk's.
+
+mod:lexer_template_escapes;
+use "../../src/frontend/source_location.npk".*;
+use "../../src/frontend/token_kind.npk".*;
+use "../../src/frontend/token.npk".*;
+use "../../src/frontend/intern.npk".*;
+use "../../src/frontend/diag_codes.npk".*;
+use "../../src/frontend/diagnostics.npk".*;
+use "../../src/frontend/lexer.npk".*;
+
+// `src` lexes to one report, LEX-007, at this line and column over this many bytes, and its template still ends.
+func:one = bool(string:src, int32:line, int32:col, int32:len, InternTable->:it) never fails {
+    DiagList:d = raw diaglist_init();
+    TokenList:t = raw lex_all(0i32, src, it, @d);
+    if (raw diaglist_count(@d) != 1i64) { pass false; }
+    Diagnostic:x = raw diaglist_at(@d, 0i64);
+    if (!(raw string_eq(x.code, raw LEX_BAD_ESCAPE()))) { pass false; }
+    if ((x.span.line != line) || (x.span.col != col) || (x.span.len != len)) { pass false; }
+    Token:last = raw tokenlist_at(@t, (raw tokenlist_count(@t)) - 2i64);
+    pass last.kind == TokenKind.TemplateEnd;
+};
+
+// `src` lexes with no report, and its token `at` is a template part of this text.
+func:part = bool(string:src, int64:at, string:want, InternTable->:it) never fails {
+    DiagList:d = raw diaglist_init();
+    TokenList:t = raw lex_all(0i32, src, it, @d);
+    if (raw diaglist_count(@d) != 0i64) { pass false; }
+    Token:x = raw tokenlist_at(@t, at);
+    if (x.kind != TokenKind.TemplatePart) { pass false; }
+    pass raw string_eq(raw intern_get(it, x.payload =>! int32), want);
+};
+
+func:main = int32(cstring[]:_~argv) {
+    InternTable:it = raw intern_init();
+    if (!(raw one("`\\q`", 1i32, 2i32, 2i32, @it))) { exit 10i32; }    // an unknown escape
+    if (!(raw one("`ab\\{c`", 1i32, 4i32, 2i32, @it))) { exit 11i32; }    // `\{` is none: `\&{` is how a literal `&{` is written
+    if (!(raw one("`\\x4`", 1i32, 2i32, 2i32, @it))) { exit 12i32; }    // one hex digit
+    if (!(raw one("`\\u{}`", 1i32, 2i32, 2i32, @it))) { exit 13i32; }    // no digits
+    if (!(raw one("`\\u{110000}`", 1i32, 2i32, 2i32, @it))) { exit 14i32; }    // past Unicode
+    if (!(raw one("`\\u{41`", 1i32, 2i32, 2i32, @it))) { exit 15i32; }    // never closed
+    if (!(raw one("`l1\nl2 \\z`", 2i32, 4i32, 2i32, @it))) { exit 16i32; }    // on the template's second line, at its own place
+    if (!(raw one("`&{x} \\z`", 1i32, 7i32, 2i32, @it))) { exit 17i32; }    // after an interpolation
+
+    // two bad ones are two reports
+    DiagList:d2 = raw diaglist_init();
+    discard(raw lex_all(0i32, "`\\q\\z`", @it, @d2));
+    if (raw diaglist_count(@d2) != 2i64) { exit 20i32; }
+
+    // a backslash that ends the text leaves the template open, and that is the one report
+    DiagList:d3 = raw diaglist_init();
+    discard(raw lex_all(0i32, "`a\\", @it, @d3));
+    if (raw diaglist_count(@d3) != 1i64) { exit 21i32; }
+    if (!(raw string_eq(raw code_at(@d3, 0i64), raw LEX_UNTERMINATED_TEMPLATE()))) { exit 22i32; }
+
+    if (!(raw part("`a\\nb`", 1i64, "a\nb", @it))) { exit 30i32; }
+    if (!(raw part("`a\\`b`", 1i64, "a`b", @it))) { exit 31i32; }      // `\`` ends nothing
+    if (!(raw part("`\\&{x}`", 1i64, "&{x}", @it))) { exit 32i32; }    // and `\&{` opens nothing
+    if (!(raw part("`&{x}\\t`", 4i64, "\t", @it))) { exit 33i32; }
+    if (!(raw part("`\\\\&{x}`", 1i64, "\\", @it))) { exit 34i32; }   // `\\` is a backslash, and the `&{` after it opens
+
+    wild_release_all();
+    exit 0i32;
+};
+
+func:code_at = string(DiagList->:dg, int64:i) never fails {
+    Diagnostic:d = raw diaglist_at(dg, i);
+    pass d.code;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (intern.BoundsId) { exit 1i32; },
+        (diagnostics.BoundsId) { exit 1i32; },
+        (source.FileUnknown) { exit 1i32; },
+        (source.BoundsIndex) { exit 1i32; },
+        (source.BoundsOffset) { exit 1i32; },
+        (types.BoundsId) { exit 1i32; },
+        (types.BoundsIndex) { exit 1i32; },
+        (ast.BoundsId) { exit 1i32; },
+        (ast.BoundsScratch) { exit 1i32; },
+        (ast.BoundsWindow) { exit 1i32; },
+        (ShiftRange)  { exit 1i32; },
+        (IntOverflow) { exit 1i32; },
+        (BoundsId) { exit 1i32; },
+        (DeadlineExceeded) { exit 1i32; },
+        (DivByZero) { exit 1i32; },
+        (DivOverflow) { exit 1i32; },
+        (HeapBadRequest) { exit 1i32; },
+        (HeapOom) { exit 1i32; },
+        (OutOfBounds) { exit 1i32; },
+        (ProvenSlice) { exit 1i32; },
+        (Unreachable) { exit 1i32; },
+        (WildLeak) { exit 1i32; },
+        (StackExhausted) { exit 1i32; },
+        (MachineFault) { exit 1i32; },
+        (LimitViolated) { exit 1i32; },
+        (DecreasesViolated) { exit 1i32; },
+        (*) { exit 1i32; }
+    }
+    exit 1i32;
+};
