@@ -6618,6 +6618,40 @@ func:emit_simd_binop = IrVal(ExprEmitter->:x, Span:at, TokenKind:op,
     pass (raw iv(string_concat(lhs.ll, ""), move(r), lhs.type_id));
 };
 
+// DOES A FLOAT `min`/`max` STEP KEEP ITS ACCUMULATOR (DEF-783)? IEEE 754-2019's
+// `minimum`/`maximum` (section 9.6). The strict compare `cc` alone is false on a
+// NaN and on two zeros, so a NaN accumulator was dropped for the next lane and
+// the later zero was kept whatever its sign. The accumulator also stays when it
+// is a NaN, and when the two compare equal and its sign bit says it is the one
+// wanted: -0 orders below +0. A NaN `ei` needs no test of its own, since every
+// ordered compare with it is false and the select then takes it. The encoder's
+// `enc_simd_method` states the same rule; the two change together.
+func:simd_float_keep = string(ExprEmitter->:x, bool:want_max, string:ty, int32:bits,
+                              string:acc, string:ei, string:cc) never fails {
+    string:nn = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(nn, " = fcmp uno ", ty, " ",
+                      raw cat3(acc, ", ", acc)));
+    string:eq = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(eq, " = fcmp oeq ", ty, " ",
+                      raw cat3(acc, ", ", ei)));
+    string:ity = string_concat("i", int_to_string(bits => int64));
+    string:bc = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(bc, " = bitcast ", ty, " ",
+                      raw cat3(acc, " to ", ity)));
+    string:spred = " = icmp slt ";
+    string:edge = ", 0";
+    if (want_max) { spred = " = icmp sgt "; edge = ", -1"; }
+    string:sg = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(sg, spred, ity, " ", string_concat(bc, edge)));
+    string:tie = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(tie, " = and i1 ", eq, ", ", sg));
+    string:k1 = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(k1, " = or i1 ", cc, ", ", nn));
+    string:keep = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat5(keep, " = or i1 ", k1, ", ", tie));
+    pass keep;
+};
+
 // `simd`'s REDUCTIONS (D-194, 1.3.1): extract-and-fold chains — ordered BY
 // CONSTRUCTION, which is the determinism float `.sum()` requires (a
 // reassociated float sum is a different number on a different machine).
@@ -6703,6 +6737,10 @@ func:emit_simd_method = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n,
             string:cc = raw irw_temp(x.fe.w);
             drop irw_line(x.fe.w, raw cat5(cc, " = ", cpred, " ",
                               raw cat5(ell.text, " ", acc, ", ", ei)));
+            if (isflt) {
+                cc = raw simd_float_keep(x, raw string_eq(m, "max"), ell.text,
+                                         raw type_int_bits(x.fe.ctx.types, elem), acc, ei, cc);
+            }
             string:sel = raw irw_temp(x.fe.w);
             drop irw_line(x.fe.w, raw cat5(sel, " = select i1 ", cc, ", ",
                               raw cat5(ell.text, " ", acc, ", ",

@@ -1,0 +1,112 @@
+// expect-exit: 0
+// expect-obligation: prove discharged 7
+// expect-obligation: cast-range discharged 1
+// expect-obligation: limit open 4
+// expect-obligation: limit-subsume discharged 2
+// expect-obligation: failsafe-post discharged 12
+// expect-obligation: exhaustive checker 1
+//
+// A FLOAT `simd`'S `.min()` AND `.max()` TO THE SOLVER (DEF-783): the emitter's
+// own rule, IEEE 754-2019's `minimum` and `maximum`. A NaN lane is the answer
+// and -0 orders below +0, so the `nan_` and `zero_` facts are proven of known
+// lanes and the `bound_` facts of any two floats, NaN among them. One `prove` to
+// a function, since a `prove` is a hypothesis after it. `twin`'s goal is
+// `unknown` to QF_FP (`flt_tier2.npk`'s square root) and is decided over the
+// Reals, where a fold step is the lesser or the greater of two finite numbers;
+// `cast`'s guard is elided on the bounds of its lanes. The verified binary
+// answers as the plain one does.
+mod:simd_float_minmax;
+
+Rules<flt64>:r_unit = { $ >= 1.0f64, $ <= 2.0f64 };
+
+func:nan_min = flt64() never fails {
+    flt64:nan = 0.0f64 / 0.0f64;
+    simd<flt64, 4>:mid = simd(1.0f64, nan, 3.0f64, 4.0f64);
+    flt64:lo = mid.min();
+    prove(lo != lo);
+    pass lo;
+};
+
+func:nan_max = flt64() never fails {
+    flt64:nan = 0.0f64 / 0.0f64;
+    simd<flt64, 4>:mid = simd(1.0f64, nan, 3.0f64, 4.0f64);
+    flt64:hi = mid.max();
+    prove(hi != hi);
+    pass hi;
+};
+
+func:zero_min = flt64() never fails {
+    flt64:pz = 0.0f64;
+    flt64:nz = -pz;
+    simd<flt64, 2>:pn = simd(pz, nz);
+    simd<flt64, 2>:np = simd(nz, pz);
+    prove((1.0f64 / pn.min() < 0.0f64) && (1.0f64 / np.min() < 0.0f64));
+    pass np.min();
+};
+
+func:zero_max = flt64() never fails {
+    flt64:pz = 0.0f64;
+    flt64:nz = -pz;
+    simd<flt64, 2>:pn = simd(pz, nz);
+    simd<flt64, 2>:np = simd(nz, pz);
+    prove((1.0f64 / pn.max() > 0.0f64) && (1.0f64 / np.max() > 0.0f64));
+    pass pn.max();
+};
+
+func:bound_min = flt32(flt32:a, flt32:b) never fails {
+    simd<flt32, 2>:v = simd(a, b);
+    flt32:lo = v.min();
+    prove((lo <= a) || (lo != lo));
+    pass lo;
+};
+
+func:bound_max = flt32(flt32:a, flt32:b) never fails {
+    simd<flt32, 2>:v = simd(a, b);
+    flt32:hi = v.max();
+    prove((hi >= a) || (hi != hi));
+    pass hi;
+};
+
+func:twin = flt64(limit<r_unit> flt64:a, limit<r_unit> flt64:b) never fails {
+    flt64:s = #sqrt(a * a + b * b);
+    simd<flt64, 3>:v = simd(s, a, b);
+    flt64:m = v.min();
+    prove(m >= 0.0f64);
+    pass m;
+};
+
+func:cast = int64(limit<r_unit> flt64:a, limit<r_unit> flt64:b) never fails {
+    simd<flt64, 2>:v = simd(a, b);
+    pass (v.max() =>! int64);
+};
+
+func:main = int32(cstring[]:_~argv) {
+    flt64:lo = raw nan_min();
+    if (lo == lo) { exit 1i32; }
+    flt64:hi = raw nan_max();
+    if (hi == hi) { exit 2i32; }
+    if (!(1.0f64 / (raw zero_min()) < 0.0f64)) { exit 3i32; }
+    if (!(1.0f64 / (raw zero_max()) > 0.0f64)) { exit 4i32; }
+    if ((raw bound_min(2.0f32, 1.0f32)) != 1.0f32) { exit 5i32; }
+    if ((raw bound_max(1.0f32, 2.0f32)) != 2.0f32) { exit 6i32; }
+    if ((raw twin(1.5f64, 2.0f64)) != 1.5f64) { exit 7i32; }
+    if ((raw cast(1.5f64, 2.0f64)) != 2i64) { exit 8i32; }
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (LimitViolated)  { exit 25i32; },
+        (CastRange)      { exit 26i32; },
+        (IntOverflow)    { exit 93i32; },
+        (HeapBadRequest) { exit 91i32; },
+        (HeapOom)        { exit 92i32; },
+        (Unreachable)    { exit 95i32; },
+        (WildLeak)       { exit 96i32; },
+        (StackExhausted) { exit 99i32; },
+        (MachineFault)   { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*)              { exit 99i32; }
+    }
+    exit 9i32;
+};

@@ -15181,6 +15181,12 @@ The full proposal is `meta/roadmap/1.3/1.3.0.md` G-4; the operative rules:
   `%` is admitted on FLOAT lanes too — scalar `flt64 % flt64` is legal
   (frem, 0.9.4), and a vector rule that differed would be the
   context-dependence the blueprint forbids.
+  *[2026-12-23, a dated note (DEF-783).]* A third amendment: a FLOAT
+  `.min()`/`.max()` is IEEE 754-2019's `minimum`/`maximum` (§9.6), folded in
+  lane order. Any NaN lane gives NaN, and −0 orders below +0. The fold's bare
+  strict compare started over after a NaN lane, so the answer depended on where
+  the NaN stood, and kept the later of two zeros. The verifier's term is the
+  same rule (D-282); integer lanes are unchanged.
 - **Casts**: `simd<T,N> => simd<U,N>` elementwise under the scalar rules;
   N never changes; no scalar↔vector casts (splat is the one broadcast).
 - **Shuffles are OUT by decision** (not deferral): no consumer in evidence

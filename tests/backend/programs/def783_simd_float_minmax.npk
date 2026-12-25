@@ -1,0 +1,222 @@
+// expect-exit: 0
+//
+// A FLOAT `simd`'S `.min()` AND `.max()` ARE IEEE 754-2019's `minimum` AND
+// `maximum` (DEF-783; section 9.6), folded in lane order: a NaN in any lane is
+// the answer, and -0 orders below +0. The fold used the strict compare alone,
+// which is false on a NaN and on two zeros, so it started over after a NaN
+// (`.min()` of {1, 2, NaN, 4} was 4) and kept the later zero whatever its sign
+// (`max(+0, -0)` was -0). Both float widths, a NaN at every lane, both orders of
+// the two zeros, and the ordered lanes, which answer as before. The exit code is
+// the failing case's own, 100 more at `flt32`.
+mod:def783_simd_float_minmax;
+
+func:is_nan_flt64 = bool(flt64:v) never fails { pass (v != v); };
+func:is_pos0_flt64 = bool(flt64:v) never fails { pass ((v == 0.0f64) && (1.0f64 / v > 0.0f64)); };
+func:is_neg0_flt64 = bool(flt64:v) never fails { pass ((v == 0.0f64) && (1.0f64 / v < 0.0f64)); };
+func:is_nan_flt32 = bool(flt32:v) never fails { pass (v != v); };
+func:is_pos0_flt32 = bool(flt32:v) never fails { pass ((v == 0.0f32) && (1.0f32 / v > 0.0f32)); };
+func:is_neg0_flt32 = bool(flt32:v) never fails { pass ((v == 0.0f32) && (1.0f32 / v < 0.0f32)); };
+
+// Every case at `flt64`; `z` is a run-time zero, so nothing here folds. 0 is all right.
+func:cases_flt64 = int32(flt64:z) never fails {
+    flt64:nan = z / z;
+    flt64:nz = -z;
+    flt64:inf = 1.0f64 / z;
+    if (!(nan != nan))         { pass 1i32; }
+    if (!(1.0f64 / nz < z))    { pass 2i32; }   // -0 has a sign, and 1/-0 shows it
+
+    // A NaN in any lane is the answer, whichever lane it is in.
+    simd<flt64, 4>:n0 = simd(nan, 2.0f64, 3.0f64, 4.0f64);
+    if (!(raw is_nan_flt64(n0.min()))) { pass 11i32; }
+    if (!(raw is_nan_flt64(n0.max()))) { pass 12i32; }
+    simd<flt64, 4>:n1 = simd(1.0f64, nan, 3.0f64, 4.0f64);
+    if (!(raw is_nan_flt64(n1.min()))) { pass 13i32; }
+    if (!(raw is_nan_flt64(n1.max()))) { pass 14i32; }
+    simd<flt64, 4>:n2 = simd(1.0f64, 2.0f64, nan, 4.0f64);
+    if (!(raw is_nan_flt64(n2.min()))) { pass 15i32; }
+    if (!(raw is_nan_flt64(n2.max()))) { pass 16i32; }
+    simd<flt64, 4>:n3 = simd(1.0f64, 2.0f64, 3.0f64, nan);
+    if (!(raw is_nan_flt64(n3.min()))) { pass 17i32; }
+    if (!(raw is_nan_flt64(n3.max()))) { pass 18i32; }
+    simd<flt64, 4>:nn = simd(nan, 2.0f64, nan, 4.0f64);   // two of them, and all of them
+    if (!(raw is_nan_flt64(nn.min()))) { pass 19i32; }
+    if (!(raw is_nan_flt64(nn.max()))) { pass 20i32; }
+    simd<flt64, 4>:na = simd(nan);
+    if (!(raw is_nan_flt64(na.min()))) { pass 21i32; }
+    if (!(raw is_nan_flt64(na.max()))) { pass 22i32; }
+    simd<flt64, 3>:ni = simd(inf, nan, -inf);   // an infinity does not hide one
+    if (!(raw is_nan_flt64(ni.min()))) { pass 23i32; }
+    if (!(raw is_nan_flt64(ni.max()))) { pass 24i32; }
+
+    // -0 orders below +0, in either order.
+    simd<flt64, 2>:pn = simd(z, nz);
+    simd<flt64, 2>:np = simd(nz, z);
+    if (!(raw is_neg0_flt64(pn.min()))) { pass 25i32; }
+    if (!(raw is_pos0_flt64(pn.max()))) { pass 26i32; }
+    if (!(raw is_neg0_flt64(np.min()))) { pass 27i32; }
+    if (!(raw is_pos0_flt64(np.max()))) { pass 28i32; }
+    simd<flt64, 2>:pp = simd(z, z);
+    if (!(raw is_pos0_flt64(pp.min()))) { pass 29i32; }
+    if (!(raw is_pos0_flt64(pp.max()))) { pass 30i32; }
+    simd<flt64, 2>:mm = simd(nz, nz);
+    if (!(raw is_neg0_flt64(mm.min()))) { pass 31i32; }
+    if (!(raw is_neg0_flt64(mm.max()))) { pass 32i32; }
+    simd<flt64, 4>:zu = simd(5.0f64, nz, z, 7.0f64);   // the least two of four, and the greatest two
+    if (!(raw is_neg0_flt64(zu.min()))) { pass 33i32; }
+    simd<flt64, 4>:zd = simd(-5.0f64, z, nz, -7.0f64);
+    if (!(raw is_pos0_flt64(zd.max()))) { pass 34i32; }
+
+    // Ordered lanes answer as they did: the extreme in each lane, ties, infinities.
+    simd<flt64, 4>:lo0 = simd(-3.0f64, 7.0f64, 8.0f64, 9.0f64);
+    simd<flt64, 4>:hi0 = simd(11.0f64, 7.0f64, 0.5f64, -9.0f64);
+    if (!(lo0.min() == -3.0f64)) { pass 35i32; }
+    if (!(hi0.max() == 11.0f64)) { pass 36i32; }
+    simd<flt64, 4>:lo1 = simd(6.0f64, -3.0f64, 8.0f64, 9.0f64);
+    simd<flt64, 4>:hi1 = simd(-6.0f64, 11.0f64, 0.5f64, -9.0f64);
+    if (!(lo1.min() == -3.0f64)) { pass 37i32; }
+    if (!(hi1.max() == 11.0f64)) { pass 38i32; }
+    simd<flt64, 4>:lo2 = simd(6.0f64, 7.0f64, -3.0f64, 9.0f64);
+    simd<flt64, 4>:hi2 = simd(-6.0f64, 7.0f64, 11.0f64, -9.0f64);
+    if (!(lo2.min() == -3.0f64)) { pass 39i32; }
+    if (!(hi2.max() == 11.0f64)) { pass 40i32; }
+    simd<flt64, 4>:lo3 = simd(6.0f64, 7.0f64, 8.0f64, -3.0f64);
+    simd<flt64, 4>:hi3 = simd(-6.0f64, 7.0f64, 0.5f64, 11.0f64);
+    if (!(lo3.min() == -3.0f64)) { pass 41i32; }
+    if (!(hi3.max() == 11.0f64)) { pass 42i32; }
+    simd<flt64, 3>:tie = simd(-2.0f64, -2.0f64, -2.0f64);
+    if (!(tie.min() == -2.0f64)) { pass 43i32; }
+    if (!(tie.max() == -2.0f64)) { pass 44i32; }
+    simd<flt64, 3>:infs = simd(1.0f64, -inf, inf);
+    if (!(infs.min() == -inf)) { pass 45i32; }
+    if (!(infs.max() == inf)) { pass 46i32; }
+
+    // The widest vector, the NaN written into each lane in turn, and a receiver that is an expression.
+    simd<flt64, 8>:w = simd(2.0f64);
+    if (!(w.min() == 2.0f64)) { pass 47i32; }
+    if (!(w.max() == 2.0f64)) { pass 48i32; }
+    for (int64:i in 0i64...8i64) {
+        simd<flt64, 8>:wn = w;
+        wn[i] = nan;
+        if (!(raw is_nan_flt64(wn.min()))) { pass 49i32; }
+        if (!(raw is_nan_flt64(wn.max()))) { pass 50i32; }
+    }
+    if (!((w + w).max() == 4.0f64)) { pass 51i32; }
+    pass 0i32;
+};
+
+// Every case at `flt32`; `z` is a run-time zero, so nothing here folds. 0 is all right.
+func:cases_flt32 = int32(flt32:z) never fails {
+    flt32:nan = z / z;
+    flt32:nz = -z;
+    flt32:inf = 1.0f32 / z;
+    if (!(nan != nan))         { pass 1i32; }
+    if (!(1.0f32 / nz < z))    { pass 2i32; }   // -0 has a sign, and 1/-0 shows it
+
+    // A NaN in any lane is the answer, whichever lane it is in.
+    simd<flt32, 4>:n0 = simd(nan, 2.0f32, 3.0f32, 4.0f32);
+    if (!(raw is_nan_flt32(n0.min()))) { pass 11i32; }
+    if (!(raw is_nan_flt32(n0.max()))) { pass 12i32; }
+    simd<flt32, 4>:n1 = simd(1.0f32, nan, 3.0f32, 4.0f32);
+    if (!(raw is_nan_flt32(n1.min()))) { pass 13i32; }
+    if (!(raw is_nan_flt32(n1.max()))) { pass 14i32; }
+    simd<flt32, 4>:n2 = simd(1.0f32, 2.0f32, nan, 4.0f32);
+    if (!(raw is_nan_flt32(n2.min()))) { pass 15i32; }
+    if (!(raw is_nan_flt32(n2.max()))) { pass 16i32; }
+    simd<flt32, 4>:n3 = simd(1.0f32, 2.0f32, 3.0f32, nan);
+    if (!(raw is_nan_flt32(n3.min()))) { pass 17i32; }
+    if (!(raw is_nan_flt32(n3.max()))) { pass 18i32; }
+    simd<flt32, 4>:nn = simd(nan, 2.0f32, nan, 4.0f32);   // two of them, and all of them
+    if (!(raw is_nan_flt32(nn.min()))) { pass 19i32; }
+    if (!(raw is_nan_flt32(nn.max()))) { pass 20i32; }
+    simd<flt32, 4>:na = simd(nan);
+    if (!(raw is_nan_flt32(na.min()))) { pass 21i32; }
+    if (!(raw is_nan_flt32(na.max()))) { pass 22i32; }
+    simd<flt32, 3>:ni = simd(inf, nan, -inf);   // an infinity does not hide one
+    if (!(raw is_nan_flt32(ni.min()))) { pass 23i32; }
+    if (!(raw is_nan_flt32(ni.max()))) { pass 24i32; }
+
+    // -0 orders below +0, in either order.
+    simd<flt32, 2>:pn = simd(z, nz);
+    simd<flt32, 2>:np = simd(nz, z);
+    if (!(raw is_neg0_flt32(pn.min()))) { pass 25i32; }
+    if (!(raw is_pos0_flt32(pn.max()))) { pass 26i32; }
+    if (!(raw is_neg0_flt32(np.min()))) { pass 27i32; }
+    if (!(raw is_pos0_flt32(np.max()))) { pass 28i32; }
+    simd<flt32, 2>:pp = simd(z, z);
+    if (!(raw is_pos0_flt32(pp.min()))) { pass 29i32; }
+    if (!(raw is_pos0_flt32(pp.max()))) { pass 30i32; }
+    simd<flt32, 2>:mm = simd(nz, nz);
+    if (!(raw is_neg0_flt32(mm.min()))) { pass 31i32; }
+    if (!(raw is_neg0_flt32(mm.max()))) { pass 32i32; }
+    simd<flt32, 4>:zu = simd(5.0f32, nz, z, 7.0f32);   // the least two of four, and the greatest two
+    if (!(raw is_neg0_flt32(zu.min()))) { pass 33i32; }
+    simd<flt32, 4>:zd = simd(-5.0f32, z, nz, -7.0f32);
+    if (!(raw is_pos0_flt32(zd.max()))) { pass 34i32; }
+
+    // Ordered lanes answer as they did: the extreme in each lane, ties, infinities.
+    simd<flt32, 4>:lo0 = simd(-3.0f32, 7.0f32, 8.0f32, 9.0f32);
+    simd<flt32, 4>:hi0 = simd(11.0f32, 7.0f32, 0.5f32, -9.0f32);
+    if (!(lo0.min() == -3.0f32)) { pass 35i32; }
+    if (!(hi0.max() == 11.0f32)) { pass 36i32; }
+    simd<flt32, 4>:lo1 = simd(6.0f32, -3.0f32, 8.0f32, 9.0f32);
+    simd<flt32, 4>:hi1 = simd(-6.0f32, 11.0f32, 0.5f32, -9.0f32);
+    if (!(lo1.min() == -3.0f32)) { pass 37i32; }
+    if (!(hi1.max() == 11.0f32)) { pass 38i32; }
+    simd<flt32, 4>:lo2 = simd(6.0f32, 7.0f32, -3.0f32, 9.0f32);
+    simd<flt32, 4>:hi2 = simd(-6.0f32, 7.0f32, 11.0f32, -9.0f32);
+    if (!(lo2.min() == -3.0f32)) { pass 39i32; }
+    if (!(hi2.max() == 11.0f32)) { pass 40i32; }
+    simd<flt32, 4>:lo3 = simd(6.0f32, 7.0f32, 8.0f32, -3.0f32);
+    simd<flt32, 4>:hi3 = simd(-6.0f32, 7.0f32, 0.5f32, 11.0f32);
+    if (!(lo3.min() == -3.0f32)) { pass 41i32; }
+    if (!(hi3.max() == 11.0f32)) { pass 42i32; }
+    simd<flt32, 3>:tie = simd(-2.0f32, -2.0f32, -2.0f32);
+    if (!(tie.min() == -2.0f32)) { pass 43i32; }
+    if (!(tie.max() == -2.0f32)) { pass 44i32; }
+    simd<flt32, 3>:infs = simd(1.0f32, -inf, inf);
+    if (!(infs.min() == -inf)) { pass 45i32; }
+    if (!(infs.max() == inf)) { pass 46i32; }
+
+    // The widest vector, the NaN written into each lane in turn, and a receiver that is an expression.
+    simd<flt32, 16>:w = simd(2.0f32);
+    if (!(w.min() == 2.0f32)) { pass 47i32; }
+    if (!(w.max() == 2.0f32)) { pass 48i32; }
+    for (int64:i in 0i64...16i64) {
+        simd<flt32, 16>:wn = w;
+        wn[i] = nan;
+        if (!(raw is_nan_flt32(wn.min()))) { pass 49i32; }
+        if (!(raw is_nan_flt32(wn.max()))) { pass 50i32; }
+    }
+    if (!((w + w).max() == 4.0f32)) { pass 51i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:argv) {
+    // argv.len is 1: a zero the compiler does not know.
+    flt64:z = (argv.len - 1i64) =>! flt64;
+    int32:a = raw cases_flt64(z);
+    if (a != 0i32) { exit a; }
+    int32:b = raw cases_flt32(z =>! flt32);
+    if (b != 0i32) { exit b + 100i32; }
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (DivByZero)      { exit 91i32; },
+        (DivOverflow)    { exit 92i32; },
+        (ShiftRange)  { exit 97i32; },
+        (IntOverflow) { exit 97i32; },
+        (OutOfBounds)    { exit 96i32; },
+        (HeapBadRequest) { exit 95i32; },
+        (HeapOom)        { exit 95i32; },
+        (Unreachable)    { exit 97i32; },
+        (WildLeak)       { exit 98i32; },
+        (CastRange)      { exit 99i32; },
+        (StackExhausted) { exit 99i32; },
+        (MachineFault)   { exit 99i32; },
+        (DecreasesViolated) { exit 99i32; },
+        (*)              { exit 99i32; }
+    }
+    exit 9i32;
+};
