@@ -1,0 +1,55 @@
+// expect-exit: 67
+// DEF-649's legal side: a builtin's write through a header's `.ptr` beside a view of other bytes, before the view is taken and after it ends, a
+// copy out of viewed bytes, and a move within one buffer. The refused forms: tests/analysis/rejection/def649_ptr_write_freeze.npk.
+mod:def649_ptr_write_ok;
+error:E9;
+struct:HA = { uint8[8]:a; int64:n; };
+enum:EB = { A(buffer); B; };
+func:wr = NIL(uint8[]:v) never fails { discard(memset(v.ptr, 66i64, v.len)); pass NIL; };
+func:first = int64(uint8[]:v) never fails { buffer:b = buffer_new(8i64); discard(mcpy((b.ptr =>! wild any->), v.ptr, v.len)); pass (b[0i64] => int64); };
+func:copy<T: Copy> = NIL(T[]:d, T[]:s) never fails { discard(mcpy((d.ptr =>! wild any->), (s.ptr =>! wild any->), d.len * #size_of<T>())); pass NIL; };
+func:apart = bool() never fails { uint8[8]:a = [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8]; fixed uint8[]:w = a[0i64...4i64]; uint8[]:v = a[4i64...8i64]; discard(memset(v.ptr, 66i64, v.len)); pass ((w[0i64] == 5u8) && (v[0i64] == 66u8)); };
+func:apart_callee = bool() never fails { uint8[8]:a = [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8]; fixed uint8[]:w = a[0i64...4i64]; drop wr(a[4i64...8i64]); pass ((w[0i64] == 5u8) && (a[4i64] == 66u8)); };
+func:before = bool() never fails { uint8[8]:a = [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8]; uint8[]:v = a[0i64...8i64]; discard(memset(v.ptr, 66i64, v.len)); fixed uint8[]:w = a[0i64...4i64]; pass (w[0i64] == 66u8); };
+func:after = bool() never fails { uint8[8]:a = [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8]; { fixed uint8[]:w = a[0i64...4i64]; if (w[0i64] != 5u8) { pass false; } } uint8[]:v = a[0i64...8i64]; discard(memset(v.ptr, 66i64, v.len)); pass (a[0i64] == 66u8); };
+func:reads = bool() never fails { uint8[8]:a = [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8]; fixed uint8[]:w = a[0i64...4i64]; int64:k = raw first(a[0i64...8i64]); pass ((k == 5i64) && (w[0i64] == 5u8)); };
+func:out_of = bool() never fails { uint8[8]:a = [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8]; fixed uint8[]:w = a[0i64...4i64]; buffer:b = buffer_new(4i64); discard(mcpy((b.ptr =>! wild any->), w.ptr, w.len)); pass ((b[0i64] == 5u8) && (w[0i64] == 5u8)); };
+func:down = bool() never fails { uint8[4]:a = [1u8, 2u8, 3u8, 4u8]; uint8[]:v = a[0i64...4i64]; discard(mmov((v.ptr =>! wild any->), (v[1i64...4i64].ptr =>! wild any->), 3i64)); pass ((v[0i64] == 2u8) && (v[2i64] == 4u8)); };
+func:down_named = bool() never fails { uint8[4]:a = [1u8, 2u8, 3u8, 4u8]; uint8[]:s = a[2i64...4i64]; uint8[]:v = a[0i64...2i64]; discard(mcpy(v.ptr, (s.ptr =>! wild any->), v.len)); pass ((v[0i64] == 3u8) && (s[0i64] == 3u8)); };
+func:other_field = bool() never fails { HA:h = HA{ a: [5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8, 5u8], n: 1i64 }; fixed int64->:q = @h.n; uint8[]:v = h.a[0i64...8i64]; discard(memset(v.ptr, 66i64, v.len)); pass ((<-q) == 1i64); };
+func:arm = bool() never fails { EB:e = EB.A(buffer_new(8i64)); pick (e) { (A(x)) { discard(memset(x.ptr, 66i64, x.len)); }, (*) { } } pick (e) { (A(x)) { pass (x[0i64] == 66u8); }, (*) { } } pass false; };
+func:generic = bool() never fails { int64[2]:a = [1i64, 2i64]; drop copy::<int64>(a[1i64...2i64], a[0i64...1i64]); pass (a[1i64] == 1i64); };
+func:main = int32(cstring[]:_~argv) {
+    if (!(raw apart())) { exit 1i32; }
+    if (!(raw apart_callee())) { exit 2i32; }
+    if (!(raw before())) { exit 3i32; }
+    if (!(raw after())) { exit 4i32; }
+    if (!(raw reads())) { exit 5i32; }
+    if (!(raw out_of())) { exit 6i32; }
+    if (!(raw down())) { exit 7i32; }
+    if (!(raw down_named())) { exit 8i32; }
+    if (!(raw other_field())) { exit 9i32; }
+    if (!(raw generic())) { exit 10i32; }
+    if (!(raw arm())) { exit 11i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
