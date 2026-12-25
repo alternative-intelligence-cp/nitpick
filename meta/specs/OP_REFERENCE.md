@@ -101,7 +101,8 @@ Highest to lowest. Adopted from `FORMAL_DRAFT` 04 §4.2 with corrections.
   > it. It is **not expressible**, so `NITPICK-IF-002` describes a diagnostic for
   > a program that cannot be written. Conditions must still be a strict `bool`.
 - **`&&` and `||` short-circuit** and require strictly boolean operands.
-- **`<=>`** (spaceship) yields `int32`: `-1`, `0`, or `1`.
+- **`<=>`** (spaceship) yields `int32`: `-1`, `0`, or `1`. A `simd` has no single order, so `<=>` on
+  two of them is `NITPICK-TYPE-008` whatever their lanes (DEF-784); `<` compares them lane by lane.
 - **The `Result` fallback is `?|`, not a bare `?` (D-175, amends D-167).**
   `expr ?| fallback` yields `expr`'s value, or `fallback` if it errored. D-167
   struck `?|` and kept a bare `?` — the wrong survivor: a lone `?` reads as
