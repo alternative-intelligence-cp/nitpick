@@ -1358,6 +1358,16 @@ func:assign_pick = NIL(Assign->:x, AssignState:st, StmtNode:s, int32:depth, bool
     int64:outer_fg = x.fall_gen;
     x.pick_dh = x.dstack.count;
 
+    // THE SELECTOR IS READ ONCE, AT THE TOP, AND A GUARD RUNS AFTER IT (DEF-552). In `pick (r.is_error)` an arm's label
+    // says what `r` was then, so once a guard has run for a value and failed, a later arm of that value says nothing
+    // about the `r` that stands now: the guard may have assigned it. These two hold whether that has happened, for the
+    // value that proves `r` safe and for the other. A guard that writes nothing counts too: the arm tests again.
+    int32:want = 2i32;
+    int32:other = 1i32;
+    if (et.then_checked) { want = 1i32; other = 2i32; }
+    bool:want_tried = false;
+    bool:other_tried = false;
+
     for (int32:i in 0i32...count) {
         StmtId:aid = raw pick_arm_at(x.ast, start, i);
         StmtNode:arm = raw ast_stmt(x.ast, aid);
@@ -1383,12 +1393,9 @@ func:assign_pick = NIL(Assign->:x, AssignState:st, StmtNode:s, int32:depth, bool
             // refinement an `if` gets, on the arm that matched the safe value.
             // Recognising only the `if` would push people toward the less
             // idiomatic form, which is the opposite of what an analysis should do.
-            int32:want = 2i32;
-            int32:other = 1i32;
-            if (et.then_checked) { want = 1i32; other = 2i32; }
             // A VALUE LIST naming both values (D-363, landing 151) matches the
             // unsafe one too, so it is refined by nothing.
-            if (raw arm_covers_bool(x.ast, arm, want)) {
+            if ((!want_tried) && (raw arm_covers_bool(x.ast, arm, want))) {
                 if (!(raw arm_covers_bool(x.ast, arm, other))) {
                     drop state_mark_checked(one, et.slot);
                 }
@@ -1396,7 +1403,7 @@ func:assign_pick = NIL(Assign->:x, AssignState:st, StmtNode:s, int32:depth, bool
             // THE ERROR ROAD is the arm covering the unsafe value and not the safe
             // one -- the dual of the line above (DEF-381): `.err` is licensed where
             // `is_error` matched true.
-            if (raw arm_covers_bool(x.ast, arm, other)) {
+            if ((!other_tried) && (raw arm_covers_bool(x.ast, arm, other))) {
                 if (!(raw arm_covers_bool(x.ast, arm, want))) {
                     drop state_mark_errchecked(one, et.slot);
                 }
@@ -1413,6 +1420,8 @@ func:assign_pick = NIL(Assign->:x, AssignState:st, StmtNode:s, int32:depth, bool
         // dead road, and `state_merge` takes none of it.
         if (!(raw expr_is_none(raw arm_guard(arm)))) {
             drop state_merge(pristine, pristine, false, one, false);
+            if (raw arm_may_match_bool(x.ast, arm, want))  { want_tried = true; }
+            if (raw arm_may_match_bool(x.ast, arm, other)) { other_tried = true; }
         }
         // A `fall` ENTERS ITS TARGET'S BODY (DEF-437, DEF-536), past the pattern, the refinement and the guard, so
         // a labelled arm's body starts from its own road merged with what every `fall` before it carried: what
@@ -2550,7 +2559,7 @@ func:check_value_read = NIL(Assign->:x, AssignState:st, ExprNode:n) never fails 
     }
 
     drop assign_err(x, raw TAINT_UNCHECKED_VALUE(),
-        "this `Result` is not known to hold a value here -- no `is_error` test guards the read, or the one on this path found an error -- so its `value` carries the `unknown` taint: read it where `is_error` is false, or unwrap the binding with `?!`, `?|` or `relay` (D-007; `raw` takes only a call, D-163)",
+        "this `Result` is not known to hold a value here -- no `is_error` test guards the read, or the one on this path found an error, or an earlier `pick` arm's `where` guard ran after it (test again in the arm) -- so its `value` carries the `unknown` taint: read it where `is_error` is false, or unwrap the binding with `?!`, `?|` or `relay` (D-007; `raw` takes only a call, D-163)",
         n.span);
     pass NIL;
 };
@@ -2617,7 +2626,7 @@ func:check_err_read = NIL(Assign->:x, AssignState:st, ExprNode:n) never fails {
     }
 
     drop assign_err(x, raw TAINT_UNCHECKED_VALUE(),
-        "this `Result` is not known to hold an error here -- no `is_error` test guards the read -- so its `err` may be the success slot's zero, and failing with it fabricates a success holding a NULL value: read `.err` where `is_error` is true (`if (r.is_error) { fail r.err; }`), or forward the binding with `?!`, `?|` or `relay` (DEF-381; D-007)",
+        "this `Result` is not known to hold an error here -- no `is_error` test guards the read, or an earlier `pick` arm's `where` guard ran after it (test again in the arm) -- so its `err` may be the success slot's zero, and failing with it fabricates a success holding a NULL value: read `.err` where `is_error` is true (`if (r.is_error) { fail r.err; }`), or forward the binding with `?!`, `?|` or `relay` (DEF-381; D-007)",
         n.span);
     pass NIL;
 };

@@ -154,6 +154,21 @@ pub func:arm_covers_bool = bool(Ast->:ast, StmtNode:arm, int32:which) never fail
     pass false;
 };
 
+// CAN THIS ARM'S PATTERN MATCH THIS `bool`, whatever its guard then says? The question of an arm that may
+// have been TRIED (DEF-552), where `arm_covers_bool` is the question of one that is surely TAKEN. The answer
+// is no only where every alternative is the other value's literal, so a `(*)` and any pattern this can't
+// read answer yes.
+pub func:arm_may_match_bool = bool(Ast->:ast, StmtNode:arm, int32:which) never fails {
+    PatId:p = raw arm_pattern(arm);
+    if (raw pat_is_none(p)) { pass true; }
+    int32:na = raw pat_alt_count(ast, p);
+    for (int32:i in 0i32...na) {
+        int32:b = raw pat_bool(ast, raw ast_pat(ast, raw pat_alt_at(ast, p, i)));
+        if ((b == 0i32) || (b == which)) { pass true; }
+    }
+    pass false;
+};
+
 // The `bool` ONE VALUE PATTERN matches: 1 for `true`, 2 for `false`, 0 for neither.
 func:pat_bool = int32(Ast->:ast, PatNode:pn) never fails {
     if (pn.kind != PatKind.PatValue) { pass 0i32; }

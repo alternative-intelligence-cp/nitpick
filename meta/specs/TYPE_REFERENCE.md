@@ -2610,6 +2610,16 @@ level, because `q.x` does.
   to the merge; under another expression the statement completes and the taint
   stands). The same early exit through `pick (r.is_error) { … }` is not carried
   out of the `pick` (DEF-226, open): the refinement there holds inside the arm.
+
+  > *[2026-12-23, DEF-552:]* **A `pick` arm's label holds only while no guard has
+  > run for its value.** `pick (r.is_error)` reads its selector once, at the top,
+  > and a `where` guard runs after it. So where an earlier guarded arm can match
+  > the same value (`(false) where (…)`, `(*) where (…)`, a value list naming it),
+  > a later `(false)` arm doesn't license `r.value`, and a later `(true)` arm
+  > doesn't license `r.err`: the guard may have assigned `r`, and the read is
+  > `NITPICK-TAINT-001`. It's the same when the guard writes nothing. Test again in
+  > the arm, or before the `pick`. An earlier guard on the other value changes
+  > nothing.
 - IR: uses `undef` value with taint metadata in debug builds
 
 ---
