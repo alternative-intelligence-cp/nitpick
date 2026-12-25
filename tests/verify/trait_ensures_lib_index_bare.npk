@@ -1,0 +1,44 @@
+// expect-exit: 98
+// expect-obligation: failsafe-post discharged 20
+// expect-obligation: exhaustive checker 1
+// expect-obligation: ensures open 1
+// expect-obligation: overflow open 1
+// The same as trait_ensures_lib_index, with no `ensures` on the impl at all. The library's generic `usg` indexes eight elements
+// with what `get` returns (20); its `bounds` row (the library module's, not counted here) stays open and its check runs, so the
+// verified build stops with OutOfBounds (98) at -O0 and at -O2, as the plain build does. The control is
+// trait_ensures_lib_index_bare_ok.
+mod:trait_ensures_lib_index_bare;
+error:E5;
+error:E9;
+use "./lib/trait_ensures_lib_index_bare_lib.npk".Hold;
+use "./lib/trait_ensures_lib_index_bare_lib.npk".usg;
+
+struct:Wx = { int64:a; int64:b; int64:c; };
+struct:S2 = { string:s; };
+impl:S2:Hold = { func:get = int64(S2->:self)  never fails { pass 20i64; }; };
+func:f = int32() { S2:o = S2{ s: string_concat("ab","cd") }; int32:k = usg(@o) ?! E5; pass k; };
+func:main = int32(cstring[]:_~argv) { int32:v = f() ?! E5; exit v + 60i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (RequiresViolated) { exit 84i32; },
+        (EnsuresViolated)  { exit 85i32; },
+        (E5)               { exit 80i32; },
+        (E9)               { exit 75i32; },
+        (TbbErr)           { exit 79i32; },
+        (DeadlineExceeded) { exit 78i32; },
+        (StaleHandle)      { exit 77i32; },
+        (ChannelClosed)    { exit 76i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

@@ -1,0 +1,6 @@
+// The fixture of tests/verify/trait_ensures_lib_index.npk. `Wx` is 8 bytes here; the test has a `Wx` of its own, 24 bytes.
+// The trait's `ensures` on `get` reads this module's `Wx`; `usg` indexes eight elements with what `get` returns.
+mod:trait_ensures_lib_index_lib;
+pub struct:Wx = { int64:a; };
+pub trait:Hold = { func:get = int64(Self->:self) ensures (result >= 0i64) && (result < (#size_of<Wx> + 0i64)) never fails; };
+pub func:usg<T: Hold> = int32(T->:t) { int64[8]:tb = [1i64, 2i64, 3i64, 4i64, 5i64, 6i64, 7i64, 8i64]; int64:r = raw Hold.get(t); int64:v = tb[r]; if (v == 6i64) { pass 7i32; } pass 8i32; };

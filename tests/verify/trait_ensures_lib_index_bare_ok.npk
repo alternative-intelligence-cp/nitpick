@@ -1,0 +1,42 @@
+// expect-exit: 67
+// expect-obligation: failsafe-post discharged 20
+// expect-obligation: exhaustive checker 1
+// expect-obligation: ensures open 1
+// expect-obligation: overflow open 1
+// The control of trait_ensures_lib_index_bare: the same program, with `get` returning 5, a valid index for the library's
+// eight elements. Every build exits 67 (`usg` passes 7, and `main` adds 60).
+mod:trait_ensures_lib_index_bare_ok;
+error:E5;
+error:E9;
+use "./lib/trait_ensures_lib_index_bare_ok_lib.npk".Hold;
+use "./lib/trait_ensures_lib_index_bare_ok_lib.npk".usg;
+
+struct:Wx = { int64:a; int64:b; int64:c; };
+struct:S2 = { string:s; };
+impl:S2:Hold = { func:get = int64(S2->:self)  never fails { pass 5i64; }; };
+func:f = int32() { S2:o = S2{ s: string_concat("ab","cd") }; int32:k = usg(@o) ?! E5; pass k; };
+func:main = int32(cstring[]:_~argv) { int32:v = f() ?! E5; exit v + 60i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (RequiresViolated) { exit 84i32; },
+        (EnsuresViolated)  { exit 85i32; },
+        (E5)               { exit 80i32; },
+        (E9)               { exit 75i32; },
+        (TbbErr)           { exit 79i32; },
+        (DeadlineExceeded) { exit 78i32; },
+        (StaleHandle)      { exit 77i32; },
+        (ChannelClosed)    { exit 76i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};
