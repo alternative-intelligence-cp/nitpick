@@ -4915,6 +4915,10 @@ func:walk_loop = NIL(Encoder->:e, StmtId:sid, VerifyId:inv, StmtId:body, ExprId:
     // THE PRESERVATION ROW OF THE MEASURE: the value at the body's end is below
     // the value at its start.
     if (has_meas) {
+        // ITS FACTS STAY HERE (DEF-1020): the next head checks the invariant
+        // before the measure, so what the measure's walk leaves known must
+        // not reach the invariant's preservation row below.
+        drop region_enter(e);
         StmtNode:mbs = raw ast_stmt(e.ast, body);
         ExprId:me1 = raw measure_expr(raw ast_verify(e.ast, meas));
         // THE NEXT VISIT RUNS THE CONDITION FIRST: the emitter compares the
@@ -4937,6 +4941,7 @@ func:walk_loop = NIL(Encoder->:e, StmtId:sid, VerifyId:inv, StmtId:body, ExprId:
             drop record_at(e, raw OK_TERMINATE(), "", pnone, raw SITE_STMT(), body.index, mbs.span, false,
                            raw ROLE_GUARD(), sid.index, mtraps);
         }
+        drop region_leave(e);
     }
     discard(raw list_pop(@e.loop_meas));
     discard(raw list_pop(@e.loop_mstart));
@@ -7618,6 +7623,7 @@ func:walk_k_continue_stmt = NIL(Encoder->:e, StmtId:sid, StmtNode:s) never fails
         // with the values here -- a row against the body-start value.
         VerifyId:cmeas = VerifyId{ index: e.loop_meas[fr] };
         if (raw enc_measure_checks(e, cmeas)) {
+            drop region_enter(e);   // its facts stay here (DEF-1020), as at the body's end
             int32:cmt = 1i32;
             if (e.loop_msigned[fr]) { cmt = 2i32; }
             Term:cm0 = raw term_copy(e.loop_mstart[fr]);
@@ -7642,6 +7648,7 @@ func:walk_k_continue_stmt = NIL(Encoder->:e, StmtId:sid, StmtNode:s) never fails
                 drop record_at(e, raw OK_TERMINATE(), "", cmnone, raw SITE_STMT(), sid.index, s.span, false,
                                raw ROLE_GUARD(), e.loop_sids[fr], cmt);
             }
+            drop region_leave(e);
         }
         VerifyId:civ = VerifyId{ index: e.loop_invs[fr] };
         int32:cnc = raw invariant_clauses(e, civ);

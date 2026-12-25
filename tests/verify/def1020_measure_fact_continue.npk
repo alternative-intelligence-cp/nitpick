@@ -1,0 +1,53 @@
+// expect-exit: 90
+// expect-obligation: bounds discharged 3
+// expect-obligation: bounds open 3
+// expect-obligation: exhaustive checker 1
+// expect-obligation: failsafe-post discharged 16
+// expect-obligation: invariant discharged 1
+// expect-obligation: invariant open 2
+// expect-obligation: overflow discharged 5
+// expect-obligation: overflow open 9
+// expect-obligation: terminate open 3
+//
+// A MEASURE'S CHECKS DO NOT VOUCH FOR THE INVARIANT AT A `continue` EITHER (DEF-1020): def1020_measure_fact with
+// `if (n > 0i64) { continue; }` after the body's write. The invariant rows at the `continue` and at the body's end are both open:
+// 90 at -O0 and -O2, as the plain build. Before the fix the measure's walk at each of them proved the invariant, and after the
+// loop `a[4i64 - k]` read past `a`: 173 at -O0, 99 at -O2.
+mod:def1020_measure_fact_continue;
+error:E5;
+func:code = int32(int64:v) never fails { int32:c = 0i32; int64:w = v & 255i64; for (int64:i in 0i64...w) { c = c + 1i32; } pass c; };
+func:ok = int64() { pass 7i64; };
+func:bad = int64() { fail E5; };
+func:main = int32(cstring[]:argv) {
+    int64[4]:b = [113i64, 113i64, 113i64, 113i64];
+    int64[4]:a = [7i64, 7i64, 7i64, 7i64];
+    int64[4]:c = [113i64, 113i64, 113i64, 113i64];
+    int64:n = argv.len;
+    int64:i = 0i64;
+    int64:j = 0i64;
+    int64:r = 0i64;
+    int64:k = 2i64;
+    while (k > 1i64) decreases k + a[k - 1i64] invariant k >= 1i64 { k = k - 2i64; if (n > 0i64) { continue; } }
+    r = a[4i64 - k];
+    exit (raw code(r + 60i64 + (b[0i64] - 113i64) + (c[0i64] - 113i64)));
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (InvariantViolated) { exit 90i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

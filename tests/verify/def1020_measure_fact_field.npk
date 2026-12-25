@@ -1,0 +1,48 @@
+// expect-exit: 70
+// expect-obligation: bounds discharged 1
+// expect-obligation: bounds open 2
+// expect-obligation: exhaustive checker 1
+// expect-obligation: failsafe-post discharged 12
+// expect-obligation: invariant discharged 1
+// expect-obligation: invariant open 1
+// expect-obligation: overflow discharged 4
+// expect-obligation: overflow open 2
+// expect-obligation: terminate open 2
+//
+// A MEASURE'S BOUNDS FACT DOES NOT PROVE THE INVARIANT, READING A FIELD (DEF-1020). k goes from 2 to 0, so
+// `invariant (k >= 1i64)` is false at the second head, which checks it before the measure `k + m.a[k - 1i64]` is read. The
+// invariant row at the body's end is open: 70 (InvariantViolated) at -O0 and -O2, as the plain build. Before the fix the measure's
+// bounds check proved it, and after the loop `m.a[4i64 - k]` read the next field: 7 at -O0, 1 at -O2.
+mod:def1020_measure_fact_field;
+struct:Room = { int64[4]:a; int64[8]:b; };
+
+func:main = int32(cstring[]:argv) {
+    Room:m = Room{ a: [1i64, 1i64, 1i64, 1i64], b: [7i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64] };
+    int64:n = argv.len;
+    int64:k = 2i64;
+    if (n > 1000i64) { k = 3i64; }
+    // 2 goes to 0, so the invariant `k >= 1` is false at the second visit.
+    while (k > 1i64) decreases k + m.a[k - 1i64] invariant (k >= 1i64) {
+        k = k - 2i64;
+    }
+    int64:r = m.a[4i64 - k];
+    if (r == 7i64) { exit 7i32; }
+    exit 1i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)    { exit 60i32; },
+        (HeapOom)        { exit 61i32; },
+        (HeapBadRequest) { exit 62i32; },
+        (WildLeak)       { exit 63i32; },
+        (StackExhausted) { exit 64i32; },
+        (MachineFault)   { exit 65i32; },
+        (OutOfBounds)    { exit 67i32; },
+        (IntOverflow)    { exit 68i32; },
+        (DecreasesViolated) { exit 69i32; },
+        (InvariantViolated) { exit 70i32; },
+        (*)              { exit 79i32; }
+    }
+    exit 79i32;
+};
