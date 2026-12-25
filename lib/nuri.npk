@@ -1,0 +1,355 @@
+// nuri — strict, byte-oriented RFC 3986 URI-reference parsing.
+//
+// The parser preserves component spelling and validates syntax; it does not
+// resolve references, decode percent escapes, perform IDNA, or interpret host
+// addresses. See lib/nuri.md for the supported contract.
+
+mod:nuri;
+
+pub error:EUriSyntax;
+
+pub struct:Nuri = {
+    hidden string:source;
+    hidden int64:scheme_start;
+    hidden int64:scheme_end;
+    hidden int64:authority_start;
+    hidden int64:authority_end;
+    hidden int64:path_start;
+    hidden int64:path_end;
+    hidden int64:query_start;
+    hidden int64:query_end;
+    hidden int64:fragment_start;
+    hidden int64:fragment_end;
+    hidden bool:has_scheme;
+    hidden bool:has_authority;
+    hidden bool:has_query;
+    hidden bool:has_fragment;
+};
+
+func:nuri_alpha = bool(uint8:b) never fails {
+    pass ((b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8));
+};
+
+func:nuri_digit = bool(uint8:b) never fails {
+    pass (b >= 48u8 && b <= 57u8);
+};
+
+func:nuri_hex = bool(uint8:b) never fails {
+    pass (raw nuri_digit(b) ||
+          (b >= 65u8 && b <= 70u8) ||
+          (b >= 97u8 && b <= 102u8));
+};
+
+func:nuri_unreserved = bool(uint8:b) never fails {
+    pass (raw nuri_alpha(b) || raw nuri_digit(b) ||
+          b == 45u8 || b == 46u8 || b == 95u8 || b == 126u8);
+};
+
+func:nuri_subdelim = bool(uint8:b) never fails {
+    pass (b == 33u8 || b == 36u8 || b == 38u8 || b == 39u8 ||
+          b == 40u8 || b == 41u8 || b == 42u8 || b == 43u8 ||
+          b == 44u8 || b == 59u8 || b == 61u8);
+};
+
+func:nuri_pchar = bool(uint8:b) never fails {
+    pass (raw nuri_unreserved(b) || raw nuri_subdelim(b) ||
+          b == 58u8 || b == 64u8);
+};
+
+func:nuri_valid_percent = bool(string:s, int64:i, int64:stop) never fails {
+    if ((i + 2i64) >= stop) { pass false; }
+    pass (raw nuri_hex(s.ptr[i + 1i64]) && raw nuri_hex(s.ptr[i + 2i64]));
+};
+
+func:nuri_valid_path = bool(string:s, int64:lo, int64:hi, bool:no_colon_first) never fails {
+    int64:i = lo;
+    bool:first_segment = true;
+    while (i < hi) decreases hi - i {
+        uint8:b = s.ptr[i];
+        if (b == 37u8) {
+            if (!(raw nuri_valid_percent(s, i, hi))) { pass false; }
+            i = i + 3i64;
+            continue;
+        }
+        if (b == 47u8) {
+            first_segment = false;
+        } else {
+            if (!(raw nuri_pchar(b))) { pass false; }
+            if (no_colon_first && first_segment && b == 58u8) {
+                pass false;
+            }
+        }
+        i = i + 1i64;
+    }
+    pass true;
+};
+
+func:nuri_valid_query_fragment = bool(string:s, int64:lo, int64:hi) never fails {
+    int64:i = lo;
+    while (i < hi) decreases hi - i {
+        uint8:b = s.ptr[i];
+        if (b == 37u8) {
+            if (!(raw nuri_valid_percent(s, i, hi))) { pass false; }
+            i = i + 3i64;
+            continue;
+        }
+        if (!(raw nuri_pchar(b) || b == 47u8 || b == 63u8)) {
+            pass false;
+        }
+        i = i + 1i64;
+    }
+    pass true;
+};
+
+func:nuri_valid_userinfo = bool(string:s, int64:lo, int64:hi) never fails {
+    int64:i = lo;
+    while (i < hi) decreases hi - i {
+        uint8:b = s.ptr[i];
+        if (b == 37u8) {
+            if (!(raw nuri_valid_percent(s, i, hi))) { pass false; }
+            i = i + 3i64;
+            continue;
+        }
+        if (!(raw nuri_unreserved(b) || raw nuri_subdelim(b) || b == 58u8)) {
+            pass false;
+        }
+        i = i + 1i64;
+    }
+    pass true;
+};
+
+func:nuri_valid_reg_name = bool(string:s, int64:lo, int64:hi) never fails {
+    int64:i = lo;
+    while (i < hi) decreases hi - i {
+        uint8:b = s.ptr[i];
+        if (b == 37u8) {
+            if (!(raw nuri_valid_percent(s, i, hi))) { pass false; }
+            i = i + 3i64;
+            continue;
+        }
+        if (!(raw nuri_unreserved(b) || raw nuri_subdelim(b))) { pass false; }
+        i = i + 1i64;
+    }
+    pass true;
+};
+
+func:nuri_valid_port = bool(string:s, int64:lo, int64:hi) never fails {
+    int64:i = lo;
+    while (i < hi) decreases hi - i {
+        if (!(raw nuri_digit(s.ptr[i]))) { pass false; }
+        i = i + 1i64;
+    }
+    pass true;
+};
+
+// Bracketed hosts are kept opaque: this checks bracket and port structure but
+// deliberately does not claim to validate IPv6 or IPvFuture addresses.
+func:nuri_valid_authority = bool(string:s, int64:lo, int64:hi) never fails {
+    int64:at = 0i64 - 1i64;
+    int64:i = lo;
+    while (i < hi) decreases hi - i {
+        if (s.ptr[i] == 64u8) {
+            if (at >= 0i64) { pass false; }
+            at = i;
+        }
+        i = i + 1i64;
+    }
+    int64:host_lo = lo;
+    if (at >= 0i64) {
+        if (!(raw nuri_valid_userinfo(s, lo, at))) { pass false; }
+        host_lo = at + 1i64;
+    }
+
+    if (host_lo < hi && s.ptr[host_lo] == 91u8) {
+        int64:close = host_lo + 1i64;
+        while (close < hi && s.ptr[close] != 93u8) decreases hi - close {
+            uint8:b = s.ptr[close];
+            if (!(raw nuri_unreserved(b) || raw nuri_subdelim(b) ||
+                  b == 58u8 || b == 46u8)) {
+                pass false;
+            }
+            close = close + 1i64;
+        }
+        if (close >= hi || close == (host_lo + 1i64)) { pass false; }
+        int64:port_start = close + 1i64;
+        if (port_start == hi) { pass true; }
+        if (s.ptr[port_start] != 58u8) { pass false; }
+        pass (raw nuri_valid_port(s, port_start + 1i64, hi));
+    }
+
+    int64:colon = 0i64 - 1i64;
+    i = host_lo;
+    while (i < hi) decreases hi - i {
+        if (s.ptr[i] == 58u8) {
+            if (colon >= 0i64) { pass false; }
+            colon = i;
+        }
+        i = i + 1i64;
+    }
+    int64:host_end = hi;
+    if (colon >= 0i64) { host_end = colon; }
+    if (!(raw nuri_valid_reg_name(s, host_lo, host_end))) { pass false; }
+    if (colon >= 0i64) {
+        pass (raw nuri_valid_port(s, colon + 1i64, hi));
+    }
+    pass true;
+};
+
+func:nuri_copy_part = string(string:s, int64:lo, int64:hi) never fails {
+    int64:n = hi - lo;
+    if (n == 0i64) { pass ""; }
+    wild int8->:bytes = alloc(n);
+    int64:i = 0i64;
+    while (i < n) decreases n - i {
+        bytes[i] = s.ptr[lo + i] =>! int8;
+        i = i + 1i64;
+    }
+    string:view = string_from_bytes(bytes, n);
+    string:owned = string_concat(view, "");
+    dalloc(bytes =>! wild int8->);
+    pass owned;
+};
+
+pub func:nuri_parse = Nuri(string:s) {
+    int64:n = s.len;
+    int64:pos = 0i64;
+    bool:has_scheme = false;
+    int64:scheme_end = 0i64;
+
+    int64:scan = 0i64;
+    while (scan < n) decreases n - scan {
+        uint8:b = s.ptr[scan];
+        if (b == 58u8) {
+            has_scheme = true;
+            scheme_end = scan;
+            break;
+        }
+        if (b == 47u8 || b == 63u8 || b == 35u8) { break; }
+        scan = scan + 1i64;
+    }
+    if (has_scheme) {
+        if (scheme_end == 0i64 || !(raw nuri_alpha(s.ptr[0i64]))) {
+            fail EUriSyntax;
+        }
+        scan = 1i64;
+        while (scan < scheme_end) decreases scheme_end - scan {
+            uint8:b = s.ptr[scan];
+            if (!(raw nuri_alpha(b) || raw nuri_digit(b) ||
+                  b == 43u8 || b == 45u8 || b == 46u8)) {
+                fail EUriSyntax;
+            }
+            scan = scan + 1i64;
+        }
+        pos = scheme_end + 1i64;
+    }
+
+    bool:has_authority = false;
+    int64:authority_start = 0i64;
+    int64:authority_end = 0i64;
+    if ((pos + 1i64) < n && s.ptr[pos] == 47u8 && s.ptr[pos + 1i64] == 47u8) {
+        has_authority = true;
+        authority_start = pos + 2i64;
+        authority_end = authority_start;
+        while (authority_end < n) decreases n - authority_end {
+            uint8:b = s.ptr[authority_end];
+            if (b == 47u8 || b == 63u8 || b == 35u8) { break; }
+            authority_end = authority_end + 1i64;
+        }
+        if (!(raw nuri_valid_authority(s, authority_start, authority_end))) {
+            fail EUriSyntax;
+        }
+        pos = authority_end;
+    }
+
+    int64:path_start = pos;
+    while (pos < n && s.ptr[pos] != 63u8 && s.ptr[pos] != 35u8) decreases n - pos {
+        pos = pos + 1i64;
+    }
+    int64:path_end = pos;
+    if (!(raw nuri_valid_path(s, path_start, path_end, !has_scheme && !has_authority))) {
+        fail EUriSyntax;
+    }
+
+    bool:has_query = false;
+    int64:query_start = 0i64;
+    int64:query_end = 0i64;
+    if (pos < n && s.ptr[pos] == 63u8) {
+        has_query = true;
+        query_start = pos + 1i64;
+        query_end = query_start;
+        while (query_end < n && s.ptr[query_end] != 35u8) decreases n - query_end {
+            query_end = query_end + 1i64;
+        }
+        if (!(raw nuri_valid_query_fragment(s, query_start, query_end))) {
+            fail EUriSyntax;
+        }
+        pos = query_end;
+    }
+
+    bool:has_fragment = false;
+    int64:fragment_start = 0i64;
+    int64:fragment_end = 0i64;
+    if (pos < n && s.ptr[pos] == 35u8) {
+        has_fragment = true;
+        fragment_start = pos + 1i64;
+        fragment_end = n;
+        if (!(raw nuri_valid_query_fragment(s, fragment_start, fragment_end))) {
+            fail EUriSyntax;
+        }
+    }
+
+    Nuri:out = Nuri{
+        source: string_concat(s, ""),
+        scheme_start: 0i64,
+        scheme_end: scheme_end,
+        authority_start: authority_start,
+        authority_end: authority_end,
+        path_start: path_start,
+        path_end: path_end,
+        query_start: query_start,
+        query_end: query_end,
+        fragment_start: fragment_start,
+        fragment_end: fragment_end,
+        has_scheme: has_scheme,
+        has_authority: has_authority,
+        has_query: has_query,
+        has_fragment: has_fragment
+    };
+    pass out;
+};
+
+pub func:nuri_has_scheme = bool(Nuri->:uri) never fails {
+    pass uri.has_scheme;
+};
+
+pub func:nuri_has_authority = bool(Nuri->:uri) never fails {
+    pass uri.has_authority;
+};
+
+pub func:nuri_has_query = bool(Nuri->:uri) never fails {
+    pass uri.has_query;
+};
+
+pub func:nuri_has_fragment = bool(Nuri->:uri) never fails {
+    pass uri.has_fragment;
+};
+
+pub func:nuri_scheme = string(Nuri->:uri) never fails {
+    pass (raw nuri_copy_part(uri.source, uri.scheme_start, uri.scheme_end));
+};
+
+pub func:nuri_authority = string(Nuri->:uri) never fails {
+    pass (raw nuri_copy_part(uri.source, uri.authority_start, uri.authority_end));
+};
+
+pub func:nuri_path = string(Nuri->:uri) never fails {
+    pass (raw nuri_copy_part(uri.source, uri.path_start, uri.path_end));
+};
+
+pub func:nuri_query = string(Nuri->:uri) never fails {
+    pass (raw nuri_copy_part(uri.source, uri.query_start, uri.query_end));
+};
+
+pub func:nuri_fragment = string(Nuri->:uri) never fails {
+    pass (raw nuri_copy_part(uri.source, uri.fragment_start, uri.fragment_end));
+};
