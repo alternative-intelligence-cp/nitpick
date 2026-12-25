@@ -1,0 +1,28 @@
+// expect-error: NITPICK-RESOLVE-002
+// expect-error-at: 12:35
+//
+// `_` in an enum pattern binds nothing (DEF-884), so the arm's body has no `_`
+// to read. The resolver used to declare it, and the read went through to the
+// emitter, which refused it as a defect in the compiler (NITPICK-EMIT-002).
+mod:wild_payload_read;
+enum:EN = { A(int32, int32); B; };
+func:main = int32(cstring[]:_~argv) {
+    EN:e = EN.A(1i32, 2i32);
+    pick (e) {
+        (EN.A(_, k))       { exit _; },
+        (EN.B)             { exit 0i32; }
+    }
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)    { exit 1i32; },
+        (HeapOom)        { exit 1i32; },
+        (HeapBadRequest) { exit 1i32; },
+        (WildLeak)       { exit 1i32; },
+        (StackExhausted) { exit 1i32; },
+        (MachineFault)   { exit 1i32; },
+        (*)              { exit 1i32; }
+    }
+    exit 1i32;
+};

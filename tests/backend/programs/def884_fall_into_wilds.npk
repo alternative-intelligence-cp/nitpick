@@ -1,0 +1,35 @@
+// expect-exit: 212
+// DEF-884: a `fall` may land on an arm whose payloads are all `_`, since such an arm binds nothing (NITPICK-TYPE-090 is
+// for one that binds). With two payloads the arm itself was NITPICK-RESOLVE-001.
+mod:def884_fall_into_wilds;
+
+enum:EN = { A(int64, int64); B; };
+
+func:f = int64(EN:e) never fails {
+    int64:out = 1i64;
+    pick (e) {
+        (EN.B) { out = out + 10i64; fall w; },
+        w: (EN.A(_, _)) { out = out + 100i64; }
+    }
+    pass out;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int64:s = (raw f(EN.B)) + (raw f(EN.A(1i64, 2i64)));     // (1 + 10 + 100) + (1 + 100)
+    exit (s =>! int32);
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (LimitViolated)     { exit 80i32; },
+        (IntOverflow)       { exit 81i32; },
+        (HeapOom)           { exit 82i32; },
+        (HeapBadRequest)    { exit 83i32; },
+        (Unreachable)       { exit 84i32; },
+        (WildLeak)          { exit 85i32; },
+        (StackExhausted)    { exit 86i32; },
+        (MachineFault)      { exit 87i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
