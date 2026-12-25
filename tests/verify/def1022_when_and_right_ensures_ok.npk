@@ -1,0 +1,59 @@
+// expect-exit: 67
+// expect-obligation: bounds discharged 3
+// expect-obligation: ensures discharged 1
+// expect-obligation: exhaustive checker 1
+// expect-obligation: failsafe-post discharged 19
+// expect-obligation: invariant discharged 1
+// expect-obligation: invariant open 1
+// expect-obligation: overflow discharged 3
+// expect-obligation: overflow open 7
+// expect-obligation: requires discharged 1
+// expect-obligation: requires open 1
+// expect-obligation: terminate discharged 2
+//
+// THE TWIN OF def1022_when_and_right_ensures: x is 1, so the invariant holds at the first head, `chk(x)` meets its `requires`,
+// and `a[3]` is read. It exits 67, plain and verified, with the fix and without it.
+mod:def1022_when_and_right_ensures_ok;
+error:E5;
+func:code = int32(int64:v) never fails { int32:c = 0i32; int64:w = v & 255i64; for (int64:i in 0i64...w) { c = c + 1i32; } pass c; };
+func:chk = bool(int64:v) requires (v > 0i64) && (v <= 1i64) pure never fails ensures (old(v) > 0i64) && (old(v) <= 1i64) { pass true; };
+func:main = int32(cstring[]:argv) {
+    int64[4]:b = [113i64, 113i64, 113i64, 113i64];
+    int64[4]:a = [7i64, 7i64, 7i64, 7i64];
+    int64[4]:c = [113i64, 113i64, 113i64, 113i64];
+    int64:n = argv.len;
+    int64:i = 0i64;
+    int64:j = 0i64;
+    int64:r = 0i64;
+    int64:x = n;
+    if (x < 0i64) { x = 1i64; }
+    int64:k = 0i64;
+    when ((k < 3i64) && (raw chk(x))) decreases 3i64 - k invariant (x > 0i64) && (x <= 1i64) { k = k + 1i64; } then { } end { }
+    int64:y = x;
+    if (y > 1i64) { y = 1i64; }
+    r = a[4i64 - y];
+    exit (raw code(r + 60i64 + (b[0i64] - 113i64) + (c[0i64] - 113i64)));
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (InvariantViolated) { exit 90i32; },
+        (RequiresViolated) { exit 32i32; },
+        (EnsuresViolated)  { exit 33i32; },
+        (TbbErr)           { exit 110i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

@@ -4040,6 +4040,12 @@ func:record_requires = NIL(Encoder->:e, ExprId:id, ExprNode:n, CallEnc:ce, int32
 func:push_callee_ensures = NIL(Encoder->:e, CallEnc:ce, Term:val) never fails {
     if (ce.cd == 0i32) { pass NIL; }
     if (!val.ok) { pass NIL; }
+    // NOTHING IS LEARNED FROM A CALL THAT HAS NOT RUN: a quiet walk records
+    // no row and learns nothing (as `record_at`); its call runs later, or
+    // never. Inside a proposition the `ensures` would stand in the cone of
+    // the proposition's own row, whose goal holds this callee's `requires`
+    // (DEF-33): the row would prove itself.
+    if ((e.quiet > 0i32) || (e.in_prop > 0i32)) { pass NIL; }
     DeclNode:cdn = raw ast_decl(e.ast, DeclId{ index: ce.cd });
     if ((raw contract_count(e, cdn, raw CONTRACT_ENSURES())) == 0i32) { pass NIL; }
     Term:h = raw enc_under(e, ce.names, ce.types, ce.terms, cdn, raw CONTRACT_ENSURES(), true,
@@ -4992,7 +4998,7 @@ func:walk_loop = NIL(Encoder->:e, StmtId:sid, VerifyId:inv, StmtId:body, ExprId:
             e.quiet = e.quiet + 1i32;
             Term:h2 = raw invariant_conj(e, inv, true);
             e.quiet = e.quiet - 1i32;
-            if (h2.ok) { drop hyp_push(e, h2.text, h2.syms); }
+            if (h2.ok && (e.quiet == 0i32)) { drop hyp_push(e, h2.text, h2.syms); }   // a loop walked quiet has not run
         }
     }
     // THE CONDITION IS FALSE AFTER A LOOP NOTHING `break`s OUT OF (L-4): the
@@ -5002,7 +5008,7 @@ func:walk_loop = NIL(Encoder->:e, StmtId:sid, VerifyId:inv, StmtId:body, ExprId:
         e.quiet = e.quiet + 1i32;
         Term:wc2 = raw enc_expr(e, cond);
         e.quiet = e.quiet - 1i32;
-        if (wc2.ok && wc2.is_bool) { drop hyp_push(e, raw smt_app1("not", wc2.text), wc2.syms); }
+        if (wc2.ok && wc2.is_bool && (e.quiet == 0i32)) { drop hyp_push(e, raw smt_app1("not", wc2.text), wc2.syms); }
     }
     if (ctr.kind == 2i32) { discard(raw list_pop(@e.dollars)); }
     pass NIL;
@@ -6456,7 +6462,7 @@ func:walk_pick_arms = Term(Encoder->:e, int32:start, int32:count, Term:sel, int3
             }
         }
         Term:g = raw enc_expr(e, raw arm_guard(arm));
-        if (g.ok && g.is_bool && (!any_fall)) { drop hyp_push(e, g.text, g.syms); }
+        if (g.ok && g.is_bool && (!any_fall) && (e.quiet == 0i32)) { drop hyp_push(e, g.text, g.syms); }
         e.last_give = raw term_none();
         drop walk_block(e, body);
         drop region_leave(e);
@@ -6615,7 +6621,8 @@ func:merge_arms = NIL(Encoder->:e, List<Term>:conds, List<List<int32>>:snaps, Li
     drop lanes_refresh_all(e);
     if (completing == 1i64) {
         drop adopt_versions(e, snaps[only]);
-        if (mergeable && conds[only].ok) { drop hyp_push(e, conds[only].text, conds[only].syms); }
+        // Walked quiet, the pick has not run: its arm's condition is no fact.
+        if (mergeable && conds[only].ok && (e.quiet == 0i32)) { drop hyp_push(e, conds[only].text, conds[only].syms); }
         pass NIL;
     }
     int64:n = pre.count;
@@ -7254,7 +7261,7 @@ func:walk_k_loop_stmt = NIL(Encoder->:e, StmtId:sid, StmtNode:s) never fails {
             Term:pos = raw term_app2(">", ctr.step, raw term_lit("0", false), true);
             drop record_at(e, raw OK_LOOP_STEP(), pos.text, pos.syms, raw SITE_STMT(), sid.index, s.span, true,
                            raw ROLE_GUARD(), sid.index, 1i32);
-            drop hyp_push(e, pos.text, pos.syms);
+            if (e.quiet == 0i32) { drop hyp_push(e, pos.text, pos.syms); }
         } else {
             List<int32>:none = raw list_init::<int32>(1i64);
             drop record_at(e, raw OK_LOOP_STEP(), "", none, raw SITE_STMT(), sid.index, s.span, false,
@@ -7380,7 +7387,8 @@ func:walk_k_prove_stmt = NIL(Encoder->:e, StmtId:sid, StmtNode:s) never fails {
     if (pv.ok && pv.is_bool) {
         drop record_at(e, raw OK_PROVE(), pv.text, pv.syms, raw SITE_STMT(), sid.index, s.span, true,
                        raw ROLE_GUARD(), sid.index, 0i32);
-        drop hyp_push(e, pv.text, pv.syms);
+        // A `prove` walked quiet has not run: its claim is no fact yet.
+        if (e.quiet == 0i32) { drop hyp_push(e, pv.text, pv.syms); }
     } else {
         List<int32>:pnone = raw list_init::<int32>(1i64);
         drop record_at(e, raw OK_PROVE(), "", pnone, raw SITE_STMT(), sid.index, s.span, false,

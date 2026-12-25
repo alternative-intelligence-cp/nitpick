@@ -1,0 +1,62 @@
+// expect-exit: 32
+// expect-obligation: bounds discharged 3
+// expect-obligation: ensures discharged 1
+// expect-obligation: exhaustive checker 1
+// expect-obligation: failsafe-post discharged 19
+// expect-obligation: invariant discharged 1
+// expect-obligation: invariant open 1
+// expect-obligation: overflow discharged 4
+// expect-obligation: overflow open 7
+// expect-obligation: requires discharged 1
+// expect-obligation: requires open 2
+// expect-obligation: terminate discharged 2
+//
+// A CALL IN AN `invariant` DOES NOT PROVE ITS OWN `requires` (DEF-1023). The loop's invariant is `raw chk(x)`; `chk` requires
+// x in (0, 1], and its `ensures` says the same. With no arguments x is 0, and the plain build evaluates `chk(0)` at the first
+// head: its `requires` fails, 32 (RequiresViolated). The encoder walked the invariant and took `chk`'s `ensures` as a fact
+// before it recorded the invariant's row, whose goal holds `chk`'s `requires` (DEF-33): the row proved itself. So on main it
+// was discharged, and the verified build ran the loop and read `a[4]`, past the end of `a`: 173 at -O0, 80 at -O2. Nothing is
+// now learned from a call inside a proposition. The row is open: 32 at -O0 and -O2, as the plain build.
+mod:def1023_invariant_call_circular;
+error:E5;
+func:code = int32(int64:v) never fails { int32:c = 0i32; int64:w = v & 255i64; for (int64:i in 0i64...w) { c = c + 1i32; } pass c; };
+func:chk = bool(int64:v) requires (v > 0i64) && (v <= 1i64) pure never fails ensures result && (old(v) > 0i64) && (old(v) <= 1i64) { pass true; };
+func:main = int32(cstring[]:argv) {
+    int64[4]:b = [113i64, 113i64, 113i64, 113i64];
+    int64[4]:a = [7i64, 7i64, 7i64, 7i64];
+    int64[4]:c = [113i64, 113i64, 113i64, 113i64];
+    int64:n = argv.len;
+    int64:i = 0i64;
+    int64:j = 0i64;
+    int64:r = 0i64;
+    int64:x = n - 1i64;
+    if (x < 0i64) { x = 1i64; }
+    int64:y = x;
+    if (y > 1i64) { y = 1i64; }
+    int64:m = 0i64;
+    while (m < 1i64) decreases 1i64 - m invariant raw chk(x) { m = m + 1i64; r = a[4i64 - y]; }
+    exit (raw code(r + 60i64 + (b[0i64] - 113i64) + (c[0i64] - 113i64)));
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (InvariantViolated) { exit 90i32; },
+        (RequiresViolated) { exit 32i32; },
+        (EnsuresViolated)  { exit 33i32; },
+        (TbbErr)           { exit 110i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};

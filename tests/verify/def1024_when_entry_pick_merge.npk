@@ -1,0 +1,61 @@
+// expect-exit: 90
+// expect-obligation: bounds discharged 3
+// expect-obligation: exhaustive checker 3
+// expect-obligation: failsafe-post discharged 19
+// expect-obligation: invariant discharged 1
+// expect-obligation: invariant open 1
+// expect-obligation: overflow discharged 2
+// expect-obligation: overflow open 6
+//
+// A PICK IN A `when` CONDITION WITH ONE ARM THAT COMPLETES IS NO FACT BEFORE THE FIRST HEAD (DEF-1024). With no arguments x is
+// 0 when the loop is reached, so the invariant `(x > 0i64) && (x <= 1i64)` is false at the first head, which is checked before
+// the condition runs. In the condition, `pick (x)` gives `true` for 1 and exits 3 for anything else, so only x == 1 comes out
+// of it. The encoder walks the condition quietly first, and the pick's merge took x == 1 as a fact. So on main the invariant's
+// row was discharged: the verified build dropped the check and ran the pick, which exits: 3 at -O0 and -O2. A pick walked
+// quietly now leaves no fact. The row is open: 90 (InvariantViolated) at -O0 and -O2, as the plain build.
+mod:def1024_when_entry_pick_merge;
+error:E5;
+func:code = int32(int64:v) never fails { int32:c = 0i32; int64:w = v & 255i64; for (int64:i in 0i64...w) { c = c + 1i32; } pass c; };
+
+func:main = int32(cstring[]:argv) {
+    int64[4]:b = [113i64, 113i64, 113i64, 113i64];
+    int64[4]:a = [7i64, 7i64, 7i64, 7i64];
+    int64[4]:c = [113i64, 113i64, 113i64, 113i64];
+    int64:n = argv.len;
+    int64:i = 0i64;
+    int64:j = 0i64;
+    int64:r = 0i64;
+    int64:x = n - 1i64;
+    if (x < 0i64) { x = 1i64; }
+    int64:k = 0i64;
+    // unbounded, and k set rather than counted: what is tested is the first head and the condition's first
+    // run; rows of a count or a measure here would move with later fixes to a loop condition's writes.
+    when (pick (n) { (*) { bool:t = pick (x) { (1i64) { give true; }, (*) { exit 3i32; } }; k = 1i64; give (t && (k < 1i64)); } }) unbounded invariant (x > 0i64) && (x <= 1i64) { } then { } end { }
+    int64:y = x;
+    if (y > 1i64) { y = 1i64; }
+    r = a[4i64 - y];
+    exit (raw code(r + 60i64 + (b[0i64] - 113i64) + (c[0i64] - 113i64)));
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)      { exit 74i32; },
+        (E5)               { exit 75i32; },
+        (IntOverflow)      { exit 91i32; },
+        (HeapOom)          { exit 92i32; },
+        (HeapBadRequest)   { exit 93i32; },
+        (WildLeak)         { exit 94i32; },
+        (StackExhausted)   { exit 96i32; },
+        (MachineFault)     { exit 97i32; },
+        (OutOfBounds)      { exit 98i32; },
+        (LimitViolated)    { exit 95i32; },
+        (DecreasesViolated) { exit 95i32; },
+        (DivByZero)        { exit 88i32; },
+        (DivOverflow)      { exit 89i32; },
+        (InvariantViolated) { exit 90i32; },
+        (RequiresViolated) { exit 32i32; },
+        (EnsuresViolated)  { exit 33i32; },
+        (TbbErr)           { exit 110i32; },
+        (*)                { exit 99i32; }
+    }
+    exit 9i32;
+};
