@@ -347,6 +347,9 @@ pub struct:Encoder = {
     // them. A guard outside a proposition -- a body site -- pushes its fact
     // after its row, as before.
     int32:in_prop;
+    // INSIDE A CLAUSE READ AT ITS OWN HOME (DEF-563's `clause_enter`, moved): the depth. There a call's recorded type
+    // arguments are the clause's own, and an instance key that still names one of them gives no term (`inst_key`).
+    int32:cl_moved;
     List<Term>:pfacts;
     // THE CONTRACTS' STATE (1.5.3 step 2): `result` while an `ensures` is
     // encoded (`term_none` outside one); `at_entry` while an `old(...)`
@@ -492,7 +495,7 @@ pub func:enc_init = Encoder(Ast->:ast, ExprTypes->:et, SymbolTable->:tab, TypeTa
                   loop_cbound: raw list_init::<Term>(4i64),
                   loop_bmark: raw list_init::<int64>(4i64), fn_bmark: 0i64, hide_lo: 0i64, hide_hi: 0i64,
                   loop_dmark: raw list_init::<int64>(4i64), dollar_hi: 0i64 - 1i64,
-                  subject: raw term_none(), quiet: 0i32, in_prop: 0i32,
+                  subject: raw term_none(), quiet: 0i32, in_prop: 0i32, cl_moved: 0i32,
                   pfacts: raw list_init::<Term>(4i64),
                   res_term: raw term_none(), at_entry: false, fn_decl: 0i32, impl_decl: 0i32,
                   trait_ty: 0i32, ret_type: 0i32, is_failsafe: false, clause_ctx: 0i32, cur_defer: 0i32,
@@ -3764,6 +3767,46 @@ func:call_decl_of = int32(Encoder->:e, ExprId:id, ExprNode:n) never fails {
     pass cd;
 };
 
+// DOES A TYPE IN AN INSTANCE KEY STILL NAME SOMETHING OPEN: a generic parameter, `Self`, an associated type, anywhere in its
+// structure (the walk of `type_mentions_params_of`, with `Self` and the associated kind added). Out of fuel counts as open.
+func:key_open = bool(Encoder->:e, int32:t, int32:fuel) never fails {
+    if (fuel <= 0i32) { pass true; }
+    if (t == 0i32) { pass false; }
+    int32:k = raw type_kind(e.types, t);
+    if ((k == (raw TY_PARAM())) || (k == (raw TY_SELF())) || (k == (raw TY_ASSOC()))) { pass true; }
+    if ((k == (raw TY_STRUCT())) || (k == (raw TY_ENUM()))) {
+        int32:n = raw type_args_count_of(e.types, t);
+        int32:s = raw type_args_start_of(e.types, t);
+        for (int32:i in 0i32...n) {
+            if (raw key_open(e, raw ast_id_at(e.ast, s, i), fuel - 1i32)) { pass true; }
+        }
+        pass false;
+    }
+    if (raw type_is_func(e.types, t)) {
+        if (raw key_open(e, (raw tt_get(e.types, t)).a, fuel - 1i32)) { pass true; }
+        int32:ps = (raw tt_get(e.types, t)).b;
+        int32:pc = (raw tt_get(e.types, t)).c;
+        for (int32:j in 0i32...pc) {
+            if (raw key_open(e, raw ast_id_at(e.ast, ps, j), fuel - 1i32)) { pass true; }
+        }
+        pass false;
+    }
+    if (raw type_kind_has_elem(k)) { pass (raw key_open(e, (raw tt_get(e.types, t)).a, fuel - 1i32)); }
+    pass false;
+};
+
+// ONE TYPE OF A CALL'S INSTANCE KEY (DEF-195: the symbol carries the INSTANCE). Outside a moved clause, the recorded id, as
+// before. Inside one -- a callee's clause read at a call of the function being walked -- the recorded ids are the CALLEE's:
+// `width::<T>()` in `g<T>`'s clause names `g`'s own `T` at every call of `g`, so `g::<int8>()` and `g::<int64>()` gave
+// one term to two functions. A key that still names anything open there (a parameter, `Self`, an associated type) answers
+// -1: no instance is known, the caller keys `?`, and the call has no term, so a row that needs it stays open.
+func:inst_key = int32(Encoder->:e, int32:ty) never fails {
+    if (e.cl_moved == 0i32) { pass ty; }
+    int32:t = ty;
+    if (raw key_open(e, t, 64i32)) { pass (0i32 - 1i32); }
+    pass t;
+};
+
 func:enc_call = CallEnc(Encoder->:e, ExprId:id, ExprNode:n) never fails {
     Term:rcv = raw term_none();
     int32:rty = 0i32;
@@ -3843,15 +3886,30 @@ func:enc_call = CallEnc(Encoder->:e, ExprId:id, ExprNode:n) never fails {
         if (ta == 0i32) {
             inst = "?";
         } else {
+            bool:no_inst = false;
             for (int32:gk in 0i32...gw.count) {
-                inst = string_concat(inst, string_concat(".t",
-                           int_to_string((raw ast_id_at(e.ast, ta - 1i32, gk)) => int64)));
+                int32:kt = raw inst_key(e, raw ast_id_at(e.ast, ta - 1i32, gk));
+                if (kt < 0i32) { no_inst = true; }
+                inst = string_concat(inst, string_concat(".t", int_to_string(kt => int64)));
             }
+            if (no_inst) { inst = "?"; }
         }
     }
     if (off == 1i32) {
         if (!(raw string_eq(inst, "?"))) {
-            inst = string_concat(inst, string_concat(".r", int_to_string(rty => int64)));
+            int32:kr = raw inst_key(e, rty);
+            if (kr < 0i32) { inst = "?"; }
+            else { inst = string_concat(inst, string_concat(".r", int_to_string(kr => int64))); }
+        }
+    }
+    // THE `Trait.method(x, ...)` FORM: its receiver is the FIRST ARGUMENT (as the emitter takes it), and a trait's default
+    // body is one declaration for every `Self`. Keyed by nothing, `W.w(1i8)` and `W.w(1i64)` were one term, `(|uf.w| 1)`.
+    // Keyed as the method form `x.w()` is, the two forms of one call share a symbol.
+    if ((off == 0i32) && (argc > 0i32) && (raw call_trait_qualified(e, n))) {
+        if (!(raw string_eq(inst, "?"))) {
+            int32:kq = raw inst_key(e, atys[0i64]);
+            if (kq < 0i32) { inst = "?"; }
+            else { inst = string_concat(inst, string_concat(".r", int_to_string(kq => int64))); }
         }
     }
     ClauseWhere:at = raw clause_here();
@@ -4273,11 +4331,13 @@ func:clause_enter = ClauseAt(Encoder->:e, ClauseWhere:w) never fails {
     }
     e.scope = w.home;
     e.tr.enclosing = w.encl;
+    e.cl_moved = e.cl_moved + 1i32;
     pass s;
 };
 
 func:clause_leave = NIL(Encoder->:e, ClauseAt:s) never fails {
     if (!s.moved) { pass NIL; }
+    e.cl_moved = e.cl_moved - 1i32;
     drop own_leave(e.tr, s.w);
     e.scope = s.scope;
     pass NIL;

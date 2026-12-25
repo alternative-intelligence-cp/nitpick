@@ -1,0 +1,45 @@
+// expect-exit: 5
+// expect-obligation: bounds open 1
+// expect-obligation: exhaustive checker 1
+// expect-obligation: failsafe-post discharged 23
+// The twin of `trait_qualified_receiver`: the same calls and index, with eight elements, so `t[7]` is in bounds and
+// every build exits 5.
+mod:trait_qualified_receiver_ok;
+error:E5;
+trait:W = { func:w = int64(Self:self) never fails pure { pass #size_of<Self>(); }; };
+impl:int8:W = { };
+impl:int64:W = { };
+func:main = int32(cstring[]:_~argv) {
+    int64[8]:t = [5i64, 5i64, 5i64, 5i64, 5i64, 5i64, 5i64, 5i64];
+    int64:a = raw W.w(1i8); int64:b = raw W.w(1i64);
+    int64:v = t[b -% a];
+    exit (v =>! int32);
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)       { exit 74i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (WildLeak)          { exit 94i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (OutOfBounds)       { exit 98i32; },
+        (LimitViolated)     { exit 95i32; },
+        (DecreasesViolated) { exit 86i32; },
+        (InvariantViolated) { exit 87i32; },
+        (RequiresViolated)  { exit 84i32; },
+        (EnsuresViolated)   { exit 85i32; },
+        (DivByZero)         { exit 90i32; },
+        (DivOverflow)       { exit 89i32; },
+        (CastRange)         { exit 88i32; },
+        (DeadlineExceeded)  { exit 78i32; },
+        (ShiftRange)        { exit 83i32; },
+        (BadStep)           { exit 82i32; },
+        (TbbErr)            { exit 79i32; },
+        (E5)                { exit 80i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 9i32;
+};
