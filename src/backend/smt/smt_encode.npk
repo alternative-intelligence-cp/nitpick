@@ -6512,7 +6512,23 @@ func:walk_pick_arms = Term(Encoder->:e, int32:start, int32:count, Term:sel, int3
         StmtId:body = raw arm_body(arm);
         int64:mark = raw scope_mark(e);
         Term:region_c = raw term_none();
-        if (conds[a => int64].ok && (!any_guard)) { region_c = raw term_copy(conds[a => int64]); }
+        if (conds[a => int64].ok && (!any_guard)) {
+            region_c = raw term_copy(conds[a => int64]);
+            // AN ARM RUNS ONLY WHEN NO EARLIER ARM MATCHED (DEF-1016): its facts
+            // hold after it under its pattern and the earlier patterns' negations
+            // (every earlier arm is unguarded here), a condition the walk cannot
+            // name standing in for an earlier pattern with no term.
+            for (int32:jn in 0i32...a) {
+                Term:nj = raw term_none();
+                if (conds[jn => int64].ok) {
+                    nj = Term{ ok: true, is_bool: true, text: raw smt_app1("not", conds[jn => int64].text),
+                               syms: raw syms_union(conds[jn => int64].syms, raw list_init::<int32>(1i64)) };
+                } else {
+                    nj = raw term_opaque(e, e.types.t_bool);
+                }
+                region_c = raw term_app2("and", region_c, nj, true);
+            }
+        }
         if (region_c.ok) { drop region_enter_cond(e, region_c); } else { drop region_enter(e); }
         drop bind_pattern(e, raw ast_pat(e.ast, raw arm_pattern(arm)));
         if ((guard_pa.count + guard_pr.count) > 0i64) { drop invalidate(e, guard_pa); drop invalidate_aggs(e, guard_pr); }

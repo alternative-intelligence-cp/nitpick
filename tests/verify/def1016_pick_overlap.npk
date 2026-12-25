@@ -1,0 +1,49 @@
+// expect-exit: 67
+// expect-obligation: bounds open 2
+// expect-obligation: exhaustive checker 2
+// expect-obligation: failsafe-post discharged 10
+// expect-obligation: requires discharged 1
+// expect-obligation: requires open 1
+//
+// A LATER ARM'S CHECK DOES NOT COUNT FOR AN EARLIER, OVERLAPPING ARM (DEF-1016). A `pick` runs the first arm that matches: for k = 5
+// the `(5i64)` arm runs, not `(0i64..9i64)`, so the array is never read in the pick, and the last line's `(<-p)[k]` reads past the
+// end of the array. Its bounds row is open and the verified build keeps the check: 67 (OutOfBounds) at -O0 and -O2, as the plain
+// build. Before the fix the later arm's bounds fact counted for k = 5 too, the row was discharged, and the verified build read the
+// next field: 7 at -O0, 79 at -O2.
+mod:def1016_pick_overlap;
+struct:Room = { int64[4]:a; int64[8]:b; };
+
+func:get = int64(int64[4]->:p, int64:k) never fails
+    requires (k >= 0i64) && (k <= 9i64)
+{
+    int64:seen = 0i64;
+    pick (k) {
+        (5i64)       { seen = 1i64; },
+        (0i64..9i64) { seen = (<-p)[k]; },
+        (*)          { pass 0i64; }
+    }
+    discard(seen);
+    pass (<-p)[k];
+};
+
+func:main = int32(cstring[]:_~argv) {
+    Room:m = Room{ a: [1i64, 1i64, 1i64, 1i64], b: [0i64, 7i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64] };
+    int64:v = raw get(@m.a, 5i64);
+    if (v == 7i64) { exit 7i32; }
+    exit 1i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable)    { exit 60i32; },
+        (HeapOom)        { exit 61i32; },
+        (HeapBadRequest) { exit 62i32; },
+        (WildLeak)       { exit 63i32; },
+        (RequiresViolated) { exit 69i32; },
+        (StackExhausted) { exit 64i32; },
+        (MachineFault)   { exit 65i32; },
+        (OutOfBounds)    { exit 67i32; },
+        (*)              { exit 79i32; }
+    }
+    exit 79i32;
+};
