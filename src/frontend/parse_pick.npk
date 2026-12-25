@@ -344,6 +344,12 @@ func:p_parse_destructure = PatId(Parser->:p, Span:sp) never fails {
         // and a segment list would make the checker rebuild what the type parser
         // already knows how to read.
         discard(raw ast_scratch_commit(p.ast, mark));
+        // ONE NAME, as a struct has in a type or a literal (DEF-554): the segments after the
+        // first were dropped unread.
+        if (segments > 1i32) {
+            drop p_error_at(p, raw PARSE_BAD_PATTERN(),
+                "a struct pattern names its struct by one name, as a type and a struct literal do: `use` the struct from its module and write the name alone", sp);
+        }
         TypeId:ty = raw ast_add_type(p.ast, TypeKind.TypeNamedType, sp,
                                        0i32, 0i32, 0i32, first.payload);
         discard(raw p_advance(p));

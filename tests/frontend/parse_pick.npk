@@ -336,6 +336,19 @@ func:main = int32(cstring[]:_~argv) {
         if (!(raw string_eq(dk.code, raw PARSE_BAD_PATTERN())))   { exit 128i32; }
         if (raw pick_arm_count(nk) != 2i32)                       { exit 129i32; }
     }
+    // A struct pattern's name is ONE name, as in a type or a struct literal (DEF-554): `(shapes.Pt { a })` was taken and
+    // the segments after the first dropped unread. Refused by name, once, and the arm after it still parses.
+    {
+        TokenList:kq = raw lex_all(0i32, "pick (x) { (shapes.Pt { a }) { f(); }, (*) { g(); } }", @it, @ld);
+        Ast:aq = raw ast_init();
+        DiagList:gq = raw diaglist_init();
+        Parser:pq = raw parser_init(@kq, @aq, @gq, @it);
+        StmtNode:nq = raw ast_stmt(@aq, raw p_parse_stmt(@pq));
+        if (raw diaglist_count(@gq) != 1i64)                      { exit 130i32; }
+        Diagnostic:dq = raw diaglist_at(@gq, 0i64);
+        if (!(raw string_eq(dq.code, raw PARSE_BAD_PATTERN())))   { exit 131i32; }
+        if (raw pick_arm_count(nq) != 2i32)                       { exit 132i32; }
+    }
 
     // --- nesting ---------------------------------------------------------------------------------
     // An inner `pick`'s arms must not land inside the outer one's window -- the

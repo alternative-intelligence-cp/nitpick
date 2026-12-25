@@ -1,0 +1,55 @@
+// expect-exit: 42
+// DEF-554: THE FORMS THAT STAND beside tests/types/rejection/def554_struct_pattern_name.npk. A struct pattern's name is
+// looked up as a type's name is: this module's struct, an imported one, one a module names inside itself, a generic
+// struct named without its arguments, and a macro body's own; in a statement and a value `pick`, under a guard and
+// consuming. Each compiled before too, when the name wasn't read.
+mod:def554_struct_pattern_name_ok;
+
+mod:shapes = {
+    pub struct:S = { int64:x; int64:y; };
+    struct:In = { int64:x; };
+    pub func:mks = S() never fails { pass S{ x: 1i64, y: 6i64 }; };
+    pub func:inner = int64() never fails { In:i = In{ x: 5i64 }; pick (i) { (In { x }) { pass x; } } };
+};
+use shapes.{S};
+
+struct:P = { int64:a; int64:b; };
+struct:O = { string:s; int64:n; };
+struct:G<T> = { T:v; int64:k; };
+
+macro:sum = (M_p, M_out) { { pick (M_p) { (P { a, b }) { M_out = a + b; } } } };
+
+func:gen<T> = int64(G<T>:g) never fails { pick (g) { (G { k }) { pass k; } } };
+
+func:main = int32(cstring[]:argv) {
+    P:p = P{ a: argv.len, b: 2i64 };
+    int64:t = 0i64;
+    pick (p) { (P { a, b }) { t = t + a + b; } }                                     //  3
+    t = t + pick (p) { (P { b }) { give b; } };                                      //  5
+    pick (p) { (P { a }) where (a > 9i64) { t = 0i64; }, (P { b, a }) { t = t + a; } }   //  6
+    int64:m = 0i64;
+    #sum(p, m);
+    t = t + m;                                                                       //  9
+    pick (raw shapes.mks()) { (S { x, y }) { t = t + x + y; } }                      // 16
+    t = t + (raw shapes.inner());                                                    // 21
+    G<int64>:g = G{ v: 4i64, k: 3i64 };
+    pick (g) { (G { v, k }) { t = t + v + k; } }                                     // 28
+    t = t + (raw gen::<int64>(g));                                                   // 31
+    O:o = O{ s: string_concat("four", "four"), n: 3i64 };
+    pick (move(o)) { (O { s, n }) { t = t + s.len + n; } }                           // 42
+    exit (t =>! int32);
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapOom)        { exit 90i32; },
+        (HeapBadRequest) { exit 91i32; },
+        (IntOverflow)    { exit 92i32; },
+        (Unreachable)    { exit 93i32; },
+        (WildLeak)       { exit 94i32; },
+        (StackExhausted) { exit 95i32; },
+        (MachineFault)   { exit 96i32; },
+        (*)              { exit 97i32; }
+    }
+    exit 98i32;
+};
