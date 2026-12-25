@@ -551,7 +551,8 @@ until D-053 removed that type; `cstring` is now its only consumer.
 construction is `string`'s job. `cstring` → `string` has no `to_string`
 (`NITPICK-RESOLVE-002`; as a method, `NITPICK-TYPE-019`): `string_from_bytes(c.ptr,
 c.len)` wraps the bytes as a view, cap 0, with no cast, and `string_concat` of
-that view and `""` is the owned copy.
+that view and `""` is the owned copy. A `cstring` in a `&{ }` template is refused for
+the same reason (`NITPICK-TYPE-036`), and the message names that call (DEF-1049).
 
 **A derived `Clone` copies a `cstring` member** (D-385, the author's decision of
 2026-12-09, amending D-384 and D-258; D-328 read with it): member-wise, through

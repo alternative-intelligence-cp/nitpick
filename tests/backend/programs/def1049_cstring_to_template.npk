@@ -1,0 +1,22 @@
+// expect-exit: 67
+// DEF-1049: the way TYPE-036's message names for a `cstring` in a template, `string_from_bytes(c.ptr, c.len)`, is one a program can take: in the part itself
+// and bound first, over a literal, an empty one and the program's own name. The message's text is tests/frontend/def1049_cstring_template_msg.npk's.
+mod:def1049_cstring_to_template;
+func:main = int32(cstring[]:argv) {
+    cstring:c = "ab";
+    if (!(string_equals(`x&{string_from_bytes(c.ptr, c.len)}y`, "xaby"))) { exit 1i32; }
+    string:v = string_from_bytes(c.ptr, c.len);
+    if (!(string_equals(`&{v}.json`, "ab.json"))) { exit 2i32; }
+    cstring:n = "";
+    if (!(string_equals(`[&{string_from_bytes(n.ptr, n.len)}]`, "[]"))) { exit 3i32; }
+    if (argv.len < 1i64) { exit 4i32; }
+    string:p = `&{string_from_bytes(argv[0i64].ptr, argv[0i64].len)}.json`;
+    if (p.len != (argv[0i64].len + 5i64)) { exit 5i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable) { exit 94i32; }, (StackExhausted) { exit 96i32; }, (MachineFault) { exit 97i32; }, (IntOverflow) { exit 98i32; }, (OutOfBounds) { exit 91i32; }, (HeapOom) { exit 92i32; }, (HeapBadRequest) { exit 93i32; }, (WildLeak) { exit 95i32; }, (*) { exit 99i32; }
+    }
+    exit 99i32;
+};

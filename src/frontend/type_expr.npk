@@ -3188,9 +3188,12 @@ func:type_template = int32(ExprTyper->:e, ExprNode:n) never fails {
                         ExprNode:pn = raw ast_expr(e.ast, itmid);
                         string:m1 = string_concat("`",
                             raw type_display(e.types, e.interns, pt));
+                        // THE ADVICE IS ONE THE PROGRAM CAN FOLLOW (DEF-1049): an `impl` of the prelude's trait for `cstring` is itself refused (TYPE-099, D-359).
+                        string:way = "derive or implement it";
+                        if (pt == e.types.t_cstring) { way = "make a `string` of it first, `string_from_bytes(c.ptr, c.len)` for a `cstring` `c`"; }
                         discard(raw te_error(e, raw TYPE_NOT_STRINGABLE(),
-                            string_concat(m1,
-                                "` has no `ToString`, so it cannot be interpolated in a `&{ }` template — a `string` renders as itself, any other type through `ToString`'s `to_string` (D-168); derive or implement it"),
+                            string_concat(m1, string_concat(
+                                "` has no `ToString`, so it cannot be interpolated in a `&{ }` template — a `string` renders as itself, any other type through `ToString`'s `to_string` (D-168); ", way)),
                             pn.span));
                     }
                     // THE IMPLICIT `to_string` IS A CALL (DEF-394): in a `pure`
