@@ -2358,6 +2358,14 @@ func:index_as_i64 = string(ExprEmitter->:x, IrVal:ix) never fails {
     pass w;
 };
 
+// A POINTER'S INDEX OR `#ptr_add`'s OFFSET, typed for its `getelementptr` (DEF-457's `wild` pointer face, #362), which reads an index as SIGNED at its own
+// width: a `uint8` 200 stepped 56 back. One of 64 bits or fewer goes in as `index_as_i64` widens it. A wider offset goes in as it is: its low 64 bits are the
+// step, and a wider index is the checker's refusal.
+func:ptr_offset_ll = string(ExprEmitter->:x, IrVal:ix) never fails {
+    if ((raw type_int_bits(x.fe.ctx.types, ix.type_id)) > 64i32) { pass (raw cat3(ix.ll, " ", ix.ref)); }
+    pass (string_concat("i64 ", raw index_as_i64(x, ix)));
+};
+
 // The bounds trap (0.9.2, D-070): `idx <u len` or branch to OUT_OF_BOUNDS
 // (-4099) through the D-142 route. Emitted at EVERY dynamic index — a slice's
 // length is a runtime fact and an array's is a constant, but the refusal is
@@ -11150,9 +11158,10 @@ func:addr_of_place = PlaceVal(ExprEmitter->:x, ExprId:id) never fails {
             if (!(raw iv_is_ok(ov))) { pass (raw pv_from_iv(move(ov))); }
             IrVal:ix = raw emit_expr(x, raw expr_rhs(n));
             if (!(raw iv_is_ok(ix))) { pass (raw pv_from_iv(move(ix))); }
+            string:off = raw ptr_offset_ll(x, ix);
             string:r = raw irw_temp(x.fe.w);
             drop irw_line(x.fe.w, raw cat5(r, " = getelementptr ", ell.text,
-                              ", ptr ", raw cat5(ov.ref, ", ", ix.ll, " ", ix.ref)));
+                              ", ptr ", raw cat3(ov.ref, ", ", off)));
             pass (raw pv(move(r), elem_tid));
         }
         if (okind == (raw TY_ARRAY())) {
@@ -12546,10 +12555,10 @@ func:emit_builtin_ptr_add_offset = IrVal(ExprEmitter->:x, ExprId:id, LlType->:pa
                                         IrVal->:papv) never fails {
     IrVal:paov = raw emit_expr(x, paoid);
     if (!(raw iv_is_ok(paov))) { pass paov; }
+    string:off = raw ptr_offset_ll(x, paov);
     string:par = raw irw_temp(x.fe.w);
     drop irw_line(x.fe.w, raw cat5(par, " = getelementptr ", pael.text,
-                      ", ptr ", raw cat4(papv.ref, ", ", paov.ll,
-                          string_concat(" ", paov.ref))));
+                      ", ptr ", raw cat3(papv.ref, ", ", off)));
     pass (raw iv("ptr", move(par), raw exprtypes_get(x.et, id)));
 };
 

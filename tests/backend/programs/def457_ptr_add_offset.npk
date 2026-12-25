@@ -1,0 +1,72 @@
+// expect-exit: 67
+// DEF-457's `wild` pointer face at `#ptr_add`: its offset had the index's fault (def457_wild_pointer_index.npk), so a `uint8` 200 stepped 56 elements back.
+mod:def457_ptr_add_offset;
+error:E9;
+struct:S = { int32:a; int32:b; };
+func:steps = bool(wild uint8->:p) never fails {
+    uint8:u = 200u8;
+    uint16:w = 40000u16;
+    pass ((<-(#ptr_add<uint8>(p, u))) == 7u8) && ((<-(#ptr_add<uint8>(p, w))) == 8u8) && ((<-(#ptr_add<uint8>(p, 200u8))) == 7u8);
+};
+func:past_two_gib = bool(wild uint8->:p) never fails {
+    uint32:u = 3000000200u32;
+    pass (<-(#ptr_add<uint8>(#ptr_add<uint8>(p, -3000000000i64), u))) == 7u8;
+};
+func:writes = bool(wild uint8->:p) never fails {
+    uint8:u = 201u8;
+    (<-(#ptr_add<uint8>(p, u))) = 9u8;
+    pass p[201i64] == 9u8;
+};
+func:wider_element = bool(wild int8->:r) never fails {
+    wild S->:q = r =>! wild S->;
+    q[250i64] = S{ a: 5i32, b: 6i32 };
+    uint8:u = 250u8;
+    pass (<-(#ptr_add<S>(q, u))).b == 6i32;
+};
+// a signed offset still steps back, and one of 64 bits or more is what it was
+func:signed_back = bool(wild uint8->:p) never fails {
+    wild uint8->:q = #ptr_add<uint8>(p, 256i64);
+    int8:k = -56i8;
+    pass (<-(#ptr_add<uint8>(q, k))) == 7u8;
+};
+func:wide = bool(wild uint8->:p) never fails {
+    uint64:u = 200u64;
+    int128:w = 200i128;
+    pass ((<-(#ptr_add<uint8>(p, u))) == 7u8) && ((<-(#ptr_add<uint8>(p, w))) == 7u8);
+};
+func:main = int32(cstring[]:_~argv) {
+    wild int8->:r = alloc(70000i64);
+    defer { dalloc(r); }
+    wild uint8->:p = r =>! wild uint8->;
+    for (int64:i in 0i64...70000i64) { p[i] = 1u8; }
+    p[200i64] = 7u8;
+    p[40000i64] = 8u8;
+    if (!(raw steps(p))) { exit 1i32; }
+    if (!(raw past_two_gib(p))) { exit 2i32; }
+    if (!(raw writes(p))) { exit 4i32; }
+    if (!(raw signed_back(p))) { exit 5i32; }
+    if (!(raw wide(p))) { exit 6i32; }
+    if (!(raw wider_element(r))) { exit 7i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (DeadlineExceeded)  { exit 87i32; },
+        (TbbErr)            { exit 110i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
