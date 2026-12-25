@@ -5713,11 +5713,6 @@ func:type_of_expr_inner = int32(ExprTyper->:e, ExprId:id) never fails {
             e.await_operand = ch_saved;
             pass ch_ty;
         }
-        if (!(raw unwrap_callee_is_async(e, awn, awop))) {
-            discard(raw te_error(e, raw TYPE_AWAIT_RULES(),
-                "`await` takes a call to an `async` function (D-177): a synchronous call completes without suspending and is not awaited",
-                n.span));
-        }
         // `await` yields what the call yields — the suspension is WHEN, not
         // WHAT. The unwrap keywords sit outside (`relay await f(x)`), exactly
         // as they sit outside a synchronous call. (`raw await` is refused by
@@ -5726,6 +5721,13 @@ func:type_of_expr_inner = int32(ExprTyper->:e, ExprId:id) never fails {
         e.await_operand = awop.index;
         int32:aw_ty = raw type_of_expr(e, awop);
         e.await_operand = aw_saved;
+        // A refused operand already has its own diagnostic (D-240).
+        if ((aw_ty != 0i32) && (!(raw type_is_invalid(e.types, aw_ty)))
+                && (!(raw unwrap_callee_is_async(e, awn, awop)))) {
+            discard(raw te_error(e, raw TYPE_AWAIT_RULES(),
+                "`await` takes a call to an `async` function (D-177): a synchronous call completes without suspending and is not awaited",
+                n.span));
+        }
         pass aw_ty;
     }
 
