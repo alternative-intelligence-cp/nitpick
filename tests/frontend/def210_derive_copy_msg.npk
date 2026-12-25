@@ -1,0 +1,211 @@
+// DEF-210 (#156): a refused derive(Copy) over an array names Copy, not Clone.
+//
+// The fault: `dv_refusal`'s `DVC_ARRAY` branch used one sentence for both
+// `Clone` and `Copy`; that sentence named `Clone`, so a refused
+// `#[derive(Copy)]` over a struct with a `string[2]` field named the wrong
+// trait. The fix adds a branch on `is_copy` mirroring the `DVC_STRING` house
+// style: when `is_copy`, the sentence names `Copy`.
+//
+// Derive refusals are produced by the EXPANSION phase (`derive_apply`), so
+// this follows the loading pattern of `tests/frontend/module_graph.npk`:
+// each case's source is written to a pid-tagged temporary file, the module
+// graph is loaded and collected, `derive_apply` runs, and the resulting
+// `DiagList` is scanned for code and message text.
+
+mod:def210_derive_copy_msg;
+use "../../src/frontend/source_location.npk".*;
+use "../../src/frontend/source.npk".*;
+use "../../src/frontend/intern.npk".*;
+use "../../src/frontend/ast_kind.npk".*;
+use "../../src/frontend/ast.npk".*;
+use "../../src/frontend/diagnostics.npk".*;
+use "../../src/frontend/paths.npk".*;
+use "../../src/frontend/resolve_path.npk".*;
+use "../../src/frontend/symbols.npk".*;
+use "../../src/frontend/module_graph.npk".*;
+use "../../src/frontend/token.npk".*;
+use "../../src/frontend/token_kind.npk".*;
+use "../../src/frontend/parse_type.npk".*;
+use "../../src/frontend/parse_expr.npk".*;
+use "../../src/frontend/parse_decorate.npk".*;
+use "../../src/frontend/parse_stmt.npk".*;
+use "../../src/frontend/parse_pick.npk".*;
+use "../../src/frontend/parse_decl.npk".*;
+use "../../src/frontend/types.npk".*;
+use "../../src/frontend/parse_codes.npk".*;
+use "../../src/frontend/macro/derive_gen.npk".*;
+use "../../src/frontend/macro/derive_codes.npk".*;
+use "../../lib/nsys.npk".*;
+
+// Load a module from source text written to a pid-tagged temp file (using
+// `name` as the base so the filename matches the declared module name), run
+// derive_apply, return the diagnostics. The file is unlinked after load.
+func:load_derive = DiagList(string:src, string:name, InternTable->:it) {
+    string:path = string_concat(string_concat("/tmp/", name), ".npk");
+    cstring:c = relay to_cstring(path);
+    Result<NIL>:w = write_file(c, src);
+    if (w.is_error) { fail WriteError; }
+    DiagList:d = raw diaglist_init();
+    RootList:r = raw rootlist_init();
+    ModuleGraph:g = raw graph_init(it, @d, @r, "");
+    discard(raw graph_load_all(@g, path));
+    drop graph_collect_all(@g);
+    drop derive_apply(@g);
+    discard(sys(263i64, raw AT_FDCWD(), c.ptr, 0i64) ?| 0i64);   // unlinkat
+    pass d;
+};
+
+error:WriteError;
+
+// Does ANY diagnostic in the list carry code NITPICK-DERIVE-006?
+func:has_006 = bool(DiagList->:d) never fails {
+    int64:n = raw diaglist_count(d);
+    for (int64:i in 0i64...n) {
+        Diagnostic:diag = raw diaglist_at(d, i);
+        if (raw string_eq(diag.code, raw DERIVE_UNCOMPARABLE())) { pass true; }
+    }
+    pass false;
+};
+
+// Does ANY diagnostic's message contain `needle`?
+func:any_msg_has = bool(DiagList->:d, string:needle) never fails {
+    int64:n = raw diaglist_count(d);
+    for (int64:i in 0i64...n) {
+        Diagnostic:diag = raw diaglist_at(d, i);
+        if (raw msg_contains(diag.message, needle)) { pass true; }
+    }
+    pass false;
+};
+
+// Substring search.
+func:msg_contains = bool(string:hay, string:needle) never fails {
+    if (needle.len > hay.len) { pass false; }
+    int64:last = hay.len - needle.len;
+    int64:i = 0i64;
+    while (i <= last) decreases (last - i) + 1i64 {
+        if (raw string_eq(raw slice_proven(hay, i, i + needle.len), needle)) { pass true; }
+        i = i + 1i64;
+    }
+    pass false;
+};
+
+// --- case 1: derive(Copy) over struct with string[2] field --------------------
+//
+// Exactly one NITPICK-DERIVE-006; message contains "under `Copy`";
+// "under `Clone`" appears NOWHERE in the diagnostics.
+// Returns 0 on pass, a non-zero failure code otherwise.
+func:case_copy_string = int32(InternTable->:it) {
+    string:tag = relay sys_pid_tag();
+    string:name = string_concat("d210a", tag);
+    string:src = string_concat(
+        string_concat("mod:", name),
+        ";\n#[derive(Copy)]\nstruct:Arr = { string[2]:items; };\n");
+    DiagList:d = relay load_derive(src, name, it);
+    if (!(raw has_006(@d)))              { pass 1i32; }
+    if (!(raw any_msg_has(@d, "under `Copy`")))  { pass 2i32; }
+    if (raw any_msg_has(@d, "under `Clone`"))    { pass 3i32; }
+    pass 0i32;
+};
+
+// --- case 2: control — derive(Clone) over same struct -------------------------
+//
+// Exactly one NITPICK-DERIVE-006; message contains "under `Clone`";
+// "under `Copy`" appears NOWHERE.
+func:case_clone_string = int32(InternTable->:it) {
+    string:tag = relay sys_pid_tag();
+    string:name = string_concat("d210b", tag);
+    string:src = string_concat(
+        string_concat("mod:", name),
+        ";\n#[derive(Clone)]\nstruct:Arr = { string[2]:items; };\n");
+    DiagList:d = relay load_derive(src, name, it);
+    if (!(raw has_006(@d)))              { pass 1i32; }
+    if (!(raw any_msg_has(@d, "under `Clone`"))) { pass 2i32; }
+    if (raw any_msg_has(@d, "under `Copy`"))     { pass 3i32; }
+    pass 0i32;
+};
+
+// --- case 3: derive(Copy) over struct with int64[2][2] (nested array) ---------
+//
+// NITPICK-DERIVE-006; message names `Copy`.
+func:case_copy_nested = int32(InternTable->:it) {
+    string:tag = relay sys_pid_tag();
+    string:name = string_concat("d210c", tag);
+    string:src = string_concat(
+        string_concat("mod:", name),
+        ";\n#[derive(Copy)]\nstruct:Grid = { int64[2][2]:cells; };\n");
+    DiagList:d = relay load_derive(src, name, it);
+    if (!(raw has_006(@d)))              { pass 1i32; }
+    if (!(raw any_msg_has(@d, "under `Copy`")))  { pass 2i32; }
+    pass 0i32;
+};
+
+// --- case 4: admissible control — derive(Copy) over struct with int64[2] ------
+//
+// NO NITPICK-DERIVE-006 anywhere (the derive is admitted).
+func:case_copy_scalar = int32(InternTable->:it) {
+    string:tag = relay sys_pid_tag();
+    string:name = string_concat("d210d", tag);
+    string:src = string_concat(
+        string_concat("mod:", name),
+        ";\n#[derive(Copy)]\nstruct:Grid = { int64[2]:cells; };\n");
+    DiagList:d = relay load_derive(src, name, it);
+    if (raw has_006(@d))                 { pass 1i32; }
+    pass 0i32;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    InternTable:it = raw intern_init();
+
+    int32:r1 = case_copy_string(@it) ?| 9i32;
+    if (r1 != 0i32)  { exit 10i32 + r1; }
+
+    int32:r2 = case_clone_string(@it) ?| 9i32;
+    if (r2 != 0i32)  { exit 20i32 + r2; }
+
+    int32:r3 = case_copy_nested(@it) ?| 9i32;
+    if (r3 != 0i32)  { exit 30i32 + r3; }
+
+    int32:r4 = case_copy_scalar(@it) ?| 9i32;
+    if (r4 != 0i32)  { exit 40i32 + r4; }
+
+    wild_release_all();
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (WriteError)             { exit 2i32; },
+        (ShiftRange)             { exit 3i32; },
+        (IntOverflow)            { exit 3i32; },
+        (DeadlineExceeded)       { exit 3i32; },
+        (DivByZero)              { exit 3i32; },
+        (DivOverflow)            { exit 3i32; },
+        (HeapBadRequest)         { exit 3i32; },
+        (HeapOom)                { exit 3i32; },
+        (OutOfBounds)            { exit 3i32; },
+        (Unreachable)            { exit 3i32; },
+        (WildLeak)               { exit 3i32; },
+        (ast.BoundsId)           { exit 3i32; },
+        (ast.BoundsScratch)      { exit 3i32; },
+        (ast.BoundsWindow)       { exit 3i32; },
+        (diagnostics.BoundsId)   { exit 3i32; },
+        (intern.BoundsId)        { exit 3i32; },
+        (intern.ProvenSlice)     { exit 3i32; },
+        (module_graph.BoundsIndex) { exit 3i32; },
+        (module_graph.ProvenSlice) { exit 3i32; },
+        (resolve_path.BoundsIndex) { exit 3i32; },
+        (source.BoundsIndex)     { exit 3i32; },
+        (source.BoundsOffset)    { exit 3i32; },
+        (source.FileUnknown)     { exit 3i32; },
+        (symbols.BoundsId)       { exit 3i32; },
+        (token.BoundsId)         { exit 3i32; },
+        (types.BoundsId)         { exit 3i32; },
+        (types.BoundsIndex)      { exit 3i32; },
+        (StackExhausted)         { exit 3i32; },
+        (MachineFault)           { exit 3i32; },
+        (LimitViolated)          { exit 3i32; },
+        (DecreasesViolated)      { exit 3i32; },
+        (*)                      { exit 3i32; }
+    }
+    exit 3i32;
+};
