@@ -783,7 +783,7 @@ func:path_rel_compute = int32(Escape->:x, ExprId:place) never fails {
                 ConstVal:hi = raw fold_const(x.tr, raw expr_rhs(ixn), x.scope);
                 if ((lo.kind == (raw CV_INT())) && (hi.kind == (raw CV_INT()))) {
                     int64:hiv = hi.num;
-                    if (ixn.payload != 0i64) { hiv = hi.num + 1i64; }
+                    if (ixn.payload != 0i64) { hiv = raw after_last(hi.num); }
                     string:rs = string_concat("r", int_to_string(lo.num));
                     rs = string_concat(rs, ":");
                     drop list_push(@rev, string_concat(rs, int_to_string(hiv)));
@@ -839,6 +839,13 @@ func:path_rel_compute = int32(Escape->:x, ExprId:place) never fails {
         out = string_concat(out, rev[k]);
     }
     pass (raw path_intern(x, raw level_path_text(out)));
+};
+
+// THE EXCLUSIVE END OF AN INCLUSIVE CONSTANT RANGE (DEF-1007): `hi + 1`, held at the largest `int64`, where the step trapped inside the compiler. No storage
+// reaches that index, so the interval still holds every element the view could have, and the slice itself traps `OutOfBounds` when it runs.
+pub func:after_last = int64(int64:hi) never fails {
+    if (hi == 9223372036854775807i64) { pass hi; }
+    pass (hi + 1i64);
 };
 
 // A PATH'S TEXT LEVELLED (DEF-303, landing 159). An element of a range IS an
