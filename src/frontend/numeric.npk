@@ -450,10 +450,13 @@ pub func:num_scan = NumScan(string:run) never fails {
 // question and the emitter's constant come from this ONE conversion, which
 // is what keeps them from drifting.
 //
-// Exponents are handled by moving the point; past |e| = 350 the answer is
-// forced — every width's range tops out near 5.8e76, and anything below
-// 1e-350 is under half of tfp256's smallest step — so the digit buffers
-// stay bounded.
+// THE POINT'S FINAL PLACE DECIDES, never the exponent alone (DEF-208): the
+// digits and the exponent are read together, as `float_round` reads them, so
+// `0.<400 zeros>1e401` is the number 1.0. `lead` is where the point stands
+// after the first digit that isn't 0: past 350 the answer is forced — every
+// width's range tops out near 5.8e76, and anything below 1e-350 is under half
+// of tfp256's smallest step — so the fraction's buffer stays bounded. Until
+// DEF-208 the exponent was held to 350 before the point had moved.
 
 // THE ACCUMULATOR IS ONE `uint512`. 512 is the smallest rung above the 320
 // bits the limbs had; the value never needs more than 256 + F + 1 bits, and
@@ -492,11 +495,12 @@ pub func:tfp_q_decimal = string(string:text, int32:bits) never fails {
     // (A float's kept text carries no `_` separator -- `num_float_text` drops
     // them -- which matters HERE: this loop ends at the first byte it does not
     // know, and `1_000.5tfp64` folded to 1.0 until the lexer kept the body bare.)
-    wild uint8->:ints = alloc(text.len + 408i64) =>! wild uint8->;
-    wild uint8->:frs = alloc(text.len + 408i64) =>! wild uint8->;
-    int64:ni = 0i64;
-    int64:nf = 0i64;
+    wild uint8->:ds = alloc(text.len + 1i64) =>! wild uint8->;    // every digit of the body, the point left out
+    int64:nd = 0i64;
+    int64:ni = 0i64;    // how many of them stand before the point
     int64:ex = 0i64;
+    // Past the text's own length and 350 more, a larger exponent changes no answer: the digits move the point by the text's length at most.
+    int64:ex_cap = text.len + 1000i64;
     bool:negex = false;
     int32:st = 0i32;    // 0 int, 1 frac, 2 exp, 3 done
     int64:i = 0i64;
@@ -506,10 +510,10 @@ pub func:tfp_q_decimal = string(string:text, int32:bits) never fails {
         if (c >= 48u8) {
             if (c <= 57u8) {
                 handled = true;
-                if (st == 0i32) { ints[ni] = c - 48u8; ni = ni + 1i64; }
-                if (st == 1i32) { frs[nf] = c - 48u8; nf = nf + 1i64; }
+                if (st == 0i32) { ni = ni + 1i64; }
+                if (st < 2i32) { ds[nd] = c - 48u8; nd = nd + 1i64; }
                 if (st == 2i32) {
-                    if (ex < 100000i64) { ex = (ex * 10i64) + ((c - 48u8) => int64); }
+                    if (ex < ex_cap) { ex = (ex * 10i64) + ((c - 48u8) => int64); }
                 }
             }
         }
@@ -532,50 +536,37 @@ pub func:tfp_q_decimal = string(string:text, int32:bits) never fails {
     if (negex) { ex = 0i64 - ex; }
 
     // --- the exponent moves the point ---
-    if (ex > 350i64) {
-        dalloc(ints);
-        dalloc(frs);
-        pass "";
-    }
-    if (ex < (0i64 - 350i64)) {
-        dalloc(ints);
-        dalloc(frs);
+    int64:z = 0i64;     // the first digit that isn't 0
+    while ((z < nd) && (ds[z] == 0u8)) decreases nd - z { z = z + 1i64; }
+    int64:lead = (ni - z) + ex;    // the digits from `z` that stand before the point; negative, the zeros after it
+    if ((z == nd) || (lead < -350i64)) {
+        dalloc(ds);
         pass "0";
     }
-    while (ex > 0i64) decreases ex {
-        uint8:mv = 0u8;
-        if (nf > 0i64) {
-            mv = frs[0i64];
-            int64:j = 0i64;
-            while (j < (nf - 1i64)) decreases ((nf - 1i64)) - j { frs[j] = frs[j + 1i64]; j = j + 1i64; }
-            nf = nf - 1i64;
-        }
-        ints[ni] = mv;
-        ni = ni + 1i64;
-        ex = ex - 1i64;
-    }
-    while (ex < 0i64) decreases 0i64 - ex {
-        uint8:mv2 = 0u8;
-        if (ni > 0i64) {
-            mv2 = ints[ni - 1i64];
-            ni = ni - 1i64;
-        }
-        int64:j2 = nf;
-        while (j2 > 0i64) decreases j2 { frs[j2] = frs[j2 - 1i64]; j2 = j2 - 1i64; }
-        frs[0i64] = mv2;
-        nf = nf + 1i64;
-        ex = ex + 1i64;
+    if (lead > 350i64) {
+        dalloc(ds);
+        pass "";
     }
 
     // --- integer digits into the accumulator; at 2^256 it refuses ---
     uint512:val = 0u512;
     bool:over = false;
-    for (int64:k in 0i64...ni) {
+    int64:at = z;       // the next digit to read; past `nd` each is 0
+    for (int64:k in 0i64...lead) {
         if (!over) {
             if (raw tfpq_over(val)) { over = true; }
-            else { val = (val * 10u512) + ((ints[k]) => uint512); }
+            else {
+                val = val * 10u512;
+                if (at < nd) { val = val + ((ds[at]) => uint512); }
+            }
         }
+        at = at + 1i64;
     }
+    // --- the fraction's digits: the zeros the point passed, then what is left ---
+    wild uint8->:frs = alloc(text.len + 351i64) =>! wild uint8->;
+    int64:nf = 0i64;
+    while (nf < (0i64 - lead)) decreases (0i64 - lead) - nf { frs[nf] = 0u8; nf = nf + 1i64; }
+    while (at < nd) decreases nd - at { frs[nf] = ds[at]; nf = nf + 1i64; at = at + 1i64; }
     // --- shift by F, then the fraction's bits ---
     if (!over) {
         val = val << (frac_bits =>! uint512);
@@ -618,7 +609,7 @@ pub func:tfp_q_decimal = string(string:text, int32:bits) never fails {
             if (up) { val = val + 1u512; }
         }
     }
-    dalloc(ints);
+    dalloc(ds);
     dalloc(frs);
     if (over) { pass ""; }
     if (!(raw tfpq_in_range(val, bits))) { pass ""; }
