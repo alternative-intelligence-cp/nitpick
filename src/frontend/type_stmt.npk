@@ -201,11 +201,19 @@ pub func:check_stmt = NIL(ExprTyper->:e, StmtId:id) never fails {
         StmtId:body = StmtId{ index: s.a };
         // D-163 rule 7: `fail`/`relay` are refused anywhere in a `defer` body.
         bool:saved_defer = e.in_defer;
+        // THE BODY COUNTS ITS OWN `pick` ARMS (DEF-1012): a `give` or a `fall` reaches a `pick` written inside the body, never the arm the `defer`
+        // stands in, as `break` and `continue` reach the body's own loops.
+        int32:saved_arm = e.arm_depth;
+        int32:saved_gx = e.givex_depth;
         e.in_defer = true;
+        e.arm_depth = 0i32;
+        e.givex_depth = 0i32;
         drop list_push(@e.open_leaves, raw OPEN_DEFER());
         drop check_stmt(e, body);
         discard(raw list_pop(@e.open_leaves));
         e.in_defer = saved_defer;
+        e.arm_depth = saved_arm;
+        e.givex_depth = saved_gx;
         pass NIL;
     }
 
@@ -224,8 +232,9 @@ pub func:check_stmt = NIL(ExprTyper->:e, StmtId:id) never fails {
     // a `fall` there had no pick to reach and trapped the compiler in silence
     // (found by the landing seat's probe before the record). Asked FIRST: it is
     // the one mistake, whatever arm encloses the `defer` (D-240).
+    // A `pick` WRITTEN INSIDE THE BODY is another matter (DEF-1012): it is open wherever the body runs, and its own arms' `give`s and `fall`s reach it.
     if (s.kind == StmtKind.StmtFallStmt) {
-        if (e.in_defer) {
+        if (e.in_defer && (e.arm_depth == 0i32)) {
             discard(raw te_error(e, raw TYPE_DEFER_EXIT(),
                 "a `defer` body may not `fall` (D-163): a cleanup runs while the scope unwinds, after the `pick` arm it was written in has finished, and must not itself leave for another arm",
                 s.span));
@@ -239,7 +248,7 @@ pub func:check_stmt = NIL(ExprTyper->:e, StmtId:id) never fails {
         pass NIL;
     }
     if (s.kind == StmtKind.StmtGiveStmt) {
-        if (e.in_defer) {
+        if (e.in_defer && (e.arm_depth == 0i32)) {   // in a statement `pick`'s arm inside the body, the report below is the right one
             discard(raw te_error(e, raw TYPE_DEFER_EXIT(),
                 "a `defer` body may not `give` (D-163): a cleanup runs while the scope unwinds, after the `pick` arm it was written in has finished, and has no `pick` expression to hand a value to",
                 s.span));

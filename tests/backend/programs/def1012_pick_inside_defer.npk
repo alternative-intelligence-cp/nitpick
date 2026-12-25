@@ -1,0 +1,72 @@
+// expect-exit: 67
+// A `pick` WRITTEN INSIDE A `defer` BODY IS THE BODY'S OWN (DEF-1012): its arms may `give` and `fall`, as the body's own loop may `break`. The refusal
+// was asked of the `defer` alone, so a value `pick` could not be used in cleanup code. The body runs at each exit of its block, and is written there.
+mod:def1012_pick_inside_defer;
+error:E9;
+
+func:mk = string(int64:k) never fails { pass is (k == 0i64) : string_concat("ab", "c") : string_concat("de", "fgh"); };
+// The body runs at a `pass`, at the function's end and at a `fail`.
+func:exits = int64(int64->:o, int64:k) {
+    defer { int64:v = pick (k) { (0i64) { give 10i64; }, (*) { give 20i64; } }; <-o = <-o + v; }
+    if (k == 5i64) { fail E9; }
+    if (k == 6i64) { pass 6i64; }
+    pass 1i64;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    int64:t = 0i64;
+    { defer { int64:v = pick (t) { (0i64) { give 1i64; }, (*) { give 2i64; } }; t = v; } }
+    if (t != 1i64) { exit 1i32; }
+    { defer { t = pick (t) { (0i64) { give 5i64; }, (*) { give 6i64; } }; } }
+    if (t != 6i64) { exit 2i32; }
+
+    int64:o = 0i64;
+    int64:r = exits(@o, 0i64) ?| 9i64;
+    if ((o != 10i64) || (r != 1i64)) { exit 3i32; }
+    r = exits(@o, 5i64) ?| 9i64;
+    if ((o != 30i64) || (r != 9i64)) { exit 4i32; }
+    r = exits(@o, 6i64) ?| 9i64;
+    if ((o != 50i64) || (r != 6i64)) { exit 5i32; }
+
+    // At a `continue`, a `break` and the end of a trip.
+    o = 0i64;
+    for (int64:i in 0i64...4i64) {
+        defer { o = o + pick (i) { (0i64) { give 1i64; }, (2i64) { give 100i64; }, (*) { give 10i64; } }; }
+        if (i == 1i64) { continue; }
+        if (i == 3i64) { break; }
+    }
+    if (o != 121i64) { exit 6i32; }
+
+    // A `defer` in a value `pick`'s arm: its own `pick`'s `give`s are not the outer arm's.
+    o = 0i64;
+    int64:x = pick (o) {
+        (0i64) { defer { o = pick (o) { (0i64) { give 3i64; }, (*) { give 4i64; } }; } give 7i64; },
+        (*) { give 8i64; }
+    };
+    if ((x != 7i64) || (o != 3i64)) { exit 7i32; }
+
+    // A `defer` in an arm of the body's own `pick` runs at that arm's `give`, once.
+    o = 0i64;
+    { defer { int64:v = pick (o) { (0i64) { defer { o = o + 100i64; } give 5i64; }, (*) { give 8i64; } }; o = o + v; } }
+    if (o != 105i64) { exit 8i32; }
+
+    // `fall`, in a statement `pick` and in a value one.
+    o = 0i64;
+    { defer { pick (o) { (0i64) { o = o + 1i64; fall two; }, two:(9i64) { o = o + 10i64; }, (*) { o = 99i64; } } } }
+    if (o != 11i64) { exit 9i32; }
+    o = 0i64;
+    { defer { o = pick (o) { (0i64) { fall two; }, two:(9i64) { give 12i64; }, (*) { give 99i64; } }; } }
+    if (o != 12i64) { exit 10i32; }
+
+    // An owning value, given and dropped on every trip.
+    int64:n = 0i64;
+    for (int64:i in 0i64...50i64) {
+        defer { string:s = pick (i % 2i64) { (0i64) { give raw mk(0i64); }, (*) { give raw mk(1i64); } }; n = n + s.len; }
+    }
+    if (n != 200i64) { exit 11i32; }
+    exit 67i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) { (E9) { exit 9i32; }, (LimitViolated) { exit 8i32; }, (IntOverflow) { exit 3i32; }, (DivByZero) { exit 85i32; }, (DivOverflow) { exit 86i32; }, (OutOfBounds) { exit 90i32; }, (DecreasesViolated) { exit 91i32; }, (HeapOom) { exit 92i32; }, (HeapBadRequest) { exit 93i32; }, (Unreachable) { exit 94i32; }, (WildLeak) { exit 95i32; }, (StackExhausted) { exit 96i32; }, (MachineFault) { exit 97i32; }, (*) { exit 99i32; } }
+    exit 99i32;
+};
