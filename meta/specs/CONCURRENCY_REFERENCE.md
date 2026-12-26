@@ -186,6 +186,9 @@ run through the coroutine scheduler at all and is unaffected.
 
 > *[2026-11-03, 1.6.1e landing 177d2, DEF-431, DEF-494's `when` face:]* **A local whose address is taken in an `async` function lives in the resumable frame, from before the address is formed to the function's end,** whether by `$$`, by `@`, of a subobject, or as an auto-referenced receiver. That's the function's end and not the pointer's last use, since copies, struct fields, callees, back edges and `defer` can keep access past the last named use. It preserves storage only: it gives no permission to outlive a lexical scope or to move the owner. A `when` body that parks is a loop to the same walk, as `while` is.
 
+*[2026-12-26 — a dated note (DEF-1032).]* **A child's frame is allocated after its arguments are made**, at an `await` and at a spawn
+alike, so an argument that leaves the function (`relay`, or a `fail` in a `pick` used as a value) has no frame to leave behind.
+
 **Each thread's executor owns an `arena<T>` from which task frames are
 allocated**, released on task completion (D-034). Because tasks are pinned, that
 arena is single-threaded — plain `arena<T>` at zero cost, not `shared_arena<T>`'s
