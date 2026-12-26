@@ -1,0 +1,77 @@
+// expect-exit: 42
+//
+// A MODULE CONSTANT WHOSE OPTIONAL MEMBER HOLDS A VALUE (DEF-980, issue #349): `int64?` is `{ i8, i64 }`, and the constant's
+// value was written bare, `{ i8, i64 } 5`, which LLVM refused. A `NIL` member was right.
+mod:def980_optional_in_constant;
+error:E9;
+
+enum:Plain = { Red; Green; };
+enum:Tagged = { Low; High; Of(int32); };
+struct:In = { int32:a; int64?:b; };
+struct:P = { int32:k; int64?:v; };
+struct:Many = { int8?:i; bool?:t; bool?:f; char8?:c; flt64?:d; int128?:w; string?:s; Plain?:p; Tagged?:g; int32[3]?:r; In?:n; P?:whole; };
+struct:Gen<T> = { T?:v; int32:k; };
+comptime func:next = int64(int64:x) never fails { pass x + 1i64; };
+
+fixed int64:Four = 4i64;
+fixed P:Full = P{ k: 1i32, v: 5i64 };
+fixed P:Empty = P{ k: 1i32, v: NIL };
+fixed P:Named = P{ k: 1i32, v: Four };                   // another binding, an expression, a compile-time call
+fixed P:Sum = P{ k: 1i32, v: Four * 2i64 + 1i64 };
+fixed P:Called = P{ k: 1i32, v: comptime(next(6i64)) };
+fixed int64?[3]:Row = [5i64, NIL, Four];
+fixed In?[2]:Rows = [In{ a: 2i32, b: 6i64 }, NIL];
+fixed Gen<int16>:Inst = Gen{ v: 3i16, k: 1i32 };
+fixed Many:M = Many{ i: -3i8, t: true, f: false, c: 'x', d: 2.5f64, w: 9i128, s: "abc", p: Plain.Green, g: Tagged.High,
+                     r: [1i32, 2i32, 4i32], n: In{ a: 7i32, b: NIL }, whole: Full };
+mod:deep = {
+    pub struct:Q = { int64?:v; };
+    pub fixed Q:Deep = Q{ v: 8i64 };
+};
+use deep.Deep;
+
+func:main = int32(cstring[]:_~argv) {
+    if ((Full.v ?? 0i64) != 5i64) { exit 1i32; }
+    if (Empty.v != NIL) { exit 2i32; }
+    if (((Named.v ?? 0i64) + (Sum.v ?? 0i64) + (Called.v ?? 0i64)) != 20i64) { exit 4i32; }
+    if (((Row[0i64] ?? 0i64) + (Row[1i64] ?? 100i64) + (Row[2i64] ?? 0i64)) != 109i64) { exit 5i32; }
+    In:none = In{ a: 0i32, b: NIL };
+    In:first = Rows[0i64] ?? none;
+    if ((first.a != 2i32) || ((first.b ?? 0i64) != 6i64) || (Rows[1i64] != NIL)) { exit 6i32; }
+    if ((Inst.v ?? 0i16) != 3i16) { exit 7i32; }
+    if (((M.i ?? 0i8) != -3i8) || !(M.t ?? false) || (M.f ?? true)) { exit 10i32; }
+    if (((M.c ?? 'y') != 'x') || ((M.d ?? 0.0f64) != 2.5f64) || ((M.w ?? 0i128) != 9i128)) { exit 11i32; }
+    if (M.s == NIL) { exit 12i32; }
+    Plain:p = M.p ?? Plain.Red;
+    pick (p) { (Plain.Green) { }, (*) { exit 13i32; } }
+    Tagged:g = M.g ?? Tagged.Low;
+    pick (g) { (Tagged.High) { }, (*) { exit 14i32; } }
+    int32[3]:zero = [0i32, 0i32, 0i32];
+    int32[3]:r = M.r ?? zero;
+    if (r[2i64] != 4i32) { exit 15i32; }
+    In:n = M.n ?? none;
+    if ((n.a != 7i32) || (n.b != NIL)) { exit 16i32; }
+    P:w = M.whole ?? Empty;
+    if ((w.v ?? 0i64) != 5i64) { exit 17i32; }
+    if ((Deep.v ?? 0i64) != 8i64) { exit 18i32; }
+    exit 42i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
