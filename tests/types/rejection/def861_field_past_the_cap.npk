@@ -1,0 +1,11 @@
+// expect-error: NITPICK-TYPE-018
+// expect-error-at: 8:17
+//
+// THE SAME FOR A FIELD'S TYPE (DEF-861, issue #229): `S`'s field is 64 deep as written, and 65 in `S<Bx<int64>>`.
+mod:def861_field_past_the_cap;
+
+struct:Bx<X> = { X:v; };
+struct:S<A> = { Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<A>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>?:b; int32:k; };
+
+func:fits = int32(S<int64>->:s) never fails { pass s.k; };
+func:past = int32(S<Bx<int64>>->:s) never fails { pass s.k; };
