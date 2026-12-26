@@ -1,0 +1,80 @@
+// expect-exit: 42
+//
+// A CALL THROUGH A GENERIC TRAIT'S NAME REACHES THE IMPL'S METHOD (DEF-626, issue #277). `impl:H:Tg<int64->>`
+// defines `H:Tg<int64->>.gn`, and `Tg.gn(@h)` asked for `H:Tg.gn`, which nothing defines: the compiler was done and
+// `llc` stopped on a name it had never seen. The bare name in the call now stands for the trait as the impl applies it.
+mod:def626_qualified_generic_trait;
+error:E9;
+
+trait:Tg<U> = {
+    func:gn = int64(Self->:self) never fails;
+    func:dbl = int64(Self->:self) never fails { pass (raw self.gn()) * 2i64; };   // a default
+};
+trait:Of<U> = {
+    func:of = U(Self:self) never fails;                    // the parameter in the result
+    func:two = U(Self:self, U:x) never fails;              // and in an argument
+};
+trait:Plain = { func:pl = int64(Self->:self) never fails; };
+
+struct:H = { int64:k; };
+impl:H:Tg<int64->> = { func:gn = int64(H->:self) never fails { pass self.k; }; };
+impl:H:Of<int32> = {
+    func:of = int32(H:self) never fails { pass 5i32; };
+    func:two = int32(H:self, int32:x) never fails { pass x + 2i32; };
+};
+impl:H:Plain = { func:pl = int64(H->:self) never fails { pass 1i64; }; };
+
+// a family impl of a trait at one argument
+struct:Bx<T> = { T:v; int32:n; };
+impl:<T>:Bx<T>:Of<int32> = {
+    func:of = int32(Bx<T>:self) never fails { pass self.n; };
+    func:two = int32(Bx<T>:self, int32:x) never fails { pass x * self.n; };
+};
+
+// two impls of one trait: the bound says which
+struct:G = { int32:g; };
+impl:G:Of<int32> = {
+    func:of = int32(G:self) never fails { pass 3i32; };
+    func:two = int32(G:self, int32:x) never fails { pass x; };
+};
+impl:G:Of<int64> = {
+    func:of = int64(G:self) never fails { pass 4i64; };
+    func:two = int64(G:self, int64:x) never fails { pass x; };
+};
+func:by32<P: Of<int32>> = int32(P:p) never fails { pass raw Of.of(p); };
+func:by64<P: Of<int64>> = int64(P:p) never fails { pass raw Of.of(p); };
+
+func:main = int32(cstring[]:_~argv) {
+    H:h = H{ k: 7i64 };
+    if ((raw Tg.gn(@h)) != 7i64) { exit 1i32; }
+    if ((raw Tg.dbl(@h)) != 14i64) { exit 2i32; }
+    if ((raw Of.of(h)) != 5i32) { exit 3i32; }
+    if ((raw Of.two(h, 3i32)) != 5i32) { exit 4i32; }
+    if ((raw Plain.pl(@h)) != 1i64) { exit 5i32; }
+    Bx<int64>:b = Bx{ v: 1i64, n: 6i32 };
+    if ((raw Of.of(b)) != 6i32) { exit 6i32; }
+    if ((raw Of.two(b, 2i32)) != 12i32) { exit 7i32; }
+    G:g = G{ g: 1i32 };
+    if ((raw by32(g)) != 3i32) { exit 8i32; }
+    if ((raw by64(g)) != 4i64) { exit 10i32; }
+    exit 42i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

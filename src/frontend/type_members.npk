@@ -820,6 +820,10 @@ func:type_trait_qualified_call = int32(ExprTyper->:e, ExprId:id, ExprNode:n,
     // qualified form exists to resolve.
     int32:mdecl = 0i32;
     int32:owner_impl = 0i32;
+    // THE TRAIT AS THE IMPL NAMES IT (DEF-626). The call writes a bare name, and `impl:H:Tgn<int32>` defines
+    // `H:Tgn<int32>.gn`: the symbol, the signature's `U` and the emitter's own search all want the applied trait, which
+    // is what `find_method` hands the dotted call.
+    int32:owner = trait_ty;
     int32:nimpls = raw impl_count(e.impls);
     int32:i = 0i32;
     while (i < nimpls) decreases nimpls - i {
@@ -838,13 +842,37 @@ func:type_trait_qualified_call = int32(ExprTyper->:e, ExprId:id, ExprNode:n,
                         }
                     }
                 }
+                // One type may implement a generic trait at several arguments, so for such a trait an impl counts only when
+                // it applies, and two that do leave the choice open: the dotted call refuses it (D-102), and so does this one.
+                if (hit && (en.target != base) && ((raw type_args_count_of(e.types, en.trait_id)) > 0i32)) {
+                    FamilyFit:ff = raw family_fit(e.impls, e.bounds, e.ast, e.types, en, base, raw IMPL_FUEL());
+                    if (!ff.applies) { hit = false; }
+                }
                 if (hit) {
                     int32:md = raw impl_method_named(e.ast, e.interns, en.decl, mname);
                     if (md == 0i32) {
                         md = raw trait_default_named(e.ast, e.interns, e.types,
                                  trait_ty, mname);
                     }
-                    if (md != 0i32) { mdecl = md; owner_impl = en.decl; i = nimpls; }
+                    if ((md != 0i32) && (mdecl != 0i32) && (en.trait_id != owner)) {
+                        string:w1 = string_concat("`", raw type_display(e.types, e.interns, base));
+                        string:w2 = string_concat(w1, "` implements both `");
+                        string:w3 = string_concat(w2, raw type_display(e.types, e.interns, owner));
+                        string:w4 = string_concat(w3, "` and `");
+                        string:w5 = string_concat(w4, raw type_display(e.types, e.interns, en.trait_id));
+                        string:w6 = string_concat(w5, "`, and `");
+                        string:w7 = string_concat(w6, raw type_display(e.types, e.interns, trait_ty));
+                        string:w8 = string_concat(w7, string_concat(".", raw intern_get(e.interns, mname)));
+                        pass (raw te_error(e, raw TYPE_AMBIGUOUS_METHOD(),
+                            string_concat(w8, "(recv, …)` doesn't say which (D-102): call it in a generic function whose bound names the one you mean, or implement only one of them on this type"),
+                            n.span));
+                    }
+                    if ((md != 0i32) && (mdecl == 0i32)) {
+                        mdecl = md;
+                        owner_impl = en.decl;
+                        owner = en.trait_id;
+                        if ((raw type_args_count_of(e.types, owner)) == 0i32) { i = nimpls; }
+                    }
                 }
             }
         }
@@ -863,6 +891,8 @@ func:type_trait_qualified_call = int32(ExprTyper->:e, ExprId:id, ExprNode:n,
 
     TypeResolver:r = raw etyper_resolver(e);
     r.enclosing = raw generic_scope_none();   // none of the reader's (DEF-847), as `type_method_call`
+    // THE TRAIT'S OWN PARAMETERS, for a default's signature (`func:id = U(Self:self, U:x)`), as the dotted call binds them.
+    if ((raw type_args_count_of(e.types, owner)) > 0i32) { r.enclosing = raw trait_binding(@r, owner); }
     // A FAMILY IMPL'S METHOD IS A TEMPLATE, bound by the receiver's arguments,
     // exactly as a `recv.method()` call binds it (1.0.4b/1.0.6b).
     if ((raw impl_generic_count(e.ast, raw ast_decl(e.ast,
@@ -895,10 +925,10 @@ func:type_trait_qualified_call = int32(ExprTyper->:e, ExprId:id, ExprNode:n,
     // the same symbol: the impl method, its trait, its symbol, its signature.
     drop exprtypes_set_callee(e.expr_types, id, mdecl);
     drop exprtypes_set_call(e.expr_types, id, e.fn_decl, mdecl);   // the call graph's edge (1.5.8c step 4)
-    drop exprtypes_set_callee_trait(e.expr_types, id, trait_ty);
+    drop exprtypes_set_callee_trait(e.expr_types, id, owner);
     drop exprtypes_set_callee_sym(e.expr_types, id,
             raw intern_add(e.interns,
-                raw method_symbol_name(e.types, e.interns, base, trait_ty,
+                raw method_symbol_name(e.types, e.interns, base, owner,
                     raw intern_get(e.interns, mname))));
     drop exprtypes_set_callee_ft(e.expr_types, id, ft);
     // The receiver is argument 0, matched against the method's receiver
