@@ -1,0 +1,19 @@
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 14:30
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 15:30
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 18:36
+//
+// THE TYPES A PROGRAM ONLY USES (DEF-849, issue #232), which nothing measures at their declaration: an enum whose widest
+// variant passes 2^61 bytes, an instance of a generic struct that is fine at another type, both met behind a pointer,
+// and an array written in a function's body. This one is exactly 2^61 bytes: it built, and `#size_of` gave 0.
+mod:def849_too_large_in_use;
+
+struct:Half = { int64[536870912][268435456]:a; };      // 2^60 bytes
+enum:En = { None; One(Half); Two(Half, Half); };
+struct:Twice<T> = { T:first; T:second; };
+
+func:reads = int64(En->:_~e, Twice<Half>->:_~t, Twice<int8>->:_~u) never fails {
+    pass #size_of<int64[536870912][536870912]>();
+};

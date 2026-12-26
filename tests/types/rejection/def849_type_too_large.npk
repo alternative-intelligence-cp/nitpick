@@ -1,0 +1,25 @@
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 18:20
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 22:34
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 25:17
+//
+// A TYPE TOO LARGE TO HAVE A SIZE IS REFUSED BY NAME (DEF-849, issue #232). `Row` is 16 GiB and fine; 2147483647 of them
+// are about 2^65 bytes, which no `int64` holds, and the compiler stopped with exit code 3 and no message, for a struct
+// that is only declared. The limit is 2^61 bytes: LLVM counts a type's size in bits, in 64 of them, and a type of
+// exactly 2^61 bytes used to build with a `#size_of` of 0.
+//
+// ONE REPORT FOR EACH TYPE THAT PASSES THE LIMIT, at the array's length or at the member that passed it. A type that
+// holds such a type says nothing more.
+mod:def849_type_too_large;
+
+struct:Row = { int64[2147483647]:a; };
+struct:Big = { Row[2147483647]:r; };
+struct:Holds = { int32:k; Big:b; Big?:c; Big[4]:d; };
+
+struct:Half = { int64[536870912][268435456]:a; };      // 2^60 bytes, the largest power of two that fits
+struct:Sum = { Half:x; int8:gap; Half:y; };
+
+struct:Edge = { int8[2046771931][1126575450]:a; int8:b; };    // 2^61 - 1 bytes
+struct:Past = { Edge?:e; };                                   // and one more for the optional's flag

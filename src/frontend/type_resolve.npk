@@ -4514,9 +4514,11 @@ func:resolve_fixed_array = int32(TypeResolver->:r, TypeNode:n, int32:elem,
             "an array size is at most 2147483647 elements: the count is an `int32` in the type, and a larger one would be a different, smaller array",
             se.span));
     }
-    pass (raw tt_array(r.types, elem, count =>! int32,
-                       raw type_size(r.types, elem),
-                       raw type_align(r.types, elem)));
+    int32:at = raw tt_array(r.types, elem, count =>! int32,
+                            raw type_size(r.types, elem),
+                            raw type_align(r.types, elem));
+    if (count > 0i64) { drop tt_array_note(r.types, at, se.span); }   // DEF-849: its size may turn out to be none
+    pass at;
 };
 
 // `func RetType(ParamTypes)` (D-087).

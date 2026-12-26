@@ -21,6 +21,7 @@ use "./ast.npk".*;
 use "./diagnostics.npk".*;
 use "./type_codes.npk".*;
 use "./types.npk".*;
+use "./type_names.npk".*;   // type_display, in a refusal (DEF-849)
 use "./parse_decl.npk".*;
 use "./parse_type.npk".*;
 use "./symbols.npk".*;
@@ -274,6 +275,9 @@ func:struct_layout_bound = int32(TypeResolver->:r, int32:struct_type, int32:scop
     bool:hasborrow = false;
     bool:hasshared = false;
     bool:unfin = false;   // DEF-962: a member read without its final size
+    bool:overin = false;                    // DEF-849: a member is too large by itself, and refused by itself
+    Span:over_at = d.span;                  // where the running size passed the limit
+    Span:outer_at = r.types.member_at;
     int32:i = 0i32;
     int32:nmembers = raw item_member_count(r.ast, d);
     while (i < nmembers) decreases nmembers - i {
@@ -285,10 +289,14 @@ func:struct_layout_bound = int32(TypeResolver->:r, int32:struct_type, int32:scop
             // inner one's real size, and a demand-driven walk gets that without an
             // ordering pass — the containment graph is acyclic because the loader
             // already refused the cycles (D-086).
+            r.types.member_at = m.span;
             drop ensure_layout(r, ft, scope, raw LAYOUT_FUEL());
             if (raw lay_unfinished(r.types, ft, 65i32)) { unfin = true; }
+            bool:under = l.size != (raw SIZE_OVER());
+            if ((raw type_size(r.types, ft)) == (raw SIZE_OVER())) { overin = true; }
             discard(raw lay_field(@l, raw type_size(r.types, ft),
                            raw type_align(r.types, ft)));
+            if (under && (l.size == (raw SIZE_OVER()))) { over_at = m.span; }
             // The pointer-bearing bit rides the same walk (0.8.1): this is the
             // one place every field's RESOLVED type passes through, which is
             // exactly what the escape analysis cannot reconstruct for itself.
@@ -314,6 +322,7 @@ func:struct_layout_bound = int32(TypeResolver->:r, int32:struct_type, int32:scop
     // its `wild` field says. Move-only follows (TYPE-046), which also refuses
     // the aliasing copy the wild block permitted.
     if (raw decl_is_list(r, did)) { drops = true; haspt = true; }
+    r.types.member_at = outer_at;
     drop tt_set_haspt(r.types, struct_type, haspt);
     drop tt_set_drops(r.types, struct_type, drops);
     drop tt_set_haschan(r.types, struct_type, haschan);
@@ -333,6 +342,7 @@ func:struct_layout_bound = int32(TypeResolver->:r, int32:struct_type, int32:scop
         drop tt_wait_mark(r.types, struct_type);
     }
     if (!unfin) { drop tt_note_final(r.types); }   // FX3b: a final end lets a waiting type that read this one walk again
+    if ((!unfin) && (!overin) && (l.size == (raw SIZE_OVER()))) { drop refuse_oversize(r, struct_type, over_at); }
     drop tt_set_laying(r.types, struct_type, false);
     pass struct_type;
 };
@@ -420,6 +430,28 @@ pub func:type_holds_address = bool(TypeResolver->:r, int32:t) never fails {
 // checked" is exactly the assumption worth bounding, since the cost of being
 // wrong is a compiler that does not terminate.
 func:LAYOUT_FUEL = int32() never fails { pass 64i32; };
+
+// A TYPE TOO LARGE TO HAVE A SIZE IS REFUSED, once, where it was written (DEF-849): the one that first passes the limit,
+// not each type that holds it. An array's place is its size's; a struct's or an enum's is the member that passed it.
+func:refuse_oversize = NIL(TypeResolver->:r, int32:t, Span:at) never fails {
+    if (!(raw tt_over_first(r.types, t))) { pass NIL; }
+    string:m = string_concat("`", raw type_display(r.types, r.interns, t));
+    drop diaglist_push(r.diags, raw diag_error(raw TYPE_NOT_CONSTANT(),
+        string_concat(m, "` would take 2^61 bytes or more, and no type can be that large: its size in bits has to fit in 64"), at));
+    pass NIL;
+};
+
+// Every type interned from `from` on, laid out for its size alone: the types only a specialization names, once the
+// emitter has written them (DEF-849).
+pub func:refuse_oversize_from = NIL(TypeResolver->:r, int32:scope, int32:from) never fails {
+    int32:i = from;
+    // the count is re-read each trip, as in `finish_layouts` (D-316)
+    while (i < (raw tt_count(r.types))) unbounded {
+        drop ensure_layout(r, i, scope, raw LAYOUT_FUEL());
+        i = i + 1i32;
+    }
+    pass NIL;
+};
 
 // THE LAYOUT OF WHATEVER THIS TYPE NEEDS BEFORE ITS SIZE MEANS ANYTHING.
 //
@@ -843,9 +875,10 @@ pub func:ensure_layout = NIL(TypeResolver->:r, int32:t, int32:scope, int32:fuel)
     if (k == (raw TY_ARRAY())) {
         int32:el = raw type_elem(r.types, t);
         drop ensure_layout(r, el, scope, fuel - 1i32);
-        drop tt_set_layout(r.types, t,
-                           (raw type_size(r.types, el)) * ((raw type_array_count(r.types, t)) => int64),
-                           raw type_align(r.types, el));
+        int64:esz = raw type_size(r.types, el);
+        int64:asz = raw size_times(esz, raw type_array_count(r.types, t));
+        drop tt_set_layout(r.types, t, asz, raw type_align(r.types, el));
+        if ((asz == (raw SIZE_OVER())) && (esz != asz)) { drop refuse_oversize(r, t, raw tt_written_at(r.types, t)); }
         pass NIL;
     }
 
@@ -864,6 +897,7 @@ pub func:ensure_layout = NIL(TypeResolver->:r, int32:t, int32:scope, int32:fuel)
                        raw type_align(r.types, inner)));
         drop lay_end(@l);
         drop tt_set_layout(r.types, t, l.size, l.align);
+        if ((l.size == (raw SIZE_OVER())) && ((raw type_size(r.types, inner)) != l.size)) { drop refuse_oversize(r, t, r.types.member_at); }
         pass NIL;
     }
 
@@ -876,6 +910,7 @@ pub func:ensure_layout = NIL(TypeResolver->:r, int32:t, int32:scope, int32:fuel)
         discard(raw lay_field(@l, 4i64, 4i32));
         drop lay_end(@l);
         drop tt_set_layout(r.types, t, l.size, l.align);
+        if ((l.size == (raw SIZE_OVER())) && ((raw type_size(r.types, inner)) != l.size)) { drop refuse_oversize(r, t, r.types.member_at); }
         pass NIL;
     }
 
@@ -927,9 +962,13 @@ pub func:ensure_layout = NIL(TypeResolver->:r, int32:t, int32:scope, int32:fuel)
         // same walk as the struct's bit, read by the same three tables.
         bool:ehaspt = false;
         bool:eunfin = false;   // DEF-962: a payload read without its final size
+        bool:eoverin = false;                    // DEF-849: as a struct's `overin`, `over_at` and `outer_at`
+        Span:eover_at = raw span_none();
+        Span:eouter_at = r.types.member_at;
         if (raw enum_has_payload(r.ast, r.types, t)) {
             DeclId:did = DeclId{ index: raw type_decl(r.types, t) };
             DeclNode:d = raw ast_decl(r.ast, did);
+            eover_at = d.span;
             int32:home = raw symtab_home_scope(r.tab, did.index, scope);
             // THE INSTANCE'S ARGUMENTS BOUND (D-261, 1.5.2c): `Opt<string>`'s
             // `Some(T)` is a string here and `Opt<int32>`'s an int32, so each
@@ -959,11 +998,15 @@ pub func:ensure_layout = NIL(TypeResolver->:r, int32:t, int32:scope, int32:fuel)
                                        TypeId{ index: raw ast_id_at(r.ast,
                                                    raw variant_payload_start(m), j) },
                                        home, r.generics, 0i32, 0i32);
+                        r.types.member_at = m.span;
                         drop ensure_layout(r, pt, home, fuel - 1i32);
                         if (raw lay_unfinished(r.types, pt, 65i32)) { eunfin = true; }
                         int64:ps = raw type_size(r.types, pt);
                         int32:pa = raw type_align(r.types, pt);
-                        vsize = (raw align_up(vsize, pa)) + ps;
+                        bool:eunder = vsize != (raw SIZE_OVER());
+                        if (ps == (raw SIZE_OVER())) { eoverin = true; }
+                        vsize = raw size_add(raw align_up(vsize, pa), ps);
+                        if (eunder && (vsize == (raw SIZE_OVER()))) { eover_at = m.span; }
                         if (pa > walign) { walign = pa; }
                         // The drop bit, on the same walk (D-183, 1.2.0): an
                         // enum owns something exactly when SOME variant's
@@ -987,6 +1030,7 @@ pub func:ensure_layout = NIL(TypeResolver->:r, int32:t, int32:scope, int32:fuel)
                 i = i + 1i32;
             }
             r.generics = esaved;
+            r.types.member_at = eouter_at;
             if (wsize > 0i64) {
                 discard(raw lay_field(@l, raw align_up(wsize, walign), walign));
             }
@@ -1004,6 +1048,7 @@ pub func:ensure_layout = NIL(TypeResolver->:r, int32:t, int32:scope, int32:fuel)
             drop tt_wait_mark(r.types, t);
         }
         if (!eunfin) { drop tt_note_final(r.types); }   // FX3b: as the struct's
+        if ((!eunfin) && (!eoverin) && (l.size == (raw SIZE_OVER()))) { drop refuse_oversize(r, t, eover_at); }
         drop tt_set_laying(r.types, t, false);
         if ((raw tt_lay_open(r.types)) == 0i32) { drop lay_settle(r, scope); }   // DEF-962: the outermost layout ended
         pass NIL;
