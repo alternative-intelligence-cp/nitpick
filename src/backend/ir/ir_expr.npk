@@ -10058,19 +10058,25 @@ pub func:emit_dyn_from = IrVal(ExprEmitter->:x, int32:dyn_ty, IrVal:v,
     drop irw_line(x.fe.w, raw cat5(cur, " = insertvalue ", dll.text,
                       " zeroinitializer, ptr ", string_concat(spill, ", 0")));
 
+    // THE SOURCE TYPE IS READ THROUGH THE BINDING (1.0.6e): inside a
+    // specialization a `T:x` bound to a `dyn` slot carries `T`, and the table is
+    // keyed by what `T` became -- in `Bx<T>` as in a bare `T` (DEF-717).
+    int32:conc = raw subst_emitted_type(x.fe.ctx, v.type_id);
     int32:n = raw type_dyn_count(x.fe.ctx.types, dyn_ty);
     int32:start = raw type_dyn_start(x.fe.ctx.types, dyn_ty);
     for (int32:i in 0i32...n) {
         int32:tt = raw ast_id_at(x.ast, start, i);
-        // THE SOURCE TYPE IS READ THROUGH THE BINDING (1.0.6e): inside a
-        // specialization a `T:x` bound to a `dyn` slot carries `T`, and the
-        // table is keyed by what `T` became.
-        int32:sym = raw vtmap_find(x.fe.ctx,
-                                   raw subst_emitted_param(x.fe.ctx, v.type_id),
-                                   tt);
+        int32:sym = raw vtmap_find(x.fe.ctx, conc, tt);
+        if ((sym == 0i32) && (x.fe.ctx.subst_params_count > 0i32)) { sym = raw ask_family_vtable(x, conc, tt, at); }
+        if ((sym == 0i32) && (x.inst_refusal.len > 0i64)) {   // the depth cap's, carried out here as a call carries it
+            string:why = string_concat(x.inst_refusal, "");
+            x.inst_refusal = "";
+            pass (raw iv_refused(raw TYPE_GENERIC_DEPTH(), move(why), x.inst_refusal_at));
+        }
         // NO TABLE IS NOW A DEFECT, NOT A RUNG (1.0.9b). A family impl's table
         // is per instantiation, registered and emitted by the pre-pass in
-        // `emit_all` for every family instance a `dyn` coercion recorded — and a
+        // `emit_all` for every family instance a `dyn` coercion recorded, or
+        // asked for above when only this instance knows the type — and a
         // coercion is the only way a value reaches this slot, so a missing table
         // means the checker accepted a `dyn` the emitter did not build a table
         // for. That is a broken promise, which fails closed; it was a rung
@@ -10086,6 +10092,53 @@ pub func:emit_dyn_from = IrVal(ExprEmitter->:x, int32:dyn_ty, IrVal:v,
         cur = move(nx);
     }
     pass (raw iv(move(dll.text), move(cur), dyn_ty));
+};
+
+// THE TABLE OF A FAMILY INSTANCE FIRST KNOWN HERE (DEF-717): its symbol, or 0 when
+// no family impl of the trait takes this type. In `func:gv<T>` the checker saw the
+// coercion of a `Bx<T>` and recorded the trait's methods for the template, which
+// nothing emits; `gv<int64>` is where the type is `Bx<int64>`. This does what the
+// checker does for a concrete type (`record_dyn_family_methods`): every method of
+// the trait is recorded at the instance, the impl's own or the trait's default,
+// because a table is all or nothing. The table itself waits (`LlCtx.vt_asked`).
+func:ask_family_vtable = int32(ExprEmitter->:x, int32:conc, int32:trait_ty, Span:at) never fails {
+    if (x.fe.ctx.impls == NULL) { pass 0i32; }
+    wild ImplTable->:t = x.fe.ctx.impls;
+    int32:cdecl = raw type_decl_of(x.fe.ctx.types, conc);
+    int32:tdecl = raw type_decl_of(x.fe.ctx.types, trait_ty);
+    if ((cdecl == 0i32) || (tdecl == 0i32)) { pass 0i32; }
+    for (int64:i in 0i64...t.v.count) {
+        ImplEntry:e = raw impl_at(t =>! ImplTable->, i =>! int32);   // the crossing (D-361): a wild parameter into a plain one
+        if (e.blanket || (e.trait_id != trait_ty) || (e.target == 0i32)) { continue; }
+        if ((raw type_decl_of(x.fe.ctx.types, e.target)) != cdecl) { continue; }
+        IdSpan:pw = raw decl_generic_window(x.ast, raw ast_decl(x.ast, DeclId{ index: e.decl }));
+        if (pw.count == 0i32) { continue; }
+        FamilyBind:fb = raw family_bind(x.ast, x.fe.ctx.types, e.decl, e.target, conc);
+        if (!fb.ok) { continue; }
+
+        DeclNode:td = raw ast_decl(x.ast, DeclId{ index: tdecl });
+        int32:members = raw item_member_count(x.ast, td);
+        for (int32:k in 0i32...members) {
+            DeclId:tmid = raw item_member(x.ast, td, k);
+            DeclNode:tm = raw ast_decl(x.ast, tmid);
+            if (tm.kind != DeclKind.DeclFunctionDecl) { continue; }
+            int32:mdecl = raw impl_method_named(x.ast, x.interns, e.decl, raw decl_name(tm));
+            if (mdecl == 0i32) { mdecl = tmid.index; }
+            // The depth cap, as for a call (`note_family_instance`): the refusal
+            // leaves with the instance being emitted.
+            if (raw inst_args_too_deep(x, mdecl, fb.args, at)) { pass 0i32; }
+            drop fninst_record(x.fninsts, x.ast, mdecl, fb.args.start, fb.args.count,
+                               pw.start, pw.count, e.decl, 0i32, at);
+        }
+        drop list_push(@x.fe.ctx.vt_asked,
+            FnInstance{ decl: 0i32, args_start: fb.args.start, args_count: fb.args.count,
+                        params_start: pw.start, params_count: pw.count,
+                        owner_impl: e.decl, type_id: 0i32, at: at });
+        pass (raw intern_add(x.interns,
+                  raw mangled_fn_sym(x.fe.ctx, e.decl,
+                      raw vtable_stem_of(x.fe.ctx, x.interns, conc, trait_ty))));
+    }
+    pass 0i32;
 };
 
 // WIDENING IS A VALUE REBUILD (D-159). `dyn A & B` assigned to `dyn A` copies
