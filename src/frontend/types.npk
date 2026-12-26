@@ -267,6 +267,12 @@ pub struct:TypeTable = {
     int32:lay_epoch;
     List<int32>:lay_mark;
     bool:lay_settling;
+    // THE TYPES TOO LARGE TO HAVE A SIZE (DEF-849): those refused already, where each array whose size wasn't known
+    // yet was first written, and the member being laid out, which is the place of a type written nowhere else.
+    List<int32>:over_said;
+    List<int32>:array_ids;
+    List<Span>:array_at;
+    Span:member_at;
     // FX3b: how many struct and enum layouts have ended FINAL, and its value when each waiting type was marked (`lay_mark_fin`).
     int64:lay_finals;
     List<int64>:lay_mark_fin;
@@ -721,6 +727,29 @@ pub func:tt_wait_seen = bool(TypeTable->:t, int32:id) never fails {
     if (t.lay_mark_fin[id => int64] != t.lay_finals) { pass false; }   // FX3b: a layout went final since the mark
     pass (t.lay_mark[id => int64] == t.lay_epoch);
 };
+// WHERE AN ARRAY TYPE WAS FIRST WRITTEN, kept only while its size is unknown or too large (DEF-849): a type has no place
+// of its own, and an array of a struct is sized long after it is read.
+pub func:tt_array_note = NIL(TypeTable->:t, int32:id, Span:at) never fails {
+    int64:sz = raw type_size(t, id);
+    if ((sz != 0i64) && (sz != (raw SIZE_OVER()))) { pass NIL; }
+    for (int64:i in 0i64...t.array_ids.count) { if (t.array_ids[i] == id) { pass NIL; } }
+    drop list_push(@t.array_ids, id);
+    drop list_push(@t.array_at, at);
+    pass NIL;
+};
+
+pub func:tt_written_at = Span(TypeTable->:t, int32:id) never fails {
+    for (int64:i in 0i64...t.array_ids.count) { if (t.array_ids[i] == id) { pass t.array_at[i]; } }
+    pass t.member_at;
+};
+
+// True the first time a type is asked about, so each is refused once.
+pub func:tt_over_first = bool(TypeTable->:t, int32:id) never fails {
+    for (int64:i in 0i64...t.over_said.count) { if (t.over_said[i] == id) { pass false; } }
+    drop list_push(@t.over_said, id);
+    pass true;
+};
+
 pub func:tt_settling = bool(TypeTable->:t) never fails { pass t.lay_settling; };
 pub func:tt_set_settling = NIL(TypeTable->:t, bool:busy) never fails { t.lay_settling = busy; pass NIL; };
 pub func:tt_note_final = NIL(TypeTable->:t) never fails { t.lay_finals = t.lay_finals + 1i64; pass NIL; };
@@ -742,7 +771,7 @@ pub func:type_layout_final = bool(TypeTable->:t, int32:id, int32:fuel) never fai
     if (k == (raw TY_ARRAY())) {
         int32:el = raw type_elem(t, id);
         if (!(raw type_layout_final(t, el, fuel - 1i32))) { pass false; }
-        pass ((raw type_size(t, id)) == ((raw type_size(t, el)) * ((raw type_array_count(t, id)) => int64)));
+        pass ((raw type_size(t, id)) == (raw size_times(raw type_size(t, el), raw type_array_count(t, id))));
     }
     if ((k == (raw TY_OPTIONAL())) || (k == (raw TY_RESULT()))) {
         int32:inner = raw type_elem(t, id);
@@ -938,7 +967,29 @@ pub func:align_up = int64(int64:n, int32:align) never fails {
     int64:a = align => int64;
     int64:rem = n % a;
     if (rem == 0i64) { pass n; }
-    pass (n + (a - rem));
+    pass (raw size_add(n, a - rem));
+};
+
+// A SIZE THAT DOESN'T FIT STAYS AT THE TOP (DEF-849). `Row[2147483647]` of a 16 GiB `Row`
+// has a size no `int64` holds: the product trapped inside the compiler, which stopped
+// with exit code 3 and no message. Every sum and product of sizes goes through these two,
+// `SIZE_OVER` answers for anything as large, and it stays that through whatever holds it.
+// `ensure_layout` refuses the type that first reaches it.
+//
+// THE LIMIT IS 2^61 BYTES, NOT 2^63, because LLVM counts a type's size in BITS, in 64 of
+// them: a type of exactly 2^61 bytes built, and its `#size_of` ran as 0.
+pub func:SIZE_OVER = int64() never fails { pass 2305843009213693952i64; };
+
+pub func:size_add = int64(int64:a, int64:b) never fails {
+    if (a >= ((raw SIZE_OVER()) - b)) { pass (raw SIZE_OVER()); }
+    pass (a + b);
+};
+
+pub func:size_times = int64(int64:size, int32:count) never fails {
+    int64:n = count => int64;
+    if ((size == 0i64) || (n == 0i64)) { pass 0i64; }
+    if (size > (((raw SIZE_OVER()) - 1i64) / n)) { pass (raw SIZE_OVER()); }
+    pass (size * n);
 };
 
 pub func:lay_start = Lay() never fails {
@@ -956,7 +1007,7 @@ pub func:lay_field = int64(Lay->:l, int64:fsize, int32:falign) never fails {
     if (falign > l.align) { l.align = falign; }
     l.size = raw align_up(l.size, falign);
     int64:at = l.size;
-    l.size = l.size + fsize;
+    l.size = raw size_add(l.size, fsize);
     pass at;
 };
 
@@ -1358,7 +1409,7 @@ pub func:type_slice_fixed = bool(TypeTable->:t, int32:id) never fails {
 // slice as not.
 pub func:tt_array = int32(TypeTable->:t, int32:elem, int32:count,
                           int64:elem_size, int32:elem_align) never fails {
-    int64:total = elem_size * (count => int64);
+    int64:total = raw size_times(elem_size, count);
     pass (raw tt_intern(t, raw TY_ARRAY(), elem, count, 0i32, total, elem_align, 0i32));
 };
 
@@ -1653,6 +1704,8 @@ pub func:typetable_init = TypeTable() never fails {
         hasshared: raw list_init::<int32>(n),
         laying: raw list_init::<int32>(n),
         lay_pend: raw list_init::<int32>(16i64),
+        over_said: raw list_init::<int32>(2i64), array_ids: raw list_init::<int32>(8i64),
+        array_at: raw list_init::<Span>(8i64), member_at: raw span_none(),
         lay_epoch: 0i32, lay_mark: raw list_init::<int32>(n), lay_settling: false,
         lay_finals: 0i64, lay_mark_fin: raw list_init::<int64>(n),
         lay_cycles: 0i32, lay_nest: 0i32, lay_open: 0i32, kg_on: 0i32, kg_bad: 0i64,

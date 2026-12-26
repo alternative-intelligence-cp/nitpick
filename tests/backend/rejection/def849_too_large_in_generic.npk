@@ -1,0 +1,35 @@
+// expect-error: NITPICK-TYPE-004
+// expect-error-at: 10:54
+//
+// THE SAME LIMIT FOR A TYPE THAT ONLY A GENERIC FUNCTION'S INSTANCE NAMES (DEF-849, issue #232): `T[2147483647]` is
+// known to be too large when `room::<Row>` is written, after every other type was measured.
+mod:def849_too_large_in_generic;
+error:E9;
+
+struct:Row = { int64[2147483647]:a; };
+func:room<T> = int64() never fails { pass #size_of<T[2147483647]>(); };
+
+func:main = int32(cstring[]:_~argv) {
+    if ((raw room::<int16>()) != 4294967294i64) { exit 1i32; }
+    if ((raw room::<Row>()) == 0i64) { exit 2i32; }
+    exit 42i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

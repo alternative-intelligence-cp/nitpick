@@ -1311,6 +1311,11 @@ folds, so a struct or an enum declared later, an enum declared first and a gener
 pointer field read their true size. A size that depends on itself, directly or through a type it holds or measures, is
 `NITPICK-TYPE-004` with its own sentence, and so is a layout nested past 64 sizes (D-064).
 
+**A type takes fewer than 2^61 bytes** (DEF-849). LLVM counts a type's size in bits, in 64 of them, so a larger type would run
+with a wrong size. An array, a struct, an enum, an optional or a `Result` that reaches the limit is `NITPICK-TYPE-004`, declared
+or used, once, at the array's length or at the member that passed it; a generic is judged at each instance. A pointer to such a
+type doesn't make it legal: the type itself is what is refused.
+
 ### 9.2.1 Slices (Unsized Arrays)
 
 `T[]` is a **slice** — a non-owning view of contiguous elements (D-070).
