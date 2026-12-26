@@ -32,6 +32,7 @@ use "./builtins.npk".*;
 use "./parse_decl.npk".*;
 use "./parse_stmt.npk".*;
 use "./parse_expr.npk".*;
+use "./parse_type.npk".*;
 use "./parse_pick.npk".*;
 use "./parse_decorate.npk".*;
 use "./symbols.npk".*;
@@ -1094,256 +1095,269 @@ pub func:resolve_audit = int32(Ast->:ast, SymbolTable->:_~tab,
 //
 // Unlike the struct case there is no `->` to break it: a value is a value.
 
-// THE CHAIN OF GLOBALS from this expression back to `target`, in the order they
-// refer to each other (DEF-234 (c), landing 113): the globals the expression
-// reads (`init_mentions`), each followed in turn until one is `target` or reads
-// it; the symbols passed through are pushed onto `chain`, `target` itself last.
-// Depth-first, bounded by `fuel` as `init_reaches` is; a global visited once is
-// not entered again (`seen`), so a side branch that loops without reaching the
-// target cannot spin. Answers whether the target was reached; a chain that stops
-// short is popped back to where it was.
-func:init_cycle_chain = bool(Resolver->:r, ExprId:id, int32:target, int32:fuel,
-                             List<int32>->:chain) never fails {
-    if (fuel <= 0i32) { pass false; }
-    List<int32>:here = raw list_init::<int32>(8i64);
-    drop init_mentions(r, id, 64i32, @here);
-    for (int64:k in 0i64...here.count) {
-        int32:g = here[k];
-        if (g == target) { drop list_push(chain, g); pass true; }
-        bool:seen = false;
-        for (int64:q in 0i64...(<-chain).count) { if ((<-chain)[q] == g) { seen = true; } }
-        if (seen) { continue; }
-        Symbol:gs = raw symtab_get(r.tab, g);
-        if (gs.origin_kind != (raw SYM_DECL())) { continue; }
-        DeclNode:gd = raw ast_decl(r.ast, DeclId{ index: gs.origin });
-        if (gd.kind != DeclKind.DeclGlobalDecl) { continue; }
-        int64:mark = (<-chain).count;
-        drop list_push(chain, g);
-        if (raw init_cycle_chain(r, raw global_init(gd), target, fuel - 1i32, chain)) { pass true; }
-        drop list_truncate(chain, mark);
-    }
-    pass false;
+// THE GRAPH IS READ ONCE, AND ITS NODES ARE DECLARATIONS (DEF-722, DEF-642). Each
+// binding's reads were followed from the symbol the identifier carried, one module
+// at a time, with 64 steps of fuel: an imported name is a symbol of its own, so a
+// ring through two files never came back to where it began, and a ring of 40 ran
+// out of fuel first. Both reached the folder, which stopped the compiler with exit
+// code 3 and no message. A symbol's ORIGIN is the one declaration every import of
+// it shares; the caller collects the bindings of every module; and each walk below
+// enters a binding once, so no length of ring needs a bound.
+struct:GlobalReads = {
+    List<int32>:decls;     // the bindings, in report order: module by module, source order in each
+    List<int32>:place;     // by DeclId: 1 + the binding's index in `decls`, 0 for any other declaration
+    List<int32>:first;     // by binding: where its window in `reads` begins, and one more at the end
+    List<int32>:reads;     // the bindings each one reads, as indices, each once and in source order
+    List<int32>:state;     // by binding: what `global_states` found
+    List<int32>:next;      // by binding: the read a walk takes from it next
+    List<int32>:seen;      // by binding: the last search of `global_chain` that entered it, by its target
 };
 
-// THE GLOBALS AN EXPRESSION READS DIRECTLY (not transitively): every bound
-// identifier whose symbol is a module binding, in source order, pushed once.
-// The same shape table `init_reaches` walks, shape for shape, for the same
-// reason: a kind that gains a shape gains it in both.
-func:init_mentions = NIL(Resolver->:r, ExprId:id, int32:fuel, List<int32>->:out) never fails {
-    if (fuel <= 0i32) { pass NIL; }
-    if (raw expr_is_none(id)) { pass NIL; }
-    ExprNode:e = raw ast_expr(r.ast, id);
-    if (e.kind == ExprKind.ExprIdentifierExpr) {
-        if (e.a == 0i32) { pass NIL; }
-        Symbol:s = raw symtab_get(r.tab, e.a);
-        if (s.origin_kind != (raw SYM_DECL())) { pass NIL; }
-        DeclNode:dnode = raw ast_decl(r.ast, DeclId{ index: s.origin });
-        if (dnode.kind != DeclKind.DeclGlobalDecl) { pass NIL; }
-        for (int64:q in 0i64...(<-out).count) { if ((<-out)[q] == e.a) { pass NIL; } }
-        drop list_push(out, e.a);
-        pass NIL;
-    }
-    int32:shape = raw expr_shape(e.kind);
-    if (shape == (raw EXPR_SHAPE_LEAF())) { pass NIL; }
-    if (shape == (raw EXPR_SHAPE_LIST())) {
-        drop init_mentions_window(r, raw expr_list_start(e), raw expr_list_count(e), fuel, out);
-        pass NIL;
-    }
-    if (shape == (raw EXPR_SHAPE_CUSTOM())) {
-        if (e.kind == ExprKind.ExprStructLiteralExpr) {
-            int32:spairs = (raw expr_list_count(e)) / 2i32;
-            for (int32:sli in 0i32...spairs) {
-                drop init_mentions(r, ExprId{ index: raw ast_id_at(r.ast, raw expr_list_start(e), (sli * 2i32) + 1i32) }, fuel - 1i32, out);
-            }
-            pass NIL;
-        }
-        int32:gcount = 0i32;
-        if (e.kind == ExprKind.ExprCallExpr)    { gcount = raw expr_generic_count(e); }
-        if (e.kind == ExprKind.ExprBuiltinExpr) { gcount = raw builtin_generic_count(e); }
-        if (e.kind == ExprKind.ExprCallExpr) {
-            drop init_mentions(r, raw expr_callee(e), fuel - 1i32, out);
-        }
-        drop init_mentions_window(r, (raw expr_list_start(e)) + gcount,
-                                  (raw expr_list_count(e)) - gcount, fuel, out);
-        pass NIL;
-    }
-    if (shape == (raw EXPR_SHAPE_NONE())) { pass NIL; }
-    drop init_mentions(r, ExprId{ index: e.a }, fuel - 1i32, out);
-    if (shape == (raw EXPR_SHAPE_ONE())) { pass NIL; }
-    if (shape == (raw EXPR_SHAPE_ONELIST())) {
-        drop init_mentions_window(r, raw expr_list_start(e), raw expr_list_count(e), fuel, out);
-        pass NIL;
-    }
-    drop init_mentions(r, ExprId{ index: e.b }, fuel - 1i32, out);
-    if (shape == (raw EXPR_SHAPE_THREE())) {
-        drop init_mentions(r, ExprId{ index: e.c }, fuel - 1i32, out);
-    }
-    pass NIL;
-};
-
-func:init_mentions_window = NIL(Resolver->:r, int32:start, int32:count, int32:fuel,
-                                List<int32>->:out) never fails {
-    for (int32:i in 0i32...count) {
-        drop init_mentions(r, ExprId{ index: raw ast_id_at(r.ast, start, i) }, fuel - 1i32, out);
-    }
-    pass NIL;
-};
-
-// Is the global `sym` declared before member `i` of module `m`? -- the rule that
-// puts one cycle's report at its first member in source order.
-func:global_declared_before = bool(Resolver->:r, DeclNode:m, int32:i, int32:sym) never fails {
-    Symbol:s = raw symtab_get(r.tab, sym);
-    if (s.origin_kind != (raw SYM_DECL())) { pass false; }
-    for (int32:j in 0i32...i) {
-        if ((raw item_member(r.ast, m, j)).index == s.origin) { pass true; }
-    }
-    pass false;
-};
-
-// Does the expression reach `target` by following bound identifiers into other
-// globals? `fuel` bounds the walk so a graph the checker has not yet rejected
-// cannot spin.
-func:init_reaches = bool(Resolver->:r, ExprId:id, int32:target, int32:fuel) never fails {
-    if (fuel <= 0i32) { pass false; }
-    if (raw expr_is_none(id)) { pass false; }
-    ExprNode:e = raw ast_expr(r.ast, id);
-
-    if (e.kind == ExprKind.ExprIdentifierExpr) {
-        if (e.a == 0i32) { pass false; }
-        if (e.a == target) { pass true; }
-        Symbol:s = raw symtab_get(r.tab, e.a);
-        if (s.origin_kind != (raw SYM_DECL())) { pass false; }
-        DeclId:d = DeclId{ index: s.origin };
-        DeclNode:dnode = raw ast_decl(r.ast, d);
-        if (dnode.kind != DeclKind.DeclGlobalDecl) { pass false; }
-        pass (raw init_reaches(r, raw global_init(dnode), target, fuel - 1i32));
-    }
-
-    // THE SAME SHAPE TABLE, for the same reason. This walk had its own copy of
-    // the slot-`a` assumption and its own partial list of window kinds -- it
-    // named three and missed four, so a self-reference through a template
-    // literal or a method call's arguments went unseen. One table, two callers,
-    // and a kind that gains a shape gains it in both.
-    int32:shape = raw expr_shape(e.kind);
-
-    if (shape == (raw EXPR_SHAPE_LEAF())) { pass false; }
-
-    if (shape == (raw EXPR_SHAPE_LIST())) {
-        pass (raw init_reaches_window(r, raw expr_list_start(e),
-                                        raw expr_list_count(e), target, fuel));
-    }
-    // A struct literal's window alternates NAME, VALUE; a call's and a builtin's
-    // begins with generic TYPE arguments. Walking a name or a type as an
-    // expression reads a node from the wrong array, so each is walked as what it
-    // is. An id that is not an expression resolves to node 0 and stops.
-    if (shape == (raw EXPR_SHAPE_CUSTOM())) {
-        // A STRUCT LITERAL'S WINDOW ALTERNATES NAME, VALUE — the names are
-        // intern indices, not expressions, so only the values are walked (else a
-        // field-name index is read from the expression array as a stray node,
-        // the false self-reference D-165's aggregate globals hit, 1.0.9d).
-        if (e.kind == ExprKind.ExprStructLiteralExpr) {
-            int32:spairs = (raw expr_list_count(e)) / 2i32;
-            for (int32:sli in 0i32...spairs) {
-                ExprId:sv = ExprId{ index: raw ast_id_at(r.ast,
-                                raw expr_list_start(e), (sli * 2i32) + 1i32) };
-                if (raw init_reaches(r, sv, target, fuel - 1i32)) { pass true; }
-            }
-            pass false;
-        }
-        if (e.kind == ExprKind.ExprPickExpr) {
-            ExprId:sel = raw pickx_selector(e);
-            pass (raw init_reaches(r, sel, target, fuel - 1i32));
-        }
-        int32:gcount = 0i32;
-        if (e.kind == ExprKind.ExprCallExpr)    { gcount = raw expr_generic_count(e); }
-        if (e.kind == ExprKind.ExprBuiltinExpr) { gcount = raw builtin_generic_count(e); }
-        if (e.kind == ExprKind.ExprCallExpr) {
-            ExprId:callee = raw expr_callee(e);
-            if (raw init_reaches(r, callee, target, fuel - 1i32)) { pass true; }
-        }
-        pass (raw init_reaches_window(r, (raw expr_list_start(e)) + gcount,
-                                        (raw expr_list_count(e)) - gcount,
-                                        target, fuel));
-    }
-    if (shape == (raw EXPR_SHAPE_NONE())) { pass false; }
-
-    ExprId:a = ExprId{ index: e.a };
-    if (raw init_reaches(r, a, target, fuel - 1i32)) { pass true; }
-    if (shape == (raw EXPR_SHAPE_ONE())) { pass false; }
-
-    if (shape == (raw EXPR_SHAPE_ONELIST())) {
-        pass (raw init_reaches_window(r, raw expr_list_start(e),
-                                        raw expr_list_count(e), target, fuel));
-    }
-
-    ExprId:b = ExprId{ index: e.b };
-    if (raw init_reaches(r, b, target, fuel - 1i32)) { pass true; }
-    if (shape == (raw EXPR_SHAPE_THREE())) {
-        ExprId:c = ExprId{ index: e.c };
-        if (raw init_reaches(r, c, target, fuel - 1i32)) { pass true; }
-    }
-    pass false;
-};
-
-func:init_reaches_window = bool(Resolver->:r, int32:start, int32:count,
-                                int32:target, int32:fuel) never fails {
-    for (int32:i in 0i32...count) {
-        ExprId:x = ExprId{ index: raw ast_id_at(r.ast, start, i) };
-        if (raw init_reaches(r, x, target, fuel - 1i32)) { pass true; }
-    }
-    pass false;
-};
-
-// Report every global whose initialiser depends on itself.
-//
-// Declaration order, so the output is identical on every run — the same
-// order-independence D-086 requires of the result, applied to the diagnostics.
-pub func:check_global_cycles = NIL(Resolver->:r, DeclId:mod_id, int32:scope) never fails {
+// THE MODULE BINDINGS OF ONE MODULE, its inline modules' among them, as DeclIds in
+// source order.
+pub func:collect_globals = NIL(Resolver->:r, DeclId:mod_id, List<int32>->:out) never fails {
     DeclNode:m = raw ast_decl(r.ast, mod_id);
     int32:n = raw item_member_count(r.ast, m);
     for (int32:i in 0i32...n) {
         DeclId:item = raw item_member(r.ast, m, i);
         DeclNode:d = raw ast_decl(r.ast, item);
-        if (d.kind == DeclKind.DeclGlobalDecl) {
-            int32:sym = raw scope_lookup_local(r.tab, scope, raw decl_name(d));
-            if (sym != 0i32) {
-                if (raw init_reaches(r, raw global_init(d), sym, 64i32)) {
-                    // ONE CYCLE, ONE REPORT, THE MEMBERS NAMED IN THE ORDER THEY
-                    // REFER TO EACH OTHER (MODULE_REFERENCE's promise; DEF-234 (c),
-                    // 1.6.1e landing 113; D-240): every member was "initialised
-                    // from itself" in a sentence of its own, and none said through
-                    // what. The chain is walked from this binding back to itself
-                    // (`init_cycle_chain`), and the report stands at the FIRST
-                    // member in source order -- a member whose chain passes
-                    // through a binding declared before it in this module has
-                    // been reported with that one.
-                    List<int32>:chain = raw list_init::<int32>(8i64);
-                    bool:found = raw init_cycle_chain(r, raw global_init(d), sym, 64i32, @chain);
-                    bool:earlier = false;
-                    for (int64:ci in 0i64...chain.count) {
-                        if (raw global_declared_before(r, m, i, chain[ci])) { earlier = true; }
-                    }
-                    if (!earlier) {
-                        string:nm = raw intern_get(r.interns, raw decl_name(d));
-                        string:m1 = string_concat("`", nm);
-                        string:m2 = string_concat(m1,
-                            "` is initialised from itself, so its value cannot be computed");
-                        if (found) {
-                            m2 = string_concat(m2, ": ");
-                            m2 = string_concat(m2, string_concat("`", nm));
-                            for (int64:cj in 0i64...chain.count) {
-                                Symbol:cs = raw symtab_get(r.tab, chain[cj]);
-                                m2 = string_concat(m2, "` reads `");
-                                m2 = string_concat(m2, raw intern_get(r.interns, cs.name));
-                            }
-                            m2 = string_concat(m2, "` -- a module binding's value is computed before `main` from literals and other bindings alone (D-165), so one of them must be written as a value");
-                        }
-                        drop diaglist_push(r.diags,
-                            raw diag_error(raw RESOLVE_CYCLE(), move(m2), d.span));
-                    }
-                }
+        if (d.kind == DeclKind.DeclGlobalDecl) { drop list_push(out, item.index); }
+        if (d.kind == DeclKind.DeclModuleDecl) { drop collect_globals(r, item, out); }
+    }
+    pass NIL;
+};
+
+// THE GLOBALS AN EXPRESSION READS DIRECTLY (not transitively), in source order,
+// each pushed once onto `g.reads` from `from` on. The shape table (`expr_shape`)
+// says what a kind's slots hold, so a kind that gains a shape gains it here.
+//
+// `scope` is where the initialiser stands. A NAME INSIDE A TYPE carries no symbol
+// (this file does not enter type nodes), and an array's length is one: in
+// `#size_of<int8[A]>()` it is looked up here as the folder looks it up
+// (`fixed_global_sym`).
+func:init_mentions = NIL(Resolver->:r, ExprId:id, int32:scope, int64:from, GlobalReads->:g) never fails {
+    if (raw expr_is_none(id)) { pass NIL; }
+    ExprNode:e = raw ast_expr(r.ast, id);
+    if (e.kind == ExprKind.ExprIdentifierExpr) {
+        int32:sym = e.a;
+        if (sym == 0i32) { sym = raw scope_lookup(r.tab, scope, (raw expr_name(e)) =>! int32); }
+        if (sym == 0i32) { pass NIL; }
+        Symbol:s = raw symtab_get(r.tab, sym);
+        if (s.origin_kind != (raw SYM_DECL())) { pass NIL; }
+        int32:at = g.place[s.origin => int64];
+        if (at == 0i32) { pass NIL; }
+        for (int64:q in from...g.reads.count) { if (g.reads[q] == (at - 1i32)) { pass NIL; } }
+        drop list_push(@g.reads, at - 1i32);
+        pass NIL;
+    }
+    int32:shape = raw expr_shape(e.kind);
+    if ((shape == (raw EXPR_SHAPE_LEAF())) || (shape == (raw EXPR_SHAPE_NONE()))) { pass NIL; }
+    if (shape == (raw EXPR_SHAPE_LIST())) {
+        drop init_mentions_window(r, raw expr_list_start(e), raw expr_list_count(e), scope, from, g);
+        pass NIL;
+    }
+    // A struct literal's window alternates NAME, VALUE, and a call's and a builtin's
+    // begins with generic TYPE arguments: each is walked as what it is, because an
+    // intern index or a TypeId read as an expression is a stray node.
+    if (shape == (raw EXPR_SHAPE_CUSTOM())) {
+        if (e.kind == ExprKind.ExprStructLiteralExpr) {
+            int32:spairs = (raw expr_list_count(e)) / 2i32;
+            for (int32:sli in 0i32...spairs) {
+                drop init_mentions(r, ExprId{ index: raw ast_id_at(r.ast, raw expr_list_start(e), (sli * 2i32) + 1i32) },
+                                   scope, from, g);
             }
+            pass NIL;
         }
+        if (e.kind == ExprKind.ExprPickExpr) {
+            drop init_mentions(r, raw pickx_selector(e), scope, from, g);
+            pass NIL;
+        }
+        int32:gcount = 0i32;
+        if (e.kind == ExprKind.ExprCallExpr) {
+            gcount = raw expr_generic_count(e);
+            drop init_mentions(r, raw expr_callee(e), scope, from, g);
+        }
+        if (e.kind == ExprKind.ExprBuiltinExpr) { gcount = raw builtin_generic_count(e); }
+        drop init_mentions_types(r, raw expr_list_start(e), gcount, scope, from, g);
+        drop init_mentions_window(r, (raw expr_list_start(e)) + gcount,
+                                  (raw expr_list_count(e)) - gcount, scope, from, g);
+        pass NIL;
+    }
+    drop init_mentions(r, ExprId{ index: e.a }, scope, from, g);
+    if (shape == (raw EXPR_SHAPE_ONE())) { pass NIL; }
+    if (shape == (raw EXPR_SHAPE_ONELIST())) {
+        drop init_mentions_window(r, raw expr_list_start(e), raw expr_list_count(e), scope, from, g);
+        pass NIL;
+    }
+    drop init_mentions(r, ExprId{ index: e.b }, scope, from, g);
+    if (shape == (raw EXPR_SHAPE_THREE())) {
+        drop init_mentions(r, ExprId{ index: e.c }, scope, from, g);
+    }
+    pass NIL;
+};
+
+func:init_mentions_window = NIL(Resolver->:r, int32:start, int32:count, int32:scope,
+                                int64:from, GlobalReads->:g) never fails {
+    for (int32:i in 0i32...count) {
+        drop init_mentions(r, ExprId{ index: raw ast_id_at(r.ast, start, i) }, scope, from, g);
+    }
+    pass NIL;
+};
+
+func:init_mentions_types = NIL(Resolver->:r, int32:start, int32:count, int32:scope,
+                               int64:from, GlobalReads->:g) never fails {
+    for (int32:i in 0i32...count) {
+        drop init_mentions_type(r, TypeId{ index: raw ast_id_at(r.ast, start, i) }, scope, from, g);
+    }
+    pass NIL;
+};
+
+// The expressions a WRITTEN TYPE holds: an array's length and a compile-time
+// argument, at any depth. A pointer is entered too -- its size asks nothing of what
+// it points at, but the type is resolved whole before anything is measured.
+func:init_mentions_type = NIL(Resolver->:r, TypeId:id, int32:scope, int64:from, GlobalReads->:g) never fails {
+    if (raw type_is_none(id)) { pass NIL; }
+    TypeNode:t = raw ast_type(r.ast, id);
+    if (t.kind == TypeKind.TypeArrayType) {
+        drop init_mentions_type(r, raw type_element(t), scope, from, g);
+        drop init_mentions(r, raw type_array_size(t), scope, from, g);
+    }
+    if (t.kind == TypeKind.TypePointerType)  { drop init_mentions_type(r, raw type_pointee(t), scope, from, g); }
+    if (t.kind == TypeKind.TypeOptionalType) { drop init_mentions_type(r, raw type_inner(t), scope, from, g); }
+    if (t.kind == TypeKind.TypeComptimeArg)  { drop init_mentions(r, raw type_comptime_value(t), scope, from, g); }
+    if ((t.kind == TypeKind.TypeNamedType) || (t.kind == TypeKind.TypeDynType)) {
+        drop init_mentions_types(r, raw type_args_start(t), raw type_args_count(t), scope, from, g);
+    }
+    if (t.kind == TypeKind.TypeFuncType) {
+        drop init_mentions_types(r, raw type_param_start(t), raw type_param_count(t), scope, from, g);
+        drop init_mentions_type(r, raw type_return(t), scope, from, g);
+    }
+    pass NIL;
+};
+
+func:GLOBAL_OPEN = int32() never fails   { pass 1i32; };   // on the walk's path
+func:GLOBAL_CLEAR = int32() never fails  { pass 2i32; };   // no chain of reads from it comes round
+func:GLOBAL_CYCLIC = int32() never fails { pass 3i32; };   // it is in a ring, or reads its way into one
+
+// WHICH BINDINGS CAN BE IN A RING: a depth-first walk with its path in a list, since
+// a chain of constants may be longer than the stack is deep. Every trip of its loop
+// takes one read or leaves one binding, and each happens once.
+func:global_states = NIL(GlobalReads->:g) never fails {
+    int64:n = g.decls.count;
+    int64:left = g.reads.count + n;
+    List<int32>:path = raw list_init::<int32>(8i64);
+    for (int64:root in 0i64...n) {
+        if (g.state[root] != 0i32) { continue; }
+        g.state[root] = raw GLOBAL_OPEN();
+        drop list_push(@path, root =>! int32);
+        while (path.count > 0i64) decreases left {
+            left = left - 1i64;
+            int64:at = path[path.count - 1i64] => int64;
+            if (g.next[at] == g.first[at + 1i64]) {
+                if (g.state[at] == (raw GLOBAL_OPEN())) { g.state[at] = raw GLOBAL_CLEAR(); }
+                drop list_truncate(@path, path.count - 1i64);
+                if ((g.state[at] == (raw GLOBAL_CYCLIC())) && (path.count > 0i64)) {
+                    g.state[path[path.count - 1i64] => int64] = raw GLOBAL_CYCLIC();
+                }
+                continue;
+            }
+            int64:to = g.reads[g.next[at] => int64] => int64;
+            g.next[at] = g.next[at] + 1i32;
+            if (g.state[to] == 0i32) {
+                g.state[to] = raw GLOBAL_OPEN();
+                drop list_push(@path, to =>! int32);
+                continue;
+            }
+            // Anything not finished clear is on the path above, or reads its way into a ring.
+            if (g.state[to] != (raw GLOBAL_CLEAR())) { g.state[at] = raw GLOBAL_CYCLIC(); }
+        }
+    }
+    pass NIL;
+};
+
+// THE CHAIN OF GLOBALS from `target` back to itself, in the order they refer to each
+// other (DEF-234 (c), landing 113): each binding's reads followed in turn, the ones
+// passed through left on `chain` and `target` itself last; empty when none comes
+// back. A side branch that did not reach the target is not entered again (`seen`),
+// so this loop too takes each read and leaves each binding once.
+func:global_chain = NIL(GlobalReads->:g, int32:target, List<int32>->:chain) never fails {
+    int32:mark = target + 1i32;
+    int64:at = target => int64;
+    g.next[at] = g.first[at];
+    int64:left = g.reads.count + g.decls.count;
+    while (true) decreases left {
+        left = left - 1i64;
+        if (g.next[at] == g.first[at + 1i64]) {
+            int64:depth = (<-chain).count;
+            if (depth == 0i64) { pass NIL; }
+            drop list_truncate(chain, depth - 1i64);
+            at = target => int64;
+            if (depth > 1i64) { at = (<-chain)[depth - 2i64] => int64; }
+            continue;
+        }
+        int32:to = g.reads[g.next[at] => int64];
+        g.next[at] = g.next[at] + 1i32;
+        if (to == target) { drop list_push(chain, to); pass NIL; }
+        int64:ti = to => int64;
+        if ((g.state[ti] != (raw GLOBAL_CYCLIC())) || (g.seen[ti] == mark)) { continue; }
+        g.seen[ti] = mark;
+        g.next[ti] = g.first[ti];
+        drop list_push(chain, to);
+        at = ti;
+    }
+    pass NIL;
+};
+
+// Report every global whose initialiser depends on itself. `globals` is what
+// `collect_globals` found in every module of the program, in the graph's order.
+//
+// ONE CYCLE, ONE REPORT, THE MEMBERS NAMED IN THE ORDER THEY REFER TO EACH OTHER
+// (MODULE_REFERENCE's promise; DEF-234 (c), 1.6.1e landing 113; D-240): every member
+// was "initialised from itself" in a sentence of its own, and none said through
+// what. The report stands at the FIRST member in the order collected -- a member
+// whose chain passes through an earlier one has been reported with that one.
+pub func:check_global_cycles = NIL(Resolver->:r, move List<int32>:globals) never fails {
+    GlobalReads:g = GlobalReads{ decls: move(globals), place: raw list_init::<int32>(64i64),
+                                 first: raw list_init::<int32>(64i64), reads: raw list_init::<int32>(64i64),
+                                 state: raw list_init::<int32>(64i64), next: raw list_init::<int32>(64i64),
+                                 seen: raw list_init::<int32>(64i64) };
+    int32:decl_count = raw ast_decl_count(r.ast);
+    for (int32:di in 0i32...decl_count) { drop list_push(@g.place, 0i32); }
+    int64:n = g.decls.count;
+    for (int64:gi in 0i64...n) { g.place[g.decls[gi] => int64] = (gi + 1i64) =>! int32; }
+    for (int64:gj in 0i64...n) {
+        DeclNode:gd = raw ast_decl(r.ast, DeclId{ index: g.decls[gj] });
+        drop list_push(@g.first, g.reads.count =>! int32);
+        drop list_push(@g.next, g.reads.count =>! int32);
+        drop list_push(@g.state, 0i32);
+        drop list_push(@g.seen, 0i32);
+        drop init_mentions(r, raw global_init(gd), raw symtab_home_scope(r.tab, g.decls[gj], 0i32), g.reads.count, @g);
+    }
+    drop list_push(@g.first, g.reads.count =>! int32);
+
+    drop global_states(@g);
+    List<int32>:chain = raw list_init::<int32>(8i64);
+    for (int64:i in 0i64...n) {
+        if (g.state[i] != (raw GLOBAL_CYCLIC())) { continue; }
+        drop list_truncate(@chain, 0i64);
+        drop global_chain(@g, i =>! int32, @chain);
+        if (chain.count == 0i64) { continue; }   // it reads a ring it is no member of
+        bool:earlier = false;
+        for (int64:ci in 0i64...chain.count) { if ((chain[ci] => int64) < i) { earlier = true; } }
+        if (earlier) { continue; }
+
+        DeclNode:d = raw ast_decl(r.ast, DeclId{ index: g.decls[i] });
+        string:nm = raw intern_get(r.interns, raw decl_name(d));
+        string:m = string_concat("`", nm);
+        m = string_concat(m, "` is initialised from itself, so its value cannot be computed: `");
+        m = string_concat(m, nm);
+        for (int64:cj in 0i64...chain.count) {
+            DeclNode:cd = raw ast_decl(r.ast, DeclId{ index: g.decls[chain[cj] => int64] });
+            m = string_concat(m, "` reads `");
+            m = string_concat(m, raw intern_get(r.interns, raw decl_name(cd)));
+        }
+        m = string_concat(m, "` -- a module binding's value is computed before `main` from literals and other bindings alone (D-165), so one of them must be written as a value");
+        drop diaglist_push(r.diags, raw diag_error(raw RESOLVE_CYCLE(), move(m), d.span));
     }
     pass NIL;
 };
@@ -1404,7 +1418,7 @@ pub func:resolve_limit = NIL(Resolver->:r, VerifyId:id, int32:scope) never fails
 };
 
 // Does the `Rules` block `d` reach the declaration `target` by following its
-// refinements? Fuel-bounded like `init_reaches`, for the same reason: the walk
+// refinements? Fuel-bounded: the walk
 // runs on the bindings resolve just wrote, before any refusal has pruned the
 // graph, so a cycle it has not yet reported must not be able to spin it.
 func:rule_reaches = bool(Resolver->:r, DeclNode:d, int32:target, int32:fuel) never fails {

@@ -117,14 +117,16 @@ async func:main = int32(cstring[]:argv) {
     // `main`/`failsafe` outside the root module, or inside an inline one
     // (D-248, 1.5.1b step 1): the loader's rule, so the loader's tool reports it.
     drop graph_check_entry_points(@g);
+    List<int32>:globals = raw list_init::<int32>(64i64);
     int32:k = 0i32;
     while (k < nmods) decreases nmods - k {
         ModuleEntry:e2 = raw graph_at(@g, k);
         DeclId:mid = DeclId{ index: e2.root };
-        drop check_global_cycles(@r, mid, e2.scope);
+        drop collect_globals(@r, mid, @globals);
         drop check_rule_cycles(@r, mid, e2.scope);
         k = k + 1i32;
     }
+    drop check_global_cycles(@r, move(globals));   // every module at once: a cycle may pass through several files
 
     int64:n = raw diaglist_count(@diags);
     await diag_report_stderr(@diags, @g.sm) ?| NIL;
