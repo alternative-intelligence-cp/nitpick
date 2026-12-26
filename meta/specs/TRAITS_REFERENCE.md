@@ -722,6 +722,10 @@ map a symbol back to its declaration by inspection (D-064).
 > nesting, which is the chain of instances behind it. A cycle that closes at a concrete type instantiates finitely
 > and is fine.
 
+> **Note (2026-12-26 — DEF-843, DEF-514):** a generic `struct` or `enum` whose instances never end is `NITPICK-TYPE-018` at its
+> declaration, used or not: `struct:N<T> = { N<Box<T>>->?:next; };`, or a ring through other types. The compiler ran without
+> end. A type that names itself at its own parameter, at its parameters swapped or at a concrete type has an end and is fine.
+
 There is **no specialization**: one instantiation cannot be given a different body
 from another.
 

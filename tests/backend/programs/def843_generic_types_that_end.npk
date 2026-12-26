@@ -1,0 +1,52 @@
+// expect-exit: 42
+//
+// GENERIC TYPES THAT NAME THEMSELVES AND DO END (DEF-843, issue #233): the accepted half of
+// tests/types/rejection/def843_endless_generic_type.npk. Each has finitely many instances.
+mod:def843_generic_types_that_end;
+error:E9;
+
+struct:Box<T> = { T:v; };
+struct:Same<T> = { T:v; Same<T>->?:next; };                        // at its own parameter
+struct:Conc<T> = { T:v; Conc<Box<int32>>->?:next; };               // at a concrete type
+struct:Swap<T, U> = { T:a; U:b; Swap<U, T>->?:next; };             // its parameters swapped
+struct:Shed<T, U> = { T:a; U:b; Shed<int32, Box<T>>->?:next; };    // grown once, and then `T` is gone
+struct:Out<T> = { T:v; Hold<Box<T>>->?:h; };                       // grown on the way into another type,
+struct:Hold<U> = { U:v; Out<int32>->?:o; List<Box<U>>:l; };        // which doesn't pass it back
+enum:Tree<T> = { Leaf(T); Node(Tree<T>->); };
+
+func:main = int32(cstring[]:_~argv) {
+    Same<int32>:s1 = Same{ v: 1i32, next: NIL };
+    Same<int32>:s2 = Same{ v: 2i32, next: @s1 };
+    if (s2.v != 2i32) { exit 1i32; }
+    Conc<int8>:c = Conc{ v: 1i8, next: NIL };
+    if (c.next != NIL) { exit 2i32; }
+    Swap<int8, int32>:w1 = Swap{ a: 1i8, b: 5i32, next: NIL };
+    Swap<int32, int8>:w2 = Swap{ a: 6i32, b: 2i8, next: @w1 };
+    if ((w2.a + w1.b) != 11i32) { exit 4i32; }
+    Shed<int8, int8>:d = Shed{ a: 1i8, b: 1i8, next: NIL };
+    if (d.next != NIL) { exit 5i32; }
+    Out<int64>:o = Out{ v: 7i64, h: NIL };
+    if (o.v != 7i64) { exit 6i32; }
+    Tree<int32>:a = Tree.Leaf(3i32);
+    pick (a) { (Tree.Leaf(v)) { if (v != 3i32) { exit 7i32; } }, (Tree.Node(_)) { exit 10i32; } }
+    exit 42i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

@@ -1,0 +1,209 @@
+// A generic type whose instances never end (DEF-843, DEF-514).
+//
+//     struct:Box<T> = { T:v; };
+//     struct:N<T> = { T:v; N<Box<T>>->?:next; };
+//
+// `N<int64>` holds a pointer to an `N<Box<int64>>`, which holds one to an `N<Box<Box<int64>>>`, and so on. A type's fields
+// are resolved and laid out whatever stands between, a pointer included, so there is no last type and the compiler ran
+// without end. A generic FUNCTION that calls itself so is refused at its call (DEF-229); this is the same refusal for a
+// type, at its declaration, before anything resolves a field.
+//
+// THE QUESTION IS EXACT, not a depth guessed at. Take every parameter of every generic `struct` and `enum` as a point. A
+// field of `D<T>` that names `E<A>` draws an arrow from `T` to `E`'s parameter when `A` mentions `T`: a PLAIN arrow when
+// `A` is `T` itself, a GROWING one when `T` stands inside something larger. The instances never end exactly when some ring
+// of arrows holds a growing one: once round it the argument is larger. A type that only passes `T` on, swaps its
+// parameters, or names itself at a concrete type draws no such ring.
+//
+// It needs names and the shape of a written type, no types, so it runs where the other rings are looked for (D-086).
+
+mod:generic_growth;
+use "./source_location.npk".*;
+use "./intern.npk".*;
+use "./ast_kind.npk".*;
+use "./ast.npk".*;
+use "./diagnostics.npk".*;
+use "./type_codes.npk".*;
+use "./parse_type.npk".*;
+use "./parse_decl.npk".*;
+use "./symbols.npk".*;
+
+struct:Arrow = {
+    int32:from;      // the parameter's own declaration
+    int32:to;
+    bool:grows;
+    int32:holder;    // the type whose field it is
+    int32:held;      // and the one the field names
+    TypeId:at;       // where, as written
+};
+
+struct:Growth = {
+    Ast->:ast;
+    SymbolTable->:tab;
+    InternTable->:interns;
+    List<Arrow>:arrows;
+    int32:holder;    // the declaration whose fields are being read, its parameters and the scope its names stand in
+    IdSpan:params;
+    int32:scope;
+};
+
+// Refuse every ring of generic types that grows, once, at the first field that makes it grow.
+pub func:check_generic_growth = NIL(Ast->:ast, SymbolTable->:tab, InternTable->:interns, DiagList->:diags) never fails {
+    IdSpan:none = IdSpan{ start: 0i32, count: 0i32 };
+    Growth:g = Growth{ ast: ast, tab: tab, interns: interns, arrows: raw list_init::<Arrow>(16i64),
+                       holder: 0i32, params: none, scope: 0i32 };
+    int32:n = raw ast_decl_count(ast);
+    for (int32:i in 1i32...n) {
+        DeclNode:d = raw ast_decl(ast, DeclId{ index: i });
+        if ((d.kind != DeclKind.DeclStructDecl) && (d.kind != DeclKind.DeclEnumDecl)) { continue; }
+        g.params = raw decl_generic_window(ast, d);
+        if (g.params.count == 0i32) { continue; }
+        g.holder = i;
+        g.scope = raw symtab_home_scope(tab, i, 0i32);
+        if (g.scope == 0i32) { continue; }   // declared nowhere: an expansion's leftover
+        int32:members = raw item_member_count(ast, d);
+        for (int32:j in 0i32...members) {
+            DeclNode:m = raw ast_decl(ast, raw item_member(ast, d, j));
+            if (m.kind == DeclKind.DeclEnumVariant) {
+                drop growth_read_all(@g, raw variant_payload_start(m), raw variant_payload_count(m));
+            } else if (m.kind == DeclKind.DeclFieldDecl) {
+                drop growth_read(@g, raw field_type(m));
+            }
+        }
+    }
+    List<int32>:said = raw list_init::<int32>(4i64);   // the parameters on a ring already refused
+    for (int64:k in 0i64...g.arrows.count) {
+        Arrow:a = g.arrows[k];
+        if (!a.grows) { continue; }
+        if (raw growth_seen(@said, a.from)) { continue; }
+        List<int32>:reached = raw growth_reach(@g, a.to);
+        if (!(raw growth_seen(@reached, a.from))) { continue; }
+        for (int64:q in 0i64...reached.count) {
+            List<int32>:back = raw growth_reach(@g, reached[q]);
+            if (raw growth_seen(@back, a.from)) { drop list_push(@said, reached[q]); }
+        }
+        drop growth_refuse(@g, a, diags);
+    }
+    pass NIL;
+};
+
+func:growth_seen = bool(List<int32>->:l, int32:x) never fails {
+    for (int64:i in 0i64...(<-l).count) { if ((<-l)[i] == x) { pass true; } }
+    pass false;
+};
+
+// Every parameter an arrow leads to from `start`, itself included.
+func:growth_reach = List<int32>(Growth->:g, int32:start) never fails {
+    List<int32>:out = raw list_init::<int32>(8i64);
+    drop list_push(@out, start);
+    int64:at = 0i64;
+    // each parameter enters once, and there are finitely many
+    while (at < out.count) unbounded {
+        int32:p = out[at];
+        for (int64:k in 0i64...g.arrows.count) {
+            if ((g.arrows[k].from == p) && !(raw growth_seen(@out, g.arrows[k].to))) { drop list_push(@out, g.arrows[k].to); }
+        }
+        at = at + 1i64;
+    }
+    pass move(out);
+};
+
+func:growth_read_all = NIL(Growth->:g, int32:start, int32:count) never fails {
+    for (int32:i in 0i32...count) { drop growth_read(g, TypeId{ index: raw ast_id_at(g.ast, start, i) }); }
+    pass NIL;
+};
+
+// The arrows a written type draws, wherever in it a generic type is named.
+func:growth_read = NIL(Growth->:g, TypeId:id) never fails {
+    if (raw type_is_none(id)) { pass NIL; }
+    TypeNode:t = raw ast_type(g.ast, id);
+    if ((t.kind == TypeKind.TypePointerType) || (t.kind == TypeKind.TypeOptionalType)) { drop growth_read(g, raw type_inner(t)); }
+    if (t.kind == TypeKind.TypeArrayType) { drop growth_read(g, raw type_element(t)); }
+    if (t.kind == TypeKind.TypeFuncType) {
+        drop growth_read_all(g, raw type_param_start(t), raw type_param_count(t));
+        drop growth_read(g, raw type_return(t));
+    }
+    if (t.kind == TypeKind.TypeDynType) { drop growth_read_all(g, raw type_args_start(t), raw type_args_count(t)); }
+    if (t.kind != TypeKind.TypeNamedType) { pass NIL; }
+    drop growth_read_all(g, raw type_args_start(t), raw type_args_count(t));
+    if ((raw type_args_count(t)) == 0i32) { pass NIL; }
+    if (raw type_name_is_builtin(t)) { pass NIL; }
+    int32:sym = raw scope_lookup(g.tab, g.scope, (raw type_name_index(t)) =>! int32);
+    if (sym == 0i32) { pass NIL; }
+    Symbol:s = raw symtab_get(g.tab, sym);
+    if (s.origin_kind != (raw SYM_DECL())) { pass NIL; }
+    DeclNode:e = raw ast_decl(g.ast, DeclId{ index: s.origin });
+    if ((e.kind != DeclKind.DeclStructDecl) && (e.kind != DeclKind.DeclEnumDecl)) { pass NIL; }
+    IdSpan:ep = raw decl_generic_window(g.ast, e);
+    if (ep.count != (raw type_args_count(t))) { pass NIL; }   // TYPE-015's to refuse
+    for (int32:i in 0i32...ep.count) {
+        TypeId:arg = TypeId{ index: raw ast_id_at(g.ast, raw type_args_start(t), i) };
+        int32:bare = raw growth_param(g, arg);
+        for (int32:j in 0i32...g.params.count) {
+            int32:p = raw ast_id_at(g.ast, g.params.start, j);
+            if ((bare != p) && !(raw growth_mentions(g, arg, p))) { continue; }
+            drop list_push(@g.arrows, Arrow{ from: p, to: raw ast_id_at(g.ast, ep.start, i), grows: bare != p,
+                                             holder: g.holder, held: s.origin, at: id });
+        }
+    }
+    pass NIL;
+};
+
+// The holder's parameter this written type is, or 0. A name a macro's body wrote is the parameter only when the same body
+// declared it (D-057), as in `macro_may_bind`.
+func:growth_param = int32(Growth->:g, TypeId:id) never fails {
+    if (raw type_is_none(id)) { pass 0i32; }
+    TypeNode:t = raw ast_type(g.ast, id);
+    if (t.kind != TypeKind.TypeNamedType) { pass 0i32; }
+    if (raw type_name_is_builtin(t)) { pass 0i32; }
+    if ((raw type_args_count(t)) != 0i32) { pass 0i32; }
+    for (int32:j in 0i32...g.params.count) {
+        int32:p = raw ast_id_at(g.ast, g.params.start, j);
+        DeclNode:pd = raw ast_decl(g.ast, DeclId{ index: p });
+        if ((raw decl_name(pd)) != ((raw type_name_index(t)) =>! int32)) { continue; }
+        int32:mac = raw ast_macro_at(g.ast, t.span);
+        if ((mac == 0i32) || (mac == (raw ast_macro_at(g.ast, pd.span)))) { pass p; }
+    }
+    pass 0i32;
+};
+
+// Does the written type hold the parameter? `T.Item` doesn't: it is whatever `T`'s impl binds, no larger than that.
+func:growth_mentions = bool(Growth->:g, TypeId:id, int32:p) never fails {
+    if (raw type_is_none(id)) { pass false; }
+    TypeNode:t = raw ast_type(g.ast, id);
+    if ((t.kind == TypeKind.TypePointerType) || (t.kind == TypeKind.TypeOptionalType)) { pass raw growth_mentions(g, raw type_inner(t), p); }
+    if (t.kind == TypeKind.TypeArrayType) { pass raw growth_mentions(g, raw type_element(t), p); }
+    if (t.kind == TypeKind.TypeFuncType) {
+        if (raw growth_mentions(g, raw type_return(t), p)) { pass true; }
+        for (int32:i in 0i32...(raw type_param_count(t))) { if (raw growth_mentions(g, raw type_param_at(g.ast, t, i), p)) { pass true; } }
+        pass false;
+    }
+    if ((t.kind != TypeKind.TypeNamedType) && (t.kind != TypeKind.TypeDynType)) { pass false; }
+    if ((t.kind == TypeKind.TypeNamedType) && ((raw growth_param(g, id)) == p)) { pass true; }
+    for (int32:i in 0i32...(raw type_args_count(t))) {
+        if (raw growth_mentions(g, TypeId{ index: raw ast_id_at(g.ast, raw type_args_start(t), i) }, p)) { pass true; }
+    }
+    pass false;
+};
+
+func:growth_name = string(Growth->:g, int32:decl) never fails {
+    string:a = string_concat("`", raw intern_get(g.interns, raw decl_name(raw ast_decl(g.ast, DeclId{ index: decl }))));
+    pass string_concat(a, "`");
+};
+
+func:growth_refuse = NIL(Growth->:g, Arrow:a, DiagList->:diags) never fails {
+    string:holder = raw growth_name(g, a.holder);
+    string:param = raw growth_name(g, a.from);
+    string:m = string_concat(holder, " names itself here at a type built from its own parameter ");
+    if (a.held != a.holder) {
+        string:m1 = string_concat(holder, " names ");
+        string:m2 = string_concat(m1, raw growth_name(g, a.held));
+        string:m3 = string_concat(m2, " here, which leads back to ");
+        string:m4 = string_concat(m3, holder);
+        m = string_concat(m4, " at a type built from its own parameter ");
+    }
+    string:m5 = string_concat(m, param);
+    drop diaglist_push(diags, raw diag_error(raw TYPE_GENERIC_DEPTH(),
+        string_concat(m5, ": every instance needs another one nested a level deeper, so the types never end (D-064); name it at the parameter itself or at a concrete type"),
+        (raw ast_type(g.ast, a.at)).span));
+    pass NIL;
+};
