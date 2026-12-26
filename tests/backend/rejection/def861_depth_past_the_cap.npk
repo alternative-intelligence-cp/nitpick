@@ -1,0 +1,39 @@
+// expect-error: NITPICK-TYPE-018
+// expect-error-at: 12:5
+//
+// ONE LEVEL PAST THE CAP ONCE THE PARAMETER IS FILLED IN (DEF-861, issue #229): 60 levels are written and the call adds 5.
+// The same type written out is NITPICK-TYPE-018, and here it built and ran. 
+mod:def861_depth_past_the_cap;
+error:E9;
+
+struct:Bx<X> = { X:v; };
+
+func:filled<A> = int64() never fails {
+    Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<Bx<A>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>?:a = NIL;
+    if (a != NIL) { pass 0i64; }
+    pass 8i64;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    if ((raw filled::<Bx<Bx<Bx<Bx<Bx<int64>>>>>>()) != 8i64) { exit 1i32; }
+    exit 42i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

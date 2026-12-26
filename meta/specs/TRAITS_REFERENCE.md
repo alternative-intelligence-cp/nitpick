@@ -713,6 +713,10 @@ using modules can instantiate it, and **mangled names are readable and
 reversible** — no hash — because an auditor reading a verification report has to
 map a symbol back to its declaration by inspection (D-064).
 
+The cap counts instances inside instances; a pointer, an array or an optional between two adds nothing. It is asked again
+of each instance once the parameters are filled in (DEF-861): `Bx<…<A>…>` written 60 deep in a generic function is
+`NITPICK-TYPE-018` at an `A` that is itself 5 deep, as the same type written out is.
+
 > **Note (2026-10-08, 1.6.1e landing 96 — DEF-229, the library listener's F-041):** the cap bounded the
 > resolver's recursion through nested type ARGUMENTS alone until this landing, and the emitter's transitive
 > monomorphization expanded `deep<T>` → `deep<Box<T>>` → … without end (no exit, 4.4 GB). Now a function's direct

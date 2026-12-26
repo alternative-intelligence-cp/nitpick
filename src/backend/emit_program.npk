@@ -480,7 +480,7 @@ func:emit_family_vtable = NIL(ExprEmitter->:x, DiagList->:diags,
     x.tr.enclosing = fvg;
     int32:fvself = raw type_subst_ctx(x.tr,
                        raw resolve_type(x.tr, fvtgt, x.scope),
-                       fvg, fvd.span, 64i32, x.fe.ctx.impls);
+                       fvg, fvd.span, raw SUBST_FUEL(), x.fe.ctx.impls);
 
     if ((raw vtmap_find(x.fe.ctx, fvself, fvtrait)) != 0i32) { pass NIL; }
     if (!(raw family_vtable_ready(x, fvtrait, fvi.owner_impl,
@@ -535,7 +535,7 @@ func:emit_family_instance = NIL(ExprEmitter->:x, DiagList->:diags,
     // `Self` is THIS instantiation's target.
     x.tr.self_type = raw type_subst_ctx(x.tr,
                          raw resolve_type(x.tr, tgt, home),
-                         g, d.span, 64i32, x.fe.ctx.impls);
+                         g, d.span, raw SUBST_FUEL(), x.fe.ctx.impls);
 
     // THE SPECIALIZATION'S SYMBOL NAMES ITS INSTANTIATED TARGET (D-156
     // amended). This passed 0 — the plain method name — so `impl:<T>:Box<T>:S`

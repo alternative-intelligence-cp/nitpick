@@ -48,7 +48,12 @@ use "./type_layout.npk".*;   // type_drops, for D-183's question at the instance
 // FUEL, because a substituted instance has its own arguments substituted in turn,
 // so the walk follows a type's structure — and a type's structure is something a
 // program writes.
-func:SUBST_FUEL = int32() never fails { pass 64i32; };
+//
+// ENOUGH FOR ANY TYPE A PROGRAM CAN WRITE (DEF-861): it counts every level, a pointer,
+// an array and the leaf among them, and the parser stops at 256 of those. It was 64,
+// the cap's number (D-064), so a type written 64 instances deep kept its `T`. The cap
+// itself is `check_instance_depth`'s to hold.
+pub func:SUBST_FUEL = int32() never fails { pass 512i32; };
 
 // SUBSTITUTION IS WHERE AN ASSOCIATED TYPE BECOMES CONCRETE (D-164, 1.0.6d), so
 // it takes the impl table. That is not a concern leaking downward: `T.Item` is a
@@ -424,6 +429,16 @@ pub func:check_instantiations_from = NIL(InstanceTable->:inst, ImplTable->:impls
     pass NIL;
 };
 
+// AN INSTANCE NESTED PAST THE CAP ONLY ONCE ITS PARAMETERS ARE FILLED IN (DEF-861): `resolve_aggregate` counts what was
+// written, and `Bx<…<T>…>` at `T = Bx<int64>` is one deeper. Asked of the instance one past the cap: whatever is deeper holds
+// one, formed at the same place, so each is said once.
+func:check_instance_depth = NIL(TypeResolver->:r, Instance:e) never fails {
+    if ((raw type_instance_depth(r.types, r.ast, e.type_id)) != ((raw GENERIC_DEPTH()) + 1i32)) { pass NIL; }
+    drop diaglist_push(r.diags, raw diag_error(raw TYPE_GENERIC_DEPTH(),
+        "generic instantiation is nested more than 64 deep here once the type parameters are filled in, which is the cap (D-064); this instance is refused, as the same type written out is", e.at));
+    pass NIL;
+};
+
 func:check_one_instance = NIL(ImplTable->:impls, BoundTable->:bounds,
                               TypeResolver->:r, Instance:e) never fails {
     int32:decl = raw type_decl_of(r.types, e.type_id);
@@ -435,6 +450,7 @@ func:check_one_instance = NIL(ImplTable->:impls, BoundTable->:bounds,
     int32:astart = raw type_args_start_of(r.types, e.type_id);
     int32:acount = raw type_args_count_of(r.types, e.type_id);
     drop check_wild_instance(r, impls, decl, astart, acount, e.at);
+    drop check_instance_depth(r, e);
 
     for (int32:i in 0i32...acount) {
         // ARITY WAS ALREADY DECIDED at the annotation, where the counts are, so a
@@ -455,15 +471,21 @@ func:check_one_instance = NIL(ImplTable->:impls, BoundTable->:bounds,
 // formed by `zg<int64->>`'s body, was never asked what `W<int64->>` written out is asked by `check_one_instance` (`d223_main`). Every creator of a type
 // instance records it (`resolve_aggregate`, `make_instance`), so this table holds each one the emission formed, by a local, a parameter, a field of another
 // generic, a `List`, a `Result`, an array, an `Optional`, a late header or a drop body, with the span of the annotation that formed it. D-223's question
-// alone: the bounds were decided where the generic was written (D-064). The table is re-read each trip: an instance this sweep's own reads record is asked
+// and the depth cap's (DEF-861) alone: the bounds were decided where the generic was written (D-064). The table is re-read each trip: an instance this sweep's own reads record is asked
 // too; it ends because `inst_record` keeps one of each and a program's instances are finite (D-316).
 pub func:check_wild_instances_from = NIL(TypeResolver->:r, ImplTable->?:impls, int32:from) never fails {
+    // A GROWTH THE EMITTER STOPPED IS SAID AT ITS CALL (DEF-229): the types its last instance formed are the same mistake.
+    bool:said = false;
+    for (int64:q in 0i64...(raw diaglist_count(r.diags))) {
+        if (raw string_eq((raw diaglist_at(r.diags, q)).code, raw TYPE_GENERIC_DEPTH())) { said = true; }
+    }
     int32:i = from;
     while (i < (raw inst_count(r.instances))) unbounded {
         Instance:e = raw inst_at(r.instances, i);
         int32:decl = raw type_decl_of(r.types, e.type_id);
         if (decl != 0i32) {
             drop check_wild_instance(r, impls, decl, raw type_args_start_of(r.types, e.type_id), raw type_args_count_of(r.types, e.type_id), e.at);
+            if (!said) { drop check_instance_depth(r, e); }
         }
         i = i + 1i32;
     }

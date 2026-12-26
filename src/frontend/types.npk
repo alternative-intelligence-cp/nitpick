@@ -2610,11 +2610,11 @@ pub func:type_mentions_param = bool(TypeTable->:t, Ast->:ast, int32:id,
 // whose ids sit at `start` in the AST's id pool -- or, with `count` 0, ANY
 // parameter? (DEF-229, landing 96.) A parameter's type carries its declaration
 // in slot `a` (`tt_param`), which is what tells a function's own `T` from an
-// enclosing impl's `U`.
+// enclosing impl's `U`. The fuel counts instances inside instances, as the cap does (DEF-861).
 pub func:type_mentions_params_of = bool(TypeTable->:t, Ast->:ast, int32:id,
                                         int32:start, int32:count,
                                         int32:fuel) never fails {
-    if (fuel <= 0i32) { pass false; }
+    if (fuel < 0i32) { pass false; }
     if (id == 0i32) { pass false; }
     int32:k = raw type_kind(t, id);
     if (k == (raw TY_PARAM())) {
@@ -2627,7 +2627,7 @@ pub func:type_mentions_params_of = bool(TypeTable->:t, Ast->:ast, int32:id,
     }
     if (k == (raw TY_ASSOC())) {
         pass (raw type_mentions_params_of(t, ast, raw type_assoc_base(t, id),
-                                          start, count, fuel - 1i32));
+                                          start, count, fuel));
     }
     if (k == (raw TY_STRUCT())) { pass (raw args_mention_params_of(t, ast, id, start, count, fuel)); }
     if (k == (raw TY_ENUM()))   { pass (raw args_mention_params_of(t, ast, id, start, count, fuel)); }
@@ -2635,13 +2635,13 @@ pub func:type_mentions_params_of = bool(TypeTable->:t, Ast->:ast, int32:id,
     // walkers-total instrument's find; `type_is_func` is the predicate
     // `type_subst` has always used for the same pair).
     if (raw type_is_func(t, id)) {
-        if (raw type_mentions_params_of(t, ast, (raw tt_get(t, id)).a, start, count, fuel - 1i32)) {
+        if (raw type_mentions_params_of(t, ast, (raw tt_get(t, id)).a, start, count, fuel)) {
             pass true;
         }
         int32:ps = (raw tt_get(t, id)).b;
         int32:pc = (raw tt_get(t, id)).c;
         for (int32:i in 0i32...pc) {
-            if (raw type_mentions_params_of(t, ast, raw ast_id_at(ast, ps, i), start, count, fuel - 1i32)) {
+            if (raw type_mentions_params_of(t, ast, raw ast_id_at(ast, ps, i), start, count, fuel)) {
                 pass true;
             }
         }
@@ -2650,7 +2650,7 @@ pub func:type_mentions_params_of = bool(TypeTable->:t, Ast->:ast, int32:id,
     if (k == (raw TY_DYN()))    { pass false; }
     if (k == (raw TY_TRAIT()))  { pass false; }
     if (raw type_kind_has_elem(k)) {
-        pass (raw type_mentions_params_of(t, ast, (raw tt_get(t, id)).a, start, count, fuel - 1i32));
+        pass (raw type_mentions_params_of(t, ast, (raw tt_get(t, id)).a, start, count, fuel));
     }
     pass false;
 };
@@ -2690,6 +2690,35 @@ pub func:type_kind_has_elem = bool(int32:k) never fails {   // pub since D-359 (
     if (k == (raw TY_RWLOCK()))       { pass true; }
     if (k == (raw TY_RGUARD()))       { pass true; }
     pass false;
+};
+
+// HOW MANY GENERIC INSTANCES DEEP IS THIS TYPE (DEF-861), as `resolve_aggregate` counts what is written (D-064): `Box<Box<int32>>` is
+// 2, and a pointer, an array or an optional between them adds nothing.
+pub func:type_instance_depth = int32(TypeTable->:t, Ast->:ast, int32:id) never fails {
+    if (id == 0i32) { pass 0i32; }
+    int32:k = raw type_kind(t, id);
+    int32:own = 0i32;
+    int32:deepest = 0i32;
+    int32:start = 0i32;
+    int32:count = 0i32;
+    if ((k == (raw TY_STRUCT())) || (k == (raw TY_ENUM())) || (k == (raw TY_TRAIT()))) {
+        start = raw type_args_start_of(t, id);
+        count = raw type_args_count_of(t, id);
+        if (count > 0i32) { own = 1i32; }
+    }
+    if (k == (raw TY_DYN())) { start = raw type_dyn_start(t, id); count = raw type_dyn_count(t, id); }
+    if (raw type_is_func(t, id)) {
+        deepest = raw type_instance_depth(t, ast, raw type_elem(t, id));
+        start = raw type_param_start_of(t, id);
+        count = raw type_param_count_of(t, id);
+    }
+    if (raw type_kind_has_elem(k)) { deepest = raw type_instance_depth(t, ast, raw type_elem(t, id)); }
+    if (k == (raw TY_ASSOC())) { deepest = raw type_instance_depth(t, ast, raw type_assoc_base(t, id)); }
+    for (int32:i in 0i32...count) {
+        int32:d = raw type_instance_depth(t, ast, raw ast_id_at(ast, start, i));
+        if (d > deepest) { deepest = d; }
+    }
+    pass (deepest + own);
 };
 
 // HOW DEEPLY THIS TYPE NESTS (DEF-229, landing 96): a leaf is 1, a kind with
