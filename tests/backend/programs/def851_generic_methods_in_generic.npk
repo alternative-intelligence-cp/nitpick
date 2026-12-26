@@ -1,0 +1,98 @@
+// expect-exit: 42
+//
+// A GENERIC IMPL'S METHOD CALLED FROM GENERIC CODE REACHES ITS INSTANCE (DEF-851, issue #231). In `via<T>` the call
+// `b.zz()` on a `Box<T>` was written as a call of the template, `Box<T>.zz`, which nothing emits, and `llc` stopped on it.
+// So was a sibling that a trait's default calls, when the impl is generic.
+//
+// AND INSIDE THE IMPL ITSELF (DEF-493, issue #262): `self.zz()` in another method of `Box<T>` was refused with
+// "expected `Box<<unresolved>>->`".
+mod:def851_generic_methods_in_generic;
+error:E9;
+
+struct:Box<T> = { T:v; int64:k; string:s; };
+impl:<T>:Box<T> = {
+    func:zz = int64(Box<T>->:self) never fails { pass self.k; };
+    func:val = int64(Box<T>:self) never fails { pass self.k + 1i64; };
+    func:both = int64(Box<T>->:self, int64:n) never fails { pass (raw self.zz()) * n + (raw self.val()); };
+    func:even = bool(Box<T>->:self, int64:n) never fails { if (n == 0i64) { pass true; } pass raw self.odd(n - 1i64); };
+    func:odd = bool(Box<T>->:self, int64:n) never fails { if (n == 0i64) { pass false; } pass raw self.even(n - 1i64); };
+};
+impl:<T>:Box<T> = {                                   // a second block of the same type
+    func:len = int64(Box<T>->:self) never fails { pass self.s.len; };
+    func:room = int64(Box<T>->:self) never fails { pass #size_of<T>(); };
+};
+
+trait:Tr = {
+    func:tr = int64(Self->:self) never fails;
+    func:up = int64(Self->:self) never fails { pass (raw self.tr()) + 1i64; };       // calls the impl's
+    func:up2 = int64(Self->:self) never fails { pass (raw Tr.tr(self)) + 2i64; };    // and by the trait's name
+    func:sib = int64(Self->:self) never fails;
+};
+impl:<T>:Box<T>:Tr = {
+    func:tr = int64(Box<T>->:self) never fails { pass self.k * 100i64; };
+    func:sib = int64(Box<T>->:self) never fails { pass (raw self.tr()) + (raw self.up()); };
+};
+
+trait:Nm = { func:nm = int64(Self->:self) never fails; };
+impl:int32:Nm = { func:nm = int64(int32->:self) never fails { pass 5i64; }; };
+impl:<T>:Box<T>:Nm = { func:nm = int64(Box<T>->:self) never fails { pass self.k; }; };
+trait:All = { func:al = int64(Self->:self) never fails; };
+impl:<T: Nm>:T:All = { func:al = int64(T->:self) never fails { pass (raw self.nm()) + 1i64; }; };   // for every type
+
+struct:Two<A, B> = { A?:a; B?:b; int64:k; };
+impl:<A, B>:Two<A, B> = {
+    func:first = int64(Two<A, B>->:self) never fails { pass #size_of<A>(); };
+    func:turned = int64(Two<A, B>->:self) never fails {
+        Two<B, A>:q = Two{ a: NIL, b: NIL, k: 0i64 };
+        pass (raw self.first()) * 10i64 + (raw q.first());
+    };
+};
+
+func:mk = Box<int32>(int64:k) never fails { pass Box{ v: 1i32, k: k, s: string_concat("ab", "cd") }; };
+
+func:by_ptr<T> = int64(Box<T>->:b) never fails { pass (raw b.zz()) + (raw b.val()); };
+func:by_val<T> = int64(move Box<T>:b) never fails { pass (raw b.zz()) + (raw b.len()); };
+func:deeper<T> = int64(move T:v) never fails {
+    Box<T[3]?>:q = Box{ v: NIL, k: 2i64, s: string_concat("x", "y") };
+    discard(move(v));
+    pass (raw by_ptr(@q)) + (raw q.both(3i64));
+};
+func:traits<T> = int64(Box<T>->:b) never fails { pass (raw b.tr()) + (raw Tr.tr(b)) + (raw b.sib()); };
+func:every<T: All> = int64(T->:x) never fails { pass raw x.al(); };
+func:every_box<T> = int64(Box<T>->:x) never fails { pass raw x.al(); };
+
+func:main = int32(cstring[]:_~argv) {
+    Box<int32>:b = raw mk(3i64);
+    if ((raw by_ptr(@b)) != 7i64) { exit 1i32; }
+    if ((raw b.both(2i64)) != 10i64) { exit 2i32; }
+    if ((raw by_val(raw mk(4i64))) != 8i64) { exit 4i32; }
+    if (!(raw b.even(10i64))) { exit 5i32; }
+    if ((raw deeper(1i8)) != 14i64) { exit 6i32; }
+    if ((raw traits(@b)) != 1201i64) { exit 7i32; }
+    if ((raw b.up2()) != 302i64) { exit 10i32; }
+    int32:i = 1i32;
+    if ((raw every(@i)) != 6i64) { exit 11i32; }
+    if ((raw every_box(@b)) != 4i64) { exit 12i32; }
+    Two<int8, int64>:t = Two{ a: NIL, b: NIL, k: 0i64 };
+    if ((raw t.turned()) != 18i64) { exit 13i32; }
+    exit 42i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

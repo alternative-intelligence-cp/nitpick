@@ -6159,6 +6159,7 @@ func:async_callee_name = AsyncCallee(ExprEmitter->:x, ExprId:cid, ExprNode:cn,
             if (x.tr.self_type != 0i32) {
                 int32:sq = cdi;
                 if (x.cur_impl != 0i32) { sq = x.cur_impl; }
+                drop note_family_instance(x, x.tr.self_type, x.cur_trait, raw decl_name(cdecl), cn.span);
                 pass AsyncCallee{ name: raw method_symbol_name(x.fe.ctx.types,
                                             x.interns, x.tr.self_type,
                                             x.cur_trait, mn),
@@ -10275,6 +10276,7 @@ func:emit_qualified_call = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never f
                     fname = raw method_symbol_name(x.fe.ctx.types, x.interns,
                                 x.tr.self_type, x.cur_trait, fname);
                     if (x.cur_impl != 0i32) { qual = x.cur_impl; }
+                    drop note_family_instance(x, x.tr.self_type, x.cur_trait, raw decl_name(qd), n.span);
                 }
             } else {
                 BoundSym:qb = raw bound_method_sym(x, qrecv, raw exprtypes_callee_trait(x.et, id),
@@ -10291,6 +10293,12 @@ func:emit_qualified_call = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never f
             if ((raw type_kind(x.fe.ctx.types, qrecv)) == (raw TY_POINTER())) {
                 qrecv = raw type_elem(x.fe.ctx.types, qrecv);
             }
+            // The template's name gives way to the instance's here too (DEF-851, `emit_method_call`).
+            BoundSym:qt = raw bound_method_sym(x, raw exprtypes_get(x.et, ExprId{ index: raw ast_id_at(x.ast, start, 0i32) }),
+                              raw exprtypes_callee_trait(x.et, id),
+                              raw intern_get(x.interns, raw decl_name(raw ast_decl(x.ast, DeclId{ index: qual }))),
+                              raw decl_name(raw ast_decl(x.ast, DeclId{ index: qual })), n.span);
+            if (qt.name.len != 0i64) { fname = move(qt.name); }
             int32:qi = raw impl_decl_for(x, qrecv, raw exprtypes_callee_trait(x.et, id));
             if (qi != 0i32) { qual = qi; }
         }
@@ -10554,6 +10562,11 @@ func:emit_method_call = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never fail
         }
         int32:cq = raw impl_decl_for(x, crecv, raw exprtypes_callee_trait(x.et, id));
         if (cq != 0i32) { qual = cq; }
+        // THE SUBSTITUTION OUTRANKS THE RECORDED SYMBOL (DEF-851), as it does for an `await` (`async_callee_name`):
+        // `b.zz()` on a `Box<T>` recorded the template's name, `Box<T>.zz`, which nothing emits.
+        BoundSym:ts = raw bound_method_sym(x, raw exprtypes_get(x.et, rid), raw exprtypes_callee_trait(x.et, id),
+                          raw intern_get(x.interns, raw decl_name(d)), raw decl_name(d), n.span);
+        if (ts.name.len != 0i64) { fname = move(ts.name); }
     }
 
     // A `Self` RECEIVER MEANS THE IMPL BEING EMITTED. Inside a trait default,
@@ -10579,6 +10592,9 @@ func:emit_method_call = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never fail
                 fname = raw method_symbol_name(x.fe.ctx.types, x.interns,
                             x.tr.self_type, x.cur_trait, fname);
                 if (x.cur_impl != 0i32) { qual = x.cur_impl; }
+                // A FAMILY IMPL'S SIBLING IS A TEMPLATE TOO (DEF-851): the default names `Box<int64>:Tr.zz`, and only
+                // this copy of the default knows that instance.
+                drop note_family_instance(x, x.tr.self_type, x.cur_trait, raw decl_name(d), n.span);
             }
         }
 
@@ -10703,14 +10719,19 @@ func:note_family_instance = NIL(ExprEmitter->:x, int32:conc, int32:trait_ty,
     if (x.fe.ctx.impls == NULL) { pass NIL; }
     wild ImplTable->:t = x.fe.ctx.impls;
     int32:cdecl = raw type_decl_of(x.fe.ctx.types, conc);
-    if (cdecl == 0i32) { pass NIL; }
     int32:i = 0i32;
     while ((i => int64) < t.v.count) decreases t.v.count - (i => int64) {
         ImplEntry:e = raw impl_at(t =>! ImplTable->, i);   // the crossing (D-361): a wild parameter into a plain one
         if (!e.blanket) {
             if (e.trait_id == trait_ty) {
+                // AN INHERENT METHOD STANDS IN ONE OF A TYPE'S BLOCKS (DEF-851), so with no trait only the block that
+                // declares it answers. Every impl of a trait answers for all its methods, the defaults among them.
+                if ((trait_ty == 0i32) && ((raw impl_method_named(x.ast, x.interns, e.decl, name)) == 0i32)) {
+                    i = i + 1i32;
+                    continue;
+                }
                 if (e.target == conc) { pass NIL; }    // per-instance: its block emits it
-                if (e.target != 0i32) {
+                if ((e.target != 0i32) && (cdecl != 0i32)) {
                     DeclNode:idn = raw ast_decl(x.ast, DeclId{ index: e.decl });
                     if ((raw impl_generic_count(x.ast, idn)) > 0i32) {
                         if ((raw type_decl_of(x.fe.ctx.types, e.target)) == cdecl) {
@@ -10732,7 +10753,7 @@ func:note_family_instance = NIL(ExprEmitter->:x, int32:conc, int32:trait_ty,
                             // admitted the call through one that applies.
                             FamilyBind:fb = raw family_bind(x.ast, x.fe.ctx.types,
                                                             e.decl, e.target, conc);
-                            if (!fb.ok) { pass NIL; }
+                            if (!fb.ok) { i = i + 1i32; continue; }
                             // THE DEPTH CAP (DEF-229, landing 96), here as in
                             // `fninst_concrete`: a family method asked for at
                             // a receiver nested past the cap is not recorded,
@@ -10750,6 +10771,22 @@ func:note_family_instance = NIL(ExprEmitter->:x, int32:conc, int32:trait_ty,
         }
         i = i + 1i32;
     }
+    // A BLANKET IMPL ANSWERS WHEN NOTHING CLOSER DID (DEF-851), as in `impl_decl_for`: its one parameter is the receiver
+    // itself, and its method is a template like any other.
+    if (trait_ty == 0i32) { pass NIL; }
+    int32:bi = raw impl_decl_for(x, conc, trait_ty);
+    if (bi == 0i32) { pass NIL; }
+    DeclNode:bn = raw ast_decl(x.ast, DeclId{ index: bi });
+    if (!(raw impl_is_blanket(x.ast, bn))) { pass NIL; }
+    int32:bm = raw impl_method_named(x.ast, x.interns, bi, name);
+    if (bm == 0i32) { bm = raw trait_default_named(x.ast, x.interns, x.fe.ctx.types, trait_ty, name); }
+    if (bm == 0i32) { pass NIL; }
+    int32:mark = raw ast_scratch_mark(x.ast);
+    drop ast_scratch_push(x.ast, conc);
+    IdSpan:bw = raw ast_scratch_commit(x.ast, mark);
+    if (raw inst_args_too_deep(x, bm, bw, at)) { pass NIL; }
+    IdSpan:bp = raw decl_generic_window(x.ast, bn);
+    drop fninst_record(x.fninsts, x.ast, bm, bw.start, bw.count, bp.start, bp.count, bi, 0i32, at);
     pass NIL;
 };
 

@@ -2368,7 +2368,10 @@ func:family_slot = int32(Ast->:ast, IdSpan:pw, int32:param_decl) never fails {
 pub func:family_unify = bool(Ast->:ast, TypeTable->:types, IdSpan:pw, int32:mark,
                              int32:pat, int32:inst, int32:fuel) never fails {
     if (fuel <= 0i32) { pass false; }
-    if (pat == inst) { pass true; }
+    // ONE TYPE IS ITS OWN MATCH, AND ITS PARAMETERS STILL HAVE TO BE BOUND (DEF-493): inside `impl:<T>:Bx<T>`, `self` is
+    // a `Bx<T>`, the pattern itself, and this answered before the leaf below could bind `T` to `T`. The call on `self`
+    // then read its method at an empty argument.
+    if ((pat == inst) && !(raw type_mentions_param(types, ast, pat, 64i32))) { pass true; }
     if (pat == 0i32) { pass false; }
     if (inst == 0i32) { pass false; }
     int32:kp = raw type_kind(types, pat);
@@ -2445,9 +2448,8 @@ pub func:family_unify = bool(Ast->:ast, TypeTable->:types, IdSpan:pw, int32:mark
     }
 
     // EVERYTHING ELSE -- a scalar, a function, a `dyn`, a projection, the
-    // constant-only sync kinds -- is its own pattern and matches only itself,
-    // which the identity test above already asked.
-    pass false;
+    // constant-only sync kinds -- is its own pattern and matches only itself.
+    pass (pat == inst);
 };
 
 // THE IMPL'S PARAMETERS BOUND FROM AN INSTANCE AND COMMITTED as its argument

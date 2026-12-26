@@ -192,6 +192,10 @@ a module does.
 > could not tell `impl:<T>:List<T>` from a blanket impl of a trait named
 > `List<T>`; D-171 settles it by making every impl name its target,
 > `impl:<params>:Target(:Trait)?`.
+>
+> **2026-12-26 (DEF-851, DEF-493):** and one specialization per instance when the call stands in generic code. In
+> `func:via<T>`, `b.zz()` on a `Box<T>` calls the method of the `Box` that `via` is instantiated at, an inherent method, a
+> trait's and an inherited default alike; in the impl itself `self.zz()` calls a sibling.
 
 ### 2.5 Derive Attributes
 
