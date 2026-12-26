@@ -168,6 +168,10 @@ and it reaches a method on a generic receiver through the receiver's bound. No
 new syntax — a trait name in expression position takes members the way an enum or
 a module does.
 
+The name stands for the trait as the receiver's type implements it: with `impl:H:Of<int32>`, `Of.of(h)` calls
+`Of<int32>`'s method. A type that implements a generic trait at two arguments leaves the choice open, and the call
+is NITPICK-TYPE-020 as `h.of()` is (D-102); under a bound, `P: Of<int32>`, the bound says which.
+
 > **2026-10-18 (DEF-255, landing 131): the bound and pointer forms reach.** `Src.step(f)` with `F->:f` under
 > `F: Src`, `Src.val(f)` with `F:f` under the bound and `Src.step(c)` with a concrete `Count->:c` were each
 > NITPICK-TYPE-019 until landing 131: the call matched the receiver's type as written against the impls' targets.

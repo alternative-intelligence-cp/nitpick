@@ -1,0 +1,15 @@
+// expect-error: NITPICK-TYPE-020
+// expect-error-at: 14:16
+//
+// TWO IMPLS OF ONE GENERIC TRAIT, AND A CALL THAT NAMES THE TRAIT ALONE (DEF-626, issue #277). `H` has an `of` from
+// `Of<int32>` and one from `Of<int64>`; `h.of()` is refused as ambiguous (D-102), and `Of.of(h)` says no more than it
+// does. It passed the checker and stopped in `llc`; taking the first impl would have been a guess.
+mod:def626_two_impls_qualified;
+trait:Of<U> = { func:of = U(Self:self) never fails; };
+struct:H = { int64:k; };
+impl:H:Of<int32> = { func:of = int32(H:self) never fails { pass 5i32; }; };
+impl:H:Of<int64> = { func:of = int64(H:self) never fails { pass 9i64; }; };
+
+func:ask = int32(H:h) never fails {
+    pass raw Of.of(h);
+};
