@@ -1,0 +1,42 @@
+// expect-error: NITPICK-TYPE-018
+// expect-error-at: 16:22
+//
+// A METHOD TABLE THAT ASKS FOR ONE NESTED DEEPER THAN ITSELF NEVER ENDS (DEF-717, issue #238): `Px<T>`'s `peek` makes a
+// `dyn Tr` of a `Px<Px<T>?>`, whose table holds a `peek` that makes the next. Each table is asked for while the instance
+// before it is written, so the depth cap (D-064) is where it stops, as it is for a call.
+mod:def717_dyn_growth;
+error:E9;
+
+trait:Tr = { func:peek = int32(Self->:self) never fails; };
+struct:Px<T> = { T:v; };
+func:look = int32(dyn Tr:d) never fails { pass raw d.peek(); };
+impl:<T>:Px<T>:Tr = {
+    func:peek = int32(Px<T>->:self) never fails {
+        Px<Px<T>?>:p = Px{ v: NIL };
+        pass raw look(move(p));
+    };
+};
+
+func:main = int32(cstring[]:_~argv) {
+    Px<int64>:x = Px{ v: 3i64 };
+    exit (raw look(x));
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

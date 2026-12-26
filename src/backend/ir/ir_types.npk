@@ -163,6 +163,14 @@ pub struct:LlCtx = {
     List<int32>:vt_trait;
     List<int32>:vt_sym;
 
+    // TABLES A SPECIALIZATION ASKED FOR WHILE ITS BODY WAS WRITTEN (DEF-717), each
+    // an impl's instance (`FnInstance.owner_impl` and its arguments). A `Bx<T>`
+    // made a `dyn` inside a generic function is `Bx<int64>` only in the instance
+    // being emitted, after the pre-pass that builds the family tables; a table
+    // can't be written in the middle of a function, so `emit_all` writes these
+    // between two instances (`emit_asked_vtables`).
+    List<FnInstance>:vt_asked;
+
     // THE TYPES A DROP WAS EMITTED FOR (D-183, 1.2.1), recorded on demand at
     // the call sites and emitted as bodies after the module's functions. A
     // registry rather than a sweep over the type table: only types actually
@@ -199,6 +207,7 @@ pub func:llctx_init = LlCtx(Ast->:ast, TypeTable->:types, InternTable->:interns)
                      vt_self: raw list_init::<int32>(vn),
                      vt_trait: raw list_init::<int32>(vn),
                      vt_sym: raw list_init::<int32>(vn),
+                     vt_asked: raw list_init::<FnInstance>(2i64),
                      drop_types: raw list_init::<int32>(vn),
                      vec_decls: raw list_init::<string>(4i64) };
     pass c;
@@ -269,6 +278,16 @@ pub func:vtmap_find = int32(LlCtx->:c, int32:self_ty, int32:trait_ty) never fail
         i = i + 1i32;
     }
     pass 0i32;
+};
+
+// `vt.<Type>.<Trait>` — D-156 names the table; the thunks append their method.
+pub func:vtable_stem_of = string(LlCtx->:c, InternTable->:interns, int32:self_ty,
+                             int32:trait_ty) never fails {
+    string:v1 = string_concat("vt.",
+                    raw type_display(c.types, interns, self_ty));
+    pass (string_concat(v1,
+              string_concat(".",
+                  raw type_display(c.types, interns, trait_ty))));
 };
 
 // Bind a specialization's parameters while its body is emitted; counts of 0

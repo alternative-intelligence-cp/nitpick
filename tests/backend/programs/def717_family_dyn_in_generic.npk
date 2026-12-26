@@ -1,0 +1,88 @@
+// expect-exit: 42
+//
+// A GENERIC STRUCT BECOMES A `dyn` INSIDE A GENERIC FUNCTION (DEF-717, issue #238). `impl:<T>:Bx<T>:Tr` implements `Tr`
+// for every `Bx<T>`, and its method table is built for each concrete type that becomes a `dyn`. In `via<T>` that type is
+// known only when `via<int64>` is written, after the tables were: the build stopped with NITPICK-EMIT-002, or, where the
+// `Bx<T>` was built in the function too, in `llc` on a table made for `Bx<T>` itself. The table is asked for there now.
+mod:def717_family_dyn_in_generic;
+error:E9;
+
+trait:Tr = {
+    func:peek = int32(Self->:self) never fails;
+    func:twice = int32(Self->:self) never fails { pass (raw self.peek()) * 2i32; };   // a default
+    func:bump = NIL(Self->:self, int32:n) never fails;
+};
+trait:Len = { func:ln = int64(Self:self) never fails; };
+
+struct:Bx<T> = { T:v; int32:n; string:s; };
+impl:<T>:Bx<T>:Tr = {
+    func:peek = int32(Bx<T>->:self) never fails { pass self.n; };
+    func:bump = NIL(Bx<T>->:self, int32:n) never fails { self.n = self.n + n; pass NIL; };
+};
+impl:<T>:Bx<T>:Len = { func:ln = int64(Bx<T>:self) never fails { pass self.s.len; }; };
+
+func:mk = Bx<int64>(int32:n) never fails { pass Bx{ v: 1i64, n: n, s: string_concat("ab", "cd") }; };
+func:look = int32(dyn Tr:d) never fails { pass raw d.twice(); };
+func:both = int64(dyn Tr & Len:d) never fails { pass ((raw d.peek()) => int64) + (raw d.ln()); };
+
+// passed, bound to a local, returned, and through a bare type parameter
+func:via<T> = int32(move Bx<T>:x) never fails { pass raw look(move(x)); };
+func:held<T> = int32(move Bx<T>:x) never fails { dyn Tr:d = move(x); drop d.bump(1i32); pass raw d.peek(); };
+func:made<T> = dyn Tr(move Bx<T>:x) never fails { pass move(x); };
+func:bare<B: Tr> = int32(move B:x) never fails { pass raw look(move(x)); };
+func:pair<T> = int64(move Bx<T>:x) never fails { pass raw both(move(x)); };
+
+// the struct built in the generic function, at another argument than its caller's
+func:built<T> = int32(int32:n, move T:_~tag) never fails {
+    int32:sum = 0i32;
+    for (int32:i in 0i32...n) {
+        Bx<T?>:x = Bx{ v: NIL, n: i, s: string_concat("x", "y") };
+        dyn Tr:d = move(x);
+        sum = sum + (raw d.peek());
+    }
+    pass sum;
+};
+
+// one generic function through another, and from an impl's own method
+func:outer<U> = int32(move Bx<U>:y) never fails { pass raw via(move(y)); };
+struct:W<T> = { T:v; };
+trait:Go = { func:go = int32(Self->:self) never fails; };
+impl:<T>:W<T>:Go = {
+    func:go = int32(W<T>->:self) never fails {
+        Bx<T[2]?>:x = Bx{ v: NIL, n: 6i32, s: string_concat("p", "q") };
+        pass raw look(move(x));
+    };
+};
+
+func:main = int32(cstring[]:_~argv) {
+    if ((raw via(raw mk(5i32))) != 10i32) { exit 1i32; }
+    if ((raw held(raw mk(5i32))) != 6i32) { exit 2i32; }
+    dyn Tr:d = raw made(raw mk(4i32));
+    if ((raw d.twice()) != 8i32) { exit 4i32; }
+    if ((raw bare(raw mk(3i32))) != 6i32) { exit 5i32; }
+    if ((raw pair(raw mk(3i32))) != 7i64) { exit 6i32; }
+    if ((raw built(5i32, 1i8)) != 10i32) { exit 7i32; }
+    if ((raw outer(raw mk(9i32))) != 18i32) { exit 10i32; }
+    W<int16>:w = W{ v: 1i16 };
+    if ((raw w.go()) != 12i32) { exit 11i32; }
+    exit 42i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

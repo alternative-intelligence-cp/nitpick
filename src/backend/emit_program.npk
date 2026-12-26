@@ -839,16 +839,6 @@ func:vtmap_members = NIL(ModuleGraph->:g, TypeResolver->:tr, LlCtx->:c,
     pass NIL;
 };
 
-// `vt.<Type>.<Trait>` — D-156 names the table; the thunks append their method.
-func:vtable_stem_of = string(LlCtx->:c, InternTable->:interns, int32:self_ty,
-                             int32:trait_ty) never fails {
-    string:v1 = string_concat("vt.",
-                    raw type_display(c.types, interns, self_ty));
-    pass (string_concat(v1,
-              string_concat(".",
-                  raw type_display(c.types, interns, trait_ty))));
-};
-
 func:modmap_members = NIL(ModuleGraph->:g, wild int32->:map, DeclNode:mn,
                           move string:canon) never fails {
     // INTERN ONCE, REUSE THE ID (D-186's fallout). The first cut said
@@ -1235,7 +1225,10 @@ pub func:emit_all = bool(IrWriter->:w, ModuleGraph->:g, TypeTable->:types,
     // the instance table is re-read each trip: emitting a family vtable may record more instances, each emitted in turn; a program's instances are finite (D-316)
     while (fv < (raw fninst_count(fninsts))) unbounded {
         FnInstance:fvi = raw fninst_at(fninsts, fv);
-        if (fvi.owner_impl != 0i32) {
+        // A TEMPLATE HAS NO TABLE (DEF-717), as it has no body in the loop below: a
+        // coercion of `Bx<T>` in a generic function records its methods at `T`, and
+        // a table of `Bx<T>` is a table of a type with no size.
+        if ((fvi.owner_impl != 0i32) && !(raw fninst_is_template(@g.ast, @c, fvi))) {
             int32:fvhs = raw impl_scope_of(impls =>! ImplTable->, fvi.owner_impl);   // the crossing (D-361)
             ExprEmitter:fvx = raw exprem_init(@fe, @g.ast, ets, @g.tab,
                                   interns, @st, @g.sm, tr, fninsts, fvhs);
@@ -1323,7 +1316,21 @@ pub func:emit_all = bool(IrWriter->:w, ModuleGraph->:g, TypeTable->:types,
     // the body's annotations resolve.
     int32:fi = 0i32;
     // the instance table is re-read each trip by design (1.0.7): emitting an instance records the ones its body calls, each emitted in turn; a program's instances are finite (D-316)
-    while (fi < (raw fninst_count(fninsts))) unbounded {
+    while ((fi < (raw fninst_count(fninsts))) || (c.vt_asked.count > 0i64)) unbounded {
+        // THE TABLES THE BODIES SO FAR ASKED FOR (DEF-717), between two bodies, and
+        // after the last one. `emit_family_vtable` writes a table once.
+        for (int64:va in 0i64...c.vt_asked.count) {
+            FnInstance:ask = c.vt_asked[va];
+            int32:vahs = raw impl_scope_of(impls =>! ImplTable->, ask.owner_impl);   // the crossing (D-361)
+            ExprEmitter:vax = raw exprem_init(@fe, @g.ast, ets, @g.tab,
+                                  interns, @st, @g.sm, tr, fninsts, vahs);
+            bool:pva = (vahs == g.tab.prelude_scope);
+            if (pva) { drop irw_item_begin(w); }
+            drop emit_family_vtable(@vax, diags, ask);
+            if (pva) { drop irw_item_end(w); }
+        }
+        drop list_truncate(@c.vt_asked, 0i64);
+        if (fi >= (raw fninst_count(fninsts))) { continue; }
         FnInstance:inst = raw fninst_at(fninsts, fi);
         // An impl-owned instantiation is emitted by its own impl block, where
         // `Self` and the impl's parameters are bound (1.0.4b).
