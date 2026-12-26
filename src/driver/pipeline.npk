@@ -44,6 +44,7 @@ use "../frontend/macro/expand.npk".*;
 use "../frontend/macro/derive_gen.npk".*;
 use "../frontend/macro/bridge_stubs.npk".*;
 use "../frontend/resolve.npk".*;
+use "../frontend/generic_growth.npk".*;
 use "../frontend/types.npk".*;
 use "../frontend/builtin_types.npk".*;
 use "../frontend/type_resolve.npk".*;
@@ -476,6 +477,13 @@ func:front_run_passes = int32(Front->:f, string:root) never fails {
     // the same reason `check` is a separate tool from `resolve_check`: reporting
     // "there is no type named `Foo`" beneath "unknown name `Foo`" is the same
     // mistake twice, and the second sentence is the less useful one.
+    if ((raw diaglist_count(@f.diags)) != 0i64) {
+        drop expansion_notes(@f.xp, @f.diags);
+        pass 1i32;
+    }
+
+    // NOR OVER A GENERIC TYPE WHOSE INSTANCES NEVER END (DEF-843): resolving one's fields would not come back.
+    drop check_generic_growth(@f.g.ast, @f.g.tab, @f.it, @f.diags);
     if ((raw diaglist_count(@f.diags)) != 0i64) {
         drop expansion_notes(@f.xp, @f.diags);
         pass 1i32;

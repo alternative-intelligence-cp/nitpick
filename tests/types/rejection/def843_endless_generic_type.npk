@@ -1,0 +1,40 @@
+// expect-error: NITPICK-TYPE-018
+// expect-error-at: 26:22
+// expect-error: NITPICK-TYPE-018
+// expect-error-at: 27:22
+// expect-error: NITPICK-TYPE-018
+// expect-error-at: 28:19
+// expect-error: NITPICK-TYPE-018
+// expect-error-at: 29:23
+// expect-error: NITPICK-TYPE-018
+// expect-error-at: 30:26
+// expect-error: NITPICK-TYPE-018
+// expect-error-at: 31:29
+// expect-error: NITPICK-TYPE-018
+// expect-error-at: 34:17
+// expect-error: NITPICK-TYPE-018
+// expect-error-at: 39:22
+//
+// A GENERIC TYPE WHOSE INSTANCES NEVER END IS REFUSED AT ITS DECLARATION (DEF-843, issue #233; DEF-514, issue #267). `N<T>`
+// holds a pointer to an `N<Box<T>>`, which holds one to an `N<Box<Box<T>>>`, and so on: the compiler resolved field after
+// field and never came back, used or not. A generic function that calls itself so was refused already (DEF-229).
+//
+// ONE REPORT FOR EACH RING, at the field that makes it grow.
+mod:def843_endless_generic_type;
+
+struct:Box<T> = { T:v; };
+struct:N<T> = { T:v; N<Box<T>>->?:next; };                   // issue #233
+struct:G<T> = { List<G<List<T>>>:n; int32:v; };              // issue #267
+struct:Arr<T> = { Arr<T[2]>->?:n; };                         // an array, a pointer or a function type grows it as well
+struct:Swap<T, U> = { Swap<U, Box<T>>->?:n; };               // round twice, and both are deeper
+enum:E<T> = { None; Some(E<Box<T>>->); };
+struct:Fn<T> = { func int64(Fn<Box<T>>->) never fails:f; };
+
+struct:A<T> = { B<T>->?:b; };                                // through another type
+struct:B<U> = { C<Box<U>>->?:c; };
+struct:C<V> = { A<V>->?:a; B<V>->?:b; };
+
+mod:inner = {
+    struct:Own<T> = { T:v; };
+    struct:In<T> = { In<Own<T>>->?:n; };
+};
