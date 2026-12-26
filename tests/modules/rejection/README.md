@@ -25,6 +25,8 @@ exists to demonstrate.
 | `mod_ambiguous.npk` | `NITPICK-RESOLVE-004` — `name.npk` **and** `name/mod.npk` |
 | `no_such_file.npk` | `NITPICK-RESOLVE-005` — a `use` naming nothing |
 | `global_cycle.npk` | `NITPICK-RESOLVE-006` — a `const` initialised from itself |
+| `def722_cycle_across_files.npk` (+ `def722_peer.npk`) | `NITPICK-RESOLVE-006` — a constant cycle through two files, and one inside an inline module (DEF-722) |
+| `def642_long_ring.npk` | `NITPICK-RESOLVE-006` — a constant cycle of 70 members, and constants that measure themselves (DEF-642) |
 | `no_such_name.npk` | `NITPICK-RESOLVE-007` — importing a name the module lacks |
 | `shadowed.npk` | `NITPICK-RESOLVE-008` — a wildcard colliding with a local |
 | `owned_names.npk` | `NITPICK-RESOLVE-001` — a name the compiler (`Error`) or the prelude owns, declared by the program: at module scope, as an associated type, as a generic parameter (D-239) |

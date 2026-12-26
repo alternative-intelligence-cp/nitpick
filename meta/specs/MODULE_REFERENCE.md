@@ -216,6 +216,12 @@ The loader must therefore:
    > reading "`A` is initialised from itself, so its value cannot be computed: `A`
    > reads `B` reads `C` reads `A`". Until then every member was a report of its own
    > and none said through what.
+   >
+   > **Note (2026-12-26, DEF-722, DEF-642):** the cycle may pass through several files and
+   > inline modules, may have any number of members, and may run through an array's
+   > length in a type (`fixed int64:A = #size_of<int8[A]>();`). The first member is
+   > the first in the order the files are loaded, then in source order. Each of these
+   > had stopped the compiler with exit code 3 and no message.
 3. **Never make resolution order-dependent.** The same module graph must produce
    the same program regardless of which member the loader entered first. This is
    a reproducibility requirement before it is a convenience: a build that depends

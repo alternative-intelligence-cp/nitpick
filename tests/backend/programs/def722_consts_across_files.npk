@@ -1,0 +1,84 @@
+// expect-exit: 42
+//
+// TWO FILES THAT USE EACH OTHER, THEIR CONSTANTS READING ACROSS BOTH WAYS WITH NO CYCLE (DEF-722, issue #236):
+// `def722_consts_left`'s `A` reads the other file's `B`, and `def722_consts_right`'s `C` reads the first one's `D`. The
+// accepted half of tests/modules/rejection/def722_cycle_across_files.npk.
+//
+// AND 40 CONSTANTS THAT EACH READ THE ONE BEFORE TWICE. The walk that looks for a cycle followed every read afresh,
+// twice as many at each step until its fuel ran out: eight seconds for this file, and a fraction of one now that it
+// enters a binding once (DEF-642).
+mod:def722_consts_across_files;
+use "./def722_consts_left.npk".*;
+use "./def722_consts_right.npk".*;
+error:E9;
+
+fixed int64:LEN = 3i64;
+fixed int64:SIZE = #size_of<int8[LEN]>();
+
+fixed int64:T0 = 1i64;
+fixed int64:T1 = T0 ^ T0 ^ 1i64;
+fixed int64:T2 = T1 ^ T1 ^ 0i64;
+fixed int64:T3 = T2 ^ T2 ^ 1i64;
+fixed int64:T4 = T3 ^ T3 ^ 0i64;
+fixed int64:T5 = T4 ^ T4 ^ 1i64;
+fixed int64:T6 = T5 ^ T5 ^ 0i64;
+fixed int64:T7 = T6 ^ T6 ^ 1i64;
+fixed int64:T8 = T7 ^ T7 ^ 0i64;
+fixed int64:T9 = T8 ^ T8 ^ 1i64;
+fixed int64:T10 = T9 ^ T9 ^ 0i64;
+fixed int64:T11 = T10 ^ T10 ^ 1i64;
+fixed int64:T12 = T11 ^ T11 ^ 0i64;
+fixed int64:T13 = T12 ^ T12 ^ 1i64;
+fixed int64:T14 = T13 ^ T13 ^ 0i64;
+fixed int64:T15 = T14 ^ T14 ^ 1i64;
+fixed int64:T16 = T15 ^ T15 ^ 0i64;
+fixed int64:T17 = T16 ^ T16 ^ 1i64;
+fixed int64:T18 = T17 ^ T17 ^ 0i64;
+fixed int64:T19 = T18 ^ T18 ^ 1i64;
+fixed int64:T20 = T19 ^ T19 ^ 0i64;
+fixed int64:T21 = T20 ^ T20 ^ 1i64;
+fixed int64:T22 = T21 ^ T21 ^ 0i64;
+fixed int64:T23 = T22 ^ T22 ^ 1i64;
+fixed int64:T24 = T23 ^ T23 ^ 0i64;
+fixed int64:T25 = T24 ^ T24 ^ 1i64;
+fixed int64:T26 = T25 ^ T25 ^ 0i64;
+fixed int64:T27 = T26 ^ T26 ^ 1i64;
+fixed int64:T28 = T27 ^ T27 ^ 0i64;
+fixed int64:T29 = T28 ^ T28 ^ 1i64;
+fixed int64:T30 = T29 ^ T29 ^ 0i64;
+fixed int64:T31 = T30 ^ T30 ^ 1i64;
+fixed int64:T32 = T31 ^ T31 ^ 0i64;
+fixed int64:T33 = T32 ^ T32 ^ 1i64;
+fixed int64:T34 = T33 ^ T33 ^ 0i64;
+fixed int64:T35 = T34 ^ T34 ^ 1i64;
+fixed int64:T36 = T35 ^ T35 ^ 0i64;
+fixed int64:T37 = T36 ^ T36 ^ 1i64;
+fixed int64:T38 = T37 ^ T37 ^ 0i64;
+fixed int64:T39 = T38 ^ T38 ^ 1i64;
+fixed int64:T40 = T39 ^ T39 ^ 0i64;
+
+func:main = int32(cstring[]:_~argv) {
+    if (SIZE != 3i64) { exit 1i32; }
+    if (T40 != 0i64) { exit 2i32; }
+    if ((A + C) != 42i32) { exit 4i32; }
+    exit 42i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

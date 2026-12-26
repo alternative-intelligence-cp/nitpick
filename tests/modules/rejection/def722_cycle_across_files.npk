@@ -1,0 +1,22 @@
+// expect-error: NITPICK-RESOLVE-006
+// expect-error-at: 16:1
+// expect-error: NITPICK-RESOLVE-006
+// expect-error-at: 20:5
+//
+// A CONSTANT CYCLE THROUGH TWO FILES IS NAMED AS ONE IN A SINGLE FILE IS (DEF-722, issue #236): "`A` reads `B` reads
+// `A`". An imported name is a symbol of its own, and the walk compared symbols, one module at a time, so it never
+// came back to where it began; the compiler then stopped with exit code 3 and no message. The report stands at the
+// first member in the order the loader read the files, the root's own here, and `def722_peer.npk` has none of its own.
+//
+// AND A CYCLE INSIDE AN INLINE MODULE, which was not looked at.
+mod:def722_cycle_across_files;
+use "./def722_peer.npk".*;
+error:E9;
+
+pub fixed int32:A = B + 1i32;
+fixed int32:USES = A;            // reads a cycle, is in none
+
+mod:inner = {
+    fixed int32:X = Y + 1i32;
+    fixed int32:Y = X;
+};
