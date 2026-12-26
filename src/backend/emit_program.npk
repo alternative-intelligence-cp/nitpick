@@ -1235,7 +1235,10 @@ pub func:emit_all = bool(IrWriter->:w, ModuleGraph->:g, TypeTable->:types,
     // the instance table is re-read each trip: emitting a family vtable may record more instances, each emitted in turn; a program's instances are finite (D-316)
     while (fv < (raw fninst_count(fninsts))) unbounded {
         FnInstance:fvi = raw fninst_at(fninsts, fv);
-        if (fvi.owner_impl != 0i32) {
+        // A TEMPLATE HAS NO TABLE (DEF-717), as it has no body in the loop below: a
+        // coercion of `Bx<T>` in a generic function records its methods at `T`, and
+        // a table of `Bx<T>` is a table of a type with no size.
+        if ((fvi.owner_impl != 0i32) && !(raw fninst_is_template(@g.ast, @c, fvi))) {
             int32:fvhs = raw impl_scope_of(impls =>! ImplTable->, fvi.owner_impl);   // the crossing (D-361)
             ExprEmitter:fvx = raw exprem_init(@fe, @g.ast, ets, @g.tab,
                                   interns, @st, @g.sm, tr, fninsts, fvhs);
