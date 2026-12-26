@@ -13210,6 +13210,10 @@ contains at most one. Precisely:
   idiom, not a violation).
 - An assignment whose value awaits takes a BARE NAME as its target — a
   field or element target computes an address before the suspension.
+- *[2026-12-26 — a dated note (DEF-1044).]* And it is a plain `=`: `x op= v`
+  reads `x` before `v` runs (DEF-572's order), so a `v` that suspends is
+  refused as `x = x op v` is, at the target. The checker accepted it, and
+  the emitter or `llc` then refused the module.
 - The unwrap keywords sit outside and cost nothing: `relay await f(v)`,
   `await f(v) ?| d`, `await f(v) ?! c` are all first-evaluated.
 - The workaround is always one line, and stage D made it free: bind first

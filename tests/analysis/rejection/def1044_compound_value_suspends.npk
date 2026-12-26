@@ -1,0 +1,81 @@
+// expect-error: NITPICK-SUSPEND-002
+// expect-error-at: 27:5
+// expect-error: NITPICK-SUSPEND-002
+// expect-error-at: 33:5
+// expect-error: NITPICK-SUSPEND-002
+// expect-error-at: 40:9
+// expect-error: NITPICK-SUSPEND-002
+// expect-error-at: 49:28
+//
+// `x op= v` READS `x` BEFORE `v` RUNS (DEF-1044), so a `v` that suspends is a
+// suspension after another evaluation, which D-178 refuses in the spelling it
+// stands for, `x = x + v`. This spelling was accepted: the direct form then
+// stopped the emitter (EMIT-002), and an `await` in a `pick` used as the value
+// reached `llc`, which refused the module.
+mod:def1044_compound_value_suspends;
+
+error:E1;
+
+async func:g = int64(int64:v) {
+    Result<NIL>:z = await sleep(raw duration_ns(1000i64));
+    if (z.is_error) { fail E1; }
+    pass v;
+};
+
+async func:direct = int64(int64:v) {
+    int64:x = v;
+    x += relay await g(1i64);
+    pass x;
+};
+
+async func:in_an_arm = int64(int64:v) {
+    int64:x = v;
+    x -= pick (1i32) { (*) { int64:t = relay await g(1i64); give t; } };
+    pass x;
+};
+
+async func:in_a_loop = int64(int64:v) {
+    int64:x = v;
+    for (int64:i in 0i64...3i64) {
+        x +%= (await g(i)) ?| 0i64;
+    }
+    pass x;
+};
+
+// A compound inside an arm keeps the rule for itself.
+async func:nested = int64(int64:v) {
+    int64:x = pick (v) {
+        (1i64) { give 0i64; },
+        (*) { int64:y = v; y *= relay await g(2i64); give y; }
+    };
+    pass x;
+};
+
+// The legal shapes, so that over-refusal is caught here too: the await bound
+// first, a plain `=`, and a compound that suspends nowhere beside one that did.
+async func:fine = int64(int64:v) {
+    int64:x = v;
+    int64:t = relay await g(1i64);
+    x += t;
+    x = relay await g(x);
+    int64:y = pick (v) { (*) { int64:u = relay await g(2i64); u += x; give u; } };
+    x += pick (v) { (1i64) { give 1i64; }, (*) { int64:w = 3i64; w += y; give w; } };
+    pass x;
+};
+
+func:main = int32(cstring[]:_~argv) { exit 0i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E1) { exit 1i32; },
+        (DeadlineExceeded) { exit 1i32; },
+        (HeapBadRequest) { exit 1i32; },
+        (HeapOom) { exit 1i32; },
+        (IntOverflow) { exit 1i32; },
+        (Unreachable) { exit 1i32; },
+        (WildLeak) { exit 1i32; },
+        (StackExhausted) { exit 1i32; },
+        (MachineFault) { exit 1i32; },
+        (*) { exit 1i32; }
+    }
+    exit 1i32;
+};
