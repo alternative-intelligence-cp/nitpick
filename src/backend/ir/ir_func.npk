@@ -1472,6 +1472,33 @@ pub func:fnem_temp_take = NIL(FnEmitter->:fe, string:ref) never fails {
     pass NIL;
 };
 
+// PROMISED, NOT YET TAKEN (DEF-933): an operand's value that its construct keeps -- a literal's member, a variant's payload, a call's
+// `move` argument -- is the construct's only once the construct is made. A later operand can still leave the function (`relay`, or a
+// `fail` in a `pick` used as a value), and until DEF-933 the earlier values were already taken by then, so that road dropped none of
+// them. A promised temporary stays live, so every road out of a later operand drops it, and `fnem_temp_take_promised` takes it after
+// the last operand. `mark` is the count of temporaries before the construct's first operand: a nested construct settles its own
+// promises and none of the outer one's. A value older than the mark is taken at once.
+pub func:fnem_temp_promise = NIL(FnEmitter->:fe, string:ref, int64:mark) never fails {
+    int64:i = fe.ttypes.count;
+    while (i > 0i64) decreases i {
+        i = i - 1i64;
+        if ((fe.tlive[i] != 0i32) && (raw string_eq(fe.trefs[i], ref))) {
+            fe.tlive[i] = 0i32;
+            if (i >= mark) { fe.tlive[i] = 2i32; }
+            pass NIL;
+        }
+    }
+    pass NIL;
+};
+pub func:fnem_temp_take_promised = NIL(FnEmitter->:fe, int64:mark) never fails {
+    int64:i = fe.ttypes.count;
+    while (i > mark) decreases i - mark {
+        i = i - 1i64;
+        if (fe.tlive[i] == 2i32) { fe.tlive[i] = 0i32; }
+    }
+    pass NIL;
+};
+
 // IS `ref` A LIVE TEMPORARY? (DEF-710: `temp_transfer` asks before it takes.) A place's value is nobody's temporary.
 pub func:fnem_temp_is_live = bool(FnEmitter->:fe, string:ref) never fails {
     int64:i = fe.ttypes.count;

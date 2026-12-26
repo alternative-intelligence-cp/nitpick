@@ -1,0 +1,188 @@
+// expect-exit: 0
+//
+// THE ONCE TWIN of `def933_later_operand_fails.npk`, one round in place of a thousand: `tests/cost/def933_later_operand_fails.toml`
+// holds that file's peak to this one's.
+mod:def933_later_operand_fails_once;
+error:E1;
+error:E9;
+
+struct:P = { string:s; int64:n; };
+struct:PP = { string:a; string:b; int64:n; };
+struct:N = { P:p; string:t; int64:n; };
+struct:Op = { string?:s; int64:n; };
+struct:G<T> = { T:a; int64:n; };
+enum:En = { V(string, int64); W(string, string, int64); Z; };
+trait:Put = { func:put = int64(Self->:self, move string:t, int64:n) never fails; };
+struct:B = { int64:q; };
+impl:B:Put = { func:put = int64(B->:self, move string:t, int64:n) never fails { pass t.len + n + self.q; }; };
+trait:Len = { func:ln = int64(Self->:self) never fails; };
+struct:S = { string:s; };
+impl:S:Len = { func:ln = int64(S->:self) never fails { pass self.s.len; }; };
+impl:S = { func:into = int64(move S:self, int64:n) never fails { pass self.s.len + n; }; };
+struct:Dy = { dyn Len:d; int64:n; };
+
+// A 37-byte string on the heap, and two calls that fail for k = 1.
+func:mk = string() never fails { pass string_concat("abcdefghijklmnopqrstuvwxyz", "0123456789A"); };
+func:ms = S() never fails { pass S{ s: raw mk() }; };
+func:chk = int64(int64:k) { if (k == 1i64) { fail E1; } pass 0i64; };
+func:mkf = string(int64:k) { if (k == 1i64) { fail E1; } pass raw mk(); };
+func:tk = int64(move string:s, int64:n) never fails { pass s.len + n; };
+func:tks = int64(move string:s, ..*int64[]:r) never fails { pass s.len + r[0i64]; };
+func:dur = Duration(int64:k) { if (k == 1i64) { fail E1; } pass raw duration_ns(1000000i64); };
+
+func:c_lit = int64(int64:k) {
+    P:p = P{ s: raw mk(), n: relay chk(k) }; pass p.s.len + p.n;
+};
+func:c_moved = int64(int64:k) {
+    string:s = raw mk(); P:p = P{ s: move(s), n: relay chk(k) }; pass p.s.len + p.n;
+};
+func:c_second = int64(int64:k) {
+    PP:p = PP{ a: raw mk(), b: relay mkf(k), n: 0i64 }; pass p.b.len + p.n;
+};
+func:c_nested = int64(int64:k) {
+    N:p = N{ p: P{ s: raw mk(), n: 0i64 }, t: raw mk(), n: relay chk(k) }; pass p.p.s.len + p.n;
+};
+func:c_inner = int64(int64:k) {
+    N:p = N{ t: raw mk(), p: P{ s: raw mk(), n: relay chk(k) }, n: 0i64 }; pass p.t.len + p.n;
+};
+func:c_wrapped = int64(int64:k) {
+    Op:p = Op{ s: raw mk(), n: relay chk(k) }; pass 37i64 + p.n;
+};
+func:c_generic = int64(int64:k) {
+    G<string>:p = G{ a: raw mk(), n: relay chk(k) }; pass p.a.len + p.n;
+};
+func:c_erased = int64(int64:k) {
+    Dy:p = Dy{ d: raw ms(), n: relay chk(k) }; pass (raw p.d.ln()) + p.n;
+};
+func:c_array = int64(int64:k) {
+    string[3]:p = [raw mk(), raw mk(), relay mkf(k)]; pass p[2i64].len;
+};
+func:c_structs = int64(int64:k) {
+    P[2]:p = [P{ s: raw mk(), n: 0i64 }, P{ s: raw mk(), n: relay chk(k) }]; pass p[0i64].s.len + p[1i64].n;
+};
+func:c_variant = int64(int64:k) {
+    En:p = En.W(raw mk(), raw mk(), relay chk(k)); pass pick (p) { (En.W(s, t, n)) { give t.len + n; }, (*) { give 0i64; } };
+};
+func:c_call = int64(int64:k) {
+    pass raw tk(raw mk(), relay chk(k));
+};
+func:c_callin = int64(int64:k) {
+    pass (raw tk(raw mk(), raw tk(raw mk(), relay chk(k)))) - 37i64;
+};
+func:c_rest = int64(int64:k) {
+    pass raw tks(raw mk(), relay chk(k), 5i64);
+};
+func:c_method = int64(int64:k) {
+    B:b = B{ q: 0i64 }; pass raw b.put(raw mk(), relay chk(k));
+};
+func:c_through = int64(int64:k) {
+    B:b = B{ q: 0i64 }; pass raw Put.put(@b, raw mk(), relay chk(k));
+};
+func:c_table = int64(int64:k) {
+    B:b = B{ q: 0i64 }; dyn Put:d = b; pass raw d.put(raw mk(), relay chk(k));
+};
+func:c_receiver = int64(int64:k) {
+    pass raw (raw ms()).into(relay chk(k));
+};
+func:c_failing_arm = int64(int64:k) {
+    P:p = P{ s: raw mk(), n: pick (k) { (1i64) { fail E1; }, (*) { string:z = raw mk(); give z.len - 37i64; } } }; pass p.s.len + p.n;
+};
+func:c_deferring = int64(int64:k) {
+    P:p = P{ s: raw mk(), n: pick (k) { (1i64) { defer { string:z = raw mk(); discard(z.len); } fail E1; }, (*) { give 0i64; } } }; pass p.s.len + p.n;
+};
+func:c_jumps = int64(int64:k) {
+    int64:t = 0i64;
+    out: for (int64:j in 0i64...4i64) {
+        P:p = P{ s: raw mk(), n: pick (j) { (0i64) { continue out; }, (2i64) { break out; }, (*) { give 0i64; } } };
+        t = t + p.s.len;
+    }
+    pass t + relay chk(k);
+};
+func:c_kept = int64(int64:k) {
+    int64:t = 0i64;
+    for (int64:j in 0i64...3i64) { P:p = P{ s: raw mk(), n: relay chk(j + k - 2i64) }; t = p.s.len + p.n; }
+    pass t;
+};
+func:c_text = int64(int64:k) {
+    string:s = `ab &{ 1234567890123i64 } cd &{ relay chk(k) } efghijklmnopqrs`; pass s.len;
+};
+func:c_texts = int64(int64:k) {
+    P:p = P{ s: `abcdefghijklmnopqrstuvw &{ 1234567890123i64 }`, n: relay chk(k) }; pass p.s.len + p.n;
+};
+func:c_locked = int64(int64:k) {
+    Mutex<string, 1i32>:m = mutex(relay mkf(k)) ?! E9; pass 37i64;
+};
+func:c_shared = int64(int64:k) {
+    RwLock<int64, 1i32>:m = rwlock(relay chk(k)) ?! E9; pass 37i64;
+};
+func:c_assigned = int64(int64:k) {
+    PP:p = PP{ a: raw mk(), b: raw mk(), n: 0i64 }; p = PP{ a: raw mk(), b: relay mkf(k), n: 0i64 }; pass p.b.len;
+};
+async func:c_send = int64(int64:k) {
+    Channel<string, 3i32, 4i64>:c = channel() ?! E9;
+    Result<NIL>:r = await c.send(raw mk(), relay dur(k));
+    if (r.is_error) { fail E9; }
+    string:q = (await c.recv(raw duration_ns(1000000i64))) ?! E9;
+    pass q.len;
+};
+
+// Both roads of every shape: k = 0 makes the value, k = 1 leaves from the later operand.
+fixed int64:ROUNDS = 1i64;
+func:held = bool(Result<int64>:ok, Result<int64>:bad) never fails {
+    if (ok.is_error) { pass false; }
+    pass (ok.value == 37i64) && bad.is_error;
+};
+async func:main = int32(cstring[]:_~argv) {
+    for (int64:i in 0i64...ROUNDS) {
+        if (!(raw held(c_lit(0i64), c_lit(1i64)))) { exit 1i32; }
+        if (!(raw held(c_moved(0i64), c_moved(1i64)))) { exit 2i32; }
+        if (!(raw held(c_second(0i64), c_second(1i64)))) { exit 3i32; }
+        if (!(raw held(c_nested(0i64), c_nested(1i64)))) { exit 4i32; }
+        if (!(raw held(c_inner(0i64), c_inner(1i64)))) { exit 5i32; }
+        if (!(raw held(c_wrapped(0i64), c_wrapped(1i64)))) { exit 6i32; }
+        if (!(raw held(c_generic(0i64), c_generic(1i64)))) { exit 7i32; }
+        if (!(raw held(c_erased(0i64), c_erased(1i64)))) { exit 8i32; }
+        if (!(raw held(c_array(0i64), c_array(1i64)))) { exit 9i32; }
+        if (!(raw held(c_structs(0i64), c_structs(1i64)))) { exit 10i32; }
+        if (!(raw held(c_variant(0i64), c_variant(1i64)))) { exit 11i32; }
+        if (!(raw held(c_call(0i64), c_call(1i64)))) { exit 12i32; }
+        if (!(raw held(c_callin(0i64), c_callin(1i64)))) { exit 13i32; }
+        if (!(raw held(c_rest(0i64), c_rest(1i64)))) { exit 14i32; }
+        if (!(raw held(c_method(0i64), c_method(1i64)))) { exit 15i32; }
+        if (!(raw held(c_through(0i64), c_through(1i64)))) { exit 16i32; }
+        if (!(raw held(c_table(0i64), c_table(1i64)))) { exit 17i32; }
+        if (!(raw held(c_receiver(0i64), c_receiver(1i64)))) { exit 18i32; }
+        if (!(raw held(c_failing_arm(0i64), c_failing_arm(1i64)))) { exit 19i32; }
+        if (!(raw held(c_deferring(0i64), c_deferring(1i64)))) { exit 20i32; }
+        if (!(raw held(c_jumps(0i64), c_jumps(1i64)))) { exit 21i32; }
+        if (!(raw held(c_kept(0i64), c_kept(1i64)))) { exit 22i32; }
+        if (!(raw held(c_text(0i64), c_text(1i64)))) { exit 23i32; }
+        if (!(raw held(c_texts(0i64), c_texts(1i64)))) { exit 24i32; }
+        if (!(raw held(c_locked(0i64), c_locked(1i64)))) { exit 25i32; }
+        if (!(raw held(c_shared(0i64), c_shared(1i64)))) { exit 26i32; }
+        if (!(raw held(c_assigned(0i64), c_assigned(1i64)))) { exit 27i32; }
+        Result<int64>:s0 = await c_send(0i64);
+        Result<int64>:s1 = await c_send(1i64);
+        if (!(raw held(s0, s1))) { exit 28i32; }
+    }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E1)                { exit 71i32; },
+        (E9)                { exit 73i32; },
+        (DeadlineExceeded)  { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (OutOfBounds)       { exit 94i32; },
+        (Unreachable)       { exit 95i32; },
+        (WildLeak)          { exit 96i32; },
+        (StackExhausted)    { exit 97i32; },
+        (MachineFault)      { exit 98i32; },
+        (LimitViolated)     { exit 80i32; },
+        (DecreasesViolated) { exit 81i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

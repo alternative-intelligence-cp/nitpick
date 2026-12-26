@@ -48,6 +48,12 @@ suspension. `tests/backend/programs/temp_*.npk` and the `cost` stage's
 `temporaries` probe (the nested form held to 4× the bound form's peak,
 measured ×3.0) pin it.
 
+*[2026-12-26 — a dated note (DEF-933).]* A literal, a variant, a call or a
+channel's `send` keeps its operands' values once its LAST operand is made. Until
+then each is still the statement's temporary, so a later operand that leaves the
+function drops the earlier ones. A template's text so far is a temporary in the
+same way, and `mutex(v)` and `rwlock(v)` make `v` before their cell.
+
 ### 1.1b `List<T>` (D-247, 1.5.1b step 5)
 
 > **Its buffer is managed storage (D-263, 1.5.2e).** `list_init` and
