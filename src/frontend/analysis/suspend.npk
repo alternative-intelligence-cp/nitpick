@@ -54,6 +54,7 @@ mod:suspend;
 use "../source_location.npk".*;
 use "../ast_kind.npk".*;
 use "../ast.npk".*;
+use "../token_kind.npk".*;
 use "../intern.npk".*;
 use "../diagnostics.npk".*;
 use "../symbols.npk".*;
@@ -1099,6 +1100,14 @@ func:check_first_eval_assign = NIL(Suspend->:x, StmtNode:s) never fails {
         if (tn.kind != ExprKind.ExprIdentifierExpr) {
             drop fe_err(x,
                 "an assignment whose value suspends writes through a bare name (D-178): a field or element target computes its address before the suspension — bind the await first, then store",
+                tn.span);
+            pass NIL;
+        }
+        // `x op= v` READS `x` BEFORE `v` RUNS (DEF-572's order), as the `x + v` it stands for does, and that spelling was
+        // always refused (DEF-1044). This one was accepted, and the old value then crossed the suspension in a register.
+        if ((raw stmt_op(s)) != TokenKind.OpAssign) {
+            drop fe_err(x,
+                "a compound assignment reads its target before its value runs, so the value can't suspend (D-178): bind the await first (`T:t = relay await f(…);`) and assign `t`",
                 tn.span);
             pass NIL;
         }
