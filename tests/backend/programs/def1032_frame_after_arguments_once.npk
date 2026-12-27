@@ -1,0 +1,141 @@
+// expect-exit: 0
+//
+// THE ONCE TWIN of `def1032_frame_after_arguments.npk`, one round in place of a thousand: `tests/cost/def1032_frame_after_arguments.toml`
+// holds that file's peak to this one's.
+mod:def1032_frame_after_arguments_once;
+error:E1;
+error:E9;
+
+struct:P = { string:s; int64:n; };
+struct:S = { string:s; };
+impl:S = {
+    async func:by_ptr = int64(S->:self, int64:n) { pass self.s.len + n; };
+    async func:by_val = int64(S:self, int64:n) { pass self.s.len + n; };
+};
+trait:Go = { async func:go = int64(Self->:self, string:t, int64:n); };
+impl:S:Go = { async func:go = int64(S->:self, string:t, int64:n) { pass self.s.len + t.len + n; }; };
+
+// A 37-byte string on the heap, and two calls that fail for k = 1.
+func:mk = string() never fails { pass string_concat("abcdefghijklmnopqrstuvwxyz", "0123456789A"); };
+func:ms = S() never fails { pass S{ s: raw mk() }; };
+func:chk = int64(int64:k) { if (k == 1i64) { fail E1; } pass 0i64; };
+func:mkf = string(int64:k) { if (k == 1i64) { fail E1; } pass raw mk(); };
+
+async func:g = int64(int64:q) { pass q; };
+async func:lent = int64(string:s, int64:q) { pass s.len + q; };
+async func:given = int64(move string:s, int64:q) { pass s.len + q; };
+async func:parks = int64(string:s, int64:q) {
+    Result<NIL>:z = await sleep(raw duration_ns(100i64));
+    if (z.is_error) { fail E9; }
+    pass s.len + q;
+};
+async func:any_of<T> = int64(T:x) { pass 37i64; };
+async func:rest = int64(..*string[]:p) { pass p[0i64].len; };
+async func:whole = int64(P:p) { pass p.s.len + p.n; };
+async func:down = int64(int64:d, int64:q) decreases d {
+    if (d <= 0i64) { pass 37i64 + q; }
+    pass (relay await down(d - 1i64, relay chk(q)));
+};
+async func:task = NIL(int64:a, int64:b) { if (a + b < 0i64) { fail E9; } pass NIL; };
+fixed Duration:FIVE_S = Duration{ ns: 5000000000i64 };
+thread async func:thr = NIL(int64:a, int64:b) joins FIVE_S { if (a + b < 0i64) { fail E9; } pass NIL; };
+
+async func:c_relay = int64(int64:k) { pass (relay await g(37i64 + (relay chk(k)))); };
+async func:c_arm = int64(int64:k) { pass (relay await g(pick (k) { (1i64) { fail E1; }, (*) { give 37i64; } })); };
+async func:c_lent = int64(int64:k) { pass (relay await lent(raw mk(), relay chk(k))); };
+async func:c_given = int64(int64:k) { pass (relay await given(raw mk(), relay chk(k))); };
+async func:c_moved = int64(int64:k) { string:s = raw mk(); pass (relay await given(move(s), relay chk(k))); };
+async func:c_parks = int64(int64:k) { pass (relay await parks(raw mk(), relay chk(k))); };
+async func:c_by_ptr = int64(int64:k) { S:s = raw ms(); pass (relay await s.by_ptr(relay chk(k))); };
+async func:c_by_val = int64(int64:k) { pass (relay await (raw ms()).by_val(relay chk(k))); };
+async func:c_table = int64(int64:k) { S:s = raw ms(); dyn Go:d = move(s); pass (relay await d.go("", relay chk(k))); };
+async func:c_table_own = int64(int64:k) { S:s = raw ms(); dyn Go:d = move(s); pass (relay await d.go(raw mk(), relay chk(k))) - 37i64; };
+async func:c_generic = int64(int64:k) { pass (relay await any_of::<int64>(relay chk(k))); };
+async func:c_rest = int64(int64:k) { pass (relay await rest(raw mk(), relay mkf(k))); };
+async func:c_literal = int64(int64:k) { pass (relay await whole(P{ s: `abcdefghijklmnopqrstuvwxyz0123456789A`, n: relay chk(k) })); };
+async func:c_down = int64(int64:k) { pass (relay await down(2i64, relay chk(k))); };
+async func:c_spawn = int64(int64:k) { drop task(1i64, relay chk(k)); pass 37i64; };
+async func:c_spawn_two = int64(int64:k) { drop task(1i64, 2i64); drop task(3i64, relay chk(k)); pass 37i64; };
+async func:c_thread = int64(int64:k) { drop thr(1i64, relay chk(k)); pass 37i64; };
+
+// Both roads of every shape: k = 0 makes the call, k = 1 leaves from its argument.
+fixed int64:ROUNDS = 1i64;
+func:held = bool(Result<int64>:ok, Result<int64>:bad) never fails {
+    if (ok.is_error) { pass false; }
+    pass (ok.value == 37i64) && bad.is_error;
+};
+async func:main = int32(cstring[]:_~argv) {
+    for (int64:i in 0i64...ROUNDS) {
+        Result<int64>:a1 = await c_relay(0i64);
+        Result<int64>:b1 = await c_relay(1i64);
+        if (!(raw held(a1, b1))) { exit 1i32; }
+        Result<int64>:a2 = await c_arm(0i64);
+        Result<int64>:b2 = await c_arm(1i64);
+        if (!(raw held(a2, b2))) { exit 2i32; }
+        Result<int64>:a3 = await c_lent(0i64);
+        Result<int64>:b3 = await c_lent(1i64);
+        if (!(raw held(a3, b3))) { exit 3i32; }
+        Result<int64>:a4 = await c_given(0i64);
+        Result<int64>:b4 = await c_given(1i64);
+        if (!(raw held(a4, b4))) { exit 4i32; }
+        Result<int64>:a5 = await c_moved(0i64);
+        Result<int64>:b5 = await c_moved(1i64);
+        if (!(raw held(a5, b5))) { exit 5i32; }
+        Result<int64>:a6 = await c_parks(0i64);
+        Result<int64>:b6 = await c_parks(1i64);
+        if (!(raw held(a6, b6))) { exit 6i32; }
+        Result<int64>:a7 = await c_by_ptr(0i64);
+        Result<int64>:b7 = await c_by_ptr(1i64);
+        if (!(raw held(a7, b7))) { exit 7i32; }
+        Result<int64>:a8 = await c_by_val(0i64);
+        Result<int64>:b8 = await c_by_val(1i64);
+        if (!(raw held(a8, b8))) { exit 8i32; }
+        Result<int64>:a9 = await c_table(0i64);
+        Result<int64>:b9 = await c_table(1i64);
+        if (!(raw held(a9, b9))) { exit 9i32; }
+        Result<int64>:a10 = await c_table_own(0i64);
+        Result<int64>:b10 = await c_table_own(1i64);
+        if (!(raw held(a10, b10))) { exit 10i32; }
+        Result<int64>:a11 = await c_generic(0i64);
+        Result<int64>:b11 = await c_generic(1i64);
+        if (!(raw held(a11, b11))) { exit 11i32; }
+        Result<int64>:a12 = await c_rest(0i64);
+        Result<int64>:b12 = await c_rest(1i64);
+        if (!(raw held(a12, b12))) { exit 12i32; }
+        Result<int64>:a13 = await c_literal(0i64);
+        Result<int64>:b13 = await c_literal(1i64);
+        if (!(raw held(a13, b13))) { exit 13i32; }
+        Result<int64>:a14 = await c_down(0i64);
+        Result<int64>:b14 = await c_down(1i64);
+        if (!(raw held(a14, b14))) { exit 14i32; }
+        Result<int64>:a15 = await c_spawn(0i64);
+        Result<int64>:b15 = await c_spawn(1i64);
+        if (!(raw held(a15, b15))) { exit 15i32; }
+        Result<int64>:a16 = await c_spawn_two(0i64);
+        Result<int64>:b16 = await c_spawn_two(1i64);
+        if (!(raw held(a16, b16))) { exit 16i32; }
+    }
+    Result<int64>:a17 = await c_thread(0i64);
+    Result<int64>:b17 = await c_thread(1i64);
+    if (!(raw held(a17, b17))) { exit 17i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E1)                { exit 71i32; },
+        (E9)                { exit 73i32; },
+        (DeadlineExceeded)  { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (OutOfBounds)       { exit 94i32; },
+        (Unreachable)       { exit 95i32; },
+        (WildLeak)          { exit 96i32; },
+        (StackExhausted)    { exit 97i32; },
+        (MachineFault)      { exit 98i32; },
+        (LimitViolated)     { exit 80i32; },
+        (DecreasesViolated) { exit 81i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

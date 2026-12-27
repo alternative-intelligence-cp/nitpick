@@ -5922,9 +5922,25 @@ func:await_callee_decl = int32(ExprEmitter->:x, ExprId:cid) never fails {
     pass cs.origin;
 };
 
-// A child frame, built for `await` and for the spawn alike (D-177):
-// allocate by the GEP-null size, initialise the header, store the arguments
-// in source order, each fit to its parameter. The ref is the frame pointer.
+// One value waiting for its slot in a frame that isn't made yet (DEF-1032).
+struct:FrameArg = {
+    int32:slot;
+    bool:taken;     // the child keeps it: its temporary is taken when the frame has it
+    string:ll;
+    string:ref;
+};
+
+// A child frame, built for `await` and for the spawn alike (D-177): the
+// arguments in source order, each fit to its parameter, then the frame,
+// allocated by the GEP-null size, its header, and the arguments' stores. The
+// ref is the frame pointer.
+//
+// THE FRAME COMES AFTER THE ARGUMENTS (DEF-1032). It used to be allocated
+// first, and an argument can leave the function (`relay`, or a `fail` in a
+// `pick` used as a value) while the frame is nobody's yet: no join list and no
+// awaitee slot names it, so that road never freed it. For the same reason a
+// taken argument is its statement's temporary until the frame holds it: a
+// later argument that leaves drops the earlier ones.
 func:emit_child_frame = IrVal(ExprEmitter->:x, ExprId:cid, ExprNode:cn,
                               string:cfr_ty, string:crs, int32:cdi, string:csym,
                               Span:at) never fails {
@@ -5933,10 +5949,7 @@ func:emit_child_frame = IrVal(ExprEmitter->:x, ExprId:cid, ExprNode:cn,
     // the same registers the frame stores below, listed for the recursive
     // call's check after the last store.
     string:margs = "";
-    string:fr = raw irw_temp(x.fe.w);
-    drop irw_line(x.fe.w, raw cat4(fr, " = call ptr @npk_alloc(",
-                      raw fnem_frame_size_arg(cfr_ty), ")"));
-    drop fnem_frame_init(x.fe, cfr_ty, fr, crs);
+    List<FrameArg>:seeds = raw list_init::<FrameArg>(8i64);
     // A CALL's window holds generic arguments first and value arguments after;
     // a METHOD call's holds only value arguments, and the slot `expr_generic_count`
     // reads means something else on that node — read blind it swallowed the
@@ -5989,10 +6002,8 @@ func:emit_child_frame = IrVal(ExprEmitter->:x, ExprId:cid, ExprNode:cn,
             PlaceVal:crp = raw addr_of(x, raw expr_operand(cn));
             if (crp.state != (raw LL_OK())) { pass (raw iv_from_place(move(crp))); }
             drop mark_root_taken(x, raw expr_operand(cn));   // the awaited receiver's `@` (DEF-159)
-            string:rg0 = raw fnem_slot_gep(x.fe, cfr_ty, fr, 12i32);
-            drop irw_line(x.fe.w, raw cat3("store ptr ", crp.addr,
-                              string_concat(", ptr ", rg0)));
             margs = string_concat("ptr ", crp.addr);
+            drop list_push(@seeds, FrameArg{ slot: 12i32, taken: false, ll: "ptr", ref: move(crp.addr) });
         }
         if (!cwant_ptr) {
             IrVal:rv = raw emit_expr(x, raw expr_operand(cn));
@@ -6019,12 +6030,10 @@ func:emit_child_frame = IrVal(ExprEmitter->:x, ExprId:cid, ExprNode:cn,
                 }
             }
             rv = raw emit_fit(x, cp0w, move(rv), at);
-            if (raw call_arg_taken(x, cid, cn, 0i32)) { drop temp_take(x, rv.ref); }
             if (rv.state != (raw LL_OK())) { pass rv; }
-            string:rg = raw fnem_slot_gep(x.fe, cfr_ty, fr, 12i32);
-            drop irw_line(x.fe.w, raw cat5("store ", rv.ll, " ", rv.ref,
-                              string_concat(", ptr ", rg)));
             margs = raw cat3(rv.ll, " ", rv.ref);
+            bool:rtaken = raw call_arg_taken(x, cid, cn, 0i32);
+            drop list_push(@seeds, FrameArg{ slot: 12i32, taken: rtaken, ll: string_concat(rv.ll, ""), ref: string_concat(rv.ref, "") });
         }
         base = 1i32;
     }
@@ -6041,25 +6050,29 @@ func:emit_child_frame = IrVal(ExprEmitter->:x, ExprId:cid, ExprNode:cn,
         IrVal:av = raw emit_expr(x, aid);
         if (av.state != (raw LL_OK())) { pass av; }
         av = raw emit_fit(x, raw call_param_want(x, cft, base + i), move(av), at);
-        if (av.state == (raw LL_OK())) {
-            if (raw call_arg_taken(x, cid, cn, base + i)) { drop temp_take(x, av.ref); }
-        }
         if (av.state != (raw LL_OK())) { pass av; }
-        string:ag = raw fnem_slot_gep(x.fe, cfr_ty, fr, 12i32 + base + i);
-        drop irw_line(x.fe.w, raw cat5("store ", av.ll, " ", av.ref,
-                          string_concat(", ptr ", ag)));
         if (margs.len > 0i64) { margs = string_concat(margs, ", "); }
         margs = raw cat3(margs, av.ll, string_concat(" ", av.ref));
+        bool:ataken = raw call_arg_taken(x, cid, cn, base + i);
+        drop list_push(@seeds, FrameArg{ slot: 12i32 + base + i, taken: ataken, ll: string_concat(av.ll, ""), ref: string_concat(av.ref, "") });
     }
     if (fva) {
         IrVal:tv = raw emit_va_tail_frame(x, cft, start, count, ffitn, at);
         if (!(raw iv_is_ok(tv))) { pass tv; }
         int32:vtot = raw type_param_count_of(x.fe.ctx.types, cft);
-        string:vg = raw fnem_slot_gep(x.fe, cfr_ty, fr, 12i32 + (vtot - 1i32));
-        drop irw_line(x.fe.w, raw cat3("store { ptr, i64 } ", tv.ref,
-                          string_concat(", ptr ", vg)));
         if (margs.len > 0i64) { margs = string_concat(margs, ", "); }
         margs = raw cat3(margs, "{ ptr, i64 }", string_concat(" ", tv.ref));
+        drop list_push(@seeds, FrameArg{ slot: 12i32 + (vtot - 1i32), taken: false, ll: "{ ptr, i64 }", ref: string_concat(tv.ref, "") });
+    }
+    string:fr = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat4(fr, " = call ptr @npk_alloc(",
+                      raw fnem_frame_size_arg(cfr_ty), ")"));
+    drop fnem_frame_init(x.fe, cfr_ty, fr, crs);
+    for (int64:k in 0i64...seeds.count) {
+        if (seeds[k].taken) { drop temp_take(x, seeds[k].ref); }
+        string:ag = raw fnem_slot_gep(x.fe, cfr_ty, fr, seeds[k].slot);
+        drop irw_line(x.fe.w, raw cat5("store ", seeds[k].ll, " ", seeds[k].ref,
+                          string_concat(", ptr ", ag)));
     }
     // THE RECURSIVE CALL'S CHECK (D-304 (5), 1.5.8c step 4): an `await` drives
     // its child inline and a spawn is a call the group's edges hold, so both
@@ -7836,9 +7849,6 @@ func:emit_dyn_await = IrVal(ExprEmitter->:x, ExprId:id, ExprId:cid,
     drop irw_line(x.fe.w, raw cat3(szv, " = load ptr, ptr ", szp));
     string:sz = raw irw_temp(x.fe.w);
     drop irw_line(x.fe.w, raw cat3(sz, " = load i64, ptr ", szv));
-    string:fr = raw irw_temp(x.fe.w);
-    drop irw_line(x.fe.w, raw cat4(fr, " = call ptr @npk_alloc(i64 ",
-                      sz, ")"));
 
     // the synthetic PREFIX type: header + the trait-shaped parameters —
     // unique per await site, so no registry and no redefinition.
@@ -7862,6 +7872,21 @@ func:emit_dyn_await = IrVal(ExprEmitter->:x, ExprId:id, ExprId:cid,
         dslots = raw cat3(dslots, ", ", pll.text);
     }
     drop irw_frame_type(x.fe.w, raw cat4(dfr, " = type { ", dslots, " }"));
+
+    // The arguments, then the frame (DEF-1032), as `emit_child_frame` does: an
+    // argument that leaves the function has no frame to leak.
+    List<FrameArg>:seeds = raw list_init::<FrameArg>(8i64);
+    for (int32:ai in 0i32...dcount) {
+        ExprId:aid = ExprId{ index: raw ast_id_at(x.ast, dstart, ai) };
+        IrVal:av = raw emit_expr(x, aid);
+        if (av.state != (raw LL_OK())) { pass av; }
+        av = raw emit_fit(x, raw call_param_want(x, cft, 1i32 + ai), move(av), at);
+        if (av.state != (raw LL_OK())) { pass av; }
+        drop list_push(@seeds, FrameArg{ slot: 13i32 + ai, taken: false, ll: string_concat(av.ll, ""), ref: string_concat(av.ref, "") });
+    }
+    string:fr = raw irw_temp(x.fe.w);
+    drop irw_line(x.fe.w, raw cat4(fr, " = call ptr @npk_alloc(i64 ",
+                      sz, ")"));
 
     // the header, exactly as fnem_frame_init writes it — slot 0 is the
     // vtable's resume rather than a symbol.
@@ -7893,14 +7918,9 @@ func:emit_dyn_await = IrVal(ExprEmitter->:x, ExprId:id, ExprId:cid,
     // the receiver is parameter 0: the data pointer itself (`Self->`)
     string:h12 = raw fnem_slot_gep(x.fe, dfr, fr, 12i32);
     drop irw_line(x.fe.w, raw cat5("store ptr ", dat, ", ptr ", h12, ""));
-    for (int32:ai in 0i32...dcount) {
-        ExprId:aid = ExprId{ index: raw ast_id_at(x.ast, dstart, ai) };
-        IrVal:av = raw emit_expr(x, aid);
-        if (av.state != (raw LL_OK())) { pass av; }
-        av = raw emit_fit(x, raw call_param_want(x, cft, 1i32 + ai), move(av), at);
-        if (av.state != (raw LL_OK())) { pass av; }
-        string:ag = raw fnem_slot_gep(x.fe, dfr, fr, 13i32 + ai);
-        drop irw_line(x.fe.w, raw cat5("store ", av.ll, " ", av.ref,
+    for (int64:k in 0i64...seeds.count) {
+        string:ag = raw fnem_slot_gep(x.fe, dfr, fr, seeds[k].slot);
+        drop irw_line(x.fe.w, raw cat5("store ", seeds[k].ll, " ", seeds[k].ref,
                           string_concat(", ptr ", ag)));
     }
 
@@ -8061,7 +8081,7 @@ func:emit_await_kind = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never fails
     string:cfr_ty = raw frame_ty_sym(x.fe.ctx, ac.qual, ac.name);
     string:crs = raw resume_fn_sym(x.fe.ctx, ac.qual, ac.name);
 
-    // The callee's frame, then its arguments — via the same helper the
+    // The callee's arguments, then its frame — via the same helper the
     // spawn uses. Nothing here can suspend: `await` nests inside no
     // expression that could re-enter this sequence.
     IrVal:cfv = raw emit_child_frame(x, cid, cn, cfr_ty, crs, cdi,
