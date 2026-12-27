@@ -592,6 +592,12 @@ pub func:temp_take = NIL(ExprEmitter->:x, string:ref) never fails {
     pass NIL;
 };
 
+// THE SAME, FOR ONE OPERAND OF SEVERAL (DEF-933): kept by the construct once its last operand is made, live until then.
+func:temp_promise = NIL(ExprEmitter->:x, string:ref, int64:mark) never fails {
+    drop fnem_temp_promise(x.fe, ref, mark);
+    pass NIL;
+};
+
 // A TRANSFER (a coercion, a wrap): the source's temporary is taken and the
 // result, if it owns, is a temporary in its place -- the `dyn` cell holds
 // what the concrete held, the `Optional` what the `T` did.
@@ -1925,11 +1931,14 @@ func:emit_template = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never fails {
                 string_concat(cc, ", 0")));
             // The two operands are spent: what this template made of them is
             // the statement's to drop, now that it has been copied past.
-            if (acc_owned) { drop temp_register(x, stid, "{ ptr, i64, i64 }", acc); }
             if (owned)     { drop temp_register(x, stid, "{ ptr, i64, i64 }", sref); }
             acc = move(cv);
             acc_owned = true;
         }
+        // THE TEXT SO FAR IS THE STATEMENT'S BEFORE THE NEXT PART RUNS
+        // (DEF-933): that part can leave the function (`relay`), and a body
+        // registered only once it was copied past was dropped by nobody then.
+        if (acc_owned && ((i + 1i32) < count)) { drop temp_register(x, stid, "{ ptr, i64, i64 }", acc); }
     }
     if (!have) {
         // An empty template is the empty string.
@@ -7606,6 +7615,7 @@ func:emit_channel_await = IrVal(ExprEmitter->:x, ExprId:id, ExprId:cid,
     drop irw_line(x.fe.w, raw cat4("store i64 ", hw0, ", ptr ", hwslot));
 
     int32:start = raw expr_list_start(cn);
+    int64:sm = raw fnem_temp_mark(x.fe);
     if (is_send) {
         IrVal:sv = raw emit_expr(x, ExprId{ index: raw ast_id_at(x.ast, start, 0i32) });
         if (sv.state != (raw LL_OK())) { pass sv; }
@@ -7616,7 +7626,7 @@ func:emit_channel_await = IrVal(ExprEmitter->:x, ExprId:id, ExprId:cid,
         // storing it raw writes the argument's bytes into a slot sized and
         // shaped for something else. `emit_fit` is what builds it.
         sv = raw emit_fit(x, elem, move(sv), at);
-        if (raw iv_is_ok(sv)) { drop temp_take(x, sv.ref); }   // the channel keeps it (D-246)
+        if (raw iv_is_ok(sv)) { drop temp_promise(x, sv.ref, sm); }   // the channel keeps it (D-246), once the deadline is made too
         if (sv.state != (raw LL_OK())) { pass sv; }
         drop irw_line(x.fe.w, raw cat5("store ", ell.text, " ", sv.ref,
                           string_concat(", ptr ", slot)));
@@ -7626,6 +7636,7 @@ func:emit_channel_await = IrVal(ExprEmitter->:x, ExprId:id, ExprId:cid,
     if (is_send) { dai = 1i32; }
     IrVal:dv = raw emit_expr(x, ExprId{ index: raw ast_id_at(x.ast, start, dai) });
     if (dv.state != (raw LL_OK())) { pass dv; }
+    drop fnem_temp_take_promised(x.fe, sm);
     string:dns = raw irw_temp(x.fe.w);
     drop irw_line(x.fe.w, raw cat5(dns, " = extractvalue ", dv.ll, " ",
                       string_concat(dv.ref, ", 0")));
@@ -8365,13 +8376,14 @@ func:emit_direct_call = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n, int32:decl
     int32:cfitn = count;
     if (cva) { cfitn = (raw type_param_count_of(x.fe.ctx.types, cft)) - 1i32; }
     string:args = "";
+    int64:tm = raw fnem_temp_mark(x.fe);
     for (int32:i in 0i32...cfitn) {
         ExprId:aid = ExprId{ index: raw ast_id_at(x.ast, start, i) };
         IrVal:av = raw emit_expr(x, aid);
         if (av.state != (raw LL_OK())) { pass av; }
         av = raw emit_fit(x, raw call_param_want(x, cft, i), move(av), n.span);
         if (av.state != (raw LL_OK())) { pass av; }
-        if (raw call_arg_taken(x, id, n, i)) { drop temp_take(x, av.ref); }
+        if (raw call_arg_taken(x, id, n, i)) { drop temp_promise(x, av.ref, tm); }
         if (i > 0i32) { args = string_concat(args, ", "); }
         args = raw cat3(args, av.ll, string_concat(" ", av.ref));
     }
@@ -8381,6 +8393,7 @@ func:emit_direct_call = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n, int32:decl
         if (cfitn > 0i32) { args = string_concat(args, ", "); }
         args = raw cat3(args, "{ ptr, i64 }", string_concat(" ", tv.ref));
     }
+    drop fnem_temp_take_promised(x.fe, tm);
 
     // A user function: the declaration names the function, and the call's own
     // recorded type is the full `Result<T>`.
@@ -8553,6 +8566,12 @@ func:call_builtin = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n,
         int32:rel = raw type_elem(x.fe.ctx.types, rxt);
         LlType:rell = raw ll_type(x.fe.ctx, rel);
         if (!(raw ll_is_ok(rell))) { pass (raw iv_from_ll_at(x, rell, rel, n.span)); }
+        // The value first, then its cell (DEF-933): a value that leaves the function has no cell to leak.
+        IrVal:riv = raw emit_expr(x, ExprId{ index: raw ast_id_at(x.ast, start, 0i32) });
+        if (riv.state != (raw LL_OK())) { pass riv; }
+        riv = raw emit_fit(x, rel, move(riv), n.span);
+        if (raw iv_is_ok(riv)) { drop temp_take(x, riv.ref); }   // the cell keeps it (D-246)
+        if (riv.state != (raw LL_OK())) { pass riv; }
         string:resz = raw irw_temp(x.fe.w);
         drop irw_line(x.fe.w, raw cat5(resz, " = getelementptr ", rell.text,
                           ", ptr null, i32 1", ""));
@@ -8575,11 +8594,6 @@ func:call_builtin = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n,
         drop irw_line(x.fe.w, raw cat3(rkp, " = getelementptr i8, ptr ",
                           string_concat(rcell, ", i64 16")));
         drop irw_line(x.fe.w, raw cat3("store i32 1, ptr ", rkp, ""));
-        IrVal:riv = raw emit_expr(x, ExprId{ index: raw ast_id_at(x.ast, start, 0i32) });
-        if (riv.state != (raw LL_OK())) { pass riv; }
-        riv = raw emit_fit(x, rel, move(riv), n.span);
-        if (raw iv_is_ok(riv)) { drop temp_take(x, riv.ref); }   // the cell keeps it (D-246)
-        if (riv.state != (raw LL_OK())) { pass riv; }
         string:rep = raw irw_temp(x.fe.w);
         drop irw_line(x.fe.w, raw cat3(rep, " = getelementptr i8, ptr ",
                           string_concat(rcell, ", i64 24")));
@@ -8678,6 +8692,12 @@ func:call_builtin = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n,
         int32:mel = raw type_elem(x.fe.ctx.types, mxt);
         LlType:mell = raw ll_type(x.fe.ctx, mel);
         if (!(raw ll_is_ok(mell))) { pass (raw iv_from_ll_at(x, mell, mel, n.span)); }
+        // The value first, then its cell (DEF-933): a value that leaves the function has no cell to leak.
+        IrVal:miv = raw emit_expr(x, ExprId{ index: raw ast_id_at(x.ast, start, 0i32) });
+        if (miv.state != (raw LL_OK())) { pass miv; }
+        miv = raw emit_fit(x, mel, move(miv), n.span);
+        if (raw iv_is_ok(miv)) { drop temp_take(x, miv.ref); }   // the cell keeps it (D-246)
+        if (miv.state != (raw LL_OK())) { pass miv; }
         string:mesz = raw irw_temp(x.fe.w);
         drop irw_line(x.fe.w, raw cat5(mesz, " = getelementptr ", mell.text,
                           ", ptr null, i32 1", ""));
@@ -8700,11 +8720,6 @@ func:call_builtin = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n,
         drop irw_line(x.fe.w, raw cat3(mkp, " = getelementptr i8, ptr ",
                           string_concat(mcell, ", i64 16")));
         drop irw_line(x.fe.w, raw cat3("store i32 0, ptr ", mkp, ""));
-        IrVal:miv = raw emit_expr(x, ExprId{ index: raw ast_id_at(x.ast, start, 0i32) });
-        if (miv.state != (raw LL_OK())) { pass miv; }
-        miv = raw emit_fit(x, mel, move(miv), n.span);
-        if (raw iv_is_ok(miv)) { drop temp_take(x, miv.ref); }   // the cell keeps it (D-246)
-        if (miv.state != (raw LL_OK())) { pass miv; }
         string:mep = raw irw_temp(x.fe.w);
         drop irw_line(x.fe.w, raw cat3(mep, " = getelementptr i8, ptr ",
                           string_concat(mcell, ", i64 24")));
@@ -10297,15 +10312,17 @@ func:emit_qualified_call = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never f
     }
     string:callsym = raw mangled_fn_sym(x.fe.ctx, qual, fname);
     string:args = "";
+    int64:tm = raw fnem_temp_mark(x.fe);
     for (int32:i in 0i32...count) {
         IrVal:av = raw emit_expr(x, ExprId{ index: raw ast_id_at(x.ast, start, i) });
         if (!(raw iv_is_ok(av))) { pass av; }
         av = raw emit_fit(x, raw call_param_want(x, mft, i), move(av), n.span);
         if (!(raw iv_is_ok(av))) { pass av; }
-        if (raw call_arg_taken(x, id, n, i)) { drop temp_take(x, av.ref); }   // D-246
+        if (raw call_arg_taken(x, id, n, i)) { drop temp_promise(x, av.ref, tm); }   // D-246
         if (i > 0i32) { args = string_concat(args, ", "); }
         args = raw cat3(args, av.ll, string_concat(" ", av.ref));
     }
+    drop fnem_temp_take_promised(x.fe, tm);
     LlType:ret = raw node_ll(x, id);
     if (ret.state != (raw LL_OK())) {
         pass (raw iv_from_ll_at(x, ret, raw exprtypes_get(x.et, id), n.span));
@@ -10421,6 +10438,7 @@ func:emit_method_call = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never fail
 
 
     ExprId:rid = raw expr_operand(n);
+    int64:tm = raw fnem_temp_mark(x.fe);
     IrVal:rv = raw emit_expr(x, rid);
     if (!(raw iv_is_ok(rv))) { pass rv; }
 
@@ -10505,7 +10523,7 @@ func:emit_method_call = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never fail
             // the receiver IS the `dyn`, and the thunk loads the concrete value.
             rv = raw emit_fit(x, p0w, move(rv), n.span);
             if (!(raw iv_is_ok(rv))) { pass rv; }
-            if (raw call_arg_taken(x, id, n, 0i32)) { drop temp_take(x, rv.ref); }
+            if (raw call_arg_taken(x, id, n, 0i32)) { drop temp_promise(x, rv.ref, tm); }
             args = raw cat3(rv.ll, " ", rv.ref);
         }
     }
@@ -10521,10 +10539,11 @@ func:emit_method_call = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never fail
         if (!(raw iv_is_ok(av))) { pass av; }
         av = raw emit_fit(x, raw call_param_want(x, mft, i + 1i32), move(av), n.span);
         if (!(raw iv_is_ok(av))) { pass av; }
-        if (raw call_arg_taken(x, id, n, i + 1i32)) { drop temp_take(x, av.ref); }
+        if (raw call_arg_taken(x, id, n, i + 1i32)) { drop temp_promise(x, av.ref, tm); }
         args = string_concat(args, ", ");
         args = raw cat3(args, av.ll, string_concat(" ", av.ref));
     }
+    drop fnem_temp_take_promised(x.fe, tm);
 
     // THE SYMBOL IS READ, NOT REBUILT (1.0.5b). A method's symbol carries its
     // impl (D-156 amended), and the receiver type and owning trait that name
@@ -11538,6 +11557,7 @@ func:emit_ctor = IrVal(ExprEmitter->:x, ExprId:id, Span:at, int32:etid,
     // payload path does. `variant_payload_slot` computes offset and type the
     // same way the layout sized the area and the binding will read it.
     if (count > 1i32) {
+        int64:tm = raw fnem_temp_mark(x.fe);
         for (int32:ci in 0i32...count) {
             PayloadSlot:pslot = raw variant_payload_slot(x, etid, vname, ci);
             if (!pslot.ok) { pass (raw iv_broken(at)); }
@@ -11545,7 +11565,7 @@ func:emit_ctor = IrVal(ExprEmitter->:x, ExprId:id, Span:at, int32:etid,
             IrVal:cav = raw emit_expr(x, cad);
             if (!(raw iv_is_ok(cav))) { pass cav; }
             cav = raw emit_fit(x, pslot.type_id, move(cav), at);
-            if (raw iv_is_ok(cav)) { drop temp_take(x, cav.ref); }   // the variant keeps it (D-246)
+            if (raw iv_is_ok(cav)) { drop temp_promise(x, cav.ref, tm); }   // the variant keeps it (D-246)
             if (!(raw iv_is_ok(cav))) { pass cav; }
             // A `NIL` PAYLOAD IS STORED NOWHERE (DEF-232).
             if ((raw type_kind(x.fe.ctx.types, pslot.type_id)) == (raw TY_NIL())) { continue; }
@@ -11566,6 +11586,7 @@ func:emit_ctor = IrVal(ExprEmitter->:x, ExprId:id, Span:at, int32:etid,
             drop irw_line(x.fe.w, raw cat5("store ", cav.ll, " ", cav.ref,
                               string_concat(", ptr ", cpp)));
         }
+        drop fnem_temp_take_promised(x.fe, tm);
     }
 
     string:whole = raw irw_temp(x.fe.w);
@@ -12288,6 +12309,7 @@ func:emit_struct_lit = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never fails
     string:acc = "zeroinitializer";
     int32:i = 0i32;
     int32:pairs = (raw expr_list_count(n)) / 2i32;
+    int64:tm = raw fnem_temp_mark(x.fe);
     while (i < pairs) decreases pairs - i {
         int32:fname = raw ast_id_at(x.ast, raw expr_list_start(n), i * 2i32);
         ExprId:vid = ExprId{ index: raw ast_id_at(x.ast,
@@ -12298,7 +12320,7 @@ func:emit_struct_lit = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never fails
         if (!(raw iv_is_ok(v))) { pass v; }
         // A FIELD IS A SLOT (1.0.6e): `Holder{ s: d }` with `dyn Speaks:s`.
         v = raw emit_fit(x, fi.type_id, move(v), n.span);
-        if (raw iv_is_ok(v)) { drop temp_take(x, v.ref); }   // the literal keeps it (D-246)
+        if (raw iv_is_ok(v)) { drop temp_promise(x, v.ref, tm); }   // the literal keeps it (D-246)
         if (!(raw iv_is_ok(v))) { pass v; }
         // A LIMITED FIELD'S FIRST WRITE POINT (D-308 SS2, 1.5.8b step 6): the
         // literal's value for the field, checked in register before it enters
@@ -12326,6 +12348,7 @@ func:emit_struct_lit = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never fails
         }
         i = i + 1i32;
     }
+    drop fnem_temp_take_promised(x.fe, tm);
     pass (raw iv(move(sll.text), move(acc), stid));
 };
 
@@ -12340,6 +12363,7 @@ func:emit_array_lit = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never fails 
     string:acc = "zeroinitializer";
     int32:i = 0i32;
     int32:nelems = raw expr_list_count(n);
+    int64:tm = raw fnem_temp_mark(x.fe);
     while (i < nelems) decreases nelems - i {
         ExprId:eid = ExprId{ index: raw ast_id_at(x.ast,
                                  raw expr_list_start(n), i) };
@@ -12347,7 +12371,7 @@ func:emit_array_lit = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never fails 
         if (!(raw iv_is_ok(v))) { pass v; }
         // AN ELEMENT IS A SLOT (1.0.6e), of the array's element type.
         v = raw emit_fit(x, raw type_elem(x.fe.ctx.types, atid), move(v), n.span);
-        if (raw iv_is_ok(v)) { drop temp_take(x, v.ref); }   // the literal keeps it (D-246)
+        if (raw iv_is_ok(v)) { drop temp_promise(x, v.ref, tm); }   // the literal keeps it (D-246)
         if (!(raw iv_is_ok(v))) { pass v; }
         string:r = raw irw_temp(x.fe.w);
         drop irw_line(x.fe.w, raw cat5(r, " = insertvalue ", all.text, " ",
@@ -12357,6 +12381,7 @@ func:emit_array_lit = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never fails 
         acc = move(r);
         i = i + 1i32;
     }
+    drop fnem_temp_take_promised(x.fe, tm);
     pass (raw iv(move(all.text), move(acc), atid));
 };
 
