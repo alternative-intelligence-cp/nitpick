@@ -41,6 +41,7 @@ use "./type_resolve.npk".*;
 use "./type_names.npk".*;
 use "./type_cast.npk".*;
 use "./type_decls.npk".*;
+use "./type_generic.npk".*;
 use "./type_members.npk".*;
 // A `use` CYCLE, DECLARED ON PURPOSE. `type_stmt.npk` uses this module because a
 // statement contains expressions; this module uses it because an EXPRESSION contains
@@ -2254,6 +2255,18 @@ func:type_postfix = int32(ExprTyper->:e, ExprNode:n) never fails {
     pass t;
 };
 
+pub func:refuse_nil_storage = bool(ExprTyper->:e, int32:ty, ExprNode:n) never fails {
+    int32:k = raw type_kind(e.types, ty);
+    if (k == (raw TY_NIL())) {
+        discard(raw te_error(e, raw TYPE_NIL_STORAGE(), raw nil_storage_message(n.kind), n.span));
+        pass true;
+    }
+    if ((e.fn_decl != 0i32) && ((k == (raw TY_PARAM())) || (k == (raw TY_ASSOC())))) {
+        drop list_push(@e.tab.nil_storage_sites, NilStorageSite{ decl: e.fn_decl, ty: ty, op: n.kind, at: n.span });
+    }
+    pass false;
+};
+
 // `<-p` — full dereference. The arrow points back because it brings the value
 // back (the blueprint reading), and the type is what it points at.
 func:type_deref = int32(ExprTyper->:e, ExprNode:n) never fails {
@@ -2267,6 +2280,7 @@ func:type_deref = int32(ExprTyper->:e, ExprNode:n) never fails {
                              string_concat(m1, "`"), n.span));
     }
     int32:pointee = raw type_elem(e.types, t);
+    if (raw refuse_nil_storage(e, pointee, n)) { pass 0i32; }
     // DEREFERENCING AN `any->` IS REFUSED HERE, not left to the backend. The
     // pointee is type-erased, so there is no type to produce and no size to load;
     // `p => T` first is the only correct route (TYPE_REFERENCE §27).
@@ -5768,6 +5782,7 @@ func:type_of_expr_inner = int32(ExprTyper->:e, ExprId:id) never fails {
         // A `frac` MEMBER IS A VALUE (DEF-238 (a)): asked here, with the base typed.
         if (raw refuse_frac_member(e, raw expr_operand(n), "@")) { pass 0i32; }
         if (raw refuse_result_member(e, raw expr_operand(n), "@")) { pass 0i32; }   // DEF-380/382
+        if (raw refuse_nil_storage(e, t, n)) { pass 0i32; }
         // A `fixed` BINDING HAS NO ADDRESS (D-287, 1.5.5 step 1; DEF-43): the
         // pointer type carries no mutability, so `@` of an immutable is a
         // write path no rule sees -- a `fixed` module binding is read-only
@@ -5819,6 +5834,7 @@ func:type_of_expr_inner = int32(ExprTyper->:e, ExprId:id) never fails {
         // A `frac` MEMBER IS A VALUE (DEF-238 (a)): asked here, with the base typed.
         if (raw refuse_frac_member(e, raw expr_operand(n), "a borrow")) { pass 0i32; }
         if (raw refuse_result_member(e, raw expr_operand(n), "a borrow")) { pass 0i32; }   // DEF-380/382
+        if (raw refuse_nil_storage(e, t, n)) { pass 0i32; }
         // A `fixed` BINDING HAS NO ADDRESS (D-287, 1.5.5 step 1): a claim of
         // either kind is an address, and a shared claim's read-only promise
         // is the aliasing analysis's, not the pointer type's.

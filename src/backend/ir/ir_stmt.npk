@@ -776,6 +776,17 @@ func:emit_vardecl = IrVal(ExprEmitter->:x, StmtNode:s, StmtId:sid) never fails {
     // told the program its rule held while nothing checked it) is retired.
     VerifyId:lim = raw stmt_decl_limit(x.ast, s);
     int32:dty = raw resolve_type(x.tr, raw stmt_decl_type(s), x.scope);
+    if ((raw type_kind(x.fe.ctx.types, dty)) == (raw TY_NIL())) {
+        // Evaluate the initialiser before binding the name, even without a slot.
+        ExprId:ni = raw stmt_decl_init(x.ast, s);
+        if (!(raw expr_is_none(ni))) {
+            IrVal:nv = raw emit_expr(x, ni);
+            if (!(raw iv_is_ok(nv))) { pass nv; }
+        }
+        drop fnem_bind(x.fe, raw stmt_name(s), "", dty);
+        drop fnem_decl_last(x.fe, sid.index);
+        pass (raw iv_nil());
+    }
     LlType:ll = raw ll_type(x.fe.ctx, dty);
     if (!(raw ll_is_ok(ll))) { pass (raw iv_from_ll_at(x, ll, dty, s.span)); }
     // LAID OUT FIRST (DEF-459's g1d face, rulings l.72693): a declared type a generic body forms first (`WB<S>` from `WB<U>`) is
@@ -1053,9 +1064,19 @@ func:emit_assign = IrVal(ExprEmitter->:x, StmtNode:s) never fails {
     // The statement's id, taken before the right-hand side's own statements
     // (a `pick` expression's arms) can move `cur_stmt` (1.5.2 step 2, L-9).
     int32:asite = x.fe.cur_stmt;
+    ExprId:target = raw stmt_target(s);
+    ExprNode:tgt_node = raw ast_expr(x.ast, target);
+    if ((raw stmt_op(s)) == TokenKind.OpAssign && tgt_node.kind == ExprKind.ExprIdentifierExpr) {
+        int64:li = raw ident_slot(x, tgt_node);
+        if (li >= 0i64 && x.fe.lslots[li].len == 0i64) {
+            IrVal:v = raw emit_expr(x, raw stmt_assigned(s));
+            if (!(raw iv_is_ok(v))) { pass v; }
+            pass (raw iv_nil());
+        }
+    }
     // A PLACE, whatever shape it takes: a name's slot, a field through layout,
     // an element through a bound, a pointee through `<-` (0.7.7).
-    PlaceVal:place = raw addr_of(x, raw stmt_target(s));
+    PlaceVal:place = raw addr_of(x, target);
     if (place.state != (raw LL_OK())) { pass (raw iv_from_place(move(place))); }
     LlType:ll = raw ll_type(x.fe.ctx, place.type_id);
     if (!(raw ll_is_ok(ll))) {
@@ -4024,11 +4045,13 @@ func:scan_crossing = IrVal(ExprEmitter->:x, StmtId:sid, int32:fuel) never fails 
     if (s.kind == StmtKind.StmtVarDeclStmt) {
         if (raw exprtypes_crossing(x.et, sid.index)) {
             int32:dty = raw resolve_type(x.tr, raw stmt_decl_type(s), x.scope);
-            LlType:ll = raw ll_type(x.fe.ctx, dty);
-            if (!(raw ll_is_ok(ll))) {
-                pass (raw iv_from_ll_at(x, ll, dty, s.span));
+            if ((raw type_kind(x.fe.ctx.types, dty)) != (raw TY_NIL())) {
+                LlType:ll = raw ll_type(x.fe.ctx, dty);
+                if (!(raw ll_is_ok(ll))) {
+                    pass (raw iv_from_ll_at(x, ll, dty, s.span));
+                }
+                drop fnem_cross_add(x.fe, sid.index, 0i32, dty, move(ll.text));
             }
-            drop fnem_cross_add(x.fe, sid.index, 0i32, dty, move(ll.text));
         }
         pass (raw scan_expr(x, raw stmt_decl_init(x.ast, s), fuel - 1i32));
     }

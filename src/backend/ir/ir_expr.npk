@@ -1249,8 +1249,12 @@ func:emit_k_ternary_expr = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never f
     int32:ttid = raw exprtypes_get(x.et, id);
     LlType:tll = raw ll_type(x.fe.ctx, ttid);
     if (!(raw ll_is_ok(tll))) { pass (raw iv_from_ll_at(x, tll, ttid, n.span)); }
-    string:slot = raw irw_temp(x.fe.w);
-    drop irw_alloca(x.fe.w, slot, tll.text);
+    // NIL arms still run for their effects, but their join has no value to store.
+    string:slot = "";
+    if ((raw type_kind(x.fe.ctx.types, ttid)) != (raw TY_NIL())) {
+        slot = raw irw_temp(x.fe.w);
+        drop irw_alloca(x.fe.w, slot, tll.text);
+    }
     IrVal:tc = raw emit_cond(x, ExprId{ index: n.a });
     if (!(raw iv_is_ok(tc))) { pass tc; }
     string:then_l = raw irw_new_label(x.fe.w, "is.then");
@@ -1281,9 +1285,11 @@ func:emit_ternary_branch = NIL(ExprEmitter->:x, IrVal->:tc, string:then_l, strin
 // THE THEN ARM'S END, MOVED VERBATIM INTO A FRAME OF ITS OWN (DEF-276, landing 150): the lines after the then arm's
 // recursion -- its store and take, the branch to the join, the else arm's label.
 func:emit_ternary_then_end = NIL(ExprEmitter->:x, IrVal->:tv, string:slot, string:done_l, string:else_l) never fails {
-    drop irw_line(x.fe.w, raw cat5("store ", tv.ll, " ", tv.ref,
-                      string_concat(", ptr ", slot)));
-    drop temp_take(x, tv.ref);   // the slot keeps it; the load is the temporary (D-246)
+    if (slot.len != 0i64) {
+        drop irw_line(x.fe.w, raw cat5("store ", tv.ll, " ", tv.ref,
+                          string_concat(", ptr ", slot)));
+        drop temp_take(x, tv.ref);   // the slot keeps it; the load is the temporary (D-246)
+    }
     drop irw_line(x.fe.w, raw cat3("br label %", done_l, ""));
     drop irw_label(x.fe.w, else_l);
     pass NIL;
@@ -1293,11 +1299,14 @@ func:emit_ternary_then_end = NIL(ExprEmitter->:x, IrVal->:tv, string:slot, strin
 // recursion -- the else arm's store and take, the join and the load.
 func:emit_ternary_tail = IrVal(ExprEmitter->:x, int32:ttid, move LlType:tll, string:slot, string:done_l,
                               IrVal->:ev) never fails {
-    drop irw_line(x.fe.w, raw cat5("store ", ev.ll, " ", ev.ref,
-                      string_concat(", ptr ", slot)));
-    drop temp_take(x, ev.ref);
+    if (slot.len != 0i64) {
+        drop irw_line(x.fe.w, raw cat5("store ", ev.ll, " ", ev.ref,
+                          string_concat(", ptr ", slot)));
+        drop temp_take(x, ev.ref);
+    }
     drop irw_line(x.fe.w, raw cat3("br label %", done_l, ""));
     drop irw_label(x.fe.w, done_l);
+    if (slot.len == 0i64) { pass (raw iv_nil()); }
     string:out = raw irw_temp(x.fe.w);
     drop irw_line(x.fe.w, raw cat5(out, " = load ", tll.text, ", ptr ",
                       slot));
@@ -2200,6 +2209,9 @@ func:emit_ident = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never fails {
     // by construction — the vardecl resolved the same annotation into the same
     // interned type the checker did.
     int32:sty = raw fnem_local_type_at(x.fe, si);
+    if (x.fe.lslots[si].len == 0i64) {
+        pass (raw iv_nil());
+    }
     LlType:t = raw ll_type(x.fe.ctx, sty);
     if (!(raw ll_is_ok(t))) {
         pass (raw iv_from_ll_at(x, t, sty, n.span));

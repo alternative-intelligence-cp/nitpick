@@ -3706,6 +3706,12 @@ func:check_decl = NIL(ExprTyper->:e, DeclId:id, int32:scope) never fails {
     if (d.kind == DeclKind.DeclRuleDecl) {
         TypeResolver:rr = raw etyper_resolver(e);
         int32:subject = raw resolve_type(@rr, raw rule_subject(d), scope);
+        if ((raw type_kind(e.types, subject)) == (raw TY_NIL())) {
+            discard(raw te_error(e, raw TYPE_NIL_RULES(),
+                "`Rules<NIL>` is invalid because `NIL` is zero-sized and occupies no storage for a rule to check at a write. Check the proposition directly or write a rule over a type that occupies storage",
+                d.span));
+            pass NIL;
+        }
         if (subject != 0i32) {
             if (!(raw type_is_invalid(e.types, subject))) {
                 int32:saved_subject = e.rules_subject;

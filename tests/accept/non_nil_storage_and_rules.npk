@@ -1,0 +1,30 @@
+mod:non_nil_storage_and_rules;
+
+Rules<int32>:plain_rule = { $ != 0i32 };
+Rules<int32>:positive = { $ > 0i32 };
+
+func:read_int = int32(int32->:p) never fails { pass (<-p); };
+
+func:main = int32(cstring[]:_~argv) {
+    limit<positive> int32:checked = 1i32;
+    checked = 7i32;
+    int32:n = checked;
+    int32:addressed = raw read_int(@n);
+    int32:shared = raw read_int($$i n);
+    int32:unique = raw read_int($$m n);
+    exit addressed + shared + unique;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (Unreachable) { exit 1i32; },
+        (HeapOom) { exit 1i32; },
+        (HeapBadRequest) { exit 1i32; },
+        (WildLeak) { exit 1i32; },
+        (StackExhausted) { exit 1i32; },
+        (MachineFault) { exit 1i32; },
+        (LimitViolated) { exit 2i32; },
+        (IntOverflow) { exit 3i32; },
+        (*) { exit 1i32; }
+    }
+};

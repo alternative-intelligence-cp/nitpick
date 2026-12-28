@@ -1,0 +1,20 @@
+// expect-error: NITPICK-TYPE-121
+// expect-error-at: 15:13
+// expect-error: NITPICK-TYPE-121
+// expect-error-at: 16:13
+// expect-error: NITPICK-TYPE-121
+// expect-error-at: 17:13
+// expect-error: NITPICK-TYPE-121
+// expect-error-at: 18
+mod:nil_local_storage;
+
+func:consume = NIL(NIL->:self) never fails { pass NIL; };
+
+func:use_local = NIL() never fails {
+    NIL:u = NIL;
+    discard(@u);
+    discard($$i u);
+    discard($$m u);
+    drop u.consume();
+    pass NIL;
+};
