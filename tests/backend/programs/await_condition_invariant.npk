@@ -1,0 +1,65 @@
+// expect-exit: 0
+// DEF-1025 (#360): AN `await` IN THE CONDITION OF A LOOP THAT HAS AN `invariant`. The invariant is checked at the head, before the
+// condition, and the values its check minted counted as work done before the `await` (D-178's backstop), so a `while` and a `when`
+// both stopped at NITPICK-EMIT-002. `more` really suspends, so each trip resumes in the middle of the head. The loops: an
+// invariant alone, one beside a measure, a condition with more after the `await`, a `when` that runs and one that never does, a
+// `continue` back to the head, and one loop inside another.
+mod:await_condition_invariant;
+error:E9;
+async func:more = bool(int64:v, int64:top) { await sleep(Duration{ ns: 1000i64 }) ?! E9; pass (v < top); };
+
+async func:whiles = int64() {
+    int64:k = 0i64;
+    while ((await more(k, 3i64)) ?! E9) unbounded invariant k >= 0i64 { k = k + 1i64; }
+    int64:j = 0i64;
+    while ((await more(j, 4i64)) ?! E9) decreases 9i64 - j invariant (j >= 0i64) && (j <= 4i64) { j = j + 1i64; }
+    int64:i = 0i64;
+    int64:odd = 0i64;
+    while (((await more(i, 9i64)) ?! E9) && (i < 5i64)) decreases 9i64 - i invariant odd <= i {
+        i = i + 1i64;
+        if ((i % 2i64) == 0i64) { continue; }
+        odd = odd + 1i64;
+    }
+    pass ((k * 100i64) + (j * 10i64) + odd);          // 343
+};
+
+async func:whens = int64() {
+    int64:r = 0i64;
+    int64:k = 0i64;
+    when ((await more(k, 3i64)) ?! E9) decreases 9i64 - k invariant k >= 0i64 {
+        k = k + 1i64;
+        int64:n = 0i64;
+        while ((await more(n, k)) ?! E9) decreases 9i64 - n invariant n <= k { n = n + 1i64; r = r + 1i64; }
+    } then { r = r + 100i64; } end { r = r + 1000i64; }
+    when ((await more(5i64, 3i64)) ?! E9) unbounded invariant r > 0i64 { r = 0i64; } then { r = 0i64; } end { r = r + 200i64; }
+    pass r;                                            // 1 + 2 + 3 + 100 + 200
+};
+
+async func:main = int32(cstring[]:_~argv) {
+    int64:a = (await whiles()) ?! E9;
+    if (a != 343i64) { exit 1i32; }
+    int64:b = (await whens()) ?! E9;
+    if (b != 306i64) { exit 2i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (InvariantViolated) { exit 117i32; },
+        (DeadlineExceeded)  { exit 118i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
