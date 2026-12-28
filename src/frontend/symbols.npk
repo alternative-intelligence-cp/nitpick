@@ -111,6 +111,9 @@ pub struct:Scope = {
     int32:first;
 };
 
+// An operation whose storage type must be checked after generic substitution.
+pub struct:NilStorageSite = { int32:decl; int32:ty; ExprKind:op; Span:at; };
+
 pub struct:SymbolTable = {
     List<Symbol>:syms;
     List<Scope>:scopes;
@@ -129,6 +132,7 @@ pub struct:SymbolTable = {
     // A SPARSE MAP, not an append: the count is the high-water mark and the
     // caller's DeclId is the index. See `symtab_set_home`.
     List<int32>:decl_home;
+    List<NilStorageSite>:nil_storage_sites;
 
     // A GENERIC'S ZERO CONSTRUCTIONS (D-379): six words each, (decl, scope, type, line, column, file) -- the scope a `[]` or
     // `Result{}` at a type parameter is written in (an impl's method has no `decl_home`), its type as written, and where it
@@ -252,6 +256,7 @@ pub func:symtab_init = SymbolTable() never fails {
         syms:   raw list_init::<Symbol>(n),
         scopes: raw list_init::<Scope>(n),
         decl_home: raw list_init::<int32>(256i64),
+        nil_storage_sites: raw list_init::<NilStorageSite>(8i64),
         zero_home: raw list_init::<int32>(16i64),
         zero_memo: raw list_init::<int32>(16i64),
         zero_memo_e: raw list_init::<int32>(16i64),

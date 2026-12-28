@@ -1,0 +1,17 @@
+// expect-error: NITPICK-TYPE-121
+// expect-error-at: 9:13
+mod:nil_generic_storage;
+
+func:make_nil = NIL() never fails { pass NIL; };
+
+func:take_addr<T> = NIL(func T() never fails:make) never fails {
+    T:u = raw make();
+    T->:p = @u;
+    discard(p);
+    pass NIL;
+};
+
+func:use_nil = NIL() never fails {
+    discard(raw take_addr::<NIL>(make_nil));
+    pass NIL;
+};

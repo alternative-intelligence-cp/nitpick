@@ -34,6 +34,37 @@ use "./type_resolve.npk".*;
 use "./type_trait.npk".*;
 use "./type_layout.npk".*;   // type_drops, for D-183's question at the instance (DEF-528)
 
+pub func:nil_storage_message = string(ExprKind:op) never fails {
+    if (op == ExprKind.ExprAddressOfExpr) {
+        pass "cannot take the address of a `NIL` value with `@`. `NIL` is zero-sized and occupies no storage. Use or pass `NIL` by value";
+    }
+    if (op == ExprKind.ExprBorrowExpr) {
+        pass "cannot borrow a `NIL` value with `$$i` or `$$m`. `NIL` is zero-sized and occupies no storage. Use or pass `NIL` by value";
+    }
+    if (op == ExprKind.ExprDerefExpr) {
+        pass "cannot dereference a `NIL->` pointer with `<-`. `NIL` is zero-sized and occupies no storage. Use the `NIL` value directly";
+    }
+    pass "a pointer-receiver call takes the address of its receiver, but `NIL` is zero-sized and occupies no storage. Call a method that accepts `NIL` by value";
+};
+
+// Check the recorded operations once an instance supplies the operand type.
+pub func:check_nil_storage_instance = bool(TypeResolver->:r, ImplTable->?:impls, FnInstance:fi) never fails {
+    GenericScope:g = GenericScope{ params_start: fi.params_start, params_count: fi.params_count,
+                                   args_start: fi.args_start, args_count: fi.args_count };
+    bool:refused = false;
+    for (int64:i in 0i64...r.tab.nil_storage_sites.count) {
+        NilStorageSite:site = r.tab.nil_storage_sites[i];
+        if (site.decl == fi.decl) {
+            int32:ty = raw type_subst(r, site.ty, g, site.at, 64i32, impls);
+            if ((raw type_kind(r.types, ty)) == (raw TY_NIL())) {
+                drop diaglist_push(r.diags, raw diag_error(raw TYPE_NIL_STORAGE(), raw nil_storage_message(site.op), site.at));
+                refused = true;
+            }
+        }
+    }
+    pass refused;
+};
+
 // --- substitution -------------------------------------------------------------------------
 //
 // `Container<T>` WITH `T = int32` IS `Container<int32>`. A definition is checked

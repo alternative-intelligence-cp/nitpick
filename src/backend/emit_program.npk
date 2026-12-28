@@ -1338,6 +1338,9 @@ pub func:emit_all = bool(IrWriter->:w, ModuleGraph->:g, TypeTable->:types,
         // `ll_type` with nothing bound, and refused a valid program.
         if (raw fninst_is_template(@g.ast, @c, inst)) {
             fi = fi + 1i32;
+        } else if (raw check_nil_storage_instance(tr, raw impls_opt(impls), inst)) {
+            // A nested generic call may first acquire concrete types here.
+            fi = fi + 1i32;
         } else {
         // THE ONE SITE THAT SEES EVERY FUNCTION INSTANCE (TYPE-107): `outer<U>` calling `putg::<U>` is `putg<string->>` only here.
         drop zero_instance(tr, raw impls_opt(impls), inst);   // D-379: each zero construction at this instance, before the wild checks (the order Z2' gave)
