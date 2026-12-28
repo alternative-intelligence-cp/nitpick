@@ -12766,6 +12766,11 @@ derived `ToString` (D-123) renders a struct's fields with the same rule, and
 > at no cost; the final value is registered once, by the producer rule. The emitted text moves for every program
 > holding a template with a splice.
 
+> **Note (2026-12-28, DEF-810, #309):** "the integer widths" and "the `tbb` widths" stopped at 64 bits, so `&{ x }` over an
+> `int128`, `int256`, `uint128`, `uint256`, `tbb128` or `tbb256` was `NITPICK-TYPE-036`. The prelude has the six rows now, over one
+> 256-bit core that is ordinary source (`npk_uint256_text`) rather than a conversion in the floor, and their `Debug` follows from
+> `ToString` by D-257's generator. `int512` to `int4096` and `uint512` to `uint4096` still have neither and are refused by name.
+
 ## D-169 — `==` on a non-scalar type is refused; equality is `Eq` — **SETTLED**
 
 1.0.9's T-5. `type_comparison` unified its operands and checked only ordering,
