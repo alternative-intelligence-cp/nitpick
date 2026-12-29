@@ -814,8 +814,10 @@ pub func:ensure_layout = NIL(TypeResolver->:r, int32:t, int32:scope, int32:fuel)
     // A STRUCT AT THE END IS LAID OUT ALL THE SAME (DEF-928's face (c)): its fields restart at LAYOUT_FUEL in `struct_layout_bound`, so it
     // nests nothing through the arrays, optionals, results and enum payloads this fuel counts. Refused here, an array nest of exactly 64
     // over a struct was refused when the struct wasn't laid out yet and accepted when it was (`w64_wl`, `w64_lw`). An enum's payloads are
-    // counted (`fuel - 1` below), so an enum at the end is still refused unless it is laid out already.
-    if ((fuel <= 0i32) && ((raw type_kind(r.types, t)) != (raw TY_STRUCT()))) {
+    // counted (`fuel - 1` below), so an enum at the end is still refused unless it is laid out already. ONE WITH NO PAYLOAD NESTS NOTHING
+    // (DEF-889): 64 levels over it are legal in any order, so it is laid out below.
+    bool:flat = (fuel <= 0i32) && ((raw type_kind(r.types, t)) == (raw TY_ENUM())) && (!(raw enum_has_payload(r.ast, r.types, t)));
+    if ((fuel <= 0i32) && ((raw type_kind(r.types, t)) != (raw TY_STRUCT())) && (!flat)) {
         int32:fk = raw type_kind(r.types, t);
         bool:sized = (fk == (raw TY_ENUM())) && ((raw type_size(r.types, t)) != 0i64);
         bool:computes = (fk == (raw TY_ENUM())) || (fk == (raw TY_ARRAY()))

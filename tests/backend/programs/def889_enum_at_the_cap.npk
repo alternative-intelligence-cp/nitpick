@@ -1,0 +1,49 @@
+// expect-exit: 7
+//
+// A TYPE OF EXACTLY 64 LEVELS OVER AN ENUM WITH NO PAYLOAD IS LEGAL (DEF-889): D-064 caps what nests more than 64 levels through arrays,
+// optionals, results and enum payloads, and such an enum nests nothing. It was TYPE-018 unless an earlier struct had used the enum. `W1` stands
+// before its enum and `W2` after it; `W3` mixes optionals in; `W4` is 63 levels over an enum with a payload, which is the 64th, and `W5` the
+// same with that enum laid out first. The exit code names a wrong size.
+mod:def889_enum_at_the_cap;
+
+struct:W1 = { B1[1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1]:w; int8:g; };
+enum:B1 = { X; Y; };
+enum:B2 = { X; Y; };
+struct:W2 = { B2[1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1]:w; int8:g; };
+struct:W3 = { B3[1]?[1]?[1]?[1]?[1]?[1]?[1]?[1]?[1]?[1]?[1]?[1]?[1]?[1]?[1]?[1]?[1]?[1]?[1]?[1]?[1]?[1]?[1]?[1]?[1]?[1]?[1]?[1]?[1]?[1]?[1]?[1]?:w; int8:g; };
+enum:B3 = { X; Y; };
+struct:W4 = { P1[1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1]:w; int8:g; };
+enum:P1 = { A(int64); Z; };
+enum:P2 = { A(int64); Z; };
+struct:U = { P2:e; };
+struct:W5 = { P2[1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1][1]:w; int8:g; };
+
+func:main = int32(cstring[]:_~argv) {
+    if (#size_of<W1>() != 8i64) { exit 1i32; }
+    if (#size_of<W2>() != 8i64) { exit 2i32; }
+    if (#size_of<W3>() <= #size_of<W1>()) { exit 3i32; }
+    if (#size_of<W4>() != 24i64) { exit 4i32; }
+    if (#size_of<W5>() != #size_of<W4>()) { exit 5i32; }
+    exit 7i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (HeapBadRequest) { exit 95i32; },
+        (Unreachable) { exit 97i32; },
+        (OutOfBounds) { exit 94i32; },
+        (BorrowOverlap) { exit 93i32; },
+        (MachineFault) { exit 99i32; },
+        (IntOverflow) { exit 92i32; },
+        (LimitViolated) { exit 89i32; },
+        (TbbErr) { exit 91i32; },
+        (DivByZero) { exit 91i32; },
+        (DivOverflow) { exit 91i32; },
+        (HeapOom) { exit 91i32; },
+        (WildLeak) { exit 98i32; },
+        (StackExhausted) { exit 91i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (*) { exit 90i32; }
+    }
+    exit 9i32;
+};
