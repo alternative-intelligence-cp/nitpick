@@ -168,6 +168,7 @@ pub func:utf8_encode = int64(wild int8->:buf, int64:at, int64:cp) never fails {
 
 pub struct:DecodedString = {
     bool:valid;
+    int64:high;        // where the first `\x80` to `\xFF` stands in the content, or -1 (D-372)
     string:value;
 };
 
@@ -179,6 +180,7 @@ pub func:decode_string = DecodedString(string:content) never fails {
     int64:out = 0i64;
     int64:i = 0i64;
     bool:valid = true;
+    int64:high = 0i64 - 1i64;
 
     while (i < content.len) decreases content.len - i {
         uint8:c = content.ptr[i] => uint8;
@@ -188,6 +190,9 @@ pub func:decode_string = DecodedString(string:content) never fails {
                 valid = false;
                 i = i + 1i64;
             } else {
+                // `\x80` TO `\xFF` MEAN TWO THINGS TO TWO READERS (D-372, DEF-807): the byte, as in C and in a `char8` here, or the
+                // character U+0080 to U+00FF, two bytes, which is what they become below. The lexer refuses them, and names the first.
+                if ((high < 0i64) && (e.codepoint > 127i64) && ((content.ptr[i + 1i64] => uint8) == 120u8)) { high = i; }
                 out = out + (raw utf8_encode(buf, out, e.codepoint));
                 i = i + e.consumed;
             }
@@ -198,7 +203,7 @@ pub func:decode_string = DecodedString(string:content) never fails {
         }
     }
 
-    DecodedString:d = DecodedString{ valid: valid,
+    DecodedString:d = DecodedString{ valid: valid, high: high,
                                      value: string_from_bytes(buf, out) };
     pass d;
 };

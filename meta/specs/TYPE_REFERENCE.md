@@ -388,7 +388,8 @@ A character literal has a width (DEF-145, 1.6.1e step 1): the `\u{…}` escape i
 `char32` whatever its value (`'\u{41}'` in a `char8` slot is `NITPICK-TYPE-007`,
 as any mismatch is), a source character whose code point exceeds 0xFF is `char32`,
 and a plain character, a `\x` escape or a one-character escape is `char8`
-(`'é'`, 233, is a byte as it has been since 1.0.8). A `char16` literal has no
+(`'é'`, 233, is a byte as it has been since 1.0.8). `'\xE9'` is the byte E9; a
+*string* literal refuses `\x80` to `\xFF` (`NITPICK-LEX-010`, D-372). A `char16` literal has no
 spelling; the numeric form with its suffix (`128512char32`) is the other spelling
 of every width. Until this step every character literal was `char8` and
 `'\u{1F641}'` was `'A'`, its low byte.

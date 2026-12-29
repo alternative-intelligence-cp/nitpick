@@ -15,7 +15,7 @@
 // from `rs`, a function the compiler cannot fold, so the machine answers; and
 // the literal answer. The pairs are the ones an implementation gets wrong: the
 // empty string on either side, a proper prefix, a byte past 0x7F against one
-// below it (a SIGNED compare orders "\x7F" after "\x80"), a multi-byte
+// below it (a SIGNED compare orders "\x7F" after "\u{80}"), a multi-byte
 // character against ASCII, and `mc0309b`'s own pair ("ab" before "b": a
 // length-first order says otherwise).
 //
@@ -143,10 +143,10 @@ func:rs = string(int32:k) never fails {
     if (k == 4i32) { pass "abc"; }
     if (k == 5i32) { pass "abd"; }
     if (k == 6i32) { pass "\x7F"; }
-    if (k == 7i32) { pass "\x80"; }
-    if (k == 8i32) { pass "\xC3\xA9"; }
+    if (k == 7i32) { pass "\u{80}"; }
+    if (k == 8i32) { pass "\u{E9}"; }
     if (k == 9i32) { pass "z"; }
-    if (k == 10i32) { pass "\xFF"; }
+    if (k == 10i32) { pass "\u{FF}"; }
     pass "";
 };
 
@@ -159,7 +159,7 @@ func:same = bool(int32:ct, int32:rt, int32:want) never fails {
 // A constant expression outside any function: the order and the comparison
 // both fold where they stand.
 fixed bool:AB_BEFORE_B = (raw "ab".cmp("b")) == Ordering.Less;
-fixed bool:E_ACUTE_NOT_BEFORE_Z = (raw "\xC3\xA9".cmp("z")) != Ordering.Less;
+fixed bool:E_ACUTE_NOT_BEFORE_Z = (raw "\u{E9}".cmp("z")) != Ordering.Less;
 
 func:main = int32(cstring[]:argv) {
     // --- the order, three ways ---
@@ -173,15 +173,15 @@ func:main = int32(cstring[]:argv) {
     if (!(raw same(comptime(c_ord("abc", "abc")), raw r_ord(raw rs(4i32), raw rs(4i32)), 0i32))) { exit 8i32; }
     if (!(raw same(comptime(c_ord("ab", "abc")), raw r_ord(raw rs(2i32), raw rs(4i32)), -1i32))) { exit 9i32; }
     if (!(raw same(comptime(c_ord("abc", "ab")), raw r_ord(raw rs(4i32), raw rs(2i32)), 1i32))) { exit 10i32; }
-    if (!(raw same(comptime(c_ord("\x7F", "\x80")), raw r_ord(raw rs(6i32), raw rs(7i32)), -1i32))) { exit 11i32; }
-    if (!(raw same(comptime(c_ord("\x80", "\x7F")), raw r_ord(raw rs(7i32), raw rs(6i32)), 1i32))) { exit 12i32; }
-    if (!(raw same(comptime(c_ord("\xC3\xA9", "z")), raw r_ord(raw rs(8i32), raw rs(9i32)), 1i32))) { exit 13i32; }
-    if (!(raw same(comptime(c_ord("z", "\xC3\xA9")), raw r_ord(raw rs(9i32), raw rs(8i32)), -1i32))) { exit 14i32; }
-    if (!(raw same(comptime(c_ord("\xFF", "")), raw r_ord(raw rs(10i32), raw rs(0i32)), 1i32))) { exit 15i32; }
-    if (!(raw same(comptime(c_ord("\xFF", "\xFF")), raw r_ord(raw rs(10i32), raw rs(10i32)), 0i32))) { exit 16i32; }
-    if (!(raw same(comptime(c_ord("\x80", "\xFF")), raw r_ord(raw rs(7i32), raw rs(10i32)), -1i32))) { exit 17i32; }
-    if (!(raw same(comptime(c_ord("z", "\x80")), raw r_ord(raw rs(9i32), raw rs(7i32)), -1i32))) { exit 18i32; }
-    if (!(raw same(comptime(c_ord("\xC3\xA9", "\xFF")), raw r_ord(raw rs(8i32), raw rs(10i32)), -1i32))) { exit 19i32; }
+    if (!(raw same(comptime(c_ord("\x7F", "\u{80}")), raw r_ord(raw rs(6i32), raw rs(7i32)), -1i32))) { exit 11i32; }
+    if (!(raw same(comptime(c_ord("\u{80}", "\x7F")), raw r_ord(raw rs(7i32), raw rs(6i32)), 1i32))) { exit 12i32; }
+    if (!(raw same(comptime(c_ord("\u{E9}", "z")), raw r_ord(raw rs(8i32), raw rs(9i32)), 1i32))) { exit 13i32; }
+    if (!(raw same(comptime(c_ord("z", "\u{E9}")), raw r_ord(raw rs(9i32), raw rs(8i32)), -1i32))) { exit 14i32; }
+    if (!(raw same(comptime(c_ord("\u{FF}", "")), raw r_ord(raw rs(10i32), raw rs(0i32)), 1i32))) { exit 15i32; }
+    if (!(raw same(comptime(c_ord("\u{FF}", "\u{FF}")), raw r_ord(raw rs(10i32), raw rs(10i32)), 0i32))) { exit 16i32; }
+    if (!(raw same(comptime(c_ord("\u{80}", "\u{FF}")), raw r_ord(raw rs(7i32), raw rs(10i32)), -1i32))) { exit 17i32; }
+    if (!(raw same(comptime(c_ord("z", "\u{80}")), raw r_ord(raw rs(9i32), raw rs(7i32)), -1i32))) { exit 18i32; }
+    if (!(raw same(comptime(c_ord("\u{E9}", "\u{FF}")), raw r_ord(raw rs(8i32), raw rs(10i32)), -1i32))) { exit 19i32; }
     if (!(raw same(comptime(c_ord("a", "z")), raw r_ord(raw rs(1i32), raw rs(9i32)), -1i32))) { exit 20i32; }
 
     // --- the listener's program ---

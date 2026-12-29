@@ -24650,7 +24650,17 @@ hidden today by DEF-717's `EMIT-002` -- is written on DEF-717's row.
 
 ## D-371 — HELD: one trust-point table drives both the audit listing (`npkc --audit`) and `--extra-picky=no-<kind>`; its row DEF-727; its text enters with that landing
 
-## D-372 — HELD: `\x80` to `\xFF` are refused in string literals, and `\xNN` stays the byte in a `char8`; its row DEF-807; its text enters with that landing
+## D-372 — `\x80` TO `\xFF` ARE REFUSED IN STRING LITERALS, AND `\xNN` STAYS THE BYTE IN A `char8` (`NITPICK-LEX-010`) — **SETTLED (its row DEF-807, #356; built 2026-12-28)**
+
+"A string literal refuses `\x80` to `\xFF` with a lexer diagnostic that names both ways out: `\u{NN}` for the character U+00NN,
+and a byte API (`string_from_bytes` or a `buffer`) for the byte." "`\x00` to `\x7F` stay, since every reading agrees on them." "In a
+`char8` literal, `\xNN` stays the byte NN for every NN."
+
+**Why.** One escape meant a byte in one kind of literal and a two-byte encoding in the other, so `"\xE9"` was C3 A9 in silence where C,
+and a `char8` here, read E9.
+
+**Where.** `decode_string` (escapes.npk) notes the first such escape and the lexer reports it, once for a literal, a block string
+included. A raw string and a template's text have no escapes, so nothing changes in them. The token stays a string literal.
 
 ## D-373 — HELD: `tbb` ordering, behind three conditions; its rows DEF-811 and DEF-812; its text enters with that landing
 

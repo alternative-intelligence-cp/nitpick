@@ -193,6 +193,18 @@ func:lexer_skip_trivia = NIL(Lexer->:lx, DiagList->:diags) never fails {
 
 // --- tokens -----------------------------------------------------------------
 
+// `\x80` TO `\xFF` IN A STRING ARE REFUSED (D-372, DEF-807). `high` is where the first one stands in `content`, or -1; a literal with
+// several is one report, at the literal, naming the first.
+func:refuse_high_escape = NIL(DiagList->:diags, string:content, int64:high, Span:at) never fails {
+    if (high < 0i64) { pass NIL; }
+    string:hx = raw slice_proven(content, high + 2i64, high + 4i64);
+    string:m = string_concat(string_concat("`\\x", hx), "` in a string literal isn't the byte ");
+    m = string_concat(string_concat(m, hx), ": a string is UTF-8, and `\\x80` to `\\xFF` are refused in one (D-372) -- write `\\u{");
+    m = string_concat(string_concat(m, hx), "}` for the character, which is two bytes, or make a lone byte with a `buffer` or `string_from_bytes`");
+    drop diaglist_push(diags, raw diag_error(raw LEX_HIGH_ESCAPE(), move(m), at));
+    pass NIL;
+};
+
 pub func:lexer_next = Token(Lexer->:lx, InternTable->:interns,
                             DiagList->:diags) never fails {
     // INSIDE A TEMPLATE, WHITESPACE IS CONTENT (D-168, 1.0.9d). Skipping trivia
@@ -411,6 +423,7 @@ pub func:lexer_next = Token(Lexer->:lx, InternTable->:interns,
             drop diaglist_push(diags,
                 raw diag_error(raw LEX_BAD_ESCAPE(), "invalid escape sequence", ssp));
         }
+        drop refuse_high_escape(diags, content, dec.high, ssp);
         TokenKind:sk = TokenKind.StringLit;
         if (block) { sk = TokenKind.MultiStringLit; }
         pass (raw token_make(sk, ssp,

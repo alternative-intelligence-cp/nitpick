@@ -34,3 +34,10 @@ pub func:LEX_UNTERMINATED_CHAR = string() never fails  { pass "NITPICK-LEX-008";
 // a `FloatLit`, so the parser adds no second report about the one mistake
 // (D-240) and the driver stops before expansion as it does on any diagnostic.
 pub func:LEX_BAD_SUFFIX = string() never fails         { pass "NITPICK-LEX-009"; };
+
+// `\x80` TO `\xFF` IN A STRING LITERAL (D-372, DEF-807). A `char8` reads the
+// same escape as the byte, and a string held the character's two bytes of
+// UTF-8, in silence. The escape is well formed, so this is its own sentence
+// and not LEX-007: it names both ways out. The token stays a string literal,
+// so the one mistake has one report (D-240).
+pub func:LEX_HIGH_ESCAPE = string() never fails        { pass "NITPICK-LEX-010"; };

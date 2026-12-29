@@ -83,12 +83,31 @@ func:main = int32(cstring[]:_~argv) {
     if (!(raw string_eq(raw code_at(@dc, 0i64), raw LEX_BAD_SUFFIX())))
                                                               { exit 28i32; }
 
+    // `\x80` to `\xFF` in a string literal (D-372, DEF-807): refused by its own code, once for a literal, and the token stays a
+    // string literal. `\x7F` and `\u{FF}` in a string, and `\xFF` in a `char8`, are what they were.
+    DiagList:de = raw diaglist_init();
+    TokenList:te = raw lex_all(0i32, "\"a\\x80\\xFF\" mod", @it, @de);
+    if (raw diaglist_count(@de) != 1i64)                      { exit 50i32; }
+    if (!(raw string_eq(raw code_at(@de, 0i64), raw LEX_HIGH_ESCAPE())))
+                                                              { exit 51i32; }
+    Token:hs = raw tokenlist_at(@te, 0i64);
+    if (hs.kind != TokenKind.StringLit)                       { exit 52i32; }
+    // A block string is one too, lower-case digits are, and each literal is reported at its own place.
+    DiagList:dh = raw diaglist_init();
+    discard(raw lex_all(0i32, "\"\"\"a\n\\xe9\"\"\" \"\\x7F\\xC3\\xA9\"", @it, @dh));
+    if (raw diaglist_count(@dh) != 2i64)                      { exit 54i32; }
+    if ((raw diaglist_at(@dh, 0i64)).span.line != 1i32)       { exit 55i32; }
+    if ((raw diaglist_at(@dh, 1i64)).span.line != 2i32)       { exit 56i32; }
+    DiagList:df = raw diaglist_init();
+    discard(raw lex_all(0i32, "\"\\x7F\\u{FF}\\\\xFF\" '\\xFF' r\"\\xFF\"", @it, @df));
+    if (raw diaglist_count(@df) != 0i64)                      { exit 53i32; }
+
     // --- one bad CHARACTER is one diagnostic --------------------------------
     // A multi-byte UTF-8 character outside a literal is a single mistake. A
     // lexer that reports per BYTE buries the real first error under its own
     // noise.
     DiagList:da = raw diaglist_init();
-    TokenList:ta = raw lex_all(0i32, "pub \xC2\xA7 mod", @it, @da);
+    TokenList:ta = raw lex_all(0i32, "pub \u{A7} mod", @it, @da);
     if (raw diaglist_count(@da) != 1i64)                      { exit 30i32; }
     if (!(raw string_eq(raw code_at(@da, 0i64), raw LEX_UNEXPECTED_CHAR())))
                                                               { exit 31i32; }
