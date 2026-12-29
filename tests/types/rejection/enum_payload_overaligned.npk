@@ -1,0 +1,37 @@
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 20:18
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 21:34
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 22:19
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 23:33
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 24:32
+// DEF-446 (#41): AN ENUM'S PAYLOAD IS ALIGNED AT MOST 16. A wider one, a `simd` over 16 bytes or a struct that holds one, had no body
+// in the emitted code, and `llc` refused the file with "Cannot allocate unsized type" and no NITPICK code. It is refused at the
+// payload now, once for the enum: alone, as a later payload of a later variant, inside a struct, an array and an optional. An enum that
+// nothing uses is not laid out and gets no report. The controls are a 16-byte vector, a 12-byte one (16 since DEF-446) and a pointer
+// to a wide one.
+mod:enum_payload_overaligned;
+
+struct:Holds = { int32:k; simd<int64, 4>:v; };
+
+enum:Alone = { A(simd<int32, 16>); B; };
+enum:Later = { A(int32); B(int8, simd<int32, 5>); };
+enum:Inside = { A(Holds); B; };
+enum:Listed = { A(simd<int64, 4>[2]); B; };
+enum:Maybe = { A(simd<flt64, 8>?); B; };
+enum:Unused = { A(simd<int32, 16>); B; };
+
+enum:Fits = { A(simd<int32, 4>); B(simd<int32, 3>); C(Holds->); D; };
+
+func:use_them = int32() never fails {
+    Alone:a = Alone.B;
+    Later:b = Later.A(1i32);
+    Inside:c = Inside.B;
+    Listed:d = Listed.B;
+    Maybe:e = Maybe.B;
+    Fits:f = Fits.D;
+    pass 0i32;
+};

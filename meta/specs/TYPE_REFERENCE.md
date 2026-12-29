@@ -1405,6 +1405,9 @@ pub enum:Color = { Red = 0i32; Green = 1i32; Blue = 2i32; };
 ; payload's alignment in bits, N covering the widest size (0.9.2) — making the
 ; element BE the alignment is what keeps an 8-byte payload off odd addresses;
 ; the earlier [4 x i8]+[16 x i8] example had struct align 4 and was misaligned.
+; K stops at 128: LLVM aligns no integer over 16 bytes. So a payload aligned over
+; 16, a `simd` of more than 16 bytes or a struct holding one, is refused where the
+; enum names it (NITPICK-TYPE-001, DEF-446). A pointer to one fits.
 ; `enum =>! intN` reads the TAG (slot 0) at every shape. The other direction is
 ; SCOPED BY SHAPE (D-140; scoped here 2026-09-25, DEF-101): a TAG-ONLY enum takes
 ; `intN =>! enum`, which manufactures a tag (an assertion, hence the bang; `=>`
@@ -1821,7 +1824,9 @@ For example (the rule for every instance is the note below the table):
 > **Implemented at 1.3.1 (D-194).** Elements: the integer widths 8..64,
 > signed and unsigned (`int8`…`int64`, `uint8`…`uint64`), `flt32`/`flt64`,
 > and `bool` (comparison results must be bindable); lanes
-> 2..64, total ≤ 64 bytes; alignment = next power of two ≥ size, capped 64.
+> 2..64, total ≤ 64 bytes; alignment = next power of two ≥ element × lanes,
+> capped 64, and size = that alignment, so `simd<int32, 3>` is 16 bytes, as in
+> LLVM (DEF-446; the compiler's own size was 12 until then).
 > `simd(…)` constructs annotation-directed — N components, or ONE that
 > splats. The annotation is the declared `simd<T, N>` type of the slot the
 > value fills (a binding's, an assigned binding's, a parameter's), which gives

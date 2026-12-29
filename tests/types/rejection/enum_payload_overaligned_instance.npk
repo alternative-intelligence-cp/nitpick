@@ -1,0 +1,15 @@
+// expect-error: NITPICK-TYPE-001
+// expect-error-at: 9:22
+// DEF-446 (#41): AN ENUM'S PAYLOAD IS ALIGNED AT MOST 16. A wider one, a `simd` over 16 bytes or a struct that holds one, had no body
+// in the emitted code, and `llc` refused the file with "Cannot allocate unsized type" and no NITPICK code. It is refused at the
+// payload now, once for the enum: here at a generic enum's instance, whose payload is wide only at that argument. The same enum at a
+// narrow one stands.
+mod:enum_payload_overaligned_instance;
+
+enum:Opt<T> = { Some(T); None; };
+
+func:use_them = int32() never fails {
+    Opt<simd<int32, 4>>:f = Opt.None;
+    Opt<simd<int32, 8>>:g = Opt.None;
+    pass 0i32;
+};

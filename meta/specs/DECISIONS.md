@@ -15164,6 +15164,10 @@ The full proposal is `meta/roadmap/1.3/1.3.0.md` G-4; the operative rules:
   sticky-ERR select chains erase the hardware-vector win.
 - **Lanes**: comptime N in 2..64, total size ≤ 64 bytes; alignment = next
   power of two ≥ size, capped 64. Odd N legal (vec3 is a real consumer).
+  *(2026-12-28, DEF-446, #41:)* the vector's size is that alignment, as LLVM
+  lays it out: `simd<int32, 3>` is 16 bytes. The compiler counted element ×
+  lanes, 12, in an enum's payload, an arena's stride and a channel's element,
+  so a value there ran into its neighbour.
 - **Constructor**: `simd(…)` is TYPE-DIRECTED from the annotation (the
   `channel()` precedent) — exactly N arguments, or ONE which splats.
 - **Operations**: elementwise `+ - * /` (`%`, `& | ^ << >>` integer-only);
