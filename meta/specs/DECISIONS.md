@@ -13223,6 +13223,11 @@ every checker-guaranteed property gets. A suspension inside a `pick`
 `where` guard remains a backend capability rung (the compare chain re-reads
 the selector), not part of this rule.
 
+> **Note (2026-12-28, DEF-1025, #360):** a loop's `invariant` is checked at the head, before the condition, and it is a check of
+> its own: it ends in its branch and hands the condition no value. The backstop counted its temporaries as the condition's, so
+> `while ((await f(k)) ?! E) … invariant k >= 0i64` and the same `when`, which this rule admits, stopped at `NITPICK-EMIT-002`.
+> The count starts again after the check.
+
 ### Why the rule and not the spill
 
 Every suspension point is STATEMENT-VISIBLE: a reader auditing a coroutine

@@ -1548,6 +1548,7 @@ func:emit_when = IrVal(ExprEmitter->:x, StmtNode:s, StmtId:sid) never fails {
     drop s_start(x, head_l);
     IrVal:ivc = raw emit_invariant_checks(x, winv, sid, raw stmt_when_body(x.ast, s), raw stmt_label(s));
     if (!(raw iv_is_ok(ivc))) { pass ivc; }
+    drop irw_stmt_mark(x.fe.w);   // the condition may suspend (DEF-1025), as `emit_while`'s
     int64:ctm = raw fnem_temp_mark(x.fe);
     IrVal:c = raw emit_cond(x, raw stmt_cond(s));
     if (!(raw iv_is_ok(c))) { pass c; }
@@ -1916,6 +1917,10 @@ func:emit_while = IrVal(ExprEmitter->:x, StmtNode:s, StmtId:sid) never fails {
     drop s_start(x, head_l);
     IrVal:ivc = raw emit_invariant_checks(x, winv, sid, raw stmt_body(x.ast, s), raw stmt_label(s));
     if (!(raw iv_is_ok(ivc))) { pass ivc; }
+    // THE CONDITION STARTS FRESH (DEF-1025; D-178). The invariant's check has branched and nothing it computed is read again,
+    // but the values it minted still counted as work this statement did before its first `await`, so `emit_await`'s backstop
+    // refused a condition that suspends, of a loop with an `invariant`, as if a value had to live across the suspension.
+    drop irw_stmt_mark(x.fe.w);
     int64:ctm = raw fnem_temp_mark(x.fe);
     IrVal:c = raw emit_cond(x, raw stmt_cond(s));
     if (!(raw iv_is_ok(c))) { pass c; }
