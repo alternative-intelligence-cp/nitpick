@@ -1,0 +1,266 @@
+// AN ARRAY LITERAL IN A SLOT THAT IS NO ARRAY IS REFUSED ONCE, AND THE REPORT SAYS WHAT THE SLOT IS (DEF-508). `uint64[]:v = [1, 2, 3];` was three TYPE-001s
+// saying "nothing here says what it should be", of a slot that says `uint64`. No verdict moves, so this holds the count and the TEXT: a slice slot names the
+// two lines to write, any other slot is named, a wrong element under a slice slot is still reported beside it, and a named array given to a slice slot is told
+// the range. The controls: a literal with no slot keeps its words, and one whose slot is its parent's, not its own, compiles as it did.
+mod:def508_array_literal_slot_msg;
+use "../../src/frontend/source_location.npk".*;
+use "../../src/frontend/token_kind.npk".*;
+use "../../src/frontend/token.npk".*;
+use "../../src/frontend/num_width.npk".*;
+use "../../src/frontend/intern.npk".*;
+use "../../src/frontend/ast_kind.npk".*;
+use "../../src/frontend/ast.npk".*;
+use "../../src/frontend/diag_codes.npk".*;
+use "../../src/frontend/diagnostics.npk".*;
+use "../../src/frontend/parse_codes.npk".*;
+use "../../src/frontend/resolve_codes.npk".*;
+use "../../src/frontend/type_codes.npk".*;
+use "../../src/frontend/lexer.npk".*;
+use "../../src/frontend/parser.npk".*;
+use "../../src/frontend/parse_type.npk".*;
+use "../../src/frontend/parse_expr.npk".*;
+use "../../src/frontend/parse_decorate.npk".*;
+use "../../src/frontend/parse_stmt.npk".*;
+use "../../src/frontend/parse_pick.npk".*;
+use "../../src/frontend/parse_decl.npk".*;
+use "../../src/frontend/symbols.npk".*;
+use "../../src/frontend/resolve.npk".*;
+use "../../src/frontend/types.npk".*;
+use "../../src/frontend/builtin_types.npk".*;
+use "../../src/frontend/type_resolve.npk".*;
+use "../../src/frontend/type_names.npk".*;
+use "../../src/frontend/type_cast.npk".*;
+use "../../src/frontend/type_decls.npk".*;
+use "../../src/frontend/type_trait.npk".*;
+use "../../src/frontend/type_generic.npk".*;
+use "../../src/frontend/expr_types.npk".*;
+use "../../src/frontend/type_expr.npk".*;
+use "../../src/frontend/type_stmt.npk".*;
+
+struct:Fx = { DiagList:lexed; DiagList:parsed; DiagList:diags; };
+
+func:fx = Fx(string:src, InternTable->:it) never fails {
+    DiagList:ld = raw diaglist_init();
+    Ast:ast = raw ast_init();
+    DiagList:pd = raw diaglist_init();
+    TokenList:tk = raw lex_all(0i32, src, it, @ld);
+    DeclId:mod_id = DeclId{ index: 0i32 };
+    {
+        Parser:p = raw parser_init(@tk, @ast, @pd, it);
+        mod_id = raw p_parse_module(@p);
+    }
+
+    if (((raw diaglist_count(@ld)) + (raw diaglist_count(@pd))) > 0i64) { pass Fx{ lexed: ld, parsed: pd, diags: raw diaglist_init() }; }
+
+    SymbolTable:tab = raw symtab_init();
+    DiagList:diags = raw diaglist_init();
+    int32:scope = raw collect_module(@tab, @ast, @diags, mod_id, 0i32);
+    {
+        Resolver:rs = raw resolver_init(@ast, @tab, it, @diags);
+        drop resolve_module(@rs, mod_id, scope);
+    }
+
+    TypeTable:types = raw typetable_init();
+    ExprTypes:ets = raw exprtypes_for(@ast);
+    InstanceTable:inst = raw insttable_init();
+    {
+        TypeResolver:tr = raw tyres_init(@ast, @types, @tab, it, @diags, @inst);
+        ImplTable:im = raw impltable_init();
+        drop collect_impls(@im, @tr, mod_id, scope);
+        BoundTable:bd = raw boundtable_init();
+        drop collect_bounds(@bd, @tr, mod_id, scope);
+        drop check_coherence(@im, @tr);
+        drop check_impls_complete(@im, @bd, @tr);
+        drop check_supertraits(@im, @bd, @tr);
+        drop check_duplicate_methods(@im, @tr);
+        FnInstTable:fninsts = raw fninst_init();
+        ExprTyper:e = raw etyper_init(@ast, @types, @tab, it, @diags, scope, @im, @bd, @inst, @fninsts, @ets);
+
+        DeclNode:mn = raw ast_decl(@ast, mod_id);
+        int32:i = 0i32;
+        int32:nmembers = raw item_member_count(@ast, mn);
+        while (i < nmembers) decreases nmembers - i {
+            DeclId:item = raw item_member(@ast, mn, i);
+            DeclNode:d = raw ast_decl(@ast, item);
+            if (d.kind == DeclKind.DeclFunctionDecl) {
+                int32:name = d.payload =>! int32;
+                FnSig:sg = raw fn_signature(@tr, item, name, scope);
+                e.fn_success = sg.success;
+                e.fn_terminal = sg.terminal;
+                e.fn_comptime = raw decl_has(d, raw DECL_COMPTIME());
+                e.fn_decl = item.index;
+                IdSpan:gw = raw decl_generic_window(@ast, d);
+                GenericScope:gs = GenericScope{ params_start: gw.start,
+                                                params_count: gw.count,
+                                                args_start: 0i32, args_count: 0i32 };
+                e.generics = gs;
+                drop check_stmt(@e, raw fn_body(@ast, d));
+            }
+            i = i + 1i32;
+        }
+        drop check_instantiations(@inst, @im, @bd, @tr);
+    }
+    Fx:out = Fx{ lexed: ld, parsed: pd, diags: diags };
+    pass out;
+};
+
+// The one report of the first list that has any, or "" where there is none or more than one.
+func:only = string(Fx->:x, string:code) never fails {
+    int64:nl = raw diaglist_count(@x.lexed);
+    int64:np = raw diaglist_count(@x.parsed);
+    int64:nt = raw diaglist_count(@x.diags);
+    if (((nl + np) + nt) != 1i64) { pass ""; }
+    Diagnostic:d = is (nl == 1i64) : (raw diaglist_at(@x.lexed, 0i64)) : (is (np == 1i64) : (raw diaglist_at(@x.parsed, 0i64)) : (raw diaglist_at(@x.diags, 0i64)));
+    if (!(raw string_eq(d.code, code))) { pass ""; }
+    pass (string_concat(d.message, ""));
+};
+
+func:has = bool(string:text, string:needle) never fails {
+    if (needle.len > text.len) { pass false; }
+    int64:last = text.len - needle.len;
+    int64:i = 0i64;
+    while (i <= last) decreases (last - i) + 1i64 {
+        if (raw string_eq(raw slice_proven(text, i, i + needle.len), needle)) { pass true; }
+        i = i + 1i64;
+    }
+    pass false;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    InternTable:it = raw intern_init();
+
+    {   // a slice slot
+        Fx:v = raw fx("func:f = NIL() never fails { uint64[]:v = [1, 2, 3]; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-TYPE-007");
+        if (!(raw has(m, "can't fill a `uint64[]` slot"))) { exit 10i32; }
+        if (!(raw has(m, "`uint64[3]:a = […];`, and view it, `a[0...3]`"))) { exit 11i32; }
+        if (raw has(m, "nothing here says")) { exit 13i32; }
+    }
+    {   // with suffixes, which was `expected …, found …`
+        Fx:v = raw fx("func:f = NIL() never fails { uint64[]:v = [1u64, 2u64, 3u64]; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-TYPE-007");
+        if (!(raw has(m, "and view it, `a[0...3]`"))) { exit 14i32; }
+    }
+    {   // a `fixed` slice
+        Fx:v = raw fx("func:f = NIL() never fails { fixed uint64[]:v = [1, 2]; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-TYPE-007");
+        if (!(raw has(m, "and view it, `a[0...2]`"))) { exit 18i32; }
+    }
+    {   // an optional one
+        Fx:v = raw fx("func:f = NIL() never fails { uint64[]?:v = [1, 2]; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-TYPE-007");
+        if (!(raw has(m, "and view it, `a[0...2]`"))) { exit 22i32; }
+    }
+    {   // floats
+        Fx:v = raw fx("func:f = NIL() never fails { flt64[]:v = [1.0, 2.0]; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-TYPE-007");
+        if (!(raw has(m, "`flt64[2]:a = […];`"))) { exit 26i32; }
+    }
+    {   // nested literals, one report
+        Fx:v = raw fx("func:f = NIL() never fails { uint64[][]:v = [[1, 2], [3, 4]]; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-TYPE-007");
+        if (!(raw has(m, "`uint64[][2]:a = […];`"))) { exit 30i32; }
+    }
+    {   // an empty literal
+        Fx:v = raw fx("func:f = NIL() never fails { uint64[]:v = []; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-TYPE-007");
+        if (!(raw has(m, "can't fill a `uint64[]` slot"))) { exit 34i32; }
+        if (raw has(m, "nothing here says")) { exit 37i32; }
+    }
+    {   // an argument
+        Fx:v = raw fx("func:tk = int64(uint64[]:a) never fails { pass a.len; }; func:f = NIL() never fails { discard(raw tk([1, 2, 3])); pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-TYPE-007");
+        if (!(raw has(m, "and view it, `a[0...3]`"))) { exit 38i32; }
+    }
+    {   // a return
+        Fx:v = raw fx("func:g = uint64[]() never fails { pass [1, 2, 3]; };", @it);
+        string:m = raw only(@v, "NITPICK-TYPE-007");
+        if (!(raw has(m, "and view it, `a[0...3]`"))) { exit 42i32; }
+    }
+    {   // a field
+        Fx:v = raw fx("struct:W = { uint64[]:f; }; func:f = NIL() never fails { W:w = W{ f: [1, 2, 3] }; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-TYPE-007");
+        if (!(raw has(m, "and view it, `a[0...3]`"))) { exit 46i32; }
+    }
+    {   // a scalar slot
+        Fx:v = raw fx("func:f = NIL() never fails { int64:n = [1, 2, 3]; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-TYPE-007");
+        if (!(raw has(m, "fills a fixed array, `T[3]`, and this slot is `int64`"))) { exit 50i32; }
+        if (raw has(m, "nothing here says")) { exit 53i32; }
+    }
+    {   // a struct slot
+        Fx:v = raw fx("struct:W = { uint64[]:f; }; func:f = NIL() never fails { W:w = [1i64, 2i64]; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-TYPE-007");
+        if (!(raw has(m, "and this slot is `W`"))) { exit 54i32; }
+    }
+    {   // a named array into a slice slot
+        Fx:v = raw fx("func:f = NIL() never fails { uint64[3]:a = [1, 2, 3]; uint64[]:v = a; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-TYPE-007");
+        if (!(raw has(m, "expected `uint64[]`, found `uint64[3]`"))) { exit 58i32; }
+        if (!(raw has(m, "view it with a range, `a[0...3]`"))) { exit 59i32; }
+    }
+    {   // and as an argument
+        Fx:v = raw fx("func:tk = int64(uint64[]:a) never fails { pass a.len; }; func:f = NIL() never fails { uint64[3]:a = [1, 2, 3]; discard(raw tk(a)); pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-TYPE-007");
+        if (!(raw has(m, "view it with a range, `a[0...3]`"))) { exit 62i32; }
+    }
+    {   // control: an array of another element type gets no range
+        Fx:v = raw fx("func:f = NIL() never fails { int64[3]:a = [1, 2, 3]; uint64[]:v = a; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-TYPE-007");
+        if (!(raw has(m, "expected `uint64[]`, found `int64[3]`"))) { exit 66i32; }
+        if (raw has(m, "view it with a range")) { exit 69i32; }
+    }
+    {   // control: no slot at all
+        Fx:v = raw fx("func:f = NIL() never fails { discard([1]); pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-TYPE-001");
+        if (!(raw has(m, "nothing here says what it should be"))) { exit 70i32; }
+    }
+    {   // a wrong element under a slice slot is its own report, beside the slot's
+        Fx:v = raw fx("func:f = NIL() never fails { uint64[]:v = [\"x\"]; pass NIL; };", @it);
+        if ((raw diaglist_count(@v.diags)) != 2i64) { exit 100i32; }
+        if (!(raw has((raw diaglist_at(@v.diags, 0i64)).message, "expected `uint64`, found `string`"))) { exit 101i32; }
+    }
+    {   // legal, as before: an optional array's slot, a ternary's arms, a generic parameter
+        Fx:v = raw fx("func:cnt<T> = int64(T:a) never fails { pass 1i64; }; func:f = NIL(bool:b) never fails { int64[2]?:o = [1, 2]; int64[2]:t = is (b) : [1, 2] : [3, 4]; int64:n = raw cnt([1i64, 2i64]); pass NIL; };", @it);
+        if ((((raw diaglist_count(@v.lexed)) + (raw diaglist_count(@v.parsed))) + (raw diaglist_count(@v.diags))) != 0i64) { exit 102i32; }
+    }
+
+    wild_release_all();
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (token.BoundsId) { exit 1i32; },
+        (intern.BoundsId) { exit 1i32; },
+        (intern.ProvenSlice) { exit 1i32; },
+        (ast.BoundsId) { exit 1i32; },
+        (ast.BoundsScratch) { exit 1i32; },
+        (ast.BoundsWindow) { exit 1i32; },
+        (diagnostics.BoundsId) { exit 1i32; },
+        (symbols.BoundsId) { exit 1i32; },
+        (types.BoundsId) { exit 1i32; },
+        (types.BoundsIndex) { exit 1i32; },
+        (type_trait.BoundsImpl) { exit 1i32; },
+        (type_trait.BoundsBound) { exit 1i32; },
+        (expr_types.BoundsId) { exit 1i32; },
+        (source.FileUnknown) { exit 1i32; },
+        (source.BoundsIndex) { exit 1i32; },
+        (source.BoundsOffset) { exit 1i32; },
+        (OutOfBounds) { exit 1i32; },
+        (ShiftRange)  { exit 1i32; },
+        (IntOverflow) { exit 1i32; },
+        (DivOverflow) { exit 1i32; },
+        (DivByZero) { exit 1i32; },
+        (WildLeak) { exit 1i32; },
+        (HeapOom) { exit 1i32; },
+        (Unreachable) { exit 1i32; },
+        (HeapBadRequest) { exit 1i32; },
+        (StackExhausted) { exit 1i32; },
+        (MachineFault) { exit 1i32; },
+        (LimitViolated) { exit 1i32; },
+        (DecreasesViolated) { exit 1i32; },
+        (*) { exit 1i32; }
+    }
+    exit 1i32;
+};

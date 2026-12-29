@@ -106,6 +106,10 @@ pub struct:ExprTyper = {
     int32:give_free;   // the pick whose parent says it is no slot (`=>!`, a comparison, an index's base, a register): its `give`s are not judged as a plain slot's (R9)
     // The one `.ptr` node its parent has said is in a position of I3's (`type_of_expr`): the base of an index, a comparison's operand, `=>!`'s. Read at the node's entry, so a nested expression's own word costs nothing.
     int32:ptr_ok;
+    // THE EXPECTED TYPE OF THE NEAREST ENCLOSING NODE THAT ISN'T TRANSPARENT (`null_ctx_passes`), 0 at a slot of its own. An index's base, a
+    // receiver, an operand under an operator is typed while its parent's slot still stands in `expected`, so a node that sees the same type
+    // here can't say the slot is its own (DEF-508, `type_array_literal`).
+    int32:outer_expected;
 
     // THE SCOPE NAMES ARE LOOKED UP IN. It lives on the typer rather than being
     // threaded through every walk function for the same reason `expected` does:
@@ -305,7 +309,7 @@ pub func:etyper_init = ExprTyper(Ast->:ast, TypeTable->:types, SymbolTable->:tab
     ExprTyper:e = ExprTyper{ ast: ast, types: types, tab: tab, interns: interns,
                              diags: diags, expected: 0i32, expect_refused: false, null_ctx: 0i32, door_role: 0i32, door_count: raw expr_none(), give_ctx: 0i32, give_free: 0i32, ptr_ok: 0i32, scope: scope,
                              fn_success: 0i32, fn_decl: 0i32, wip_mark: false, wip_param: false, wip_probe: 0i32, wip_hdr: false, wip_drop: false, wip_elem: 0i32, wtemps: raw list_init::<int32>(8i64), fn_terminal: false, fn_never_fails: false, in_defer: false, fn_is_async: false, fn_gives: false, give_operand: 0i32, await_operand: 0i32, return_lit: 0i32, callee_typing: 0i32, arm_depth: 0i32, givex_depth: 0i32,
-                             counted_depth: 0i32, guard_deep_said: false, guard_writes: false,
+                             outer_expected: 0i32, counted_depth: 0i32, guard_deep_said: false, guard_writes: false,
                              contract_ctx: 0i32, rules_subject: 0i32,
                              contract_raw_operand: 0i32, in_old: false,
                              fn_pure: false, fn_comptime: false, const_site: false,
@@ -4400,6 +4404,7 @@ pub func:te_assign_mismatch = NIL(ExprTyper->:e, int32:want, int32:got, Span:at)
     if (raw fixed_view_into_plain(e, want, got)) {
         m4 = string_concat(m4, ": a `fixed` view converts to no plain view (D-348), it is read-only through it -- declare the slot `fixed T[]`, read or range the view, or copy the bytes out");
     }
+    m4 = string_concat(m4, raw array_into_slice_hint(e, want, got));
     // The widths case is worth naming, since it is the one that looks like it
     // ought to work and no longer does (D-092, corrected).
     if (raw type_is_integer(e.types, want)) {
@@ -4720,6 +4725,45 @@ pub func:check_zero_construction = NIL(ExprTyper->:e, int32:t, bool:wq, string:h
     pass NIL;
 };
 
+// IS THIS LITERAL IN A SLOT OF ITS OWN THAT IS NO ARRAY? (DEF-508) `want` is what `expected_value` gave.
+func:array_literal_slot_wrong = bool(ExprTyper->:e, int32:want) never fails {
+    if ((want == 0i32) || (e.expected == e.outer_expected)) { pass false; }   // no slot, or the slot of the node around it
+    if (raw type_is_invalid(e.types, want)) { pass false; }
+    int32:k = raw type_kind(e.types, want);
+    // A TYPE NOBODY HAS SETTLED YET may still be an array.
+    pass !((k == (raw TY_ARRAY())) || (k == (raw TY_PARAM())) || (k == (raw TY_SELF())) || (k == (raw TY_ASSOC())) || (k == (raw TY_ANY())));
+};
+
+// ...THEN IT IS REFUSED ONCE, AT THE LITERAL, AND THE REPORT SAYS WHAT THE SLOT IS. Until DEF-508 each unsuffixed element said "nothing here says
+// what it should be" of a slot that did.
+func:refuse_array_literal_slot = int32(ExprTyper->:e, ExprNode:n, int32:want) never fails {
+    string:wn = raw type_display_full(e.ast, e.types, e.interns, want, 64i32);
+    string:cn = int_to_string((raw expr_list_count(n)) => int64);
+    if ((raw type_kind(e.types, want)) != (raw TY_SLICE())) {
+        string:o1 = string_concat("an array literal fills a fixed array, `T[", cn);
+        string:o2 = string_concat(o1, "]`, and this slot is `");
+        pass (raw te_error(e, raw TYPE_MISMATCH(), string_concat(string_concat(o2, wn), "`"), n.span));
+    }
+    string:m1 = string_concat("an array literal can't fill a `", wn);
+    string:m2 = string_concat(m1, "` slot: a slice is a view of an array stored elsewhere (D-070), and a literal is stored nowhere. Name the array, `");
+    string:m3 = string_concat(m2, raw type_display_full(e.ast, e.types, e.interns, raw type_elem(e.types, want), 64i32));
+    string:m4 = string_concat(m3, string_concat("[", cn));
+    string:m5 = string_concat(m4, "]:a = […];`, and view it, `a[0...");
+    pass (raw te_error(e, raw TYPE_MISMATCH(), string_concat(m5, string_concat(cn, "]`")), n.span));
+};
+
+// THE ROAD FOR AN ARRAY HANDED TO A SLICE OF ITS ELEMENT TYPE (DEF-508, ruled (3)): the range that views it, or "" for any other pair.
+pub func:array_into_slice_hint = string(ExprTyper->:e, int32:want, int32:got) never fails {
+    int32:w = want;
+    if ((raw type_kind(e.types, w)) == (raw TY_OPTIONAL())) { w = raw type_elem(e.types, w); }
+    if ((raw type_kind(e.types, w)) != (raw TY_SLICE())) { pass ""; }
+    if ((raw type_kind(e.types, got)) != (raw TY_ARRAY())) { pass ""; }
+    if ((raw type_elem(e.types, w)) != (raw type_elem(e.types, got))) { pass ""; }
+    string:h1 = string_concat("; an array does not become a slice by itself (D-070), so view it with a range, `a[0...",
+                    int_to_string((raw type_array_count(e.types, got)) => int64));
+    pass (string_concat(h1, "]` for an array `a`"));
+};
+
 // `[1i32, 2i32, 3i32]` — ONE ELEMENT TYPE, AND A COUNT (D-129, 0.6.7).
 //
 // THE EXPECTED TYPE IS THE AUTHORITY WHEN THERE IS ONE, because the declaration is
@@ -4734,6 +4778,12 @@ func:type_array_literal = int32(ExprTyper->:e, ExprNode:n) never fails {
 
     int32:want = raw expected_value(e);
     int32:want_elem = 0i32;
+    // A SLICE'S SLOT SAYS ITS ELEMENT TYPE, so a wrong element under one is still reported, beside the slot's own report below (DEF-508).
+    bool:off = raw array_literal_slot_wrong(e, want);
+    if (off) {
+        if ((raw type_kind(e.types, want)) != (raw TY_SLICE())) { pass (raw refuse_array_literal_slot(e, n, want)); }
+        want_elem = raw type_elem(e.types, want);
+    }
     if (want != 0i32) {
         if ((raw type_kind(e.types, want)) == (raw TY_ARRAY())) {
             want_elem = raw type_elem(e.types, want);
@@ -4768,6 +4818,8 @@ func:type_array_literal = int32(ExprTyper->:e, ExprNode:n) never fails {
     int32:elem = want_elem;
     for (int32:i in 0i32...cnt) {
         ExprId:v = ExprId{ index: raw ast_id_at(e.ast, start, i) };
+        // a literal in a slice of slices has the same fault as the literal around it, said once
+        if (off && ((raw type_kind(e.types, want_elem)) != (raw TY_ARRAY())) && ((raw ast_expr(e.ast, v)).kind == ExprKind.ExprArrayLiteralExpr)) { continue; }
         int32:saved = e.expected;
         e.expected = elem;
         int32:got = raw type_of_expr(e, v);
@@ -4791,6 +4843,7 @@ func:type_array_literal = int32(ExprTyper->:e, ExprNode:n) never fails {
         }
     }
 
+    if (off) { pass (raw refuse_array_literal_slot(e, n, want)); }
     if (elem == 0i32) {
         // EVERY ELEMENT ALREADY FAILED (1.0.8): a non-empty literal reaches here
         // with no element type only when each element reported its own error,
@@ -5151,8 +5204,10 @@ pub func:type_of_expr = int32(ExprTyper->:e, ExprId:id) never fails {
     bool:judged = !(raw null_ctx_passes((raw ast_expr(e.ast, id)).kind));
     // W3's role stops at every transparent form as a `NULL`'s context does not: a `.ptr` in an arm is no argument (R1 of 177c's second rulings),
     // and `door_call_wild` asks only the literal first argument, so a builtin's result stays what its destination was judged to be.
-    if (judged) { e.null_ctx = 0i32; } e.door_role = 0i32;
+    int32:osaved = e.outer_expected;
+    if (judged) { e.null_ctx = 0i32; e.outer_expected = e.expected; } e.door_role = 0i32;
     int32:t = raw type_of_expr_inner(e, id);
+    e.outer_expected = osaved;
     e.null_ctx = nsaved;
     e.door_role = rsaved;
     if ((t != 0i32) && (rsaved != 1i32) && (!ptr_admitted) && (raw fixed_ptr_crossing(e, id))) {   // D912a candidate D: at the read (W3's reading slot and I3's positions keep it)
