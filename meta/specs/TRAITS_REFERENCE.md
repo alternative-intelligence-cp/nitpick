@@ -595,6 +595,10 @@ Two values are two arguments and therefore two types: `Mutex<T, 2>` and
 > `move(v)`. Until 1.5.2f the rule asked what drops, which nothing knows of an
 > unsubstituted `T`, and `T:x = s[i]` at an owning `T` compiled into two owners
 > of one heap body (the library workbench's O-N19).
+> *[2026-12-28, DEF-558, #67:]* a `Self` moved or passed in a default body, or a
+> `Self?`, leaves its binding empty in every implementer, as a `T` does; the
+> emitted code dropped it a second time until then. A `move Self` method called
+> on a `dyn` leaves the box empty the same way.
 
 **A generic body is type-checked once**, treating each parameter as an opaque type
 satisfying exactly its declared bounds and nothing else. Instantiation checks only
