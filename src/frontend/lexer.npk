@@ -541,10 +541,15 @@ pub func:lexer_next = Token(Lexer->:lx, InternTable->:interns,
                     fw = raw num_width_of(tail);
                     if ((fw == NumWidth.WNone) && (!fs.bad_sep)) {   // one report for one literal (D-240)
                         string:b1 = string_concat("`", tail);
+                        string:b2 = "` is not a literal suffix: a float literal ends in `f32`, `f64`, a `tfp` width or `dim256`, or in nothing (LEXICAL_REFERENCE §6.2)";
+                        // THE OLD NAME OF `dim256` (D-036), AND ITS TOKEN (DEF-713): the unit behind it, `<Meters>`,
+                        // then parses as its unit, so the one mistake is one report (D-240).
+                        if (raw string_eq(tail, "fix256")) {
+                            b2 = "` is not a literal suffix: the type is `dim256` since D-036, so write `dim256` here, with the unit after it as before (`9.8dim256<Meters>`)";
+                            fw = raw num_width_of("dim256");
+                        }
                         drop diaglist_push(diags,
-                            raw diag_error(raw LEX_BAD_SUFFIX(),
-                                string_concat(b1, "` is not a literal suffix: a float literal ends in `f32`, `f64`, a `tfp` width or `dim256`, or in nothing (LEXICAL_REFERENCE §6.2)"),
-                                fsp));
+                            raw diag_error(raw LEX_BAD_SUFFIX(), string_concat(b1, b2), fsp));
                     }
                 }
                 // A float keeps its TEXT, interned, rather than a converted

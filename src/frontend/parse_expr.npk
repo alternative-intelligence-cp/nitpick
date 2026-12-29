@@ -1002,6 +1002,12 @@ func:p_primary = ExprId(Parser->:p) never fails {
         pass (raw p_parse_pick_expr(p));
     }
 
+    if ((k != TokenKind.Ident) && (raw p_in_typed_literal(p))) {
+        drop p_error(p, raw PARSE_UNEXPECTED(),
+            "expected an expression: a struct literal is written without type arguments, `Name{ field: value }`, and a generic one takes them from the type it goes into (`Box<int64>:b = Box{ v: 1i64 };`)");
+        pass (raw expr_none());
+    }
+
     if (k == TokenKind.Ident) {
         Token:t = raw p_advance(p);
         // `Name { field: value, ... }` -- a struct literal. Distinguished from a
@@ -1140,6 +1146,27 @@ func:p_result_literal = ExprId(Parser->:p, Span:sp) never fails {
     discard(raw p_expect(p, TokenKind.PRBrace));
     pass (raw ast_add_expr(p.ast, ExprKind.ExprResultLiteralExpr, sp,
                              value, errv, 0i32, 0i64));
+};
+
+// IS THIS THE INSIDE OF `Sample<Temp>{ v: … }`? (DEF-713) It reads as comparisons (D-064: no lookahead decides that a `<` opens type arguments) and
+// stops at the first builtin type's name, or at the brace where every argument is a plain name. True only of text no expression can hold, so it
+// decides nothing but the report's words: from here to the brace nothing ends a statement or a group, a `>` closes in front of it, and `name:`
+// follows it.
+func:p_in_typed_literal = bool(Parser->:p) never fails {
+    int64:k = 0i64;
+    int64:left = raw p_left(p);
+    while (k < left) decreases left - k {
+        TokenKind:t = (raw p_peek_at(p, k)).kind;
+        if (t == TokenKind.PLBrace) {
+            TokenKind:before = (raw p_peek_at(p, k - 1i64)).kind;
+            if ((before != TokenKind.OpGt) && (before != TokenKind.OpShr)) { pass false; }
+            if ((raw p_peek_at(p, k + 1i64)).kind != TokenKind.Ident) { pass false; }
+            pass ((raw p_peek_at(p, k + 2i64)).kind == TokenKind.PColon);
+        }
+        if ((t == TokenKind.PSemi) || (t == TokenKind.PRParen) || (t == TokenKind.PRBrace)) { pass false; }
+        k = k + 1i64;
+    }
+    pass false;
 };
 
 // Each field contributes TWO entries to the window: the name's intern index and

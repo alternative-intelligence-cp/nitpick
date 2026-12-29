@@ -2608,6 +2608,16 @@ func:type_unwrap = int32(ExprTyper->:e, ExprNode:n, string:op) never fails {
         string:m1 = string_concat("`", op);
         string:m2 = string_concat(m1, "` needs a `Result`, and this is `");
         string:m3 = string_concat(m2, raw type_display(e.types, e.interns, t));
+        // `drop s;` ON AN OWNER IS A RELEASE TO SOMEONE WHO COMES FROM ANOTHER LANGUAGE (DEF-713). Here a scope releases
+        // what it owns (D-183), so the report says that nothing is written for it.
+        if (raw string_eq(op, "drop")) {
+            TypeResolver:dr = raw etyper_resolver(e);
+            if (raw type_drops(@dr, t, e.scope, 64i32)) {
+                pass (raw te_error(e, raw TYPE_MISMATCH(),
+                    string_concat(m3, "`: it discards a `Result`'s value and releases nothing. An owned value is released at the end of the block that owns it, with nothing to write (D-183); to release it sooner, give it a block of its own"),
+                    n.span));
+            }
+        }
         pass (raw te_error(e, raw TYPE_MISMATCH(),
                              string_concat(m3, "`"), n.span));
     }

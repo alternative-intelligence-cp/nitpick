@@ -1,0 +1,284 @@
+// FOUR REFUSALS THAT KNEW THE FIX AND DIDN'T SAY IT (DEF-696, DEF-713). No verdict moves, so this holds the TEXT, one report each: a write into a part
+// of a binding nothing has assigned (ASSIGN-001), `fix256` on a float literal (LEX-009), a struct literal written with its type arguments (PARSE-002) and
+// `drop` on an owned value (TYPE-007). The controls keep the words they had: a plain read, a write through an unassigned pointer or view, an index
+// that is unassigned, another wrong suffix, a missing expression, and `drop` on a value that owns nothing.
+mod:def696_713_hint_msgs;
+use "../../src/frontend/source_location.npk".*;
+use "../../src/frontend/token_kind.npk".*;
+use "../../src/frontend/token.npk".*;
+use "../../src/frontend/num_width.npk".*;
+use "../../src/frontend/intern.npk".*;
+use "../../src/frontend/ast_kind.npk".*;
+use "../../src/frontend/ast.npk".*;
+use "../../src/frontend/diag_codes.npk".*;
+use "../../src/frontend/diagnostics.npk".*;
+use "../../src/frontend/parse_codes.npk".*;
+use "../../src/frontend/resolve_codes.npk".*;
+use "../../src/frontend/type_codes.npk".*;
+use "../../src/frontend/lexer.npk".*;
+use "../../src/frontend/parser.npk".*;
+use "../../src/frontend/parse_type.npk".*;
+use "../../src/frontend/parse_expr.npk".*;
+use "../../src/frontend/parse_decorate.npk".*;
+use "../../src/frontend/parse_stmt.npk".*;
+use "../../src/frontend/parse_pick.npk".*;
+use "../../src/frontend/parse_decl.npk".*;
+use "../../src/frontend/symbols.npk".*;
+use "../../src/frontend/resolve.npk".*;
+use "../../src/frontend/types.npk".*;
+use "../../src/frontend/builtin_types.npk".*;
+use "../../src/frontend/type_resolve.npk".*;
+use "../../src/frontend/type_names.npk".*;
+use "../../src/frontend/type_cast.npk".*;
+use "../../src/frontend/type_decls.npk".*;
+use "../../src/frontend/type_trait.npk".*;
+use "../../src/frontend/type_generic.npk".*;
+use "../../src/frontend/expr_types.npk".*;
+use "../../src/frontend/type_expr.npk".*;
+use "../../src/frontend/type_stmt.npk".*;
+use "../../src/frontend/analysis/bindings.npk".*;
+
+struct:Fx = { DiagList:lexed; DiagList:parsed; DiagList:diags; };
+
+func:fx = Fx(string:src, InternTable->:it) never fails {
+    DiagList:ld = raw diaglist_init();
+    Ast:ast = raw ast_init();
+    DiagList:pd = raw diaglist_init();
+    TokenList:tk = raw lex_all(0i32, src, it, @ld);
+    DeclId:mod_id = DeclId{ index: 0i32 };
+    {
+        Parser:p = raw parser_init(@tk, @ast, @pd, it);
+        mod_id = raw p_parse_module(@p);
+    }
+
+    if (((raw diaglist_count(@ld)) + (raw diaglist_count(@pd))) > 0i64) { pass Fx{ lexed: ld, parsed: pd, diags: raw diaglist_init() }; }
+
+    SymbolTable:tab = raw symtab_init();
+    DiagList:diags = raw diaglist_init();
+    int32:scope = raw collect_module(@tab, @ast, @diags, mod_id, 0i32);
+    {
+        Resolver:rs = raw resolver_init(@ast, @tab, it, @diags);
+        drop resolve_module(@rs, mod_id, scope);
+    }
+
+    TypeTable:types = raw typetable_init();
+    ExprTypes:ets = raw exprtypes_for(@ast);
+    InstanceTable:inst = raw insttable_init();
+    {
+        TypeResolver:tr = raw tyres_init(@ast, @types, @tab, it, @diags, @inst);
+        ImplTable:im = raw impltable_init();
+        drop collect_impls(@im, @tr, mod_id, scope);
+        BoundTable:bd = raw boundtable_init();
+        drop collect_bounds(@bd, @tr, mod_id, scope);
+        drop check_coherence(@im, @tr);
+        drop check_impls_complete(@im, @bd, @tr);
+        drop check_supertraits(@im, @bd, @tr);
+        drop check_duplicate_methods(@im, @tr);
+        FnInstTable:fninsts = raw fninst_init();
+        ExprTyper:e = raw etyper_init(@ast, @types, @tab, it, @diags, scope, @im, @bd, @inst, @fninsts, @ets);
+
+        DeclNode:mn = raw ast_decl(@ast, mod_id);
+        int32:i = 0i32;
+        int32:nmembers = raw item_member_count(@ast, mn);
+        while (i < nmembers) decreases nmembers - i {
+            DeclId:item = raw item_member(@ast, mn, i);
+            DeclNode:d = raw ast_decl(@ast, item);
+            if (d.kind == DeclKind.DeclFunctionDecl) {
+                int32:name = d.payload =>! int32;
+                FnSig:sg = raw fn_signature(@tr, item, name, scope);
+                e.fn_success = sg.success;
+                e.fn_terminal = sg.terminal;
+                e.fn_comptime = raw decl_has(d, raw DECL_COMPTIME());
+                e.fn_decl = item.index;
+                IdSpan:gw = raw decl_generic_window(@ast, d);
+                GenericScope:gs = GenericScope{ params_start: gw.start,
+                                                params_count: gw.count,
+                                                args_start: 0i32, args_count: 0i32 };
+                e.generics = gs;
+                drop check_stmt(@e, raw fn_body(@ast, d));
+            }
+            i = i + 1i32;
+        }
+        drop check_instantiations(@inst, @im, @bd, @tr);
+        if ((raw diaglist_count(@diags)) == 0i64) {
+            Assign:asg = raw assign_init(@ast, @tab, it, @types, @ets, @diags, @tr);
+            drop assign_module(@asg, mod_id, scope);
+        }
+    }
+    Fx:out = Fx{ lexed: ld, parsed: pd, diags: diags };
+    pass out;
+};
+
+// The one report of the first list that has any, or "" where there is none or more than one.
+func:only = string(Fx->:x, string:code) never fails {
+    int64:nl = raw diaglist_count(@x.lexed);
+    int64:np = raw diaglist_count(@x.parsed);
+    int64:nt = raw diaglist_count(@x.diags);
+    if (((nl + np) + nt) != 1i64) { pass ""; }
+    Diagnostic:d = is (nl == 1i64) : (raw diaglist_at(@x.lexed, 0i64)) : (is (np == 1i64) : (raw diaglist_at(@x.parsed, 0i64)) : (raw diaglist_at(@x.diags, 0i64)));
+    if (!(raw string_eq(d.code, code))) { pass ""; }
+    pass (string_concat(d.message, ""));
+};
+
+func:has = bool(string:text, string:needle) never fails {
+    if (needle.len > text.len) { pass false; }
+    int64:last = text.len - needle.len;
+    int64:i = 0i64;
+    while (i <= last) decreases (last - i) + 1i64 {
+        if (raw string_eq(raw slice_proven(text, i, i + needle.len), needle)) { pass true; }
+        i = i + 1i64;
+    }
+    pass false;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    InternTable:it = raw intern_init();
+
+    {   // an element of an array nothing assigned
+        Fx:v = raw fx("func:f = NIL() never fails { bool[4]:a; a[0i64] = true; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-ASSIGN-001");
+        if (!(raw has(m, "does not assign the binding"))) { exit 10i32; }
+        if (!(raw has(m, "or from `[]` for all zeros"))) { exit 11i32; }
+        if (raw has(m, "no default value to read")) { exit 13i32; }
+    }
+    {   // a field of a struct nothing assigned
+        Fx:v = raw fx("struct:P = { int64:n; }; func:f = NIL() never fails { P:p; p.n = 1i64; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-ASSIGN-001");
+        if (!(raw has(m, "does not assign the binding"))) { exit 14i32; }
+    }
+    {   // a part of a part
+        Fx:v = raw fx("struct:P = { int64:n; }; func:f = NIL() never fails { P[2]:p; p[1i64].n = 1i64; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-ASSIGN-001");
+        if (!(raw has(m, "does not assign the binding"))) { exit 18i32; }
+    }
+    {   // a compound write
+        Fx:v = raw fx("func:f = NIL() never fails { int64[2]:a; a[0i64] += 1i64; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-ASSIGN-001");
+        if (!(raw has(m, "does not assign the binding"))) { exit 22i32; }
+    }
+    {   // control: a read
+        Fx:v = raw fx("func:f = NIL() never fails { int64[2]:a; int64:n = a[0i64]; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-ASSIGN-001");
+        if (!(raw has(m, "no default value to read"))) { exit 26i32; }
+        if (raw has(m, "does not assign the binding")) { exit 29i32; }
+    }
+    {   // control: a write through a pointer nothing assigned
+        Fx:v = raw fx("struct:P = { int64:n; }; func:f = NIL() never fails { P->:p; p.n = 1i64; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-ASSIGN-001");
+        if (!(raw has(m, "no default value to read"))) { exit 30i32; }
+        if (raw has(m, "does not assign the binding")) { exit 33i32; }
+    }
+    {   // control: a write through a view nothing assigned
+        Fx:v = raw fx("func:f = NIL() never fails { int64[]:v; v[0i64] = 1i64; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-ASSIGN-001");
+        if (!(raw has(m, "no default value to read"))) { exit 34i32; }
+        if (raw has(m, "does not assign the binding")) { exit 37i32; }
+    }
+    {   // control: the index is what nothing assigned
+        Fx:v = raw fx("func:f = NIL() never fails { int64[2]:a = [1i64, 2i64]; int64:i; a[i] = 1i64; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-ASSIGN-001");
+        if (!(raw has(m, "no default value to read"))) { exit 38i32; }
+        if (raw has(m, "does not assign the binding")) { exit 41i32; }
+    }
+    {   // `fix256` with a unit, one report (it was two)
+        Fx:v = raw fx("func:f = NIL() never fails { dim256<Meters>:x = 1.5fix256<Meters>; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-LEX-009");
+        if (!(raw has(m, "`fix256` is not a literal suffix"))) { exit 42i32; }
+        if (!(raw has(m, "write `dim256` here"))) { exit 43i32; }
+    }
+    {   // `fix256` alone
+        Fx:v = raw fx("func:f = NIL() never fails { dim256:x = 1.5fix256; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-LEX-009");
+        if (!(raw has(m, "write `dim256` here"))) { exit 46i32; }
+    }
+    {   // control: another wrong suffix
+        Fx:v = raw fx("func:f = NIL() never fails { flt64:x = 1.5fix128; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-LEX-009");
+        if (!(raw has(m, "a float literal ends in"))) { exit 50i32; }
+        if (raw has(m, "write `dim256` here")) { exit 53i32; }
+    }
+    {   // a struct literal with a builtin type argument
+        Fx:v = raw fx("struct:Box<T> = { T:v; }; func:f = NIL() never fails { Box<int64>:b = Box<int64>{ v: 1i64 }; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-PARSE-002");
+        if (!(raw has(m, "expected an expression: a struct literal is written without type arguments"))) { exit 54i32; }
+    }
+    {   // with a named one, which stops at the brace
+        Fx:v = raw fx("struct:P = { int64:n; }; struct:Box<T> = { T:v; }; func:f = NIL() never fails { Box<P>:b = Box<P>{ v: P{ n: 1i64 } }; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-PARSE-002");
+        if (!(raw has(m, "a struct literal is written without type arguments"))) { exit 58i32; }
+    }
+    {   // nested, closed by `>>`
+        Fx:v = raw fx("struct:Box<T> = { T:v; }; func:f = NIL() never fails { Box<Box<int64>>:b = Box<Box<int64>>{ v: Box{ v: 1i64 } }; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-PARSE-002");
+        if (!(raw has(m, "a struct literal is written without type arguments"))) { exit 62i32; }
+    }
+    {   // control: nothing where an expression goes
+        Fx:v = raw fx("func:f = NIL() never fails { int64:n = ; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-PARSE-002");
+        if (!(raw has(m, "expected an expression"))) { exit 66i32; }
+        if (raw has(m, "type arguments")) { exit 69i32; }
+    }
+    {   // control: a comparison cut short before a block
+        Fx:v = raw fx("func:f = NIL(int64:a) never fails { if (a < ) { int64:n = 1i64; } pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-PARSE-002");
+        if (!(raw has(m, "expected an expression"))) { exit 70i32; }
+        if (raw has(m, "type arguments")) { exit 73i32; }
+    }
+    {   // `drop` on a `string`
+        Fx:v = raw fx("func:f = NIL() never fails { string:s = string_concat(\"a\", \"b\"); drop s; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-TYPE-007");
+        if (!(raw has(m, "`drop` needs a `Result`, and this is `string`"))) { exit 74i32; }
+        if (!(raw has(m, "released at the end of the block that owns it"))) { exit 75i32; }
+    }
+    {   // control: `drop` on a value that owns nothing
+        Fx:v = raw fx("func:f = NIL() never fails { int64:n = 1i64; drop n; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-TYPE-007");
+        if (!(raw has(m, "`drop` needs a `Result`, and this is `int64`"))) { exit 78i32; }
+        if (raw has(m, "released at the end")) { exit 81i32; }
+    }
+    {   // control: `raw` on a `string`
+        Fx:v = raw fx("func:f = NIL() never fails { string:s = string_concat(\"a\", \"b\"); int64:n = raw s; pass NIL; };", @it);
+        string:m = raw only(@v, "NITPICK-TYPE-007");
+        if (!(raw has(m, "`raw` needs a `Result`"))) { exit 82i32; }
+        if (raw has(m, "released at the end")) { exit 85i32; }
+    }
+
+    wild_release_all();
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (token.BoundsId) { exit 1i32; },
+        (intern.BoundsId) { exit 1i32; },
+        (intern.ProvenSlice) { exit 1i32; },
+        (ast.BoundsId) { exit 1i32; },
+        (ast.BoundsScratch) { exit 1i32; },
+        (ast.BoundsWindow) { exit 1i32; },
+        (diagnostics.BoundsId) { exit 1i32; },
+        (symbols.BoundsId) { exit 1i32; },
+        (types.BoundsId) { exit 1i32; },
+        (types.BoundsIndex) { exit 1i32; },
+        (type_trait.BoundsImpl) { exit 1i32; },
+        (type_trait.BoundsBound) { exit 1i32; },
+        (expr_types.BoundsId) { exit 1i32; },
+        (source.FileUnknown) { exit 1i32; },
+        (source.BoundsIndex) { exit 1i32; },
+        (source.BoundsOffset) { exit 1i32; },
+        (OutOfBounds) { exit 1i32; },
+        (ShiftRange)  { exit 1i32; },
+        (IntOverflow) { exit 1i32; },
+        (DivOverflow) { exit 1i32; },
+        (DivByZero) { exit 1i32; },
+        (WildLeak) { exit 1i32; },
+        (HeapOom) { exit 1i32; },
+        (Unreachable) { exit 1i32; },
+        (HeapBadRequest) { exit 1i32; },
+        (StackExhausted) { exit 1i32; },
+        (MachineFault) { exit 1i32; },
+        (LimitViolated) { exit 1i32; },
+        (DecreasesViolated) { exit 1i32; },
+        (*) { exit 1i32; }
+    }
+    exit 1i32;
+};

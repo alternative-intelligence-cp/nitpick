@@ -215,6 +215,7 @@ pub struct:Assign = {
     wild bool->:defer_now;
     int32:defer_blk;           // the enclosing block's depth while a `defer` body is walked, 0 outside one
     int32:defer_cur;           // that `defer` statement's id
+    int32:part_off;                // where a part write's root is named, or −1: `assign_read`'s words for it (DEF-696)
     int32:scope;               // the module scope of the declaration being walked, for `type_drops`
     AssignState:give_road;     // what stood at the `give`s of the arm being walked, merged (DEF-526)
     bool:give_seen;            // that arm has had one
@@ -278,7 +279,7 @@ pub func:assign_init = Assign(Ast->:ast, SymbolTable->:tab,
                        pat_first: pfirst, pat_next: pnext, pat_count: pc, sym_count: sc,
                        addr_taken: a1 =>! wild bool->, fn_slots: 0i32, collecting: false, addr_deep: false,
                        defer_read: a2 =>! wild int32->, defer_stmt: a3 =>! wild int32->,
-                       defer_now: a4 =>! wild bool->, defer_blk: 0i32, defer_cur: 0i32, scope: 0i32,
+                       defer_now: a4 =>! wild bool->, defer_blk: 0i32, defer_cur: 0i32, part_off: -1i32, scope: 0i32,
                        give_road: raw state_new(1i32), give_seen: false,
                        fall_road: raw state_new(1i32), fall_seen: false,
                        lp_label: raw list_init::<int32>(8i64), lp_brk: raw list_init::<AssignState>(8i64),
@@ -1536,6 +1537,18 @@ func:tgt_stands_assigned = NIL(Assign->:x, int32:slot, ExprId:place, Span:sp) ne
     pass NIL;
 };
 
+// THE ROOT A PART WRITE NAMES: `flags` in `flags[0i64] = true;`, `p` in `p.at.x = 1i32;`. −1 where the write goes through a pointer or a view,
+// whose own binding is what must be assigned first, and there the read's words are the right ones (DEF-696).
+func:part_write_root = int32(Assign->:x, ExprId:tgt) never fails {
+    PlaceRoot:r = raw place_root(x.ast, tgt, raw BORROW_FUEL());
+    if (r.exhausted || (raw expr_is_none(r.id))) { pass -1i32; }
+    ExprNode:rn = raw ast_expr(x.ast, r.id);
+    if (rn.kind != ExprKind.ExprIdentifierExpr) { pass -1i32; }
+    int32:k = raw type_kind(x.types, raw exprtypes_get(x.etypes, r.id));
+    if ((k == (raw TY_ARRAY())) || (k == (raw TY_STRUCT()))) { pass rn.span.offset; }
+    pass -1i32;
+};
+
 func:assign_assign = NIL(Assign->:x, AssignState:st, StmtNode:s, int32:depth) never fails {
     ExprId:tgt = raw stmt_target(s);
     ExprId:val = raw stmt_assigned(s);
@@ -1550,7 +1563,10 @@ func:assign_assign = NIL(Assign->:x, AssignState:st, StmtNode:s, int32:depth) ne
         bool:outer = x.tgt_on;
         x.tgt_on = true;
         if (tg.kind != ExprKind.ExprIdentifierExpr) {
+            int32:pwas = x.part_off;
+            x.part_off = raw part_write_root(x, tgt);
             drop assign_expr(x, st, tgt, depth);
+            x.part_off = pwas;
         } else {
             if ((raw stmt_op(s)) != TokenKind.OpAssign) { drop assign_read(x, st, tg); }
         }
@@ -2020,6 +2036,14 @@ func:assign_read = NIL(Assign->:x, AssignState:st, ExprNode:n) never fails {
     // construct that introduced it. None has a path on which nothing wrote.
     if (s.origin_kind != (raw SYM_STMT())) { pass NIL; }
     if (raw state_must(st, rs))            { pass NIL; }
+
+    // A WRITE INTO A PART OF IT IS THIS READ TOO, AND ITS WRITER THINKS IT IS THE FIRST ASSIGNMENT (DEF-696).
+    if (n.span.offset == x.part_off) {
+        drop assign_err(x, raw ASSIGN_UNASSIGNED(),
+            "this writes one part of a binding that is not assigned on every path that reaches here: an element or a field written alone does not assign the binding, and Nitpick has no default value for the rest (D-010). Assign it whole first: an array from `[a, b, …]`, or from `[]` for all zeros where zero is a value, a struct from `T{ … }`",
+            n.span);
+        pass NIL;
+    }
 
     drop assign_err(x, raw ASSIGN_UNASSIGNED(),
         "this binding is not assigned on every path that reaches here, and Nitpick has no default value to read (D-010)",
