@@ -1,0 +1,44 @@
+// expect-error: NITPICK-TYPE-045
+// expect-error-at: 29:35
+// expect-error: NITPICK-TYPE-045
+// expect-error-at: 30:36
+// expect-error: NITPICK-TYPE-045
+// expect-error-at: 31:34
+// expect-error: NITPICK-TYPE-045
+// expect-error-at: 32:39
+// expect-error: NITPICK-TYPE-045
+// expect-error-at: 33:41
+// expect-error: NITPICK-TYPE-045
+// expect-error-at: 34:39
+// expect-error: NITPICK-TYPE-045
+// expect-error-at: 35:43
+// expect-error: NITPICK-TYPE-045
+// expect-error-at: 38:54
+// DEF-1060 (#436): A NEGATIVE `joins` DEADLINE IS REFUSED (D-181 §2). The deadline is how long a scope on the thread waits for the
+// tasks it started, so a span below zero says nothing; it was accepted, and ran as zero does. Refused however the constant is
+// written: in the clause, by arithmetic, through a `fixed` integer, or as a `fixed Duration`, declared before the thread or after it
+// and followed through a second name. On a method and on a generic thread too. The controls are zero, a positive span, and a `fixed`
+// one whose arithmetic passes through a negative.
+mod:joins_negative;
+
+fixed int64:STEP = -5i64;
+fixed Duration:BELOW = Duration{ ns: STEP * 2i64 };
+fixed Duration:AGAIN = LATE;
+fixed Duration:ABOVE = Duration{ ns: STEP * STEP };
+
+thread async func:literal = NIL() joins Duration{ ns: -5i64 } { pass NIL; };
+thread async func:computed = NIL() joins Duration{ ns: 5i64 - 10i64 } { pass NIL; };
+thread async func:lowest = NIL() joins Duration{ ns: -9223372036854775807i64 - 1i64 } { pass NIL; };
+thread async func:through_int = NIL() joins Duration{ ns: STEP } { pass NIL; };
+thread async func:through_fixed = NIL() joins BELOW { pass NIL; };
+thread async func:through_two = NIL() joins AGAIN { pass NIL; };
+thread async func:generic<T> = NIL(T:_~v) joins LATE { pass NIL; };
+
+struct:Pump = { int64:rate; };
+impl:Pump = { thread async func:run = NIL(int64:_~n) joins Duration{ ns: -1i64 } { pass NIL; }; };
+
+thread async func:zero = NIL() joins Duration{ ns: 0i64 } { pass NIL; };
+thread async func:positive = NIL() joins Duration{ ns: 5i64 } { pass NIL; };
+thread async func:squared = NIL() joins ABOVE { pass NIL; };
+
+fixed Duration:LATE = Duration{ ns: -1i64 };

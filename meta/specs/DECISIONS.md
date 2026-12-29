@@ -13599,6 +13599,13 @@ and because `main` already works this way.
 > anything else as `NITPICK-TYPE-045` at the clause. `const` here reads `fixed` since
 > D-222.
 
+> **Note (2026-12-28, DEF-1060, #436):** a NEGATIVE constant is refused, `NITPICK-TYPE-045` at
+> the clause. The deadline is how long a scope on the thread waits for the tasks it started,
+> so a span below zero says nothing, and it was accepted and ran as zero does: every task
+> wound up at once. The checker reads the constant's `ns` as it reads the constant, an inline
+> literal's or, through the name, a `fixed` module binding's, in the module that wrote it. Zero
+> stands, and says what the negative one did.
+
 D-083 requires the deadline fixed where the executor is created, and
 *reviewable*. It rides the declaration in the contract position, beside
 `never fails`, and takes a CONSTANT expression of type `Duration` — an inline
