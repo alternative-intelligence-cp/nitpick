@@ -1,0 +1,84 @@
+// expect-exit: 0
+// DEF-451 (#43): A MESSAGE THAT HOLDS CHANNEL ENDPOINTS IS COPIED BY ITS OWN SIZE. An endpoint is `{ i32, i32 }`, aligned at 4; the
+// compiler took 8, so the sixteen pairs of `Msg` were 256 bytes to the ring and 192 to the task's frame, and a receive wrote 64 bytes
+// past its end, into the next task's frame. Six tasks park with that receive as their frame's last slot, then six messages arrive.
+// Beside it: endpoints that come back through a message still name their channel, an endpoint in an enum's payload and in an
+// optional crosses, and the size the compiler folds is LLVM's.
+mod:channel_endpoint_message;
+error:E9;
+fixed Duration:SEC = Duration{ ns: 1000000000i64 };
+
+struct:P = { int32:k; Channel<int64, 1i32, 8i64>:r; };
+struct:Msg = { P[16]:p; };
+enum:Reply = { To(int32, Channel<int64, 1i32, 8i64>); Stop; };
+struct:Job = { Reply:a; int32:k; };
+
+async func:take = NIL(Channel<Msg, 2i32, 8i64>:c, Channel<int64, 1i32, 8i64>:r) {
+    await r.send(15i64, SEC) ?! E9;
+    discard((await c.recv(SEC)) ?! E9);
+    pass NIL;
+};
+
+fixed int64:FOLDED = #size_of<Msg>();
+
+async func:main = int32(cstring[]:_~argv) {
+    int64:live = #size_of<Msg>();
+    if ((FOLDED != live) || (live != 192i64)) { exit 1i32; }
+
+    Channel<Msg, 2i32, 8i64>:c = channel() ?! E9;
+    Channel<int64, 1i32, 8i64>:r = channel() ?! E9;
+    int64:sum = 0i64;
+    {
+        drop take(c, r); drop take(c, r); drop take(c, r); drop take(c, r); drop take(c, r); drop take(c, r);
+        await sleep(Duration{ ns: 2000000i64 }) ?! E9;
+        for (int64:i in 0i64...6i64) {
+            Msg:m = Msg{ p: [P{ k: 0i32, r: r }, P{ k: 1i32, r: r }, P{ k: 2i32, r: r }, P{ k: 3i32, r: r }, P{ k: 4i32, r: r }, P{ k: 5i32, r: r }, P{ k: 6i32, r: r }, P{ k: 7i32, r: r }, P{ k: 8i32, r: r }, P{ k: 9i32, r: r }, P{ k: 10i32, r: r }, P{ k: 11i32, r: r }, P{ k: 12i32, r: r }, P{ k: 13i32, r: r }, P{ k: 14i32, r: r }, P{ k: 15i32, r: r }] };
+            await c.send(m, SEC) ?! E9;
+        }
+        for (int64:i in 0i64...6i64) { int64:g = (await r.recv(SEC)) ?! E9; sum = sum + g; }
+    }
+    if (sum != 90i64) { exit 2i32; }
+
+    Msg:m = Msg{ p: [P{ k: 0i32, r: r }, P{ k: 1i32, r: r }, P{ k: 2i32, r: r }, P{ k: 3i32, r: r }, P{ k: 4i32, r: r }, P{ k: 5i32, r: r }, P{ k: 6i32, r: r }, P{ k: 7i32, r: r }, P{ k: 8i32, r: r }, P{ k: 9i32, r: r }, P{ k: 10i32, r: r }, P{ k: 11i32, r: r }, P{ k: 12i32, r: r }, P{ k: 13i32, r: r }, P{ k: 14i32, r: r }, P{ k: 15i32, r: r }] };
+    await c.send(m, SEC) ?! E9;
+    Msg:q = (await c.recv(SEC)) ?! E9;
+    for (int64:i in 0i64...16i64) { if ((q.p[i].k => int64) != i) { exit 4i32; } }
+    await q.p[15i64].r.send(5i64, SEC) ?! E9;
+    int64:back = (await r.recv(SEC)) ?! E9;
+    if (back != 5i64) { exit 5i32; }
+
+    Channel<Job, 2i32, 4i64>:j = channel() ?! E9;
+    await j.send(Job{ a: Reply.To(3i32, r), k: 11i32 }, SEC) ?! E9;
+    await j.send(Job{ a: Reply.Stop, k: 12i32 }, SEC) ?! E9;
+    Job:x = (await j.recv(SEC)) ?! E9;
+    Job:y = (await j.recv(SEC)) ?! E9;
+    if ((x.k != 11i32) || (y.k != 12i32)) { exit 6i32; }
+
+    Channel<Channel<int64, 1i32, 8i64>?, 2i32, 4i64>:o = channel() ?! E9;
+    Channel<int64, 1i32, 8i64>?:some = r;
+    await o.send(some, SEC) ?! E9;
+    Channel<int64, 1i32, 8i64>?:z = (await o.recv(SEC)) ?! E9;
+    if (z == NIL) { exit 7i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (DeadlineExceeded)  { exit 118i32; },
+        (StaleHandle)       { exit 21i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
