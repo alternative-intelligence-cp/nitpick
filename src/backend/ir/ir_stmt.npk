@@ -331,6 +331,16 @@ func:emit_scope_join = IrVal(ExprEmitter->:x, int64:f) never fails {
                           raw cat3(", label %", lstore, "")));
         x.fe.terminated = true;
         drop s_start(x, lchain);
+        // AND HERE THE SLOT STILL HOLDS THE FUNCTION'S SUCCESS (DEF-1030): the
+        // error about to be stored takes its place, so an owning value is kept
+        // for `emit_kept_value_drop` before the store below loses it.
+        if (x.fe.kept_slot.len > 0i64) {
+            string:jkv = raw irw_temp(x.fe.w);
+            drop irw_line(x.fe.w, raw cat5(jkv, " = extractvalue ", x.fe.ret_ll,
+                              " ", string_concat(jcur, ", 0")));
+            drop irw_line(x.fe.w, raw cat5("store ", x.fe.val_ll, " ", jkv,
+                              string_concat(", ptr ", x.fe.kept_slot)));
+        }
         drop irw_line(x.fe.w, raw cat3("call void @npk_chain_push(i32 ",
                           int_to_string(x.fe.fn_site => int64), ")"));
         drop s_br(x, lstore);
@@ -544,6 +554,43 @@ func:emit_one_flagged_drop = NIL(ExprEmitter->:x, int64:i) never fails {
                               raw fnem_local_slot_at(x.fe, i)), ")")));
     drop s_br(x, nl);
     drop s_start(x, nl);
+    pass NIL;
+};
+
+// THE VALUE A CHILD'S ERROR REPLACES (DEF-1030). `pass v` stores its success,
+// the unwind joins this function's tasks, and the first of them that failed
+// makes the function fail (D-207). The value was owned by nobody from there: the
+// caller sees an error, and the store of that error was the last anyone heard of
+// it. So the walk moves it to a slot of its own, and it's dropped after the whole
+// unwind, never inside the walk: an older sibling may still be running, on a lock
+// the function lent it, and a scope ends its tasks before it frees anything.
+//
+// The slot starts vacant, and a vacant value's drop is a no-op (D-225), so the
+// road where no child fails costs a store and a call. WHERE THE FUNCTION HAS NO
+// TASK TO JOIN HERE nothing is written: `spawn_count` is the open scopes' spawns,
+// a closed scope having joined its own. The exit never suspends, so an alloca is
+// right in a coroutine too.
+func:emit_kept_value_open = NIL(ExprEmitter->:x) never fails {
+    if (!x.fe.is_async) { pass NIL; }
+    if (x.fe.bare || x.fe.ret_nil) { pass NIL; }
+    if (x.fe.spawn_count == 0i32) { pass NIL; }
+    int32:t = raw subst_emitted_type(x.fe.ctx, x.fe.ret_type);
+    if (!(raw type_drops_recorded(x.fe.ctx.types, t, 64i32))) { pass NIL; }
+    string:slot = raw irw_temp(x.fe.w);
+    drop irw_alloca(x.fe.w, slot, x.fe.val_ll);
+    drop irw_line(x.fe.w, raw cat4("store ", x.fe.val_ll, " zeroinitializer, ptr ", slot));
+    drop irw_line(x.fe.w, raw cat4("call void ", raw vacant_fn_sym(x.fe.ctx, t),
+                      string_concat("(ptr ", slot), ")"));
+    x.fe.kept_slot = move(slot);
+    pass NIL;
+};
+
+func:emit_kept_value_drop = NIL(ExprEmitter->:x) never fails {
+    if (x.fe.kept_slot.len == 0i64) { pass NIL; }
+    int32:t = raw subst_emitted_type(x.fe.ctx, x.fe.ret_type);
+    drop irw_line(x.fe.w, raw cat4("call void ", raw drop_fn_sym(x.fe.ctx, t),
+                      string_concat("(ptr ", x.fe.kept_slot), ")"));
+    x.fe.kept_slot = "";
     pass NIL;
 };
 
@@ -1990,9 +2037,11 @@ func:emit_pass = IrVal(ExprEmitter->:x, StmtNode:s, StmtId:sid) never fails {
     // The unwind's per-scope joins arbitrate against the stored result. The
     // statement's temporaries drop between the two (D-246).
     drop fnem_ret_pass(x.fe, vref);
+    drop emit_kept_value_open(x);
     drop emit_temp_drops(x, 0i64);
     IrVal:d = raw run_all_defers(x);
     if (!(raw iv_is_ok(d))) { pass d; }
+    drop emit_kept_value_drop(x);
     drop fnem_ret_done(x.fe);
     x.fe.terminated = true;
     pass (raw iv_nil());
@@ -2101,9 +2150,11 @@ func:emit_return = IrVal(ExprEmitter->:x, StmtNode:s, StmtId:sid) never fails {
     if (!(raw iv_is_ok(ec))) { pass ec; }
     drop temp_take(x, v.ref);   // a returned temporary leaves with it (D-246)
     drop fnem_ret_agg(x.fe, v.ref);
+    drop emit_kept_value_open(x);
     drop emit_temp_drops(x, 0i64);
     IrVal:d = raw run_all_defers(x);
     if (!(raw iv_is_ok(d))) { pass d; }
+    drop emit_kept_value_drop(x);
     drop fnem_ret_done(x.fe);
     x.fe.terminated = true;
     pass (raw iv_nil());

@@ -139,6 +139,9 @@ drop work();        // runs concurrently; VALUE discarded, ERROR joined (D-163)
 > it entirely, leaving no documented way to *start* a concurrent task — only to
 > await one.
 
+*[2026-12-28 — a dated note (DEF-1030).]* **A child's error takes the place of a value the function passed, and that value is
+dropped**, once, after the whole unwind (D-207): the caller sees the error, so nobody else could free it.
+
 **A spawned task cannot outlive the scope that spawned it (D-062).** The task runs
 concurrently, but the enclosing `async` function does not return until it has
 finished. A task that must live for the whole program is spawned in `main`'s
