@@ -1,0 +1,31 @@
+// expect-exit: 93
+// DEF-1058 (#432): A CAPACITY WHOSE BYTES AND THE ARENA'S HEADER DON'T FIT 64 BITS IS A BAD REQUEST. 2^61 - 2 slots of 8 bytes are 2^64 - 16 bytes, which fits; with the header's 32 the sum wrapped to 16,
+// so the block was too small and the header's own stores went past its end. It traps `HeapBadRequest` now, as every other capacity
+// the heap can't give does.
+mod:shared_arena_cap_wraps;
+error:E9;
+
+func:main = int32(cstring[]:_~argv) {
+    shared_arena<int64>:s = shared_arena_make(2305843009213693950i64);
+    Handle<int64>:h = s.alloc(5i64);
+    int64:v = s.get(h) ?! E9;
+    s.destroy();
+    exit 1i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9) { exit 1i32; },
+        (HeapBadRequest) { exit 93i32; },
+        (HeapOom) { exit 1i32; },
+        (IntOverflow) { exit 1i32; },
+        (StaleHandle) { exit 1i32; },
+        (Unreachable) { exit 1i32; },
+        (WildLeak) { exit 1i32; },
+        (StackExhausted) { exit 1i32; },
+        (MachineFault) { exit 1i32; },
+        (DecreasesViolated) { exit 1i32; },
+        (*) { exit 1i32; }
+    }
+    exit 1i32;
+};

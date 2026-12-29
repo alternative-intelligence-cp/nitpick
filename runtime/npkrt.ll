@@ -6978,7 +6978,14 @@ floor:
   %bo = call { i64, i1 } @llvm.umul.with.overflow.i64(i64 %first, i64 %stride)
   %bytes0 = extractvalue { i64, i1 } %bo, 0
   %ovf = extractvalue { i64, i1 } %bo, 1
-  br i1 %ovf, label %badreq, label %mk
+  br i1 %ovf, label %badreq, label %room
+room:
+  ; THE HEADER'S 32 BYTES ARE ADDED TO A SIZE THE HEAP COULD GIVE (DEF-1058). The product fits 64 bits here and the sum need not: at
+  ; 2^61 - 2 slots of 8 bytes it wrapped to 16, and the stores below wrote past the block. So the product meets npk_alloc_impl's own
+  ; ceiling first, and the sum can't wrap. A later chunk (npk_sarena_bump) can't either: it has at most 65536 slots where this one has
+  ; at least 64, so it is at most 2^57 bytes.
+  %over = icmp ugt i64 %bytes0, 140737488355328
+  br i1 %over, label %badreq, label %mk
 mk:
   %bytes = add i64 %bytes0, 32
   %ch = call ptr @npk_alloc_impl(i64 %bytes, i64 1)
