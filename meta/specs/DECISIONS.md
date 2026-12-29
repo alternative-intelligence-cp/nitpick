@@ -13699,6 +13699,12 @@ value — an index and a generation — naming a channel whose storage the
 runtime owns**, exactly the shape `Handle<T>` (D-152) and the kernel
 identifiers (D-042) already have.
 
+> **Note (2026-12-28, DEF-451, #43):** the endpoint is `{ i32, i32 }`, 8 bytes
+> aligned at 4. The compiler counted an alignment of 8, so a message holding
+> endpoints was larger to it than to LLVM, and the ring, which copied by the
+> compiler's size, wrote past a receive's destination and read past a send's
+> source. The ring's element size is LLVM's own now, as a lock cell's is.
+
 | Property | Consequence |
 |---|---|
 | not an address | the aliasing hazard does not exist; an endpoint may cross a spawn, ride in a message, or be sent through another channel |

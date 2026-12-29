@@ -1277,10 +1277,12 @@ pub func:tt_simd = int32(TypeTable->:t, int32:elem, int32:lanes,
 
 // A channel handle is 8 bytes: a 32-bit index and a 32-bit generation, the
 // same shape `Handle<T>` (D-152) uses and for the same reason — a stale one
-// is a caught error rather than a dangling read.
+// is a caught error rather than a dangling read. Its alignment is 4, a
+// `{ i32, i32 }`'s: it was 8 until DEF-451, so a struct holding an endpoint
+// was larger here than in LLVM, and the ring copied past both of its ends.
 pub func:tt_channel = int32(TypeTable->:t, int32:elem, int32:level,
                             int32:cap) never fails {
-    pass (raw tt_intern(t, raw TY_CHANNEL(), elem, level, cap, 8i64, 8i32, 0i32));
+    pass (raw tt_intern(t, raw TY_CHANNEL(), elem, level, cap, 8i64, 4i32, 0i32));
 };
 
 // `Mutex<T, LEVEL>` (D-056, 1.1.11): one pointer to a heap cell the mutex

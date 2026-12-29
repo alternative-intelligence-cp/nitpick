@@ -8740,7 +8740,11 @@ func:call_builtin = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n,
         // Never inside an open layout (v2's guard).
         if ((raw tt_lay_open(x.fe.ctx.types)) == 0i32) { drop ensure_layout(x.tr, celem, x.scope, 64i32); }
         int64:ccap = (raw type_chan_cap(x.fe.ctx.types, cht)) => int64;
-        int64:cesz = raw type_size(x.fe.ctx.types, celem);
+        // THE SIZE IS LLVM'S OWN (DEF-451), as a lock cell's is: the ring's copies start and end at storage LLVM laid out, so a size of
+        // the frontend's that differs writes past a receive's destination and reads past a send's source.
+        LlType:cell = raw ll_type(x.fe.ctx, celem);
+        if (!(raw ll_is_ok(cell))) { pass (raw iv_from_ll_at(x, cell, celem, n.span)); }
+        string:cesz = raw cat3("ptrtoint (ptr getelementptr (", cell.text, ", ptr null, i32 1) to i64)");
         // THE CREATING SCOPE OWNS THE RECLAIM (D-182/D-183 1.2.5, re-homed
         // from the function to the scope by D-207 at 1.4.4): endpoints are
         // copyable non-owners, so nothing about the VALUE can say when the
@@ -8770,7 +8774,7 @@ func:call_builtin = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n,
         string:hr = raw irw_temp(x.fe.w);
         drop irw_line(x.fe.w, raw cat5(hr, " = call i64 @npk_ch_open(i64 ",
                           int_to_string(ccap), ", i64 ",
-                          raw cat3(int_to_string(cesz), ")", "")));
+                          raw cat3(cesz, ")", "")));
         string:cstash = "";
         if (cfinal) {
             if (x.fe.is_async) {
