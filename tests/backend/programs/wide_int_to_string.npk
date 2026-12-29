@@ -1,0 +1,89 @@
+// expect-exit: 0
+// DEF-810 (#309): THE 128- AND 256-BIT INTEGERS HAVE TEXT (D-168), plain and `tbb`, in a template and through `Debug`. The values
+// are the ends of each width, both sides of the eighteen-digit groups the text is built from, groups that are all or partly zeros,
+// and ERR. The wide ones are built by arithmetic, since a literal stops at 64 bits (D-148).
+mod:wide_int_to_string;
+error:E9;
+
+#[derive(ToString, Debug)]
+struct:Reading = { int128:at; tbb256:level; };
+
+func:pow2 = uint256(int32:n) never fails {
+    uint256:r = 1u256;
+    for (int32:i in 0i32...n) { r = r + r; }
+    pass r;
+};
+
+func:signed_ok = bool() never fails {
+    int128:hi = ((raw pow2(127i32)) - 1u256) =>! int128;
+    int128:lo = (0i128 - hi) - 1i128;
+    if (!(string_equals(`&{ hi }`, "170141183460469231731687303715884105727"))) { pass false; }
+    if (!(string_equals(`&{ lo }`, "-170141183460469231731687303715884105728"))) { pass false; }
+    int256:top = ((raw pow2(255i32)) - 1u256) =>! int256;
+    int256:low = (0i256 - top) - 1i256;
+    if (!(string_equals(`&{ top }`, "57896044618658097711785492504343953926634992332820282019728792003956564819967"))) { pass false; }
+    if (!(string_equals(`&{ low }`, "-57896044618658097711785492504343953926634992332820282019728792003956564819968"))) { pass false; }
+    int128:z = 0i128;
+    int128:one = -1i128;
+    pass (string_equals(`&{ z }|&{ one }`, "0|-1"));
+};
+
+func:unsigned_ok = bool() never fails {
+    uint128:a = ((raw pow2(127i32)) + ((raw pow2(127i32)) - 1u256)) =>! uint128;
+    if (!(string_equals(`&{ a }`, "340282366920938463463374607431768211455"))) { pass false; }
+    uint256:b = (raw pow2(255i32)) + ((raw pow2(255i32)) - 1u256);
+    if (!(string_equals(`&{ b }`, "115792089237316195423570985008687907853269984665640564039457584007913129639935"))) { pass false; }
+    pass true;
+};
+
+// 10^18 - 1, 10^18, 10^18 + 7, 10^36 and 10^36 - 1: the group's edges, where a lost or an extra zero would show.
+func:groups_ok = bool() never fails {
+    int128:g = 1000000000000000000i128;
+    int128:g1 = g - 1i128;
+    int128:g7 = g + 7i128;
+    int128:gg = g * g;
+    int128:gg1 = 1i128 - gg;
+    if (!(string_equals(`&{ g1 }|&{ g }|&{ g7 }`, "999999999999999999|1000000000000000000|1000000000000000007"))) { pass false; }
+    if (!(string_equals(`&{ gg }`, "1000000000000000000000000000000000000"))) { pass false; }
+    pass (string_equals(`&{ gg1 }`, "-999999999999999999999999999999999999"));
+};
+
+func:twisted_ok = bool() never fails {
+    tbb128:v = -42tbb128;
+    tbb128:e = ERR;
+    tbb256:w = 1000000000000000000tbb256;
+    tbb256:f = ERR;
+    if (!(string_equals(`&{ v }|&{ e }`, "-42|ERR"))) { pass false; }
+    if (!(string_equals(`&{ w }|&{ f }`, "1000000000000000000|ERR"))) { pass false; }
+    pass (string_equals(raw w.debug(), "1000000000000000000"));
+};
+
+func:main = int32(cstring[]:_~argv) {
+    if (!(raw signed_ok()))   { exit 1i32; }
+    if (!(raw unsigned_ok())) { exit 2i32; }
+    if (!(raw groups_ok()))   { exit 3i32; }
+    if (!(raw twisted_ok()))  { exit 4i32; }
+    Reading:r = Reading{ at: 5000000000000000000i128, level: ERR };
+    if (!(string_equals(`&{ r }`, "Reading { at: 5000000000000000000, level: ERR }"))) { exit 5i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (TbbErr)            { exit 110i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

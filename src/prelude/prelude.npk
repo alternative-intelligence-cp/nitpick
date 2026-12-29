@@ -176,6 +176,37 @@ pub func:uint_to_decimal = string(uint64:v) never fails {
     pass acc;
 };
 
+// THE 128- AND 256-BIT INTEGERS, plain and `tbb` (D-168; DEF-810). One `uint256` core renders the six kinds, as one renders the
+// `tfp` widths (`tfp_render`): eighteen digits at a time, the most an `int64` holds with a guard digit in front. The guard, a
+// 1 added above the group and sliced off its text, keeps the group's leading zeros. The sign is the caller's, and so is the
+// magnitude, taken through the bits (`~` and 1): `0 - x` would overflow at the lowest value, which has no positive twin.
+pub func:npk_uint256_text = string(bool:neg, uint256:mag) never fails {
+    uint256:group = 1000000000000000000u256;
+    string:tail = "";
+    uint256:n = mag;
+    while (n >= group) decreases n {
+        uint256:q = n / group;
+        int64:r = (n - (q * group)) =>! int64;
+        string:digits = int_to_string(r + 1000000000000000000i64);
+        tail = string_concat(string_slice(digits, 1i64, 19i64) ?| "", tail);
+        n = q;
+    }
+    string:out = int_to_string(n =>! int64);
+    if (neg) { out = string_concat("-", out); }
+    pass (string_concat(out, tail));
+};
+pub func:npk_int256_text = string(int256:v) never fails {
+    uint256:bits = v =>! uint256;
+    if (v < 0i256) { pass (raw npk_uint256_text(true, (~bits) + 1u256)); }
+    pass (raw npk_uint256_text(false, bits));
+};
+impl:int128:ToString  = { func:to_string = string(int128:self) never fails  { pass (raw npk_int256_text(self => int256)); }; };
+impl:int256:ToString  = { func:to_string = string(int256:self) never fails  { pass (raw npk_int256_text(self)); }; };
+impl:uint128:ToString = { func:to_string = string(uint128:self) never fails { pass (raw npk_uint256_text(false, self => uint256)); }; };
+impl:uint256:ToString = { func:to_string = string(uint256:self) never fails { pass (raw npk_uint256_text(false, self)); }; };
+impl:tbb128:ToString  = { func:to_string = string(tbb128:self) never fails  { if (is_err(self)) { pass "ERR"; } pass (raw npk_int256_text(self => int256)); }; };
+impl:tbb256:ToString  = { func:to_string = string(tbb256:self) never fails  { if (is_err(self)) { pass "ERR"; } pass (raw npk_int256_text(self => int256)); }; };
+
 // A UNICODE SCALAR VALUE AS ONE OWNED STRING (§6b, D-168). The encoder is
 // TOTAL: a surrogate half or a value past U+10FFFF renders as U+FFFD, the
 // replacement character — never a fabricated byte sequence, because a
@@ -569,12 +600,14 @@ impl:int128:PartialOrd = { func:partial_cmp = Ordering?(int128:self, int128:othe
 impl:int128:Clone = { func:clone = int128(int128:self) never fails { pass self; }; };
 impl:int128:Copy = { };
 impl:int128:Hash = { func:hash = uint64(int128:self) never fails { pass (raw fnv_mix(raw fnv_offset(), self =>! uint64)); }; };
+impl:int128:Debug = { func:debug = string(int128:self) never fails { pass (raw self.to_string()); }; };
 impl:int256:Eq = { func:eq = bool(int256:self, int256:other) never fails { pass (self == other); }; };
 impl:int256:Ord = { func:cmp = Ordering(int256:self, int256:other) never fails { if (self < other) { pass Ordering.Less; } if (self > other) { pass Ordering.Greater; } pass Ordering.Equal; }; };
 impl:int256:PartialOrd = { func:partial_cmp = Ordering?(int256:self, int256:other) never fails { if (self < other) { pass Ordering.Less; } if (self > other) { pass Ordering.Greater; } pass Ordering.Equal; }; };
 impl:int256:Clone = { func:clone = int256(int256:self) never fails { pass self; }; };
 impl:int256:Copy = { };
 impl:int256:Hash = { func:hash = uint64(int256:self) never fails { pass (raw fnv_mix(raw fnv_offset(), self =>! uint64)); }; };
+impl:int256:Debug = { func:debug = string(int256:self) never fails { pass (raw self.to_string()); }; };
 impl:int512:Eq = { func:eq = bool(int512:self, int512:other) never fails { pass (self == other); }; };
 impl:int512:Ord = { func:cmp = Ordering(int512:self, int512:other) never fails { if (self < other) { pass Ordering.Less; } if (self > other) { pass Ordering.Greater; } pass Ordering.Equal; }; };
 impl:int512:PartialOrd = { func:partial_cmp = Ordering?(int512:self, int512:other) never fails { if (self < other) { pass Ordering.Less; } if (self > other) { pass Ordering.Greater; } pass Ordering.Equal; }; };
@@ -629,12 +662,14 @@ impl:uint128:PartialOrd = { func:partial_cmp = Ordering?(uint128:self, uint128:o
 impl:uint128:Clone = { func:clone = uint128(uint128:self) never fails { pass self; }; };
 impl:uint128:Copy = { };
 impl:uint128:Hash = { func:hash = uint64(uint128:self) never fails { pass (raw fnv_mix(raw fnv_offset(), self =>! uint64)); }; };
+impl:uint128:Debug = { func:debug = string(uint128:self) never fails { pass (raw self.to_string()); }; };
 impl:uint256:Eq = { func:eq = bool(uint256:self, uint256:other) never fails { pass (self == other); }; };
 impl:uint256:Ord = { func:cmp = Ordering(uint256:self, uint256:other) never fails { if (self < other) { pass Ordering.Less; } if (self > other) { pass Ordering.Greater; } pass Ordering.Equal; }; };
 impl:uint256:PartialOrd = { func:partial_cmp = Ordering?(uint256:self, uint256:other) never fails { if (self < other) { pass Ordering.Less; } if (self > other) { pass Ordering.Greater; } pass Ordering.Equal; }; };
 impl:uint256:Clone = { func:clone = uint256(uint256:self) never fails { pass self; }; };
 impl:uint256:Copy = { };
 impl:uint256:Hash = { func:hash = uint64(uint256:self) never fails { pass (raw fnv_mix(raw fnv_offset(), self =>! uint64)); }; };
+impl:uint256:Debug = { func:debug = string(uint256:self) never fails { pass (raw self.to_string()); }; };
 impl:uint512:Eq = { func:eq = bool(uint512:self, uint512:other) never fails { pass (self == other); }; };
 impl:uint512:Ord = { func:cmp = Ordering(uint512:self, uint512:other) never fails { if (self < other) { pass Ordering.Less; } if (self > other) { pass Ordering.Greater; } pass Ordering.Equal; }; };
 impl:uint512:PartialOrd = { func:partial_cmp = Ordering?(uint512:self, uint512:other) never fails { if (self < other) { pass Ordering.Less; } if (self > other) { pass Ordering.Greater; } pass Ordering.Equal; }; };
@@ -792,10 +827,12 @@ impl:tbb128:Eq = { func:eq = bool(tbb128:self, tbb128:other) never fails { pass 
 impl:tbb128:Clone = { func:clone = tbb128(tbb128:self) never fails { pass self; }; };
 impl:tbb128:Copy = { };
 impl:tbb128:Hash = { func:hash = uint64(tbb128:self) never fails { if (is_err(self)) { pass (raw fnv_mix(raw fnv_offset(), 0u64)); } pass (raw fnv_mix(raw fnv_offset(), self =>! uint64)); }; };
+impl:tbb128:Debug = { func:debug = string(tbb128:self) never fails { pass (raw self.to_string()); }; };
 impl:tbb256:Eq = { func:eq = bool(tbb256:self, tbb256:other) never fails { pass (self == other); }; };
 impl:tbb256:Clone = { func:clone = tbb256(tbb256:self) never fails { pass self; }; };
 impl:tbb256:Copy = { };
 impl:tbb256:Hash = { func:hash = uint64(tbb256:self) never fails { if (is_err(self)) { pass (raw fnv_mix(raw fnv_offset(), 0u64)); } pass (raw fnv_mix(raw fnv_offset(), self =>! uint64)); }; };
+impl:tbb256:Debug = { func:debug = string(tbb256:self) never fails { pass (raw self.to_string()); }; };
 // -- `false < true` is an accident of representation (`why_not_ordered`)
 impl:bool:Eq = { func:eq = bool(bool:self, bool:other) never fails { pass (self == other); }; };
 impl:bool:Clone = { func:clone = bool(bool:self) never fails { pass self; }; };

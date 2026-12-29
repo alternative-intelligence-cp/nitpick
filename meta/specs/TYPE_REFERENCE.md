@@ -172,6 +172,9 @@ keeps `llvm.smul.with.overflow`, and each tests both operands against ERR.)*
   uint64:big = (1u64 << 63u64) + 9u64;
   string:s = raw big.to_string();      // "9223372036854775817"
   ```
+- **So do the 128- and 256-bit integers**, signed, unsigned and `tbb` (whose ERR
+  renders as `ERR`), since DEF-810: `&{ x }` and `raw x.to_string()` give every
+  digit, the lowest value's too. The 512-bit widths and up have no `ToString` yet.
 
 > **Note:** `uint8` and `char8` share the same LLVM IR type (`i8`) but are **semantically distinct**. The type checker enforces different operation sets. See §2 for char types.
 
