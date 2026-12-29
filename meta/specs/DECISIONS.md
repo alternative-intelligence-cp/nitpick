@@ -11478,6 +11478,12 @@ allocations across ~10 chunk installs — plus the forged-index null and a
 clean destroy; `shared_arena.npk` proves the surface, the geometric
 growth, and the cross-arena staleness under the D-151 exit check.
 
+> **Note (2026-12-28, DEF-1058, #432):** `shared_arena_make` checks the first
+> chunk's slots against the heap's ceiling, 2^47 bytes, before it adds the
+> chunk's 32-byte header, and traps `HeapBadRequest` past it. The sum was
+> unchecked, so a capacity of 2^61 - 2 slots of 8 bytes asked for 16 bytes, and
+> the header's stores went past the block.
+
 ## D-155 — The wildx W^X state machine is built — **SETTLED**
 
 Cycle 0.10.5, closing D-035's three open deliverables and the cycle. The
