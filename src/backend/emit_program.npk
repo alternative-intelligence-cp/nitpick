@@ -405,7 +405,9 @@ func:emit_thunk = string(ExprEmitter->:x, DeclId:item, DeclNode:td,
     // own first bytes as a pointer. Read from the AST node: the receiver's
     // annotation is `Self->`, a pointer TypeNode, before any resolution.
     bool:recv_ptr = false;
+    bool:recv_move = false;
     if ((raw fn_param_count(x.ast, tm)) > 0i32) {
+        recv_move = ((raw param_quals(raw ast_decl(x.ast, raw fn_param(x.ast, tm, 0i32)))) & (raw QUAL_MOVE())) != 0i32;
         TypeNode:p0n = raw ast_type(x.ast,
                            raw param_type(raw ast_decl(x.ast,
                                raw fn_param(x.ast, tm, 0i32))));
@@ -443,6 +445,13 @@ func:emit_thunk = string(ExprEmitter->:x, DeclId:item, DeclNode:td,
     drop irw_label(x.fe.w, "entry");
     if (!recv_ptr) {
         drop irw_line(x.fe.w, raw cat3("%r0 = load ", sll.text, ", ptr %d"));
+        // A `move Self` METHOD TAKES THE VALUE OUT OF THE BOX (DEF-558): the method drops it at its own exit, and the `dyn` the caller
+        // moved in is still dropped after the call, through slot 0 and this same storage. So the storage keeps the type's vacant
+        // value (D-225), as every place moved out of does, and the box's own drop then frees the box alone.
+        if (recv_move && (raw type_drops_recorded(x.fe.ctx.types, self_ty, 64i32))) {
+            drop irw_line(x.fe.w, raw cat3("store ", sll.text, " zeroinitializer, ptr %d"));
+            drop irw_line(x.fe.w, raw cat3("call void ", raw vacant_fn_sym(x.fe.ctx, self_ty), "(ptr %d)"));
+        }
     }
     string:rv = raw irw_temp(x.fe.w);
     drop irw_line(x.fe.w, raw cat5(rv, " = call ", rll.text, " ",

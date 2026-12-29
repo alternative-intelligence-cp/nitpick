@@ -1,0 +1,158 @@
+// expect-exit: 0
+// DEF-558 (#67): A VALUE OF TYPE `Self` MOVED IN A TRAIT'S DEFAULT BODY IS MOVED OUT ONCE. A default body is typed with `Self` standing
+// for every implementer and compiled again for each; the move there asked whether `Self` itself drops, which it does for nobody, so
+// the binding kept its value and its flag, and the function's exit freed the value a second time (`Unreachable`, exit 94, on the
+// second free). Ten ways to move or pass one, over a struct, a string, an enum, a generic instance and a family's instance, and a
+// struct that owns nothing; the same in an `async` default. Then the `dyn` face: a `move Self` method called on a `dyn`, whose box
+// kept the value the method had taken and freed it again.
+mod:self_moved_in_default;
+error:E9;
+trait:Tk = {
+    func:n = int64(Self->:self) never fails;
+    func:through = Self(move Self:self) never fails { pass self; };
+    func:moved = Self(move Self:self) never fails { pass move(self); };
+    func:stash = int64(move Self:self) never fails { Self:x = move(self); pass raw x.n(); };
+    func:opt = int64(move Self:self) never fails { Self?:o = move(self); Self?:q = move(o); if (q == NIL) { pass 0i64; } pass 4i64; };
+    func:dfr = int64(move Self:self) never fails { int64:k = raw self.n(); defer { Self:y = move(self); } pass k; };
+    func:br = int64(move Self:self, bool:b) never fails { if (b) { Self:x = move(self); pass raw x.n(); } pass 4i64; };
+    func:lp = int64(move Self:self) never fails { Self?:o = move(self); int64:k = 0i64; for (int32:i in 0i32...3i32) { Self?:t = move(o); o = move(t); k = k + 1i64; } pass k + 1i64; };
+    async func:late = int64(move Self:self) { Self:x = move(self); await sleep(Duration{ ns: 1000i64 }) ?! E9; Self:y = move(x); pass raw y.n(); };
+    func:eat = int64(move Self:self) never fails { pass raw self.n(); };
+    func:two = int64(move Self:self) never fails { pass raw (move(self)).eat(); };
+};
+
+struct:P = { string:s; };
+impl:P:Tk = { func:n = int64(P->:self) never fails { pass self.s.len; }; };
+impl:string:Tk = { func:n = int64(string->:self) never fails { pass self.len; }; };
+enum:Q = { A(string); B; };
+impl:Q:Tk = { func:n = int64(Q->:self) never fails { pass 4i64; }; };
+struct:Bx<T> = { T:v; };
+impl:Bx<string>:Tk = { func:n = int64(Bx<string>->:self) never fails { pass self.v.len; }; };
+struct:N = { int64:k; };
+impl:N:Tk = { func:n = int64(N->:self) never fails { pass self.k; }; };
+
+async func:on_struct = int32() {
+    P:a = P{ s: string_concat("ab", "cd") }; P:b = raw (move(a)).through(); if ((raw b.n()) != 4i64) { pass 1i32; }
+    P:c = raw (move(b)).moved(); if ((raw c.n()) != 4i64) { pass 2i32; }
+    if ((raw (move(c)).stash()) != 4i64) { pass 3i32; }
+    P:d = P{ s: string_concat("ab", "cd") }; if ((raw (move(d)).opt()) != 4i64) { pass 4i32; }
+    P:e = P{ s: string_concat("ab", "cd") }; if ((raw (move(e)).dfr()) != 4i64) { pass 5i32; }
+    P:f = P{ s: string_concat("ab", "cd") }; if ((raw (move(f)).br(true)) != 4i64) { pass 6i32; }
+    P:g = P{ s: string_concat("ab", "cd") }; if ((raw (move(g)).br(false)) != 4i64) { pass 7i32; }
+    P:h = P{ s: string_concat("ab", "cd") }; if ((raw (move(h)).lp()) != 4i64) { pass 8i32; }
+    P:i = P{ s: string_concat("ab", "cd") }; if ((raw (move(i)).two()) != 4i64) { pass 9i32; }
+    P:j = P{ s: string_concat("ab", "cd") }; if (((await (move(j)).late()) ?! E9) != 4i64) { pass 10i32; }
+    pass 0i32;
+};
+
+async func:on_string = int32() {
+    string:a = string_concat("ab", "cd"); string:b = raw (move(a)).through(); if ((raw b.n()) != 4i64) { pass 1i32; }
+    string:c = raw (move(b)).moved(); if ((raw c.n()) != 4i64) { pass 2i32; }
+    if ((raw (move(c)).stash()) != 4i64) { pass 3i32; }
+    string:d = string_concat("ab", "cd"); if ((raw (move(d)).opt()) != 4i64) { pass 4i32; }
+    string:e = string_concat("ab", "cd"); if ((raw (move(e)).dfr()) != 4i64) { pass 5i32; }
+    string:f = string_concat("ab", "cd"); if ((raw (move(f)).br(true)) != 4i64) { pass 6i32; }
+    string:g = string_concat("ab", "cd"); if ((raw (move(g)).br(false)) != 4i64) { pass 7i32; }
+    string:h = string_concat("ab", "cd"); if ((raw (move(h)).lp()) != 4i64) { pass 8i32; }
+    string:i = string_concat("ab", "cd"); if ((raw (move(i)).two()) != 4i64) { pass 9i32; }
+    string:j = string_concat("ab", "cd"); if (((await (move(j)).late()) ?! E9) != 4i64) { pass 10i32; }
+    pass 0i32;
+};
+
+async func:on_enum = int32() {
+    Q:a = Q.A(string_concat("ab", "cd")); Q:b = raw (move(a)).through(); if ((raw b.n()) != 4i64) { pass 1i32; }
+    Q:c = raw (move(b)).moved(); if ((raw c.n()) != 4i64) { pass 2i32; }
+    if ((raw (move(c)).stash()) != 4i64) { pass 3i32; }
+    Q:d = Q.A(string_concat("ab", "cd")); if ((raw (move(d)).opt()) != 4i64) { pass 4i32; }
+    Q:e = Q.A(string_concat("ab", "cd")); if ((raw (move(e)).dfr()) != 4i64) { pass 5i32; }
+    Q:f = Q.A(string_concat("ab", "cd")); if ((raw (move(f)).br(true)) != 4i64) { pass 6i32; }
+    Q:g = Q.A(string_concat("ab", "cd")); if ((raw (move(g)).br(false)) != 4i64) { pass 7i32; }
+    Q:h = Q.A(string_concat("ab", "cd")); if ((raw (move(h)).lp()) != 4i64) { pass 8i32; }
+    Q:i = Q.A(string_concat("ab", "cd")); if ((raw (move(i)).two()) != 4i64) { pass 9i32; }
+    Q:j = Q.A(string_concat("ab", "cd")); if (((await (move(j)).late()) ?! E9) != 4i64) { pass 10i32; }
+    pass 0i32;
+};
+
+async func:on_instance = int32() {
+    Bx<string>:a = Bx{ v: string_concat("ab", "cd") }; Bx<string>:b = raw (move(a)).through(); if ((raw b.n()) != 4i64) { pass 1i32; }
+    Bx<string>:c = raw (move(b)).moved(); if ((raw c.n()) != 4i64) { pass 2i32; }
+    if ((raw (move(c)).stash()) != 4i64) { pass 3i32; }
+    Bx<string>:d = Bx{ v: string_concat("ab", "cd") }; if ((raw (move(d)).opt()) != 4i64) { pass 4i32; }
+    Bx<string>:e = Bx{ v: string_concat("ab", "cd") }; if ((raw (move(e)).dfr()) != 4i64) { pass 5i32; }
+    Bx<string>:f = Bx{ v: string_concat("ab", "cd") }; if ((raw (move(f)).br(true)) != 4i64) { pass 6i32; }
+    Bx<string>:g = Bx{ v: string_concat("ab", "cd") }; if ((raw (move(g)).br(false)) != 4i64) { pass 7i32; }
+    Bx<string>:h = Bx{ v: string_concat("ab", "cd") }; if ((raw (move(h)).lp()) != 4i64) { pass 8i32; }
+    Bx<string>:i = Bx{ v: string_concat("ab", "cd") }; if ((raw (move(i)).two()) != 4i64) { pass 9i32; }
+    Bx<string>:j = Bx{ v: string_concat("ab", "cd") }; if (((await (move(j)).late()) ?! E9) != 4i64) { pass 10i32; }
+    pass 0i32;
+};
+
+async func:on_plain = int32() {
+    N:a = N{ k: 4i64 }; N:b = raw (move(a)).through(); if ((raw b.n()) != 4i64) { pass 1i32; }
+    N:c = raw (move(b)).moved(); if ((raw c.n()) != 4i64) { pass 2i32; }
+    if ((raw (move(c)).stash()) != 4i64) { pass 3i32; }
+    N:d = N{ k: 4i64 }; if ((raw (move(d)).opt()) != 4i64) { pass 4i32; }
+    N:e = N{ k: 4i64 }; if ((raw (move(e)).dfr()) != 4i64) { pass 5i32; }
+    N:f = N{ k: 4i64 }; if ((raw (move(f)).br(true)) != 4i64) { pass 6i32; }
+    N:g = N{ k: 4i64 }; if ((raw (move(g)).br(false)) != 4i64) { pass 7i32; }
+    N:h = N{ k: 4i64 }; if ((raw (move(h)).lp()) != 4i64) { pass 8i32; }
+    N:i = N{ k: 4i64 }; if ((raw (move(i)).two()) != 4i64) { pass 9i32; }
+    N:j = N{ k: 4i64 }; if (((await (move(j)).late()) ?! E9) != 4i64) { pass 10i32; }
+    pass 0i32;
+};
+
+// --- a family's instance, and `dyn` ---
+trait:Ob = {
+    func:len = int64(Self->:self) never fails;
+    func:take = int64(move Self:self) never fails;
+    func:keep = int64(move Self:self) never fails { Self:x = move(self); pass raw x.len(); };
+};
+impl:P:Ob = { func:len = int64(P->:self) never fails { pass self.s.len; }; func:take = int64(move P:self) never fails { P:x = move(self); pass x.s.len; }; };
+impl:N:Ob = { func:len = int64(N->:self) never fails { pass self.k; }; func:take = int64(move N:self) never fails { pass self.k; }; };
+struct:Fm<T> = { T:v; };
+impl:<T>:Fm<T>:Ob = { func:len = int64(Fm<T>->:self) never fails { pass 4i64; }; func:take = int64(move Fm<T>:self) never fails { Fm<T>:x = move(self); pass 4i64; }; };
+struct:H = { dyn Ob:d; };
+func:mk = dyn Ob() never fails { P:p = P{ s: string_concat("ab", "cd") }; pass move(p); };
+func:on_dyn = int32() never fails {
+    Fm<string>:s = Fm{ v: string_concat("ab", "cd") }; if ((raw (move(s)).keep()) != 4i64) { pass 1i32; }
+    dyn Ob:a = raw mk(); if ((raw (move(a)).take()) != 4i64) { pass 2i32; }
+    dyn Ob:b = raw mk(); if ((raw (move(b)).keep()) != 4i64) { pass 3i32; }
+    N:n = N{ k: 4i64 }; dyn Ob:c = n; if ((raw (move(c)).take()) != 4i64) { pass 4i32; }
+    Fm<string>:f = Fm{ v: string_concat("ab", "cd") }; dyn Ob:d = move(f); if ((raw (move(d)).take()) != 4i64) { pass 5i32; }
+    Fm<string>:g = Fm{ v: string_concat("ab", "cd") }; dyn Ob:e = move(g); if ((raw (move(e)).keep()) != 4i64) { pass 6i32; }
+    if ((raw (raw mk()).take()) != 4i64) { pass 7i32; }
+    H:h = H{ d: raw mk() }; if ((raw (move(h.d)).take()) != 4i64) { pass 8i32; }
+    dyn Ob:k = raw mk(); if ((raw k.len()) != 4i64) { pass 9i32; }
+    pass 0i32;
+};
+
+async func:main = int32(cstring[]:_~argv) {
+    int32:a = (await on_struct()) ?! E9; if (a != 0i32) { exit a; }
+    int32:b = (await on_string()) ?! E9; if (b != 0i32) { exit b + 10i32; }
+    int32:c = (await on_enum()) ?! E9; if (c != 0i32) { exit c + 20i32; }
+    int32:d = (await on_instance()) ?! E9; if (d != 0i32) { exit d + 30i32; }
+    int32:e = (await on_plain()) ?! E9; if (e != 0i32) { exit e + 40i32; }
+    int32:f = raw on_dyn(); if (f != 0i32) { exit f + 50i32; }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (DeadlineExceeded)  { exit 118i32; },
+        (StaleHandle)       { exit 21i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

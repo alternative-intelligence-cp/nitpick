@@ -899,6 +899,23 @@ func:emit_vardecl = IrVal(ExprEmitter->:x, StmtNode:s, StmtId:sid) never fails {
     pass (raw iv_nil());
 };
 
+// THE TYPE A MOVE ASKS "DOES IT DROP?" OF (DEF-558). The recorded type, substituted -- but a trait's default body is typed once, with
+// `Self` standing for every implementer, and emitted for each impl, and `subst_emitted_type` knows a generic's parameters and not
+// `Self`. So `move(self)` there, or `pass x` of a `Self?`, was asked of a type that drops for nobody: the binding was neither vacated
+// nor its flag cleared, and the function's exit dropped the value a second time. The binding's own SLOT was declared through the
+// resolver, which has this impl's `Self`, so inside an impl a whole binding is asked by its slot's type. Only a whole binding can be
+// asked wrong: `ll_type` answers `ll_broken` for `Self`, so no other value of that type reaches a move.
+func:leaving_type = int32(ExprEmitter->:x, ExprId:vid) never fails {
+    if (x.tr.self_type != 0i32) {
+        ExprNode:n = raw ast_expr(x.ast, vid);
+        if (n.kind == ExprKind.ExprIdentifierExpr) {
+            int64:li = raw ident_slot(x, n);
+            if (li >= 0i64) { pass (raw subst_emitted_type(x.fe.ctx, raw fnem_local_type_at(x.fe, li))); }
+        }
+    }
+    pass (raw subst_emitted_type(x.fe.ctx, raw exprtypes_get(x.et, vid)));
+};
+
 // CLEAR THE DROP FLAG AT A PLACE'S ROOT (D-183, 1.2.3) — the emitter's half
 // of `move` and of `pass`'s implicit move. D-065 invalidates the WHOLE
 // binding on any move rooted at it, so the flag clears for `x` and
@@ -920,7 +937,7 @@ pub func:clear_root_flag = NIL(ExprEmitter->:x, ExprId:vid) never fails {
     // over a `move T:v` records `T`, which drops for no instance -- so it is
     // substituted before it is asked, as every drop decision here is (the
     // first build of this gate freed every `List<string>` element twice).
-    int32:vt = raw subst_emitted_type(x.fe.ctx, raw exprtypes_get(x.et, vid));
+    int32:vt = raw leaving_type(x, vid);
     if (vt > 0i32) {
         if (!(raw type_drops(x.tr, vt, x.scope, 64i32))) { pass NIL; }
     }
@@ -1000,7 +1017,7 @@ pub func:emit_move_out = IrVal(ExprEmitter->:x, ExprId:vid) never fails {
     // canonical vacant value (D-225, S-26) -- the binding beside the field
     // and the element -- and the flag clear stays as the scope-exit drop's
     // fast path.
-    int32:vt = raw subst_emitted_type(x.fe.ctx, raw exprtypes_get(x.et, vid));
+    int32:vt = raw leaving_type(x, vid);
     if (vt > 0i32) {
         if (raw type_drops(x.tr, vt, x.scope, 64i32)) {
             PlaceVal:place = raw addr_of(x, vid);
