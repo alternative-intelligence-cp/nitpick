@@ -1,0 +1,12 @@
+// expect-error: NITPICK-TYPE-019
+// expect-error-at: 10:5
+//
+// DEF-1056 (#433): a derive in an inline module is held to what it needs, as one in a file is. `Plain` has no `Eq`, so the body
+// `#[derive(Eq)]` writes for `Holds` can't compare it: refused at the derive's own type, naming the field. It was accepted in
+// silence, since nothing was generated.
+mod:derive_in_inline_module_member;
+mod:inner = {
+    struct:Plain = { int32:x; };
+    #[derive(Eq)]
+    pub struct:Holds = { Plain:p; };
+};

@@ -203,6 +203,10 @@ struct:Config = {
 };
 ```
 
+An implementation belongs to the module that declares its type, an inline module
+included, at any depth (DEF-1056; before it, a derive in an inline module was read
+and checked, and generated nothing).
+
 Supported, and there are **eight** (D-123; `Copy` since D-327, 1.6.1c): `PartialOrd`,
 `ToString`, `Eq`, `Hash`, `Clone`, `Debug`, `Ord`, `Copy`.
 

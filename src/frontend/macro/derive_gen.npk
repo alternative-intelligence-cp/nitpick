@@ -1110,6 +1110,24 @@ pub func:derive_apply = NIL(ModuleGraph->:g) never fails {
 
 func:derive_in_module = NIL(ModuleGraph->:g, DeclId:mod_id, int32:index) never fails {
     drop derive_module(@g.ast, g.interns, g.diags, mod_id);
+    string:tag = int_to_string(index => int64);
+    drop derive_splice(g, mod_id, tag);
+    pass NIL;
+};
+
+// THE IMPLEMENTATIONS OF ONE MODULE AND OF EVERY INLINE MODULE IN IT (DEF-1056), each put among the members of the module that
+// declares the type, where a hand-written one stands and where the type's own name is in scope. `derive_module` above reads the
+// attributes of an inline module too, so a wrong one was always refused; the right ones generated nothing, in silence.
+func:derive_splice = NIL(ModuleGraph->:g, DeclId:mod_id, string:tag) never fails {
+    DeclNode:outer = raw ast_decl(@g.ast, mod_id);
+    int32:onm = raw item_member_count(@g.ast, outer);
+    for (int32:x in 0i32...onm) {
+        DeclId:sub = raw item_member(@g.ast, outer, x);
+        if ((raw ast_decl(@g.ast, sub)).kind == DeclKind.DeclModuleDecl) {
+            // The text's name says which module it is for: the file's index, then the inline module's declaration.
+            drop derive_splice(g, sub, string_concat(string_concat(tag, "-"), int_to_string(sub.index => int64)));
+        }
+    }
 
     DvSink:out = raw derive_text(@g.ast, g.interns, g.diags, mod_id);
     if (out.text.len == 0i64) { pass NIL; }
@@ -1117,8 +1135,7 @@ func:derive_in_module = NIL(ModuleGraph->:g, DeclId:mod_id, int32:index) never f
     // THE GENERATED TEXT IS A MODULE, PARSED LIKE ANY OTHER. Its own name is
     // irrelevant — only its members are taken — but it needs one, because a source
     // file without a `mod:` line is not a source file.
-    string:path = string_concat("<derived-",
-                      string_concat(int_to_string(index => int64), ">"));
+    string:path = string_concat("<derived-", string_concat(tag, ">"));
     string:full = string_concat("mod:derived;\n", out.text);
     // The manager OWNS the derived source (D-183); the lexer takes the
     // manager's cap-0 view, like every real file.
