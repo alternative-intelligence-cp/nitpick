@@ -1,0 +1,115 @@
+// expect-exit: 0
+//
+// THE VALUE A CHILD'S ERROR REPLACES IS DROPPED (DEF-1030). `pass v` stores the function's success, its scope then joins its tasks, and a
+// task that failed makes the function fail (D-207); the value was lost there, a leak per call. Each shape passes an owning value while a
+// task fails, a thousand rounds; `tests/cost/def1030_child_error_value.toml` holds the heap's peak to one round's. The controls: the same
+// functions with a task that succeeds hand the value over whole, and the function's own error still wins. `c_fd` counts descriptors: the
+// one passed is closed exactly once, and descriptor 0 stays open where no child fails. The exit code names the shape.
+mod:def1030_child_error_value;
+error:E1;
+error:E2;
+error:E9;
+
+struct:P = { string:a; int64:n; string:b; };
+async func:t1 = NIL(bool:bad) { if (bad) { fail E1; } pass NIL; };
+async func:t2 = NIL(bool:bad) { await sleep(raw duration_ns(1000i64)) ?| NIL; if (bad) { fail E2; } pass NIL; };
+
+// A 37-byte string on the heap.
+func:mk = string() never fails { pass string_concat("abcdefghijklmnopqrstuvwxyz", "0123456789A"); };
+func:dup_fd = int32() never fails { int64:r = sys(32i64, 1i64) ?| -1i64; pass r =>! int32; };
+func:is_open = bool(int64:d) never fails { int64:r = sys(72i64, d, 1i64) ?| -1i64; pass r >= 0i64; };
+
+async func:c_pass = string(bool:bad) { drop t1(bad); pass raw mk(); };
+async func:c_return = string(bool:bad) { drop t1(bad); return Result{value: raw mk()}; };
+async func:c_move = string(bool:bad) { drop t1(bad); string:s = raw mk(); pass move(s); };
+async func:c_struct = P(bool:bad) { drop t1(bad); pass P{ a: raw mk(), n: 1i64, b: raw mk() }; };
+async func:c_optional = string?(bool:bad) { drop t1(bad); string?:s = raw mk(); pass move(s); };
+async func:c_list = List<string>(bool:bad) {
+    drop t1(bad);
+    List<string>:l = raw list_init::<string>(2i64);
+    drop list_push(@l, raw mk());
+    pass move(l);
+};
+async func:c_generic<T> = T(bool:bad, move T:v) { drop t1(bad); pass move(v); };
+// two tasks: the earliest spawned one's error stands, and the value is dropped once
+async func:c_two = string(bool:bad) { drop t1(bad); drop t2(bad); pass raw mk(); };
+// a value passed out of an inner scope that joins its own task first, then the outer one's
+async func:c_inner = string(bool:bad) {
+    drop t1(bad);
+    if (bad) { drop t2(false); pass raw mk(); }
+    pass raw mk();
+};
+async func:c_fd = OwnedFd(bool:bad, int32:d) { drop t1(bad); pass (own_fd(d =>! fd)); };
+// the function's own error wins, and there's no value to drop
+async func:c_own = string(bool:bad) { drop t1(bad); string:s = raw mk(); if (s.len == 37i64) { fail E2; } pass move(s); };
+
+func:held = bool(Result<string>:ok, Result<string>:bad) never fails {
+    if (ok.is_error) { pass false; }
+    if (!bad.is_error) { pass false; }
+    pass (bad.err == E1);
+};
+
+async func:main = int32(cstring[]:_~argv) {
+    for (int32:i in 0i32...1000i32) {
+        Result<string>:a0 = await c_pass(false);
+        Result<string>:a1 = await c_pass(true);
+        if (!(raw held(a0, a1))) { exit 1i32; }
+        Result<string>:b0 = await c_return(false);
+        Result<string>:b1 = await c_return(true);
+        if (!(raw held(b0, b1))) { exit 2i32; }
+        Result<string>:c0 = await c_move(false);
+        Result<string>:c1 = await c_move(true);
+        if (!(raw held(c0, c1))) { exit 3i32; }
+        Result<P>:d0 = await c_struct(false);
+        Result<P>:d1 = await c_struct(true);
+        if (d0.is_error || (!d1.is_error)) { exit 4i32; }
+        Result<string?>:e0 = await c_optional(false);
+        Result<string?>:e1 = await c_optional(true);
+        if (e0.is_error || (!e1.is_error)) { exit 5i32; }
+        Result<List<string>>:f0 = await c_list(false);
+        Result<List<string>>:f1 = await c_list(true);
+        if (f0.is_error || (!f1.is_error)) { exit 6i32; }
+        string:g = raw mk();
+        Result<string>:g0 = await c_generic::<string>(false, move(g));
+        string:h = raw mk();
+        Result<string>:g1 = await c_generic::<string>(true, move(h));
+        if (!(raw held(g0, g1))) { exit 7i32; }
+        Result<string>:i0 = await c_two(false);
+        Result<string>:i1 = await c_two(true);
+        if (!(raw held(i0, i1))) { exit 8i32; }
+        Result<string>:j0 = await c_inner(false);
+        Result<string>:j1 = await c_inner(true);
+        if (!(raw held(j0, j1))) { exit 9i32; }
+        int32:fd0 = raw dup_fd();
+        Result<OwnedFd>:k0 = await c_fd(false, fd0);
+        if (k0.is_error || (!(raw is_open(fd0 => int64)))) { exit 10i32; }
+        int32:fd1 = raw dup_fd();
+        Result<OwnedFd>:k1 = await c_fd(true, fd1);
+        if ((!k1.is_error) || (raw is_open(fd1 => int64))) { exit 11i32; }
+        if (!(raw is_open(0i64))) { exit 12i32; }
+        Result<string>:l1 = await c_own(true);
+        if (!l1.is_error) { exit 13i32; }
+        if (l1.err != E2) { exit 14i32; }
+    }
+    exit 0i32;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E1)                { exit 71i32; },
+        (E2)                { exit 72i32; },
+        (E9)                { exit 73i32; },
+        (DeadlineExceeded)  { exit 90i32; },
+        (IntOverflow)       { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (OutOfBounds)       { exit 94i32; },
+        (Unreachable)       { exit 95i32; },
+        (WildLeak)          { exit 96i32; },
+        (StackExhausted)    { exit 97i32; },
+        (MachineFault)      { exit 98i32; },
+        (LimitViolated)     { exit 80i32; },
+        (DecreasesViolated) { exit 81i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

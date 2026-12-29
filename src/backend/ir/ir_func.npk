@@ -262,6 +262,9 @@ pub struct:FnEmitter = {
     // seam (D-207, 1.4.4) — a synchronous function's `ret` is emitted after
     // its unwind, and the value it returns was built before it.
     string:exit_agg;
+    // THE SLOT A PASSED VALUE GOES TO WHEN A CHILD'S ERROR REPLACES IT
+    // (DEF-1030), "" where no child can: see `emit_kept_value_open`.
+    string:kept_slot;
     string:frame_ty;
     string:resume_sym;
     string:state_gep;
@@ -313,7 +316,7 @@ pub func:fnem_init = FnEmitter(IrWriter->:w, LlCtx->:ctx) never fails {
         terminated: false,
         spawn_count: 0i32,
         pick_seq: 0i32,
-        is_async: false, exit_agg: "", frame_ty: "", resume_sym: "",
+        is_async: false, exit_agg: "", kept_slot: "", frame_ty: "", resume_sym: "",
         state_gep: "", windup_gep: "", result_gep: "", join_gep: "",
         awaitee_gep: "",
         guard_depth: 0i32, fn_site: 0i32, cur_stmt: 0i32, chopen_ord: 0i32,
