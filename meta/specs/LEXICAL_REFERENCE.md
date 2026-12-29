@@ -443,7 +443,7 @@ BlockStringLiteral ::= '"""' (SourceCharacter - '"""')* '"""'
 CharacterLiteral   ::= "'" ((SourceCharacter - ("'" | "\")) | EscapeSequence) "'"
 ```
 
-`\xNN` in a string literal is 00 to 7F, one byte, the same in every reading. 80 to FF are refused there, `NITPICK-LEX-010` (D-372, DEF-807): write `\u{NN}` for the character U+00NN, which is two bytes of UTF-8, or make a lone byte with a byte API (`string_from_bytes` or a `buffer`). In a `char8` literal `\xNN` is the byte NN for every NN. A raw string has no escapes, so `\xNN` there is four characters.
+`\xNN` in a string literal denotes U+00NN encoded as UTF-8 (two bytes for 80 to FF); in a `char8` literal it is the byte NN (DEF-807). A decided change, D-372, will refuse 80 to FF in string literals when it lands.
 
 > **Raw and block strings are retained** (D-024). `FORMAL_DRAFT` 01 omitted them
 > on the grounds that the v0.61.82 parser rejected them — a statement about the
