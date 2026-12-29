@@ -1,0 +1,69 @@
+// expect-exit: 0
+// DEF-1056 (#433): `#[derive]` ON A TYPE IN AN INLINE MODULE GENERATES. The derive was read and checked there and gave nothing, in
+// silence, so `eq` was "no method". All eight traits on a struct, an enum and a generic struct; a module inside the module, whose
+// type has the outer one's name and is a different type; the methods called inside the module and, through a `use`, outside it; and
+// a type outside whose own derive reaches one of them.
+mod:derive_in_inline_module;
+error:E9;
+mod:inner = {
+    #[derive(Eq, Ord, PartialOrd, Clone, Hash, ToString, Debug)]
+    pub struct:P = { int64:k; string:s; };
+    #[derive(Eq, Clone, ToString, Debug, Hash)]
+    pub enum:C = { Red; Green; };
+    #[derive(Eq, Clone)]
+    pub struct:Bx<T> = { T:v; };
+    #[derive(Copy, Clone)]
+    pub struct:Q = { int32:n; };
+    pub mod:deep = {
+        #[derive(Eq, ToString)]
+        pub struct:P = { int32:z; };
+        pub func:same = bool(int32:a, int32:b) { P:x = P{ z: a }; P:y = P{ z: b }; pass (relay x.eq(y)); };
+        pub func:show = string(int32:a) { P:x = P{ z: a }; pass (relay x.to_string()); };
+    };
+    pub func:both = bool() { P:x = P{ k: 1i64, s: "a" }; P:y = P{ k: 1i64, s: "a" }; pass (relay x.eq(y)); };
+};
+#[derive(Eq, ToString)]
+struct:P2 = { P:p; int32:n; };
+use inner.{P};
+use inner.{C};
+use inner.{Bx};
+use inner.{Q};
+func:main2 = int32() {
+    P:a = P{ k: 3i64, s: "x" };
+    P:b = relay a.clone();
+    if (!(relay a.eq(b))) { pass 1i32; }
+    P:c = P{ k: 4i64, s: "x" };
+    Ordering:o = relay a.cmp(c); pick (o) { (Ordering.Less) { }, (*) { pass 2i32; } }
+    if (!(string_equals(relay a.to_string(), "P { k: 3, s: x }"))) { pass 3i32; }
+    C:g = C.Green;
+    if (!(string_equals(relay g.to_string(), "Green"))) { pass 4i32; }
+    Bx<int32>:m = Bx{ v: 3i32 }; Bx<int32>:n = Bx{ v: 3i32 };
+    if (!(relay m.eq(n))) { pass 5i32; }
+    Q:q = Q{ n: 5i32 }; Q:r = q;
+    if (r.n != 5i32) { pass 6i32; }
+    if (!(relay inner.both())) { pass 8i32; }
+    if (relay inner.deep.same(1i32, 2i32)) { pass 10i32; }
+    if (!(string_equals(relay inner.deep.show(6i32), "P { z: 6 }"))) { pass 11i32; }
+    pass 7i32;
+};
+func:main = int32(cstring[]:_~argv) { int32:r = main2() ?! E9; exit r - 7i32; };
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (TbbErr)            { exit 110i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};
