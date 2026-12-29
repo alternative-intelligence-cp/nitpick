@@ -1264,14 +1264,18 @@ pub func:tt_atomic = int32(TypeTable->:t, int32:elem, int64:size,
     pass (raw tt_intern(t, raw TY_ATOMIC(), elem, 0i32, 0i32, size, align, 0i32));
 };
 
-// `simd<T, N>` (D-194): size = element × lanes; alignment = the next power
-// of two at or above the size, capped at 64 — the shape LLVM lays vectors
-// out in, stated here so the frontend's layout agrees with the backend's.
+// `simd<T, N>` (D-194): alignment = the next power of two at or above
+// element × lanes, capped at 64; size = that alignment — the shape LLVM lays
+// vectors out in, stated here so the frontend's layout agrees with the
+// backend's. The size was element × lanes until DEF-446: at a lane count that
+// is no power of two LLVM's is larger (`simd<int32, 3>`: 12 here, 16 there), and
+// an enum's payload, an arena's stride and a channel's element were too small.
 pub func:tt_simd = int32(TypeTable->:t, int32:elem, int32:lanes,
                          int64:elem_size) never fails {
     int64:sz = elem_size * (lanes => int64);
     int32:al = 1i32;
     while (((al => int64) < sz) && (al < 64i32)) decreases 64i32 - al { al = al * 2i32; }
+    if (sz < (al => int64)) { sz = al => int64; }
     pass (raw tt_intern(t, raw TY_SIMD(), elem, lanes, 0i32, sz, al, 0i32));
 };
 

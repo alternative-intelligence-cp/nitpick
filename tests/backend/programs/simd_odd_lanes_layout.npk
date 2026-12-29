@@ -1,0 +1,104 @@
+// expect-exit: 0
+// DEF-446 (#41): A `simd` WHOSE LANE COUNT IS NO POWER OF TWO IS AS LARGE TO THE COMPILER AS TO LLVM. `simd<int32, 3>` was 12 bytes
+// to one and 16 to the other, so wherever the compiler's own size was used a value ran into the next one: an enum's payload (the
+// neighbour in an array, and the field after it in a struct), an arena's stride, a channel's element. Each is driven here with the
+// vector alone and inside a struct, beside values that must not move.
+mod:simd_odd_lanes_layout;
+error:E9;
+struct:R = { simd<int32, 3>:v; int32:k; };
+enum:E = { A(R); C(int32); };
+struct:W = { E:e; int64[4]:g; };
+
+func:payloads = int32() never fails {
+    simd<int32, 3>:v = simd(1i32, 2i32, 3i32);
+    int64[4]:lo = [1i64, 2i64, 3i64, 4i64];
+    E[3]:es = [E.C(5i32), E.C(6i32), E.C(7i32)];
+    int64[4]:hi = [1i64, 2i64, 3i64, 4i64];
+    es[1i64] = E.A(R{ v: v, k: 9i32 });
+    es[0i64] = E.A(R{ v: v, k: 11i32 });
+    W:w = W{ e: E.C(1i32), g: [1i64, 2i64, 3i64, 4i64] };
+    w.e = E.A(R{ v: v, k: 8i32 });
+    for (int64:i in 0i64...4i64) {
+        if ((lo[i] != (i + 1i64)) || (hi[i] != (i + 1i64)) || (w.g[i] != (i + 1i64))) { pass 1i32; }
+    }
+    pick (es[0i64]) { (E.A(r)) { if ((r.k != 11i32) || (r.v[2i64] != 3i32)) { pass 2i32; } }, (E.C(_)) { pass 2i32; } }
+    pick (es[1i64]) { (E.A(r)) { if ((r.k != 9i32) || (r.v[2i64] != 3i32)) { pass 3i32; } }, (E.C(_)) { pass 3i32; } }
+    pick (es[2i64]) { (E.C(k)) { if (k != 7i32) { pass 4i32; } }, (E.A(_)) { pass 4i32; } }
+    pick (w.e) { (E.A(r)) { if (r.k != 8i32) { pass 5i32; } }, (E.C(_)) { pass 5i32; } }
+    pass 0i32;
+};
+
+func:arenas = int32() {
+    arena<R>:a = arena_make(4i64);
+    arena<simd<int32, 3>>:b = arena_make(4i64);
+    Handle<R>[4]:h = [a.alloc(), a.alloc(), a.alloc(), a.alloc()];
+    Handle<simd<int32, 3>>[4]:g = [b.alloc(), b.alloc(), b.alloc(), b.alloc()];
+    for (int32:x in 0i32...4i32) {
+        simd<int32, 3>:v = simd(x, x + 10i32, x + 20i32);
+        a.put(h[x => int64], R{ v: v, k: x + 100i32 }) ?! E9;
+        b.put(g[x => int64], v) ?! E9;
+    }
+    for (int32:x in 0i32...4i32) {
+        R:r = a.get(h[x => int64]) ?! E9;
+        simd<int32, 3>:q = b.get(g[x => int64]) ?! E9;
+        if ((r.k != (x + 100i32)) || (r.v[2i64] != (x + 20i32))) { pass 6i32; }
+        if ((q[0i64] != x) || (q[2i64] != (x + 20i32))) { pass 7i32; }
+    }
+    a.destroy();
+    b.destroy();
+    pass 0i32;
+};
+
+async func:channels = int32() {
+    Channel<R, 2i32, 4i64>:c = channel() ?! E9;
+    Channel<simd<int32, 3>, 2i32, 4i64>:d = channel() ?! E9;
+    for (int32:x in 0i32...4i32) {
+        simd<int32, 3>:v = simd(x, x + 10i32, x + 20i32);
+        await c.send(R{ v: v, k: x + 100i32 }, Duration{ ns: 1000000000i64 }) ?! E9;
+        await d.send(v, Duration{ ns: 1000000000i64 }) ?! E9;
+    }
+    for (int32:x in 0i32...4i32) {
+        R:r = (await c.recv(Duration{ ns: 1000000000i64 })) ?! E9;
+        simd<int32, 3>:q = (await d.recv(Duration{ ns: 1000000000i64 })) ?! E9;
+        if ((r.k != (x + 100i32)) || (r.v[2i64] != (x + 20i32))) { pass 8i32; }
+        if ((q[0i64] != x) || (q[2i64] != (x + 20i32))) { pass 10i32; }
+    }
+    pass 0i32;
+};
+
+// The size the compiler folds is the size LLVM lays out: a constant and the same question asked at run time.
+fixed int64:FOLDED = #size_of<simd<int32, 3>>();
+fixed int64:FOLDED_R = #size_of<R>();
+
+async func:main = int32(cstring[]:_~argv) {
+    int64:live = #size_of<simd<int32, 3>>();
+    int64:live_r = #size_of<R>();
+    if ((FOLDED != live) || (FOLDED_R != live_r) || (live != 16i64)) { exit 12i32; }
+    int32:p = raw payloads();
+    if (p != 0i32) { exit p; }
+    int32:a = arenas() ?! E9;
+    if (a != 0i32) { exit a; }
+    int32:c = (await channels()) ?! E9;
+    exit c;
+};
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 9i32; },
+        (LimitViolated)     { exit 8i32; },
+        (DeadlineExceeded)  { exit 118i32; },
+        (StaleHandle)       { exit 21i32; },
+        (IntOverflow)       { exit 3i32; },
+        (DivByZero)         { exit 85i32; },
+        (DivOverflow)       { exit 86i32; },
+        (OutOfBounds)       { exit 90i32; },
+        (DecreasesViolated) { exit 91i32; },
+        (HeapOom)           { exit 92i32; },
+        (HeapBadRequest)    { exit 93i32; },
+        (Unreachable)       { exit 94i32; },
+        (WildLeak)          { exit 95i32; },
+        (StackExhausted)    { exit 96i32; },
+        (MachineFault)      { exit 97i32; },
+        (*)                 { exit 99i32; }
+    }
+    exit 99i32;
+};

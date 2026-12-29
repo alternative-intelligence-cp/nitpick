@@ -25,6 +25,7 @@ use "./parse_decl.npk".*;
 use "./parse_type.npk".*;
 use "./symbols.npk".*;
 use "./type_resolve.npk".*;
+use "./type_names.npk".*;     // type_display: the payload a refusal names
 use "./parser.npk".*;   // QUAL_WILD, QUAL_WILDX: a field's own qualifier (`slot_members_ask`)
 
 pub struct:FieldInfo = {
@@ -938,6 +939,8 @@ pub func:ensure_layout = NIL(TypeResolver->:r, int32:t, int32:scope, int32:fuel)
             GenericScope:esaved = raw bind_instance(r, t);
             int64:wsize = 0i64;
             int32:walign = 1i32;
+            int32:wide = 0i32;    // the first payload aligned over 16, and its type node
+            int32:wide_at = 0i32;
             int32:i = 0i32;
             int32:nmembers = raw item_member_count(r.ast, d);
             while (i < nmembers) decreases nmembers - i {
@@ -965,6 +968,10 @@ pub func:ensure_layout = NIL(TypeResolver->:r, int32:t, int32:scope, int32:fuel)
                         int32:pa = raw type_align(r.types, pt);
                         vsize = (raw align_up(vsize, pa)) + ps;
                         if (pa > walign) { walign = pa; }
+                        if ((pa > 16i32) && (wide == 0i32)) {
+                            wide = pt;
+                            wide_at = raw ast_id_at(r.ast, raw variant_payload_start(m), j);
+                        }
                         // The drop bit, on the same walk (D-183, 1.2.0): an
                         // enum owns something exactly when SOME variant's
                         // payload does. Which variant is live is a runtime
@@ -989,6 +996,15 @@ pub func:ensure_layout = NIL(TypeResolver->:r, int32:t, int32:scope, int32:fuel)
             r.generics = esaved;
             if (wsize > 0i64) {
                 discard(raw lay_field(@l, raw align_up(wsize, walign), walign));
+            }
+            // A PAYLOAD ALIGNED OVER 16 IS REFUSED BY NAME (DEF-446). The payload area is `[N x iK]`, K the alignment in bits, and
+            // LLVM aligns no integer over 16, so the emitter has no body for it (`enum_payload_slot`): `llc` met an unsized type.
+            // Asked of the final walk only, so once for each enum and each instance.
+            if ((wide != 0i32) && (!eunfin)) {
+                string:wm = string_concat(string_concat("`", raw type_display(r.types, r.interns, wide)), "` can't be an enum's payload: its alignment is over 16, the most a payload area is given");
+                drop diaglist_push(r.diags, raw diag_error(raw TYPE_UNKNOWN(),
+                    string_concat(wm, " -- a `simd` of at most 16 bytes fits, and so does a pointer to a wider one"),
+                    (raw ast_type(r.ast, TypeId{ index: wide_at })).span));
             }
         }
         drop tt_set_haspt(r.types, t, ehaspt);
