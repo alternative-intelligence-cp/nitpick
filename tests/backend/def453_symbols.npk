@@ -1,0 +1,196 @@
+// A type's spelling inside a symbol, and the one definition a symbol may have (DEF-453, issue #240).
+//
+// The programs `def453_*.npk` show two instances kept apart. This file holds what no accepted program can show: the spellings of
+// types whose short names agree, and the answer to a name two things claim, which is the compiler's own error and must stay one.
+
+mod:def453_symbols;
+use "../../src/frontend/source_location.npk".*;
+use "../../src/frontend/source.npk".*;
+use "../../src/frontend/token_kind.npk".*;
+use "../../src/frontend/token.npk".*;
+use "../../src/frontend/num_width.npk".*;
+use "../../src/frontend/intern.npk".*;
+use "../../src/frontend/ast_kind.npk".*;
+use "../../src/frontend/ast.npk".*;
+use "../../src/frontend/diag_codes.npk".*;
+use "../../src/frontend/diagnostics.npk".*;
+use "../../src/frontend/parse_codes.npk".*;
+use "../../src/frontend/resolve_codes.npk".*;
+use "../../src/frontend/type_codes.npk".*;
+use "../../src/frontend/lexer.npk".*;
+use "../../src/frontend/parser.npk".*;
+use "../../src/frontend/parse_type.npk".*;
+use "../../src/frontend/parse_expr.npk".*;
+use "../../src/frontend/parse_decorate.npk".*;
+use "../../src/frontend/parse_stmt.npk".*;
+use "../../src/frontend/parse_pick.npk".*;
+use "../../src/frontend/parse_decl.npk".*;
+use "../../src/frontend/symbols.npk".*;
+use "../../src/frontend/resolve.npk".*;
+use "../../src/frontend/types.npk".*;
+use "../../src/frontend/builtin_types.npk".*;
+use "../../src/frontend/flags_families.npk".*;
+use "../../src/frontend/type_resolve.npk".*;
+use "../../src/frontend/type_names.npk".*;
+use "../../src/frontend/type_trait.npk".*;
+use "../../src/frontend/type_layout.npk".*;
+use "../../src/backend/ir/ir_types.npk".*;
+
+struct:Lx = { TypeTable:types; DiagList:diags; Ast:ast; SymbolTable:tab; int32:scope; };
+
+func:lx = Lx(string:src, InternTable->:it) never fails {
+    DiagList:ld = raw diaglist_init();
+    Ast:ast = raw ast_init();
+    DiagList:pd = raw diaglist_init();
+    TokenList:tk = raw lex_all(0i32, src, it, @ld);
+    DeclId:mod_id = DeclId{ index: 0i32 };
+    {   // the parser holds `ast` by address, so its block ends before `ast` is moved out (DEF-413, landing 176)
+        Parser:p = raw parser_init(@tk, @ast, @pd, it);
+        mod_id = raw p_parse_module(@p);
+    }
+
+    SymbolTable:tab = raw symtab_init();
+    DiagList:diags = raw diaglist_init();
+    int32:scope = raw collect_module(@tab, @ast, @diags, mod_id, 0i32);
+    {   // the resolver holds `ast` and `tab` by address (DEF-413): its block ends before they are moved out
+        Resolver:rs = raw resolver_init(@ast, @tab, it, @diags);
+        drop resolve_module(@rs, mod_id, scope);
+    }
+
+    TypeTable:types = raw typetable_init();
+    Lx:out = Lx{ types: move(types), diags: diags, ast: move(ast), tab: move(tab), scope: scope };
+    pass out;
+};
+
+// is type `t` spelled `want` inside a symbol?
+func:spelt = bool(Lx->:x, InternTable->:it, int32:t, string:want) never fails {
+    pass (raw string_eq(raw type_symbol(@x.ast, @x.types, it, t), want));
+};
+func:any_spelt = bool(Lx->:x, InternTable->:it, string:want) never fails {
+    pass (raw spelt(x, it, raw nth_p(x, it, 1i32), want)) || (raw spelt(x, it, raw nth_p(x, it, 2i32), want))
+      || (raw spelt(x, it, raw nth_p(x, it, 3i32), want));
+};
+
+// the `n`th struct called `P`, interned as its declaration says
+func:nth_p = int32(Lx->:x, InternTable->:it, int32:n) never fails {
+    int32:nm = raw intern_add(it, string_concat("P", ""));
+    int32:seen = 0i32;
+    for (int32:i in 1i32...(raw ast_decl_count(@x.ast))) {
+        DeclNode:d = raw ast_decl(@x.ast, DeclId{ index: i });
+        if ((d.kind == DeclKind.DeclStructDecl) && ((raw decl_name(d)) == nm)) {
+            seen = seen + 1i32;
+            if (seen == n) { pass (raw tt_struct(@x.types, i, nm, 8i64, 8i32)); }
+        }
+    }
+    pass 0i32;
+};
+
+// a function type of one parameter, under a window of its own: two calls give two ids (DEF-286)
+func:fn_of = int32(Lx->:x, int32:ret, int32:param, bool:nf) never fails {
+    int32:mark = raw ast_scratch_mark(@x.ast);
+    drop ast_scratch_push(@x.ast, param);
+    IdSpan:w = raw ast_scratch_commit(@x.ast, mark);
+    pass (raw tt_func(@x.types, ret, w.start, w.count, nf));
+};
+
+func:window_of = int32(Lx->:x, int32:arg) never fails {
+    int32:mark = raw ast_scratch_mark(@x.ast);
+    drop ast_scratch_push(@x.ast, arg);
+    pass ((raw ast_scratch_commit(@x.ast, mark)).start);
+};
+
+func:main = int32(cstring[]:_~argv) {
+    InternTable:it = raw intern_init();
+    Lx:x = raw lx("mod:rows; struct:P = { int64:v; }; mod:ma = { pub struct:P = { int64:v; }; mod:deep = { pub struct:P = { int64:v; }; }; };", @it);
+    int32:p1 = raw nth_p(@x, @it, 1i32);
+    int32:p2 = raw nth_p(@x, @it, 2i32);
+    int32:b = x.types.t_bool;
+    int32:s = x.types.t_string;
+
+    // --- the spelling ---------------------------------------------------------------
+    if (!(raw any_spelt(@x, @it, "rows.P")))         { exit 1i32; }
+    if (!(raw any_spelt(@x, @it, "rows.ma.P")))      { exit 30i32; }
+    if (!(raw any_spelt(@x, @it, "rows.ma.deep.P"))) { exit 31i32; }
+    // a message still says `P`
+    if (!(raw string_eq(raw type_display(@x.types, @it, p2), "P"))) { exit 2i32; }
+
+    if (!(raw spelt(@x, @it, raw tt_channel(@x.types, b, 1i32, 2i32), "Channel<bool, 1, 2>"))) { exit 3i32; }
+    if (!(raw spelt(@x, @it, raw tt_mutex(@x.types, b, 7i32), "Mutex<bool, 7>"))) { exit 4i32; }
+    if (!(raw spelt(@x, @it, raw tt_rwlock(@x.types, b, 7i32), "RwLock<bool, 7>"))) { exit 5i32; }
+    if (!(raw spelt(@x, @it, raw tt_barrier(@x.types, 3i32, 7i32), "Barrier<3, 7>"))) { exit 6i32; }
+    if (!(raw spelt(@x, @it, raw tt_condvar(@x.types, 7i32), "CondVar<7>"))) { exit 7i32; }
+
+    // a view of read-only views, and a read-only view of views
+    if (!(raw spelt(@x, @it, raw tt_slice(@x.types, raw tt_slice_fixed(@x.types, b)), "(fixed bool[])[]"))) { exit 8i32; }
+    if (!(raw spelt(@x, @it, raw tt_slice_fixed(@x.types, raw tt_slice(@x.types, b)), "fixed bool[][]"))) { exit 9i32; }
+
+    // --- one type under two ids -------------------------------------------------------
+    int32:f1 = raw fn_of(@x, b, s, true);
+    int32:f2 = raw fn_of(@x, b, s, true);
+    int32:g = raw fn_of(@x, b, b, true);
+    int32:h = raw fn_of(@x, b, s, false);
+    if (!(raw spelt(@x, @it, f1, "func bool(string) never fails"))) { exit 10i32; }
+    if (!(raw spelt(@x, @it, h, "func bool(string)"))) { exit 11i32; }
+    int32:vw = raw window_of(@x, raw tt_slice(@x.types, s));
+    if (!(raw spelt(@x, @it, raw tt_func_variadic(@x.types, b, vw, 1i32, false), "func bool(..*string[])"))) { exit 16i32; }
+    if (!(raw types_same_shape(@x.ast, @x.types, raw tt_pointer(@x.types, f1), raw tt_pointer(@x.types, f2)))) { exit 12i32; }
+    if (raw types_same_shape(@x.ast, @x.types, f1, g)) { exit 13i32; }
+    if (raw types_same_shape(@x.ast, @x.types, f1, h)) { exit 14i32; }
+    if (raw types_same_shape(@x.ast, @x.types, p1, p2)) { exit 15i32; }
+
+    // --- one definition per symbol ----------------------------------------------------
+    LlCtx:c = raw llctx_init(@x.ast, @x.types, @it);
+    if ((raw sym_define_type(@c, "%A", p1)) != (raw SYM_NEW()))   { exit 20i32; }
+    if ((raw sym_define_type(@c, "%A", p1)) != (raw SYM_SAME()))  { exit 21i32; }
+    if ((raw sym_define_type(@c, "%A", p2)) != (raw SYM_CLASH())) { exit 22i32; }
+    if ((raw sym_define_type(@c, "%B", p2)) != (raw SYM_NEW()))   { exit 23i32; }
+    int32:w1 = raw window_of(@x, f1);
+    int32:w2 = raw window_of(@x, f2);
+    int32:w3 = raw window_of(@x, g);
+    if ((raw sym_define_fn(@c, "@f", 5i32, w1, 1i32)) != (raw SYM_NEW()))   { exit 24i32; }
+    if ((raw sym_define_fn(@c, "@f", 5i32, w2, 1i32)) != (raw SYM_SAME()))  { exit 25i32; }
+    if ((raw sym_define_fn(@c, "@f", 5i32, w3, 1i32)) != (raw SYM_CLASH())) { exit 26i32; }
+    if ((raw sym_define_fn(@c, "@f", 6i32, w1, 1i32)) != (raw SYM_CLASH())) { exit 27i32; }
+    // a plain function has no second definition to be the same as
+    if ((raw sym_define_fn(@c, "@h", 5i32, 0i32, 0i32)) != (raw SYM_NEW()))   { exit 28i32; }
+    if ((raw sym_define_fn(@c, "@h", 5i32, 0i32, 0i32)) != (raw SYM_CLASH())) { exit 29i32; }
+    wild_release_all();
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (intern.BoundsId) { exit 61i32; },
+        (ast.BoundsId) { exit 62i32; },
+        (diagnostics.BoundsId) { exit 63i32; },
+        (symbols.BoundsId) { exit 64i32; },
+        (types.BoundsId) { exit 65i32; },
+        (expr_types.BoundsId) { exit 66i32; },
+        (ShiftRange)  { exit 67i32; },
+        (IntOverflow) { exit 68i32; },
+        (BoundsBound) { exit 69i32; },
+        (BoundsId) { exit 70i32; },
+        (BoundsImpl) { exit 71i32; },
+        (source.BoundsIndex) { exit 72i32; },
+        (types.BoundsIndex) { exit 73i32; },
+        (BoundsOffset) { exit 74i32; },
+        (BoundsScratch) { exit 75i32; },
+        (BoundsWindow) { exit 76i32; },
+        (DeadlineExceeded) { exit 77i32; },
+        (DivByZero) { exit 78i32; },
+        (DivOverflow) { exit 79i32; },
+        (FileUnknown) { exit 80i32; },
+        (HeapBadRequest) { exit 81i32; },
+        (HeapOom) { exit 82i32; },
+        (OutOfBounds) { exit 83i32; },
+        (ProvenSlice) { exit 84i32; },
+        (Unreachable) { exit 85i32; },
+        (WildLeak) { exit 86i32; },
+        (StackExhausted) { exit 87i32; },
+        (MachineFault) { exit 88i32; },
+        (LimitViolated) { exit 89i32; },
+        (DecreasesViolated) { exit 90i32; },
+        (*) { exit 91i32; }
+    }
+    exit 92i32;
+};

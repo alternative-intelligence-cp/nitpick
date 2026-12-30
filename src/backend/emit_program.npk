@@ -199,7 +199,7 @@ func:emit_impl_block = NIL(ExprEmitter->:x, DiagList->:diags, DeclId:item,
             if (!(raw decl_has(m, raw DECL_COMPTIME()))) {
                 if (pre) { drop irw_item_begin(x.fe.w); }
                 IrVal:r = raw emit_function_named(x, mid,
-                    raw impl_method_sym(x, self_ty, impl_trait_ty, m));
+                    raw impl_method_sym(x, item.index, self_ty, impl_trait_ty, m));
                 if (pre) { drop irw_item_end(x.fe.w); }
                 if (!(raw iv_is_ok(r))) { drop refuse(diags, r); }
             }
@@ -237,7 +237,7 @@ func:emit_impl_block = NIL(ExprEmitter->:x, DiagList->:diags, DeclId:item,
                             // module.
                             if (pre) { drop irw_item_begin(x.fe.w); }
                             IrVal:r2 = raw emit_function_named(x, tmid,
-                                raw impl_method_sym(x, self_ty, trait_ty, tm));
+                                raw impl_method_sym(x, item.index, self_ty, trait_ty, tm));
                             if (pre) { drop irw_item_end(x.fe.w); }
                             if (!(raw iv_is_ok(r2))) { drop refuse(diags, r2); }
                         }
@@ -291,7 +291,7 @@ func:emit_vtable = NIL(ExprEmitter->:x, DiagList->:diags, DeclId:item,
     LlType:sll = raw ll_type(x.fe.ctx, self_ty);
     if (!(raw ll_is_ok(sll))) { pass NIL; }
 
-    string:vtn = raw vtable_stem_of(x.fe.ctx, x.interns, self_ty, trait_ty);
+    string:vtn = raw vtable_stem_of(x.fe.ctx, x.interns, item.index, self_ty, trait_ty);
     // SLOT 0 IS THE CONCRETE TYPE'S DROP (D-183, 1.2.4), or null when the
     // concrete owns nothing; the methods follow at declaration index + 1.
     // Behind `dyn` the concrete type is erased, so scope exit cannot name
@@ -316,8 +316,8 @@ func:emit_vtable = NIL(ExprEmitter->:x, DiagList->:diags, DeclId:item,
             // drives it; a wrapper function has nothing to add and no
             // synchronous shape to wrap into.
             if (raw decl_has(tm, raw DECL_ASYNC())) {
-                string:amn = raw method_symbol_name(x.fe.ctx.types, x.interns,
-                                 self_ty, trait_ty,
+                string:amn = raw method_symbol_name(x.ast, x.fe.ctx.types, x.interns,
+                                 item.index, self_ty, trait_ty,
                                  raw intern_get(x.interns, raw decl_name(tm)));
                 entries = string_concat(entries, ", ");
                 entries = string_concat(entries, string_concat("ptr ",
@@ -345,8 +345,8 @@ func:emit_vtable = NIL(ExprEmitter->:x, DiagList->:diags, DeclId:item,
         DeclNode:tm = raw ast_decl(x.ast, raw item_member(x.ast, td, k));
         if (tm.kind == DeclKind.DeclFunctionDecl) {
             if (raw decl_has(tm, raw DECL_ASYNC())) {
-                string:smn = raw method_symbol_name(x.fe.ctx.types, x.interns,
-                                 self_ty, trait_ty,
+                string:smn = raw method_symbol_name(x.ast, x.fe.ctx.types, x.interns,
+                                 item.index, self_ty, trait_ty,
                                  raw intern_get(x.interns, raw decl_name(tm)));
                 string:sfr = raw frame_ty_sym(x.fe.ctx, item.index, smn);
                 entries = string_concat(entries, ", ");
@@ -434,8 +434,8 @@ func:emit_thunk = string(ExprEmitter->:x, DeclId:item, DeclNode:td,
     string:sym = raw mangled_fn_sym(x.fe.ctx, item.index,
                      string_concat(vtn, string_concat(".", mname)));
     string:real = raw mangled_fn_sym(x.fe.ctx, item.index,
-                      raw method_symbol_name(x.fe.ctx.types, x.interns,
-                          self_ty, trait_ty, mname));
+                      raw method_symbol_name(x.ast, x.fe.ctx.types, x.interns,
+                          item.index, self_ty, trait_ty, mname));
 
     drop irw_begin_function(x.fe.w);
     drop irw_raw(x.fe.w, raw cat5("define internal ", rll.text, " ", sym,
@@ -491,7 +491,7 @@ func:emit_family_vtable = NIL(ExprEmitter->:x, DiagList->:diags,
     drop vtmap_add(x.fe.ctx, fvself, fvtrait,
         raw intern_add(x.interns,
             raw mangled_fn_sym(x.fe.ctx, fvi.owner_impl,
-                raw vtable_stem_of(x.fe.ctx, x.interns, fvself, fvtrait))));
+                raw vtable_stem_of(x.fe.ctx, x.interns, fvi.owner_impl, fvself, fvtrait))));
     drop emit_vtable(x, diags, DeclId{ index: fvi.owner_impl }, fvself, fvtrait);
     pass NIL;
 };
@@ -546,7 +546,7 @@ func:emit_family_instance = NIL(ExprEmitter->:x, DiagList->:diags,
     IrVal:r = raw emit_fn_instance(x, DeclId{ index: inst.decl },
                   inst.args_start, inst.args_count,
                   inst.params_start, inst.params_count,
-                  raw impl_method_sym(x, x.tr.self_type, fam_trait_ty, im), inst.at);
+                  raw impl_method_sym(x, inst.owner_impl, x.tr.self_type, fam_trait_ty, im), inst.at);
 
     x.cur_trait = fam_saved_trait;
     x.cur_impl = fam_saved_impl;
@@ -622,10 +622,10 @@ func:family_method_recorded = bool(ExprEmitter->:x, int32:name,
 };
 
 // The interned symbol name for one of this impl's methods (D-156 amended).
-func:impl_method_sym = int32(ExprEmitter->:x, int32:self_ty, int32:trait_ty,
+func:impl_method_sym = int32(ExprEmitter->:x, int32:impl_decl, int32:self_ty, int32:trait_ty,
                              DeclNode:m) never fails {
     pass (raw intern_add(x.interns,
-              raw method_symbol_name(x.fe.ctx.types, x.interns, self_ty,
+              raw method_symbol_name(x.ast, x.fe.ctx.types, x.interns, impl_decl, self_ty,
                   trait_ty, raw intern_get(x.interns, raw decl_name(m)))));
 };
 
@@ -698,7 +698,20 @@ func:emit_instance_header = NIL(IrWriter->:w, TypeResolver->:tr, LlCtx->:c,
         body = raw ll_struct_body(tr, c, t, scope);
     }
     if (!(raw ll_is_ok(body))) { pass NIL; }
-    drop irw_type_def(w, raw cat4(name.text, " = type ", body.text, ""));
+    drop define_type(w, c, diags, t, name.text, body.text);
+    pass NIL;
+};
+
+// A named aggregate's one definition (DEF-453): `sym_define_type` says whether the name is new, this same type's again, or another's.
+func:define_type = NIL(IrWriter->:w, LlCtx->:c, DiagList->:diags, int32:t, string:name, string:body) never fails {
+    int32:state = raw sym_define_type(c, name, t);
+    if (state == (raw SYM_SAME())) { pass NIL; }
+    if (state == (raw SYM_CLASH())) {
+        DeclNode:td = raw ast_decl(c.ast, DeclId{ index: raw type_decl_of(c.types, t) });
+        drop diaglist_push(diags, raw diag_error(raw EMIT_INTERNAL(), raw sym_clash_text("types", name), td.span));
+        pass NIL;
+    }
+    drop irw_type_def(w, raw cat4(name, " = type ", body, ""));
     pass NIL;
 };
 
@@ -743,7 +756,7 @@ func:emit_one_header = NIL(IrWriter->:w, TypeResolver->:tr, LlCtx->:c,
         body = raw ll_struct_body(tr, c, t, scope);
     }
     if (!(raw ll_is_ok(body))) { pass NIL; }
-    drop irw_type_def(w, raw cat4(name.text, " = type ", body.text, ""));
+    drop define_type(w, c, diags, t, name.text, body.text);
     pass NIL;
 };
 
@@ -827,7 +840,7 @@ func:vtmap_members = NIL(ModuleGraph->:g, TypeResolver->:tr, LlCtx->:c,
                                 drop vtmap_add(c, sty, tty,
                                     raw intern_add(g.interns,
                                         raw mangled_fn_sym(c, item.index,
-                                            raw vtable_stem_of(c, g.interns,
+                                            raw vtable_stem_of(c, g.interns, item.index,
                                                                  sty, tty))));
                             }
                         }
@@ -840,13 +853,10 @@ func:vtmap_members = NIL(ModuleGraph->:g, TypeResolver->:tr, LlCtx->:c,
 };
 
 // `vt.<Type>.<Trait>` — D-156 names the table; the thunks append their method.
-func:vtable_stem_of = string(LlCtx->:c, InternTable->:interns, int32:self_ty,
-                             int32:trait_ty) never fails {
-    string:v1 = string_concat("vt.",
-                    raw type_display(c.types, interns, self_ty));
-    pass (string_concat(v1,
-              string_concat(".",
-                  raw type_display(c.types, interns, trait_ty))));
+func:vtable_stem_of = string(LlCtx->:c, InternTable->:interns, int32:impl_decl,
+                             int32:self_ty, int32:trait_ty) never fails {
+    pass (string_concat("vt.",
+              raw impl_symbol_head(c.ast, c.types, interns, impl_decl, self_ty, trait_ty, ".")));
 };
 
 func:modmap_members = NIL(ModuleGraph->:g, wild int32->:map, DeclNode:mn,
@@ -1400,6 +1410,11 @@ pub func:emit_all = bool(IrWriter->:w, ModuleGraph->:g, TypeTable->:types,
     // last, over the whole module's text, so every reference — a call, a
     // vtable slot, a function value, a drop body, a spawn — has been written.
     drop irw_trim_items(w);
+    // `sym_define_fn` lets no second body under a symbol get this far (DEF-453); this is the same question of every other item -- a
+    // table, a thunk -- at the one place that would settle it by dropping one of the two.
+    if (w.trim_clash.len > 0i64) {
+        drop diaglist_push(diags, raw diag_error(raw EMIT_INTERNAL(), raw sym_clash_text("items", w.trim_clash), raw span_none()));
+    }
     // THE SITE TABLES LAST OF ALL (D-179, 1.1.6; DEF-242, landing 126): every stamp
     // site has registered, the trim has settled which bodies the module holds, and
     // the kept text's ids are renumbered densely -- the tables hold the module's own
@@ -2254,14 +2269,7 @@ func:fninst_symbol = int32(Ast->:ast, LlCtx->:c, FnInstance:inst) never fails {
     DeclNode:d = raw ast_decl(ast, DeclId{ index: inst.decl });
     string:m = string_concat(
                    raw intern_get(c.interns, raw decl_name(d)), "<");
-    int32:i = 0i32;
-    while (i < inst.args_count) decreases inst.args_count - i {
-        if (i > 0i32) { m = string_concat(m, ", "); }
-        m = string_concat(m,
-                raw type_display(c.types, c.interns,
-                    raw ast_id_at(ast, inst.args_start, i)));
-        i = i + 1i32;
-    }
+    m = string_concat(m, raw type_symbol_list(ast, c.types, c.interns, inst.args_start, inst.args_count));
     pass (raw intern_add(c.interns, string_concat(m, ">")));
 };
 

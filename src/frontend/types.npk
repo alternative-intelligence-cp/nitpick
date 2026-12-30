@@ -270,6 +270,11 @@ pub struct:TypeTable = {
     // FX3b: how many struct and enum layouts have ended FINAL, and its value when each waiting type was marked (`lay_mark_fin`).
     int64:lay_finals;
     List<int64>:lay_mark_fin;
+    // DEF-453: `mod_paths[d]` is the interned dotted path of the module node that holds declaration `d` as a direct member (0 for a
+    // declaration no module node holds), and `sym_names[t]` the interned spelling type `t` has inside a symbol (0 = not asked yet).
+    // Both are filled by `type_names.npk` on demand: an answer is a function of the declarations, never of who asked first.
+    List<int32>:mod_paths;
+    List<int32>:sym_names;
     // A177d2v2 A4x (management_174's Amendment 4): THE KEEP GUARD of the analyses' memos (`tt_kg_read`): how many memoised asks
     // are running now, and how many layout values were read while one ran off a type whose layout is not done.
     int32:kg_on;
@@ -1647,6 +1652,8 @@ pub func:typetable_init = TypeTable() never fails {
         // all four at every push, so the zero is the program's, not the
         // allocator's.
         haspt: raw list_init::<int32>(n),
+        mod_paths: raw list_init::<int32>(n),
+        sym_names: raw list_init::<int32>(n),
         drops: raw list_init::<int32>(n),
         haschan: raw list_init::<int32>(n),
         hasborrow: raw list_init::<int32>(n),

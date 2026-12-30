@@ -1,0 +1,50 @@
+// expect-exit: 0
+//
+// TWO INSTANCES NEVER SHARE A NAME (DEF-453, issue #240). `def453_one` and `def453_two` each have a private struct `P`, enum `E` and
+// trait `S`, of different sizes, and both instantiate the same generics at them. An instance was named by its arguments' bare names,
+// so each pair was one LLVM name twice, `npkc` said yes and `llc` refused the module ("redefinition of type").
+//
+// Every value below is wrong if one half gets the other's body: 1 to 5 are the first half, 11 to 15 the second, 6 and 16 a coroutine.
+mod:def453_instance_names;
+use "./def453_one.npk".*;
+use "./def453_two.npk".*;
+use "./def453_box.npk".*;
+
+async func:main = int32(cstring[]:_~argv) {
+    if ((raw one_list()) != 57i64)             { exit 1i32; }
+    if ((raw one_size()) != 8176i64)           { exit 2i32; }    // P 8, E 16, Bx<P?> 16
+    if ((raw one_dyn()) != 16i64)              { exit 3i32; }
+    if ((raw one_box()) != 8016016i64)         { exit 4i32; }    // Bx<P> says 8, Bx<P[2]> 16, twice through a `dyn` 16
+    if ((raw one_blanket()) != 1111i64)        { exit 5i32; }
+    if ((raw two_list()) != 57i64)             { exit 11i32; }
+    if ((raw two_size()) != 24352i64)          { exit 12i32; }   // P 24, E 32, Bx<P?> 32
+    if ((raw two_dyn()) != 16i64)              { exit 13i32; }
+    if ((raw two_box()) != 24048048i64)        { exit 14i32; }
+    if ((raw two_blanket()) != 2222i64)        { exit 15i32; }
+    int64:a = await one_later() ?! E9;
+    if (a != 9i64)                             { exit 6i32; }
+    int64:b = await two_later() ?! E9;
+    if (b != 25i64)                            { exit 16i32; }
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (E9)                { exit 100i32; },
+        (DeadlineExceeded)  { exit 99i32; },
+        (LimitViolated)     { exit 101i32; },
+        (IntOverflow)       { exit 102i32; },
+        (DivByZero)         { exit 103i32; },
+        (DivOverflow)       { exit 104i32; },
+        (OutOfBounds)       { exit 105i32; },
+        (DecreasesViolated) { exit 106i32; },
+        (HeapOom)           { exit 107i32; },
+        (HeapBadRequest)    { exit 108i32; },
+        (Unreachable)       { exit 109i32; },
+        (WildLeak)          { exit 110i32; },
+        (StackExhausted)    { exit 111i32; },
+        (MachineFault)      { exit 112i32; },
+        (*)                 { exit 113i32; }
+    }
+    exit 113i32;
+};

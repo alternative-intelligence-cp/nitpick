@@ -2018,7 +2018,7 @@ func:emit_tostring = IrVal(ExprEmitter->:x, ExprId:item, int32:itype) never fail
     // QUALIFIED BY THE IMPL (1.4.7; the rule is at `cur_impl`) -- the module
     // the definition took, wherever the impl sits.
     string:sym = raw mangled_fn_sym(x.fe.ctx, impl_decl,
-                     raw method_symbol_name(x.fe.ctx.types, x.interns, conc,
+                     raw method_symbol_name(x.ast, x.fe.ctx.types, x.interns, impl_decl, conc,
                          trait_ty, "to_string"));
 
     IrVal:av = raw emit_expr(x, item);
@@ -6159,8 +6159,8 @@ func:async_callee_name = AsyncCallee(ExprEmitter->:x, ExprId:cid, ExprNode:cn,
             if (x.tr.self_type != 0i32) {
                 int32:sq = cdi;
                 if (x.cur_impl != 0i32) { sq = x.cur_impl; }
-                pass AsyncCallee{ name: raw method_symbol_name(x.fe.ctx.types,
-                                            x.interns, x.tr.self_type,
+                pass AsyncCallee{ name: raw method_symbol_name(x.ast, x.fe.ctx.types,
+                                            x.interns, sq, x.tr.self_type,
                                             x.cur_trait, mn),
                                   qual: sq };
             }
@@ -6188,8 +6188,8 @@ func:async_callee_name = AsyncCallee(ExprEmitter->:x, ExprId:cid, ExprNode:cn,
                 // module `llc` refused ("base element of getelementptr must be
                 // sized"), on every compiler since the nested writers landed.
                 drop note_family_instance(x, conc, btrait, raw decl_name(cdecl), cn.span);
-                pass AsyncCallee{ name: raw method_symbol_name(x.fe.ctx.types,
-                                            x.interns, conc, btrait, mn),
+                pass AsyncCallee{ name: raw method_symbol_name(x.ast, x.fe.ctx.types,
+                                            x.interns, bq, conc, btrait, mn),
                                   qual: bq };
             }
         }
@@ -10006,14 +10006,7 @@ func:fninst_name_of = int32(ExprEmitter->:x, FnInstance:e) never fails {
     DeclNode:d = raw ast_decl(x.ast, DeclId{ index: e.decl });
     string:m = string_concat(
                    raw intern_get(x.interns, raw decl_name(d)), "<");
-    int32:i = 0i32;
-    while (i < e.args_count) decreases e.args_count - i {
-        if (i > 0i32) { m = string_concat(m, ", "); }
-        m = string_concat(m,
-                raw type_display(x.fe.ctx.types, x.interns,
-                    raw ast_id_at(x.ast, e.args_start, i)));
-        i = i + 1i32;
-    }
+    m = string_concat(m, raw type_symbol_list(x.ast, x.fe.ctx.types, x.interns, e.args_start, e.args_count));
     pass (raw intern_add(x.interns, string_concat(m, ">")));
 };
 
@@ -10226,7 +10219,7 @@ struct:BoundSym = {
 };
 
 func:bound_method_sym = BoundSym(ExprEmitter->:x, int32:rty, int32:btrait, string:fname,
-                                 int32:mname, Span:sp) never fails {
+                                 int32:mdecl, Span:sp) never fails {
     if (!(raw type_mentions_param(x.fe.ctx.types, x.ast, rty, 64i32))) {
         pass BoundSym{ name: "", qual: 0i32 };
     }
@@ -10237,9 +10230,11 @@ func:bound_method_sym = BoundSym(ExprEmitter->:x, int32:rty, int32:btrait, strin
     if ((raw type_kind(x.fe.ctx.types, conc)) == (raw TY_POINTER())) {
         conc = raw type_elem(x.fe.ctx.types, conc);
     }
-    string:full = raw method_symbol_name(x.fe.ctx.types, x.interns, conc, btrait, fname);
-    drop note_family_instance(x, conc, btrait, mname, sp);
+    drop note_family_instance(x, conc, btrait, raw decl_name(raw ast_decl(x.ast, DeclId{ index: mdecl })), sp);
     int32:bq = raw impl_decl_for(x, conc, btrait);
+    int32:home = bq;
+    if (home == 0i32) { home = mdecl; }   // what the caller qualifies by then
+    string:full = raw method_symbol_name(x.ast, x.fe.ctx.types, x.interns, home, conc, btrait, fname);
     pass BoundSym{ name: move(full), qual: bq };
 };
 
@@ -10272,13 +10267,13 @@ func:emit_qualified_call = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never f
             }
             if ((raw type_kind(x.fe.ctx.types, qself)) == (raw TY_SELF())) {
                 if (x.tr.self_type != 0i32) {
-                    fname = raw method_symbol_name(x.fe.ctx.types, x.interns,
-                                x.tr.self_type, x.cur_trait, fname);
                     if (x.cur_impl != 0i32) { qual = x.cur_impl; }
+                    fname = raw method_symbol_name(x.ast, x.fe.ctx.types, x.interns,
+                                qual, x.tr.self_type, x.cur_trait, fname);
                 }
             } else {
                 BoundSym:qb = raw bound_method_sym(x, qrecv, raw exprtypes_callee_trait(x.et, id),
-                                  fname, raw decl_name(qd), n.span);
+                                  fname, qual, n.span);
                 if (qb.name.len != 0i64) {
                     if (qb.qual != 0i32) { qual = qb.qual; }
                     fname = move(qb.name);
@@ -10576,9 +10571,9 @@ func:emit_method_call = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never fail
         }
         if ((raw type_kind(x.fe.ctx.types, rself)) == (raw TY_SELF())) {
             if (x.tr.self_type != 0i32) {
-                fname = raw method_symbol_name(x.fe.ctx.types, x.interns,
-                            x.tr.self_type, x.cur_trait, fname);
                 if (x.cur_impl != 0i32) { qual = x.cur_impl; }
+                fname = raw method_symbol_name(x.ast, x.fe.ctx.types, x.interns,
+                            qual, x.tr.self_type, x.cur_trait, fname);
             }
         }
 
@@ -10605,7 +10600,7 @@ func:emit_method_call = IrVal(ExprEmitter->:x, ExprId:id, ExprNode:n) never fail
         // emits it after this body (transitive monomorphization, as for a
         // generic free function).
         BoundSym:bs = raw bound_method_sym(x, rty, raw exprtypes_callee_trait(x.et, id), fname,
-                          raw decl_name(d), n.span);
+                          decl, n.span);
         if (bs.name.len != 0i64) {
             if (bs.qual != 0i32) { qual = bs.qual; }
             fname = move(bs.name);

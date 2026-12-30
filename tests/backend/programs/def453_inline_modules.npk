@@ -1,0 +1,45 @@
+// expect-exit: 12
+//
+// THE SILENT HALF OF DEF-453 (issue #240), as the issue has it. `list_push<P>` was one name for two functions, and the unused-item
+// trim kept one body for both modules: only the doubled `%"npk.prelude.List<P>" = type` line kept the program from building and
+// answering 163. Both modules are inline ones of one file, so the names differ by the inner module alone.
+mod:def453_inline_modules;
+mod:ma = {
+    struct:P = { int64:v; };
+    pub func:fa = int64() never fails {
+        List<P>:l = raw list_init::<P>(4i64);
+        drop list_push(@l, P{ v: 7i64 });
+        drop list_push(@l, P{ v: 9i64 });
+        pass l[1i64].v;
+    };
+};
+mod:mb = {
+    struct:P = { int64:x; int64:y; int64:z; };
+    pub func:fb = int64() never fails {
+        List<P>:l = raw list_init::<P>(4i64);
+        drop list_push(@l, P{ x: 1i64, y: 2i64, z: 3i64 });
+        pass l[0i64].z;
+    };
+};
+use ma.fa;
+use mb.fb;
+func:main = int32(cstring[]:_~argv) { exit ((raw fa()) + (raw fb())) =>! int32; };
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (LimitViolated)     { exit 101i32; },
+        (IntOverflow)       { exit 102i32; },
+        (DivByZero)         { exit 103i32; },
+        (DivOverflow)       { exit 104i32; },
+        (OutOfBounds)       { exit 105i32; },
+        (DecreasesViolated) { exit 106i32; },
+        (HeapOom)           { exit 107i32; },
+        (HeapBadRequest)    { exit 108i32; },
+        (Unreachable)       { exit 109i32; },
+        (WildLeak)          { exit 110i32; },
+        (StackExhausted)    { exit 111i32; },
+        (MachineFault)      { exit 112i32; },
+        (*)                 { exit 113i32; }
+    }
+    exit 113i32;
+};

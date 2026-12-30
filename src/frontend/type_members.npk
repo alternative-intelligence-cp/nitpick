@@ -898,7 +898,7 @@ func:type_trait_qualified_call = int32(ExprTyper->:e, ExprId:id, ExprNode:n,
     drop exprtypes_set_callee_trait(e.expr_types, id, trait_ty);
     drop exprtypes_set_callee_sym(e.expr_types, id,
             raw intern_add(e.interns,
-                raw method_symbol_name(e.types, e.interns, base, trait_ty,
+                raw method_symbol_name(e.ast, e.types, e.interns, owner_impl, base, trait_ty,
                     raw intern_get(e.interns, mname))));
     drop exprtypes_set_callee_ft(e.expr_types, id, ft);
     // The receiver is argument 0, matched against the method's receiver
@@ -2715,7 +2715,7 @@ pub func:type_method_call = int32(ExprTyper->:e, ExprId:id, ExprNode:n) never fa
     if (found.owner_impl != 0i32) {
         drop exprtypes_set_callee_sym(e.expr_types, id,
             raw intern_add(e.interns,
-                raw method_symbol_name(e.types, e.interns, recv, found.owner,
+                raw method_symbol_name(e.ast, e.types, e.interns, found.owner_impl, recv, found.owner,
                     raw intern_get(e.interns, name))));
     }
 

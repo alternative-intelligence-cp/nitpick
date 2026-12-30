@@ -110,6 +110,8 @@ pub struct:IrWriter = {
     // `irw_trim_items` decides over the TEXT: a reference is an `@` token,
     // wherever it stands, so no kind of use has to be enumerated and a kind
     // nobody anticipated keeps its item. Everything outside an item is a root.
+    // THE FIRST SYMBOL TWO ITEMS DEFINE (DEF-453), "" for none: set by the trim, read by `emit_all` right after it.
+    string:trim_clash;
     List<int32>:item_sink;     // 0 = `out`, 2 = `tail`
     List<int64>:item_start;
     List<int64>:item_end;
@@ -131,6 +133,7 @@ pub func:irw_to_buffer = IrWriter() never fails {
                            site_paths: raw list_init::<string>(16i64),
                            site_lines: raw list_init::<int32>(16i64),
                            site_keep: raw list_init::<int32>(16i64),
+                           trim_clash: "",
                            item_sink: raw list_init::<int32>(64i64),
                            item_start: raw list_init::<int64>(64i64),
                            item_end: raw list_init::<int64>(64i64),
@@ -340,6 +343,12 @@ pub func:irw_trim_items = NIL(IrWriter->:w) never fails {
     while (i < n) decreases n - i {
         int64:d = def_lo[i];
         while (d < def_hi[i]) decreases def_hi[i] - d {
+            // TWO ITEMS UNDER ONE SYMBOL ARE NOT ONE ITEM (DEF-453): keeping either body gives the other's callers the wrong code, so the
+            // clash is told, never trimmed away.
+            int32:first = owner[defs[d] => int64];
+            if ((first >= 0i32) && (first != (i =>! int32)) && (w.trim_clash.len == 0i64)) {
+                w.trim_clash = string_concat(raw intern_get(@syms, defs[d]), "");
+            }
             owner[defs[d] => int64] = i =>! int32;
             d = d + 1i64;
         }
