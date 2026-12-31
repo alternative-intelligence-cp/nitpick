@@ -54,6 +54,7 @@ use "./ir_types.npk".*;
 use "./ir_func.npk".*;
 use "./ir_expr.npk".*;
 use "./ir_rules.npk".*;
+use "./emit_codes.npk".*;   // EMIT_INTERNAL, for a symbol two bodies claim (DEF-453)
 use "../smt/smt_obligations.npk".*;
 use "../smt/smt_table.npk".*;   // obl_note_defer_copy (DEF-82, 1.5.8b step 5)
 use "../smt/smt_kinds.npk".*;   // OK_REQUIRES/OK_ENSURES/OK_FAILSAFE_POST, the seam checks' elision keys (1.5.3)
@@ -4225,6 +4226,16 @@ func:emit_function_body_subst = IrVal(ExprEmitter->:x, DeclId:did, DeclNode:d,
     // named the impl's. A free function qualifies by its own declaration.
     int32:qual = did.index;
     if (x.cur_impl != 0i32) { qual = x.cur_impl; }
+    // ONE BODY PER SYMBOL (DEF-453): an instance whose arguments are another's under a second id is that other's body; any other
+    // second definition of a name is this compiler's error, before `llc` or the unused-item trim meets it.
+    string:dsym = raw mangled_fn_sym(x.fe.ctx, qual, fname);
+    int32:dargc = 0i32;
+    if (specialize) { dargc = g.args_count; }
+    int32:dstate = raw sym_define_fn(x.fe.ctx, dsym, did.index, g.args_start, dargc);
+    if (dstate == (raw SYM_SAME())) { pass (raw iv_nil()); }
+    if (dstate == (raw SYM_CLASH())) {
+        pass (raw iv_refused(raw EMIT_INTERNAL(), raw sym_clash_text("functions", dsym), d.span));
+    }
     LlType:rt = raw fnem_begin(x.fe, fname, qual, succ, false);
     if (!(raw ll_is_ok(rt))) { pass (raw iv_from_ll_at(x, rt, sg.success, d.span)); }
     x.fe.is_gives = raw fn_declares_gives(x.ast, d);

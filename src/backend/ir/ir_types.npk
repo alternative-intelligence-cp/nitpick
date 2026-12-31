@@ -179,6 +179,64 @@ pub struct:LlCtx = {
     // emitter, written by `emit_all` after the bodies (LLVM accepts a
     // declaration anywhere at module level).
     List<string>:vec_decls;
+    // WHAT EACH SYMBOL OF THIS MODULE IS THE NAME OF (DEF-453), indexed by the symbol's interned id: 0 for a name not defined yet, else
+    // one past its row in the three lists beside it. A type's row is its id; a function's is its declaration and its argument window.
+    List<int32>:sym_row;
+    List<int32>:sym_what;
+    List<int32>:sym_args;
+    List<int32>:sym_argc;
+};
+
+// A SYMBOL IS DEFINED ONCE (DEF-453). Every named aggregate's definition and every function body asks here first, and the answer is
+// one of three: SYM_NEW, define it; SYM_SAME, the same thing arrived under a second id (a function type written twice has two,
+// DEF-286) and its one definition stands; SYM_CLASH, another thing holds the name, which `type_symbol` promises never happens --
+// a defect in this compiler, said by it at the program's position rather than left to `llc`, or to a trim that keeps one body of two.
+pub func:SYM_NEW   = int32() never fails { pass 0i32; };
+pub func:SYM_SAME  = int32() never fails { pass 1i32; };
+pub func:SYM_CLASH = int32() never fails { pass 2i32; };
+
+func:sym_row_of = int32(LlCtx->:c, string:sym) never fails {
+    int64:id = (raw intern_add(c.interns, string_concat(sym, ""))) => int64;
+    if ((id < 0i64) || (id >= c.sym_row.count)) { pass 0i32; }
+    pass c.sym_row[id];
+};
+
+func:sym_enter = NIL(LlCtx->:c, string:sym, int32:what, int32:args, int32:argc) never fails {
+    int64:id = (raw intern_add(c.interns, string_concat(sym, ""))) => int64;
+    while (c.sym_row.count <= id) decreases id - c.sym_row.count { drop list_push(@c.sym_row, 0i32); }
+    drop list_push(@c.sym_what, what);
+    drop list_push(@c.sym_args, args);
+    drop list_push(@c.sym_argc, argc);
+    if (id >= 0i64) { c.sym_row[id] = c.sym_what.count =>! int32; }
+    pass NIL;
+};
+
+pub func:sym_define_type = int32(LlCtx->:c, string:sym, int32:t) never fails {
+    int32:row = raw sym_row_of(c, sym);
+    if (row == 0i32) {
+        drop sym_enter(c, sym, t, 0i32, 0i32);
+        pass (raw SYM_NEW());
+    }
+    if (raw types_same_shape(c.ast, c.types, c.sym_what[(row => int64) - 1i64], t)) { pass (raw SYM_SAME()); }
+    pass (raw SYM_CLASH());
+};
+
+pub func:sym_define_fn = int32(LlCtx->:c, string:sym, int32:decl, int32:args, int32:argc) never fails {
+    int32:row = raw sym_row_of(c, sym);
+    if (row == 0i32) {
+        drop sym_enter(c, sym, decl, args, argc);
+        pass (raw SYM_NEW());
+    }
+    int64:at_row = (row => int64) - 1i64;
+    if ((c.sym_what[at_row] != decl) || (c.sym_argc[at_row] != argc) || (argc == 0i32)) { pass (raw SYM_CLASH()); }
+    if (raw types_same_window(c.ast, c.types, c.sym_args[at_row], args, argc)) { pass (raw SYM_SAME()); }
+    pass (raw SYM_CLASH());
+};
+
+// The sentence for a clash. The way round it is in the sentence, since the program is right and its author can do no more.
+pub func:sym_clash_text = string(string:what, string:sym) never fails {
+    string:m = string_concat("two different ", string_concat(what, string_concat(" were given one symbol, `", sym)));
+    pass (string_concat(m, "`; a defect in the compiler rather than in this program — report it, and until it is mended give the types or modules it names different names"));
 };
 
 pub func:llctx_init = LlCtx(Ast->:ast, TypeTable->:types, InternTable->:interns) never fails {
@@ -200,7 +258,11 @@ pub func:llctx_init = LlCtx(Ast->:ast, TypeTable->:types, InternTable->:interns)
                      vt_trait: raw list_init::<int32>(vn),
                      vt_sym: raw list_init::<int32>(vn),
                      drop_types: raw list_init::<int32>(vn),
-                     vec_decls: raw list_init::<string>(4i64) };
+                     vec_decls: raw list_init::<string>(4i64),
+                     sym_row: raw list_init::<int32>(1024i64),
+                     sym_what: raw list_init::<int32>(256i64),
+                     sym_args: raw list_init::<int32>(256i64),
+                     sym_argc: raw list_init::<int32>(256i64) };
     pass c;
 };
 
@@ -422,6 +484,17 @@ pub func:mangled_type_name = string(LlCtx->:c, int32:decl_index, string:name) ne
                           string_concat(".", name)));
     pass (string_concat("%\"",
               string_concat(body, "\"")));
+};
+
+// A NAMED TYPE'S `%"npk.<module>.<Name>"`. An instance's `<…>` is `type_symbol`'s
+// spelling of its arguments (DEF-453), not the short one its stored name `nm`
+// keeps for a message; a type with no arguments is its declaration's name.
+func:named_type_symbol = string(LlCtx->:c, int32:id, int32:nm) never fails {
+    int32:decl = raw type_decl_of(c.types, id);
+    if ((raw type_args_count_of(c.types, id)) == 0i32) {
+        pass (raw mangled_type_name(c, decl, raw intern_get(c.interns, nm)));
+    }
+    pass (raw mangled_type_name(c, decl, raw type_symbol_bare(c.ast, c.types, c.interns, id)));
 };
 
 // WHAT A GENERIC PARAMETER STANDS FOR IN THE SPECIALIZATION BEING EMITTED, or
@@ -961,8 +1034,7 @@ pub func:ll_wrap_result = LlType(LlCtx->:c, int32:inner) never fails {
 func:ll_named = LlType(LlCtx->:c, int32:id) never fails {
     int32:nm = raw type_name(c.types, id);
     if (raw intern_is_none(nm)) { pass (raw ll_broken()); }
-    pass (raw ll_ok(raw mangled_type_name(c, raw type_decl_of(c.types, id),
-                        raw intern_get(c.interns, nm))));
+    pass (raw ll_ok(raw named_type_symbol(c, id, nm)));
 };
 
 // A PAYLOAD-LESS ENUM IS A PLAIN `i32` AND HAS NO DEFINITION AT ALL
@@ -973,8 +1045,7 @@ func:ll_enum = LlType(LlCtx->:c, int32:id) never fails {
     if (!(raw enum_has_payload(c.ast, c.types, id))) { pass (raw ll_ok("i32")); }
     int32:nm = raw type_name(c.types, id);
     if (raw intern_is_none(nm)) { pass (raw ll_broken()); }
-    pass (raw ll_ok(raw mangled_type_name(c, raw type_decl_of(c.types, id),
-                        raw intern_get(c.interns, nm))));
+    pass (raw ll_ok(raw named_type_symbol(c, id, nm)));
 };
 
 // --- what the module preamble writes ------------------------------------------------

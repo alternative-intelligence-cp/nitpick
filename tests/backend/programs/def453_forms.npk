@@ -1,0 +1,37 @@
+// expect-exit: 42
+//
+// THE FORMS OF DEF-453 (issue #240) that two modules' private types can meet in: structs with the same fields, enums with a payload, an
+// array as the argument, a third module's own generic struct and generic function, and two channels that differ by their level alone.
+mod:def453_forms;
+use "./def453_forms_a.npk".*;
+use "./def453_forms_b.npk".*;
+use "./def453_third.npk".*;
+
+func:main = int32(cstring[]:_~argv) {
+    if ((raw a_same()) != 3i64) { exit 1i32; }   if ((raw b_same()) != 1i64) { exit 2i32; }
+    if ((raw a_enum()) != 40i64) { exit 3i32; }  if ((raw b_enum()) != 5i64) { exit 4i32; }
+    if ((raw a_arr()) != 23i64) { exit 5i32; }   if ((raw b_arr()) != 57i64) { exit 6i32; }
+    if ((raw a_box()) != 21i64) { exit 7i32; }   if ((raw b_box()) != 37i64) { exit 8i32; }
+    if ((raw a_fn()) != 16i64) { exit 9i32; }    if ((raw b_fn()) != 48i64) { exit 10i32; }
+    if (((raw size_twice::<Channel<int64, 1i32, 2i64>>()) + (raw size_twice::<Channel<int64, 2i32, 2i64>>())) != 32i64) { exit 11i32; }
+    exit 42i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (LimitViolated)     { exit 101i32; },
+        (IntOverflow)       { exit 102i32; },
+        (DivByZero)         { exit 103i32; },
+        (DivOverflow)       { exit 104i32; },
+        (OutOfBounds)       { exit 105i32; },
+        (DecreasesViolated) { exit 106i32; },
+        (HeapOom)           { exit 107i32; },
+        (HeapBadRequest)    { exit 108i32; },
+        (Unreachable)       { exit 109i32; },
+        (WildLeak)          { exit 110i32; },
+        (StackExhausted)    { exit 111i32; },
+        (MachineFault)      { exit 112i32; },
+        (*)                 { exit 113i32; }
+    }
+    exit 113i32;
+};

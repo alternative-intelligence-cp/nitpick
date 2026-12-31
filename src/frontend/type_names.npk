@@ -12,6 +12,7 @@ use "./intern.npk".*;
 use "./ast.npk".*;
 use "./parse_decl.npk".*;   // decl_name, for D-159's canonical bound order
 use "./types.npk".*;
+use "./ast_kind.npk".*;   // DeclKind, for the module a declaration sits in (DEF-453)
 use "./flags_families.npk".*;   // the family spellings (generated, D-230)
 
 // A type's name, for a message. The whole value of a type error is which type
@@ -97,21 +98,327 @@ func:bound_name = string(Ast->:ast, TypeTable->:tyt, InternTable->:interns,
 // substituted type, so using it separates the specializations with no second
 // rule.
 //
+// THE RECEIVER'S OWN NAME STANDS BARE ONLY IN ITS OWN MODULE (DEF-453). The
+// symbol is qualified by the impl's module, so `P` is the `P` declared there;
+// a blanket `impl:<T: B>:T:S` answers for the `P` of any module, and a receiver
+// declared outside the impl's module is spelled `<that.module.P>`. The brackets
+// keep the two module paths apart. Every type argument is `type_symbol`'s.
+//
 // IT LIVES IN THE FRONTEND because the CHECKER computes it: the checker is where
 // the receiver type and the owning trait are both known, and the emitter would
 // have to redo a lookup it holds neither table for. Same reasoning as
 // `exprtypes_callee` — one computation, recorded, rather than two that can drift.
-pub func:method_symbol_name = string(TypeTable->:tyt, InternTable->:interns,
-                                     int32:self_ty, int32:trait_ty,
+// `home` is the declaration the caller qualifies the symbol by: the impl, or the
+// method's own where no impl of a trait answers (an inherent method's).
+pub func:method_symbol_name = string(Ast->:ast, TypeTable->:tyt, InternTable->:interns,
+                                     int32:home, int32:self_ty, int32:trait_ty,
                                      string:name) never fails {
     // cloned, not passed through: the parameter is lent (D-183)
     if (self_ty == 0i32) { pass (string_concat(name, "")); }
-    string:q = raw type_display(tyt, interns, self_ty);
-    if (trait_ty != 0i32) {
-        q = string_concat(q,
-                string_concat(":", raw type_display(tyt, interns, trait_ty)));
+    pass (string_concat(raw impl_symbol_head(ast, tyt, interns, home, self_ty, trait_ty, ":"),
+              string_concat(".", name)));
+};
+
+// `Dog:Speaks` with `sep` between: the impl's half of a method's symbol, and of its vtable's.
+pub func:impl_symbol_head = string(Ast->:ast, TypeTable->:tyt, InternTable->:interns,
+                                   int32:home, int32:self_ty, int32:trait_ty,
+                                   string:sep) never fails {
+    string:q = raw type_symbol_bare(ast, tyt, interns, self_ty);
+    if (raw type_is_nominal(tyt, self_ty)) {
+        int32:sm = raw decl_module_path(ast, tyt, interns, raw type_decl_of(tyt, self_ty));
+        if ((sm != 0i32) && (sm != (raw decl_module_path(ast, tyt, interns, home)))) {
+            q = string_concat("<", string_concat(raw type_symbol(ast, tyt, interns, self_ty), ">"));
+        }
     }
-    pass (string_concat(q, string_concat(".", name)));
+    if (trait_ty != 0i32) {
+        q = string_concat(q, string_concat(sep, raw type_symbol_bare(ast, tyt, interns, trait_ty)));
+    }
+    pass q;
+};
+
+// --- a type's spelling inside a symbol (DEF-453) --------------------------------
+//
+// AN INSTANCE'S NAME IS UNIQUE BY CONSTRUCTION (D-108, as ruled at DEF-453).
+// `type_display` is a message's spelling: it gives a struct's bare name, and it
+// elides a channel's level and capacity and a function type's parameters. Two
+// modules' private `P` made two `List<P>` under one name, and `llc` refused the
+// module ("redefinition of type"). `type_symbol` spells the WHOLE type: a struct,
+// an enum and a trait by module path and name, and every operand of every kind.
+// Two types have one spelling only when they are one type -- `types_same_shape`,
+// which looks through DEF-286's two ids for one function type.
+//
+// MESSAGES DO NOT MOVE: they keep `type_display`, and an instance's stored name
+// (`mangle_instance`) keeps its short form for them.
+
+func:type_is_nominal = bool(TypeTable->:tyt, int32:t) never fails {
+    int32:k = raw type_kind(tyt, t);
+    pass ((k == (raw TY_STRUCT())) || (k == (raw TY_ENUM())) || (k == (raw TY_TRAIT())));
+};
+
+// THE DOTTED PATH OF THE MODULE A DECLARATION SITS IN, interned: `file`, or
+// `file.inner` for an inline module's member -- the canonical name
+// `modmap_members` (emit_program.npk) gives the same declaration, since a file
+// is named after its module (D-248). A method is where its `impl` or trait is. 0 for a declaration no module node holds.
+pub func:decl_module_path = int32(Ast->:ast, TypeTable->:tyt, InternTable->:interns,
+                                  int32:decl) never fails {
+    if (decl <= 0i32) { pass 0i32; }
+    int32:n = raw ast_decl_count(ast);
+    if (decl >= n) { pass 0i32; }
+    if (tyt.mod_paths.count <= (decl => int64)) { drop module_paths_fill(ast, tyt, interns, n); }
+    pass tyt.mod_paths[decl => int64];
+};
+
+func:module_paths_fill = NIL(Ast->:ast, TypeTable->:tyt, InternTable->:interns, int32:n) never fails {
+    // which module node holds each declaration
+    List<int32>:holder = raw list_init::<int32>((n => int64) + 1i64);
+    drop list_clear(@tyt.mod_paths);
+    for (int32:z in 0i32...n) { drop list_push(@holder, 0i32); drop list_push(@tyt.mod_paths, 0i32); }
+    for (int32:m in 0i32...n) {
+        DeclNode:mn = raw ast_decl(ast, DeclId{ index: m });
+        if (mn.kind != DeclKind.DeclModuleDecl) { continue; }
+        int32:k = raw item_member_count(ast, mn);
+        for (int32:i in 0i32...k) {
+            int32:c = (raw item_member(ast, mn, i)).index;
+            // THE FIRST NODE THAT HOLDS IT: a derived `impl` is a member of the synthetic module its text was parsed as, and of
+            // the program's own module, which was parsed before it and is where the impl belongs (`derive_in_module`)
+            if ((c > 0i32) && (c < n)) { if (holder[c => int64] == 0i32) { holder[c => int64] = m; } }
+        }
+    }
+    for (int32:m in 0i32...n) {
+        DeclNode:mn = raw ast_decl(ast, DeclId{ index: m });
+        if (mn.kind != DeclKind.DeclModuleDecl) { continue; }
+        int32:k = raw item_member_count(ast, mn);
+        if (k == 0i32) { continue; }
+        // from this node outward: an inline module by its own name, a file's
+        // nameless node by its header `mod:rows;`, its first member (D-248)
+        string:path = "";
+        int32:at = m;
+        int32:fuel = n;
+        while ((at != 0i32) && (fuel > 0i32)) decreases fuel {
+            DeclNode:an = raw ast_decl(ast, DeclId{ index: at });
+            int32:nm = raw decl_name(an);
+            if ((nm == 0i32) && ((raw item_member_count(ast, an)) > 0i32)) {
+                DeclNode:h = raw ast_decl(ast, raw item_member(ast, an, 0i32));
+                if (h.kind == DeclKind.DeclModuleDecl) { nm = raw decl_name(h); }
+            }
+            if (nm != 0i32) {
+                string:seg = string_concat(raw intern_get(interns, nm), "");
+                if (path.len > 0i64) { seg = string_concat(seg, string_concat(".", path)); }
+                path = move(seg);
+            }
+            at = holder[at => int64];
+            fuel = fuel - 1i32;
+        }
+        if (path.len == 0i64) { continue; }
+        int32:mpath = raw intern_add(interns, move(path));
+        for (int32:i in 0i32...k) {
+            int32:c = (raw item_member(ast, mn, i)).index;
+            if ((c <= 0i32) || (c >= n)) { continue; }
+            if (holder[c => int64] != m) { continue; }
+            tyt.mod_paths[c => int64] = mpath;
+            // an `impl`'s methods and a trait's defaults sit in the module too, as `modmap_members` has them
+            DeclNode:cn = raw ast_decl(ast, DeclId{ index: c });
+            if (cn.kind == DeclKind.DeclImplDecl) {
+                for (int32:j in 0i32...(raw impl_member_count(ast, cn))) {
+                    int32:im = (raw impl_member(ast, cn, j)).index;
+                    if ((im > 0i32) && (im < n)) { tyt.mod_paths[im => int64] = mpath; }
+                }
+            }
+            if (cn.kind == DeclKind.DeclTraitDecl) {
+                for (int32:j in 0i32...(raw item_member_count(ast, cn))) {
+                    int32:tm = (raw item_member(ast, cn, j)).index;
+                    if ((tm > 0i32) && (tm < n)) { tyt.mod_paths[tm => int64] = mpath; }
+                }
+            }
+        }
+    }
+    pass NIL;
+};
+
+// The type's spelling inside a symbol, computed once per type.
+pub func:type_symbol = string(Ast->:ast, TypeTable->:tyt, InternTable->:interns, int32:t) never fails {
+    if ((t >= 0i32) && ((t => int64) < tyt.sym_names.count)) {
+        int32:had = tyt.sym_names[t => int64];
+        if (had != 0i32) { pass (raw intern_get(interns, had)); }
+    }
+    string:s = raw type_symbol_bare(ast, tyt, interns, t);
+    if (raw type_is_nominal(tyt, t)) {
+        int32:mp = raw decl_module_path(ast, tyt, interns, raw type_decl_of(tyt, t));
+        if (mp != 0i32) { s = string_concat(raw intern_get(interns, mp), string_concat(".", s)); }
+    }
+    int32:id = raw intern_add(interns, move(s));
+    if (t >= 0i32) {
+        int32:nt = raw tt_count(tyt);
+        while (tyt.sym_names.count < (nt => int64)) decreases (nt => int64) - tyt.sym_names.count {
+            drop list_push(@tyt.sym_names, 0i32);
+        }
+        if ((t => int64) < tyt.sym_names.count) { tyt.sym_names[t => int64] = id; }
+    }
+    pass (raw intern_get(interns, id));
+};
+
+// `a, b` for the window of `count` types at `start`: an argument or a parameter list.
+pub func:type_symbol_list = string(Ast->:ast, TypeTable->:tyt, InternTable->:interns,
+                                   int32:start, int32:count) never fails {
+    string:m = "";
+    for (int32:i in 0i32...count) {
+        if (i > 0i32) { m = string_concat(m, ", "); }
+        m = string_concat(m, raw type_symbol(ast, tyt, interns, raw ast_id_at(ast, start, i)));
+    }
+    pass m;
+};
+
+// An operand under a postfix. `fixed X[]` is the one prefix spelling, so
+// `(fixed X[])[]` and `fixed X[][]` need the parentheses to be two names.
+func:type_symbol_operand = string(Ast->:ast, TypeTable->:tyt, InternTable->:interns, int32:t) never fails {
+    string:s = raw type_symbol(ast, tyt, interns, t);
+    if ((raw type_kind(tyt, t)) == (raw TY_SLICE())) {
+        if (raw type_slice_fixed(tyt, t)) { pass (string_concat("(", string_concat(s, ")"))); }
+    }
+    pass s;
+};
+
+func:sym_wrap = string(string:head, string:inner, string:tail) never fails {
+    pass (string_concat(head, string_concat(inner, tail)));
+};
+func:sym_num = string(int32:v) never fails { pass (string_concat(", ", int_to_string(v => int64))); };
+
+// The same, a struct's, an enum's or a trait's own name without its module: what
+// `mangled_type_name` qualifies itself.
+pub func:type_symbol_bare = string(Ast->:ast, TypeTable->:tyt, InternTable->:interns, int32:t) never fails {
+    int32:k = raw type_kind(tyt, t);
+    if (raw type_is_nominal(tyt, t)) {
+        int32:ac = raw type_args_count_of(tyt, t);
+        int32:decl = raw type_decl_of(tyt, t);
+        if ((ac == 0i32) || (decl <= 0i32) || (decl >= (raw ast_decl_count(ast)))) {
+            pass (raw type_display(tyt, interns, t));
+        }
+        DeclNode:dn = raw ast_decl(ast, DeclId{ index: decl });
+        pass (raw sym_wrap(string_concat(raw intern_get(interns, raw decl_name(dn)), "<"),
+                  raw type_symbol_list(ast, tyt, interns, raw type_args_start_of(tyt, t), ac), ">"));
+    }
+    // the kinds with no type operand whose message spelling drops a number
+    if (k == (raw TY_CONDVAR())) {
+        pass (raw sym_wrap("CondVar<", int_to_string(((raw tt_get(tyt, t)).a) => int64), ">"));
+    }
+    if (k == (raw TY_BARRIER())) {
+        Type:b = raw tt_get(tyt, t);
+        pass (raw sym_wrap("Barrier<", string_concat(int_to_string(b.a => int64), raw sym_num(b.b)), ">"));
+    }
+    if (k == (raw TY_ASSOC())) {
+        pass (raw sym_wrap(raw type_symbol(ast, tyt, interns, raw type_assoc_base(tyt, t)), ".",
+                  string_concat(raw intern_get(interns, raw type_assoc_name(tyt, t)), "")));
+    }
+    if (k == (raw TY_DYN())) {
+        string:dy = "dyn ";
+        int32:dc = raw type_dyn_count(tyt, t);
+        for (int32:di in 0i32...dc) {
+            if (di > 0i32) { dy = string_concat(dy, " & "); }
+            dy = string_concat(dy, raw type_symbol(ast, tyt, interns, raw ast_id_at(ast, raw type_dyn_start(tyt, t), di)));
+        }
+        pass dy;
+    }
+    if ((k == (raw TY_FUNC())) || (k == (raw TY_FUNC_VARIADIC()))) {
+        int32:n = raw type_param_count_of(tyt, t);
+        string:fn = raw sym_wrap("func ", raw type_symbol(ast, tyt, interns, raw type_elem(tyt, t)), "(");
+        int32:ps = raw type_param_start_of(tyt, t);
+        if ((k == (raw TY_FUNC_VARIADIC())) && (n > 0i32)) {
+            // the last one gathers the rest, `..*T[]` as the source has it
+            fn = string_concat(fn, raw type_symbol_list(ast, tyt, interns, ps, n - 1i32));
+            if (n > 1i32) { fn = string_concat(fn, ", "); }
+            fn = string_concat(fn, string_concat("..*", raw type_symbol(ast, tyt, interns, raw ast_id_at(ast, ps, n - 1i32))));
+        } else {
+            fn = string_concat(fn, raw type_symbol_list(ast, tyt, interns, ps, n));
+        }
+        if (raw func_never_fails(tyt, t)) { pass (string_concat(fn, ") never fails")); }
+        pass (string_concat(fn, ")"));
+    }
+    string:head = "";
+    string:tail = ">";
+    if (k == (raw TY_POINTER()))      { tail = "->"; }
+    if (k == (raw TY_OPTIONAL()))     { tail = "?"; }
+    if (k == (raw TY_SLICE())) {
+        tail = "[]";
+        if (raw type_slice_fixed(tyt, t)) { head = "fixed "; }
+    }
+    if (k == (raw TY_ARRAY())) {
+        tail = raw sym_wrap("[", int_to_string((raw type_array_count(tyt, t)) => int64), "]");
+    }
+    if (k == (raw TY_RESULT()))       { head = "Result<"; }
+    if (k == (raw TY_GUARD()))        { head = "Guard<"; }
+    if (k == (raw TY_RGUARD()))       { head = "RGuard<"; }
+    if (k == (raw TY_ATOMIC()))       { head = "atomic<"; }
+    if (k == (raw TY_COMPLEX()))      { head = "complex<"; }
+    if (k == (raw TY_HANDLE()))       { head = "Handle<"; }
+    if (k == (raw TY_ARENA()))        { head = "arena<"; }
+    if (k == (raw TY_SHARED_ARENA())) { head = "shared_arena<"; }
+    if (k == (raw TY_RANGE()))        { head = "range<"; }
+    if (k == (raw TY_SIMD())) {
+        head = "simd<";
+        tail = string_concat(raw sym_num(raw type_simd_lanes(tyt, t)), ">");
+    }
+    if (k == (raw TY_MUTEX())) {
+        head = "Mutex<";
+        tail = string_concat(raw sym_num((raw tt_get(tyt, t)).b), ">");
+    }
+    if (k == (raw TY_RWLOCK())) {
+        head = "RwLock<";
+        tail = string_concat(raw sym_num((raw tt_get(tyt, t)).b), ">");
+    }
+    if (k == (raw TY_CHANNEL())) {
+        Type:c = raw tt_get(tyt, t);
+        head = "Channel<";
+        tail = string_concat(raw sym_num(c.b), string_concat(raw sym_num(c.c), ">"));
+    }
+    bool:postfix = (k == (raw TY_POINTER())) || (k == (raw TY_OPTIONAL())) || (k == (raw TY_SLICE())) || (k == (raw TY_ARRAY()));
+    if (postfix) {
+        pass (raw sym_wrap(head, raw type_symbol_operand(ast, tyt, interns, raw type_elem(tyt, t)), tail));
+    }
+    if (head.len == 0i64) { pass (raw type_display(tyt, interns, t)); }   // a kind that carries no type
+    pass (raw sym_wrap(head, raw type_symbol(ast, tyt, interns, raw type_elem(tyt, t)), tail));
+};
+
+// ARE TWO TYPES ONE TYPE? By id, except that a function type is asked by its
+// content wherever it stands: `tt_func` keys one by its parameter window, so one
+// written twice has two ids (DEF-286), and so has every type built on it.
+pub func:types_same_shape = bool(Ast->:ast, TypeTable->:tyt, int32:a, int32:b) never fails {
+    if (a == b) { pass true; }
+    int32:k = raw type_kind(tyt, a);
+    if (k != (raw type_kind(tyt, b))) { pass false; }
+    Type:x = raw tt_get(tyt, a);
+    Type:y = raw tt_get(tyt, b);
+    if (raw type_is_nominal(tyt, a)) {
+        int32:n = raw type_args_count_of(tyt, a);
+        if ((raw type_decl_of(tyt, a)) != (raw type_decl_of(tyt, b))) { pass false; }
+        if ((n == 0i32) || (n != (raw type_args_count_of(tyt, b)))) { pass false; }
+        pass (raw types_same_window(ast, tyt, raw type_args_start_of(tyt, a), raw type_args_start_of(tyt, b), n));
+    }
+    if ((k == (raw TY_FUNC())) || (k == (raw TY_FUNC_VARIADIC()))) {
+        int32:n = raw type_param_count_of(tyt, a);
+        if (n != (raw type_param_count_of(tyt, b))) { pass false; }
+        if ((raw func_never_fails(tyt, a)) != (raw func_never_fails(tyt, b))) { pass false; }
+        if (!(raw types_same_shape(ast, tyt, raw type_elem(tyt, a), raw type_elem(tyt, b)))) { pass false; }
+        pass (raw types_same_window(ast, tyt, raw type_param_start_of(tyt, a), raw type_param_start_of(tyt, b), n));
+    }
+    if (k == (raw TY_DYN())) {
+        if (x.b != y.b) { pass false; }
+        pass (raw types_same_window(ast, tyt, x.a, y.a, x.b));
+    }
+    // one element, and the kind's own numbers beside it
+    bool:wraps = (k == (raw TY_POINTER())) || (k == (raw TY_OPTIONAL())) || (k == (raw TY_SLICE())) || (k == (raw TY_ARRAY()))
+              || (k == (raw TY_RESULT())) || (k == (raw TY_GUARD())) || (k == (raw TY_RGUARD())) || (k == (raw TY_HANDLE()))
+              || (k == (raw TY_ARENA())) || (k == (raw TY_SHARED_ARENA())) || (k == (raw TY_MUTEX())) || (k == (raw TY_RWLOCK()))
+              || (k == (raw TY_CHANNEL()));
+    if (!wraps) { pass false; }
+    if ((x.b != y.b) || (x.c != y.c) || (x.name != y.name)) { pass false; }
+    pass (raw types_same_shape(ast, tyt, raw type_elem(tyt, a), raw type_elem(tyt, b)));
+};
+
+pub func:types_same_window = bool(Ast->:ast, TypeTable->:tyt, int32:sa, int32:sb, int32:n) never fails {
+    for (int32:i in 0i32...n) {
+        if (!(raw types_same_shape(ast, tyt, raw ast_id_at(ast, sa, i), raw ast_id_at(ast, sb, i)))) { pass false; }
+    }
+    pass true;
 };
 
 pub func:type_display = string(TypeTable->:tyt, InternTable->:interns, int32:t) never fails {

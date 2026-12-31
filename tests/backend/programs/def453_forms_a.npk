@@ -1,0 +1,11 @@
+// One half of def453_forms.npk (DEF-453).
+mod:def453_forms_a;
+use "./def453_third.npk".*;
+struct:P = { int64:v; };
+struct:S = { int64:a; int64:b; };
+enum:E = { N; V(int64); };
+pub func:a_same = int64() never fails { List<S>:l = raw list_init::<S>(1i64); drop list_push(@l, S{ a: 3i64, b: 1i64 }); pass l[0i64].a; };
+pub func:a_enum = int64() never fails { List<E>:l = raw list_init::<E>(1i64); drop list_push(@l, E.V(40i64)); int64:r = pick (l[0i64]) { (E.V(x)) { give x; }, (E.N) { give 0i64; } }; pass r; };
+pub func:a_arr = int64() never fails { List<P[2]>:l = raw list_init::<P[2]>(1i64); drop list_push(@l, [P{ v: 7i64 }, P{ v: 7i64 }]); pass l[0i64][1i64].v + #size_of<P[2]>(); };
+pub func:a_box = int64() never fails { pass raw put(P{ v: 7i64 }); };
+pub func:a_fn = int64() never fails { pass raw size_twice::<P>(); };

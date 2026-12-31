@@ -1,0 +1,20 @@
+// The generic half of def453_instance_names.npk (DEF-453): a struct, a function, a family impl, an inherited default and a
+// blanket impl, each instantiated from two modules at that module's own private types.
+mod:def453_box;
+
+pub error:E9;
+
+pub trait:Sp = {
+    func:say = int64(Self->:self) never fails;
+    func:twice = int64(Self->:self) never fails { pass (raw self.say()) * 2i64; };
+};
+pub trait:Own = { func:own = int64(Self->:self) never fails; };
+
+pub struct:Bx<T> = { T:v; };
+impl:<T>:Bx<T>:Sp = { func:say = int64(Self->:self) never fails { pass #size_of<T>(); }; };
+// answers for the `P` of any module, so the receiver's own name needs its module too
+impl:<T: Own>:T:Sp = { func:say = int64(Self->:self) never fails { pass raw self.own(); }; };
+
+pub func:sz<T> = int64() never fails { pass #size_of<T>(); };
+pub func:via<T: Sp> = int64(T->:t) never fails { pass raw t.say(); };
+pub async func:later<T> = int64(int64:k) { pass #size_of<T>() + k; };

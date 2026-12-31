@@ -1,0 +1,35 @@
+// One of the two halves of def453_instance_names.npk (DEF-453): private types whose names the other half has too.
+mod:def453_two;
+use "./def453_box.npk".*;
+
+struct:P = { int64:w; int64:v; int64:x; };
+enum:E = { A(string); B; };
+trait:S = { func:s = int64(Self->:self) never fails; };
+impl:P:Own = { func:own = int64(Self->:self) never fails { pass 22i64; }; };
+
+func:mk = P(int64:k) never fails { pass P{ w: 90i64, v: k, x: 91i64 }; };
+
+// a prelude generic: one body of `list_push<P>` for two layouts was the silent half of the fault
+pub func:two_list = int64() never fails {
+    List<P>:l = raw list_init::<P>(1i64);
+    drop list_push(@l, raw mk(5i64));
+    drop list_push(@l, raw mk(7i64));
+    pass l[0i64].v * 10i64 + l[1i64].v;
+};
+pub func:two_size = int64() never fails { pass (raw sz::<P>()) * 1000i64 + (raw sz::<E>()) * 10i64 + (raw sz::<Bx<P?>>()); };
+pub func:two_dyn = int64() never fails { pass (raw sz::<dyn S>()); };
+pub func:two_box = int64() never fails {
+    Bx<P>:b = Bx{ v: raw mk(1i64) };
+    Bx<P[2]>:r = Bx{ v: [raw mk(1i64), raw mk(2i64)] };
+    int64:n = (raw b.say()) * 1000i64 + (raw r.say());
+    dyn Sp:d = b;
+    pass n * 1000i64 + (raw d.twice());
+};
+pub func:two_blanket = int64() never fails {
+    P:p = raw mk(1i64);
+    pass (raw p.say()) * 100i64 + (raw via::<P>(@p));
+};
+pub async func:two_later = int64() {
+    int64:n = await later::<P>(1i64) ?! E9;
+    pass n;
+};

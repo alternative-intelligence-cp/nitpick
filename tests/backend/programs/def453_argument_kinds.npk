@@ -1,0 +1,56 @@
+// expect-exit: 0
+//
+// EVERY OPERAND OF A TYPE ARGUMENT IS IN THE INSTANCE'S NAME (DEF-453, issue #240). A function type's parameters, a lock's level, a
+// channel's capacity and a barrier's count were left out of it, so each pair below was one name for two instances. A function type
+// written twice is one type under two ids (DEF-286): `Bx` and `sz` at it are defined once, where `llc` met two definitions.
+mod:def453_argument_kinds;
+
+struct:Bx<T> = { T:v; };
+func:sz<T> = int64(int64:k) never fails { pass #size_of<T>() + k; };
+
+func:up = int64(int64:x) never fails { pass x + 1i64; };
+func:narrow = int64(int32:x) never fails { pass (x => int64) + 2i64; };
+
+func:functions = int64() never fails {
+    Bx<func int64(int64) never fails>:p = Bx{ v: up };
+    Bx<func int64(int64) never fails>:q = Bx{ v: up };
+    Bx<func int64(int32) never fails>:r = Bx{ v: narrow };
+    int64:s = (raw sz::<func int64(int64) never fails>(1i64)) + (raw sz::<func int64(int64) never fails>(2i64))
+            + (raw sz::<func int64(int32) never fails>(3i64));
+    pass s * 1000i64 + (raw p.v(4i64)) * 100i64 + (raw q.v(5i64)) * 10i64 + (raw r.v(6i32));
+};
+
+func:handles = int64() never fails {
+    int64:m = (raw sz::<Mutex<int64, 1i32>>(1i64)) + (raw sz::<Mutex<int64, 2i32>>(2i64));
+    int64:w = (raw sz::<RwLock<int64, 1i32>>(1i64)) + (raw sz::<RwLock<int64, 2i32>>(2i64));
+    int64:c = (raw sz::<Channel<int64, 1i32, 1i32>>(1i64)) + (raw sz::<Channel<int64, 1i32, 2i32>>(2i64))
+            + (raw sz::<Channel<int64, 2i32, 1i32>>(3i64));
+    int64:v = (raw sz::<CondVar<1i32>>(1i64)) + (raw sz::<CondVar<2i32>>(2i64));
+    int64:b = (raw sz::<Barrier<2i32, 1i32>>(1i64)) + (raw sz::<Barrier<3i32, 1i32>>(2i64));
+    pass m + w + c + v + b;
+};
+
+func:main = int32(cstring[]:_~argv) {
+    if ((raw functions()) != 30568i64) { exit 1i32; }
+    if ((raw handles()) != 106i64) { exit 2i32; }
+    exit 0i32;
+};
+
+func:failsafe = int32(Error:e) {
+    pick (e) {
+        (LimitViolated)     { exit 101i32; },
+        (IntOverflow)       { exit 102i32; },
+        (DivByZero)         { exit 103i32; },
+        (DivOverflow)       { exit 104i32; },
+        (OutOfBounds)       { exit 105i32; },
+        (DecreasesViolated) { exit 106i32; },
+        (HeapOom)           { exit 107i32; },
+        (HeapBadRequest)    { exit 108i32; },
+        (Unreachable)       { exit 109i32; },
+        (WildLeak)          { exit 110i32; },
+        (StackExhausted)    { exit 111i32; },
+        (MachineFault)      { exit 112i32; },
+        (*)                 { exit 113i32; }
+    }
+    exit 113i32;
+};
